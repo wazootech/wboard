@@ -1,3 +1,4 @@
+import { parseRunner } from "@/config/runner.ts";
 import { DEFAULT_LIMIT, type Config, type Source } from "@/config/types.ts";
 
 type Record_ = Record<string, unknown>;
@@ -57,5 +58,6 @@ export function parseConfig(document: unknown): Config {
       status: text(fields, "status", "fields") ?? "Status",
       priority: text(fields, "priority", "fields") ?? "Priority",
     },
+    runner: parseRunner(document.runner),
   };
 }

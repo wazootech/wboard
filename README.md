@@ -89,6 +89,29 @@ For heartbeats that do not depend on the model, add `wboard hook` to Claude Code
 
 Codex can call it from `notify = ["wboard", "hook"]`; that path is not tested yet.
 
+### Start
+
+Run `wboard runner` on each machine that should start sessions, with a `runner:` section in its `wboard.yml`:
+
+```yaml
+runner:
+  root: C:/Users/me/workspaces/acme # holds repos/<repo> checkouts; worktrees go to worktrees/<repo>/
+  harnesses:
+    claude-code: [wt, -d, "{cwd}", claude, "{prompt}"] # a new Windows Terminal tab
+    codex: [codex, exec, "{prompt}"] # headless
+```
+
+Each command is an argument array, never a shell line. `{prompt}`, `{cwd}` and `{task}` are replaced. The web view then
+shows a Start control on each unheld todo card. Pressing it asks your runner to:
+
+1. check the task is in the config's org and has a checkout under `root/repos/`;
+2. claim it and assign it on GitHub if nobody is assigned;
+3. create the worktree and branch `wboard-<number>`, or reuse them;
+4. launch the harness there with `WBOARD_TASK` and `WBOARD_SESSION` set, so its MCP calls and hooks renew the same
+   claim.
+
+A runner takes starts only from its own GitHub login, and builds the prompt itself.
+
 ## How it works
 
 - **Tasks come from GitHub.** A `wboard.yml` lists one or more sources: search queries for issues and pull requests, and

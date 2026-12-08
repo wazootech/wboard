@@ -3,6 +3,7 @@ import { githubVerifier } from "@/presence/auth.ts";
 import { PresenceMirror } from "@/presence/holders.ts";
 import { InputError, parseInput } from "@/presence/input.ts";
 import { handlePresence, type RouterDeps } from "@/presence/router.ts";
+import { RunnerRegistry } from "@/presence/runners.ts";
 import { PresenceStore } from "@/presence/store.ts";
 import { LEASE_MS, STALE_MS, type PresenceEvent, type PresenceInput } from "@/presence/types.ts";
 
@@ -66,6 +67,7 @@ describe("handlePresence", () => {
     const events: PresenceEvent[] = [];
     const deps: RouterDeps = {
       store: new PresenceStore(),
+      runners: new RunnerRegistry(),
       verify: async (token) => ({ "t-ada": "ada", "t-bob": "bob" })[token],
       broadcast: (event) => events.push(event),
     };

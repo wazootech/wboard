@@ -63,6 +63,9 @@ async function run(command: string, task: string | undefined, values: Values): P
     const limit = Number(values.limit);
     if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new ConfigError("--limit must be from 1 to 50");
     await (await import("@/commands/next.ts")).next({ config, json: values.json, limit });
+  } else if (command === "runner") {
+    await (await import("@/commands/runner.ts")).runner({ config });
+    return -1;
   } else if (command === "mcp") {
     await (await import("@/commands/mcp.ts")).mcp({ config });
   } else if (command === "hook") {

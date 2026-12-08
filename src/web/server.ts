@@ -1,4 +1,5 @@
 import { buildBoard, type Column } from "@/core/board.ts";
+import { handleAction, type Actions } from "@/web/actions.ts";
 
 const page = await Bun.file(new URL("./page.html", import.meta.url)).text();
 
@@ -12,6 +13,8 @@ export type Subscribe = (listener: () => void) => () => void;
 export interface WebDeps {
   board: BoardSource;
   subscribe?: Subscribe;
+  /** Start and runner listing; absent without a presence server. */
+  actions?: Actions;
 }
 
 /** cached wraps a source so callers within `ms` of a fetch share its result. A failed fetch is not kept. */
@@ -45,8 +48,14 @@ function events(subscribe: Subscribe): Response {
 /** handle answers one request to the web view. */
 export async function handle(request: Request, deps: WebDeps): Promise<Response> {
   const url = new URL(request.url);
+  const action = await handleAction(request, deps.actions);
+  if (action) return action;
   if (request.method !== "GET") return new Response("Method not allowed", { status: 405 });
-  if (url.pathname === "/") return new Response(page, { headers: { "content-type": "text/html; charset=utf-8" } });
+  if (url.pathname === "/") {
+    // The token goes in the page, so only this page (same Origin) can read it and press Start.
+    const html = page.replace("__WBOARD_TOKEN__", deps.actions?.token ?? "");
+    return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+  }
   if (url.pathname === "/api/events" && deps.subscribe) return events(deps.subscribe);
   if (url.pathname === "/api/board") {
     try {

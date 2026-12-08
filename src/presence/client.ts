@@ -1,5 +1,6 @@
 import { parseTaskId } from "@/core/task.ts";
 import type { Fetch } from "@/github/client.ts";
+import type { RunnerInfo } from "@/presence/runners.ts";
 import type { PresenceEvent, PresenceInput, PresenceRecord } from "@/presence/types.ts";
 
 /** PresenceError is a refused or failed presence call. `holder` is set when another holder has the task. */
@@ -17,6 +18,12 @@ export interface PresenceClient {
   list(): Promise<PresenceRecord[]>;
   put(input: PresenceInput): Promise<PresenceRecord>;
   release(task: string): Promise<void>;
+  /** whoami returns the login the server verified for this token. */
+  whoami(): Promise<{ login: string }>;
+  /** runners lists your own connected runners. */
+  runners(): Promise<RunnerInfo[]>;
+  /** start asks one of your runners to start a harness on a task. */
+  start(request: { runner: string; task: string; harness: string }): Promise<void>;
   /** watch calls `onEvent` for each change until the returned function is called. */
   watch(onEvent: (event: PresenceEvent) => void): () => void;
 }
@@ -48,6 +55,9 @@ export function createPresenceClient(base: string, token: string, fetcher: Fetch
     list: async () => (await (await call("GET", "/v1/presence")).json()) as PresenceRecord[],
     put: async (input) => (await (await call("PUT", taskPath(input.task), input)).json()) as PresenceRecord,
     release: async (task) => void (await call("DELETE", taskPath(task))),
+    whoami: async () => (await (await call("GET", "/v1/whoami")).json()) as { login: string },
+    runners: async () => (await (await call("GET", "/v1/runners")).json()) as RunnerInfo[],
+    start: async (request) => void (await call("POST", "/v1/start", request)),
     watch(onEvent) {
       let closed = false;
       let socket: WebSocket | undefined;
