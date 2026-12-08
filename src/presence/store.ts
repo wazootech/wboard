@@ -1,0 +1,64 @@
+import { LEASE_MS, type PresenceInput, type PresenceRecord } from "@/presence/types.ts";
+
+/** PutResult says whether a claim or renewal took, and who holds the task if it did not. */
+export type PutResult = { ok: true; record: PresenceRecord } | { ok: false; holder: PresenceRecord };
+
+/** ReleaseResult says whether a release took. */
+export type ReleaseResult = "released" | "not-held" | "forbidden";
+
+/** PresenceStore keeps held tasks in memory. A claim is a lease: one holder per task until it lapses. */
+export class PresenceStore {
+  private readonly records = new Map<string, PresenceRecord>();
+
+  constructor(private readonly now: () => number = Date.now) {}
+
+  /** held returns the live record for a task, dropping it if its lease has lapsed. */
+  private held(task: string): PresenceRecord | undefined {
+    const record = this.records.get(task);
+    if (record && record.expiresAt <= this.now()) {
+      this.records.delete(task);
+      return undefined;
+    }
+    return record;
+  }
+
+  /** put claims a task, or renews the caller's own claim. Another holder's live claim wins. */
+  put(login: string, input: PresenceInput): PutResult {
+    const now = this.now();
+    const current = this.held(input.task);
+    if (current && (current.login !== login || current.session !== input.session))
+      return { ok: false, holder: current };
+    const record: PresenceRecord = {
+      ...input,
+      login,
+      claimedAt: current?.claimedAt ?? now,
+      seenAt: now,
+      expiresAt: now + LEASE_MS,
+    };
+    this.records.set(input.task, record);
+    return { ok: true, record };
+  }
+
+  /** release lets go of a task. Any session of the holding login may release it. */
+  release(login: string, task: string): ReleaseResult {
+    const current = this.held(task);
+    if (!current) return "not-held";
+    if (current.login !== login) return "forbidden";
+    this.records.delete(task);
+    return "released";
+  }
+
+  /** list returns every live record, oldest claim first. */
+  list(): PresenceRecord[] {
+    // Deleting from a Map while iterating it is safe.
+    for (const task of this.records.keys()) this.held(task);
+    return [...this.records.values()].sort((a, b) => a.claimedAt - b.claimedAt);
+  }
+
+  /** expire drops lapsed leases and returns the tasks they held. */
+  expire(): string[] {
+    const before = new Set(this.records.keys());
+    this.list();
+    return [...before].filter((task) => !this.records.has(task));
+  }
+}

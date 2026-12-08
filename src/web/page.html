@@ -146,6 +146,12 @@
         }
       }
 
+      let pending;
+      const soon = () => {
+        clearTimeout(pending);
+        pending = setTimeout(refresh, 250);
+      };
+      new EventSource("/api/events").addEventListener("change", soon);
       refresh();
       setInterval(refresh, 60_000);
     </script>

@@ -1,60 +1,83 @@
 #!/usr/bin/env bun
 import { parseArgs } from "node:util";
+import { HELP } from "@/cli/help.ts";
 import { ConfigError } from "@/config/parse.ts";
 import { GitHubError } from "@/github/client.ts";
+import { PresenceError } from "@/presence/client.ts";
 
-const HELP = `wboard: who is working on which GitHub task
+const OPTIONS = {
+  config: { type: "string" },
+  json: { type: "boolean", default: false },
+  done: { type: "boolean", default: false },
+  port: { type: "string" },
+  host: { type: "string", default: "127.0.0.1" },
+  org: { type: "string" },
+  note: { type: "string" },
+  phase: { type: "string" },
+  harness: { type: "string" },
+  agent: { type: "string" },
+  session: { type: "string" },
+  "no-assign": { type: "boolean", default: false },
+  help: { type: "boolean", short: "h", default: false },
+} as const;
 
-Usage:
-  wboard ls [--json] [--done]   print the board once
-  wboard web [--port N]         serve the board at http://127.0.0.1:4800, or the next free port
+type Values = ReturnType<typeof parseArgs<{ options: typeof OPTIONS; allowPositionals: true }>>["values"];
 
-Options:
-  --config PATH   the config file (default: ./wboard.yml, then ~/.config/wboard/wboard.yml)
-  -h, --help      show this help
+function port(text: string | undefined, fallback: number): number {
+  const value = Number(text ?? fallback);
+  if (!Number.isInteger(value) || value < 0 || value > 65535) throw new ConfigError("--port must be a port number");
+  return value;
+}
 
-The GitHub token comes from GITHUB_TOKEN, GH_TOKEN, or \`gh auth token\`.
-`;
+function needTask(task: string | undefined): string {
+  if (!task) throw new ConfigError("name a task: owner/repo#123");
+  return task;
+}
 
-async function main(argv: string[]): Promise<number> {
-  const { values, positionals } = parseArgs({
-    args: argv,
-    allowPositionals: true,
-    options: {
-      config: { type: "string" },
-      json: { type: "boolean", default: false },
-      done: { type: "boolean", default: false },
-      port: { type: "string", default: "4800" },
-      help: { type: "boolean", short: "h", default: false },
-    },
-  });
-  const [command] = positionals;
-  if (values.help || !command) {
-    process.stdout.write(HELP);
-    return values.help ? 0 : 2;
-  }
+/** run dispatches one command. It returns an exit code, or -1 for a command that keeps running. */
+async function run(command: string, task: string | undefined, values: Values): Promise<number> {
+  const config = values.config;
+  const hold = { config, note: values.note, phase: values.phase, harness: values.harness, agent: values.agent };
   if (command === "ls") {
-    const { ls } = await import("@/commands/ls.ts");
-    await ls({ config: values.config, json: values.json, done: values.done });
-    return 0;
-  }
-  if (command === "web") {
-    const port = Number(values.port);
-    if (!Number.isInteger(port) || port < 0 || port > 65535) throw new ConfigError("--port must be a port number");
-    const { web } = await import("@/commands/web.ts");
-    web({ config: values.config, port });
+    await (await import("@/commands/ls.ts")).ls({ config, json: values.json, done: values.done });
+  } else if (command === "web") {
+    (await import("@/commands/web.ts")).web({ config, port: port(values.port, 4800) });
     return -1;
+  } else if (command === "serve") {
+    (await import("@/commands/serve.ts")).serveCommand({
+      config,
+      org: values.org,
+      host: values.host,
+      port: port(values.port, 4900),
+    });
+    return -1;
+  } else if (command === "claim") {
+    const assign = !values["no-assign"];
+    await (await import("@/commands/claim.ts")).claim(needTask(task), { ...hold, session: values.session, assign });
+  } else if (command === "update") {
+    await (await import("@/commands/claim.ts")).update(needTask(task), { ...hold, session: values.session });
+  } else if (command === "release") {
+    await (await import("@/commands/claim.ts")).release(needTask(task), { config });
+  } else {
+    process.stderr.write(`wboard: unknown command "${command}"\n\n${HELP}`);
+    return 2;
   }
-  process.stderr.write(`wboard: unknown command "${command}"\n\n${HELP}`);
-  return 2;
+  return 0;
 }
 
 try {
-  const code = await main(process.argv.slice(2));
-  if (code >= 0) process.exitCode = code;
+  const { values, positionals } = parseArgs({ args: process.argv.slice(2), allowPositionals: true, options: OPTIONS });
+  const [command, task] = positionals;
+  if (values.help || !command) {
+    process.stdout.write(HELP);
+    process.exitCode = values.help ? 0 : 2;
+  } else {
+    const code = await run(command, task, values);
+    if (code >= 0) process.exitCode = code;
+  }
 } catch (error) {
-  if (error instanceof ConfigError || error instanceof GitHubError || error instanceof TypeError) {
-    process.stderr.write(`wboard: ${error.message}\n`);
-    process.exitCode = 1;
-  } else throw error;
+  const known = [ConfigError, GitHubError, PresenceError, TypeError].some((kind) => error instanceof kind);
+  if (!known || !(error instanceof Error)) throw error;
+  process.stderr.write(`wboard: ${error.message}\n`);
+  process.exitCode = 1;
 }

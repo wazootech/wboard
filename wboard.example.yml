@@ -1,6 +1,9 @@
 # Copy to wboard.yml (here or in ~/.config/wboard/) and edit.
 org: wazootech
 
+# The presence server everyone shares (see `wboard serve`). Leave out to show GitHub alone.
+# server: http://127.0.0.1:4900
+
 sources:
   # A project board. status keeps only items in these columns.
   - project: 1
