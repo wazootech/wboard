@@ -1,0 +1,62 @@
+# wboard
+
+A live board of who is working on which GitHub task, people and coding agents alike.
+
+GitHub stays the source of truth for tasks. wboard adds presence on top: who holds a task right now, what harness they
+run in, what phase it is in, and a one-line note on what they are doing. It also suggests what to pick up next, and can
+start a coding session on one of your machines from a button.
+
+Owner: [@EthanThatOneKid](https://github.com/EthanThatOneKid). Status: design, pre-release.
+
+## How it works
+
+- **Tasks come from GitHub.** A `wboard.yml` lists one or more sources: search queries for issues and pull requests, and
+  project boards. wboard merges them and drops duplicates.
+- **Stages come from GitHub too.** A linked pull request, its checks, and its review say whether a task is in a PR, in
+  CI, in review, or done.
+- **Presence is the one thing wboard stores.** A small shared server keeps one record per held task:
+
+  | Field   | Meaning                                                           |
+  | ------- | ----------------------------------------------------------------- |
+  | task    | `owner/repo#123`                                                  |
+  | holder  | a GitHub login, and the agent acting for it ("codex via ethan")   |
+  | harness | `claude-code`, `codex`, `human`, or another name                  |
+  | where   | the machine and session                                           |
+  | phase   | `claimed` or `coding`; later stages are read from GitHub          |
+  | note    | one line: what is happening now                                   |
+  | lease   | expires unless a heartbeat renews it, so a crashed session lets go |
+
+  A claim is a lease: two holders can never hold one task. Presence is short-lived. The only lasting fact wboard writes
+  to GitHub is the assignee, when a task is claimed.
+
+- **Sessions report on themselves.** Any harness that speaks MCP uses `wboard mcp` (`claim`, `update`, `release`,
+  `next`). Claude Code hooks call `wboard hook` for heartbeats that do not depend on the model. People and other tools
+  use the CLI: `wboard claim owner/repo#123`.
+- **Start launches a session.** `wboard runner` registers a machine and the harnesses it has. Start on a card asks one
+  of your own runners to create a worktree and launch the harness with "work on owner/repo#123". The runner builds the
+  prompt itself and only accepts starts from its own GitHub login.
+
+## What wboard is not
+
+wboard and [wtop](https://github.com/wazootech/wtop) are separate tools. Neither needs the other.
+
+|                   | wtop                        | wboard                                         |
+| ----------------- | --------------------------- | ---------------------------------------------- |
+| Question          | What are my sessions doing? | Who is working on which task, and what's next? |
+| Unit              | a session                   | a GitHub issue or pull request                 |
+| Scope             | one machine                 | the org, across people                         |
+| Needs             | nothing: offline, no login  | a GitHub token and a small shared server       |
+| Reads transcripts | yes, locally                | never                                          |
+
+## Rules
+
+- Transcripts never leave the machine. Only presence fields are sent.
+- Visibility follows GitHub. The board fetches tasks with your own token, so you see only what you can read.
+- Programs run with an argument array, never through a shell.
+
+## Build order
+
+1. Read-only board: sources, cards, stages from GitHub.
+2. Presence: the shared server, `claim` / `update` / `release`, the MCP server, hooks, live cards.
+3. Runners and the Start button.
+4. Suggested next tasks.
