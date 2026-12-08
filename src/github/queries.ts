@@ -1,0 +1,46 @@
+const PULL = `
+  number url state isDraft reviewDecision
+  commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }`;
+
+// IssueState and PullRequestState are different enums, so the issue's state needs its own name.
+const COMMON = `
+  number title url updatedAt
+  repository { nameWithOwner }
+  assignees(first: 10) { nodes { login } }
+  labels(first: 20) { nodes { name } }`;
+
+/** TASK_FIELDS selects what wboard reads from an issue or pull request. */
+export const TASK_FIELDS = `
+  __typename
+  ... on Issue {
+    ${COMMON}
+    issueState: state
+    closedByPullRequestsReferences(first: 5, includeClosedPrs: true) { nodes { ${PULL} } }
+  }
+  ... on PullRequest { ${COMMON} ${PULL} }`;
+
+/** SEARCH_QUERY reads one page of an issue and pull request search. */
+export const SEARCH_QUERY = `
+  query ($q: String!, $first: Int!, $after: String) {
+    search(query: $q, type: ISSUE, first: $first, after: $after) {
+      pageInfo { hasNextPage endCursor }
+      nodes { ${TASK_FIELDS} }
+    }
+  }`;
+
+/** PROJECT_QUERY reads one page of an organization project's items. */
+export const PROJECT_QUERY = `
+  query ($org: String!, $number: Int!, $first: Int!, $after: String, $status: String!, $priority: String!) {
+    organization(login: $org) {
+      projectV2(number: $number) {
+        items(first: $first, after: $after) {
+          pageInfo { hasNextPage endCursor }
+          nodes {
+            status: fieldValueByName(name: $status) { ... on ProjectV2ItemFieldSingleSelectValue { name } }
+            priority: fieldValueByName(name: $priority) { ... on ProjectV2ItemFieldSingleSelectValue { name } }
+            content { ${TASK_FIELDS} }
+          }
+        }
+      }
+    }
+  }`;

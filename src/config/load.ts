@@ -1,0 +1,27 @@
+import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
+import { ConfigError, parseConfig } from "@/config/parse.ts";
+import type { Config } from "@/config/types.ts";
+
+/** configPaths lists where wboard looks for its config, first match wins. */
+export function configPaths(explicit?: string): string[] {
+  if (explicit) return [resolve(explicit)];
+  const fromEnv = process.env.WBOARD_CONFIG;
+  if (fromEnv) return [resolve(fromEnv)];
+  return [resolve("wboard.yml"), join(homedir(), ".config", "wboard", "wboard.yml")];
+}
+
+/** loadConfig reads and checks the first config file found. */
+export function loadConfig(explicit?: string): { config: Config; path: string } {
+  const paths = configPaths(explicit);
+  const path = paths.find((candidate) => existsSync(candidate));
+  if (!path) throw new ConfigError(`no config found; looked in ${paths.join(", ")}`);
+  let document: unknown;
+  try {
+    document = Bun.YAML.parse(readFileSync(path, "utf8"));
+  } catch (error) {
+    throw new ConfigError(`${path}: not valid YAML: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  return { config: parseConfig(document), path };
+}

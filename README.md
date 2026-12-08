@@ -8,6 +8,33 @@ start a coding session on one of your machines from a button.
 
 Owner: [@EthanThatOneKid](https://github.com/EthanThatOneKid). Status: design, pre-release.
 
+## Install
+
+Needs [Bun](https://bun.com) 1.4.5 or newer, and a GitHub token (`GITHUB_TOKEN`, `GH_TOKEN`, or a signed-in `gh`).
+
+```sh
+git clone https://github.com/wazootech/wboard
+cd wboard
+bun link
+```
+
+To work on it, set up, check, and test with one command:
+
+```sh
+bun install --frozen-lockfile && bun run ci
+```
+
+## Use
+
+Copy [`wboard.example.yml`](wboard.example.yml) to `wboard.yml` (in the current folder or `~/.config/wboard/`) and list
+your sources. Then:
+
+```sh
+wboard ls              # the board once, grouped by stage
+wboard ls --json       # the same, as JSON
+wboard web             # the board at http://127.0.0.1:4800, or the next free port
+```
+
 ## How it works
 
 - **Tasks come from GitHub.** A `wboard.yml` lists one or more sources: search queries for issues and pull requests, and
@@ -16,14 +43,14 @@ Owner: [@EthanThatOneKid](https://github.com/EthanThatOneKid). Status: design, p
   CI, in review, or done.
 - **Presence is the one thing wboard stores.** A small shared server keeps one record per held task:
 
-  | Field   | Meaning                                                           |
-  | ------- | ----------------------------------------------------------------- |
-  | task    | `owner/repo#123`                                                  |
-  | holder  | a GitHub login, and the agent acting for it ("codex via ethan")   |
-  | harness | `claude-code`, `codex`, `human`, or another name                  |
-  | where   | the machine and session                                           |
-  | phase   | `claimed` or `coding`; later stages are read from GitHub          |
-  | note    | one line: what is happening now                                   |
+  | Field   | Meaning                                                            |
+  | ------- | ------------------------------------------------------------------ |
+  | task    | `owner/repo#123`                                                   |
+  | holder  | a GitHub login, and the agent acting for it ("codex via ethan")    |
+  | harness | `claude-code`, `codex`, `human`, or another name                   |
+  | where   | the machine and session                                            |
+  | phase   | `claimed` or `coding`; later stages are read from GitHub           |
+  | note    | one line: what is happening now                                    |
   | lease   | expires unless a heartbeat renews it, so a crashed session lets go |
 
   A claim is a lease: two holders can never hold one task. Presence is short-lived. The only lasting fact wboard writes
