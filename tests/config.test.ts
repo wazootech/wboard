@@ -1,0 +1,59 @@
+import { describe, expect, test } from "bun:test";
+import { ConfigError, parseConfig } from "@/config/parse.ts";
+import { cached, emptyBoard, handle } from "@/web/server.ts";
+
+describe("parseConfig", () => {
+  test("fills defaults", () => {
+    const config = parseConfig({ org: "acme", sources: [{ search: "is:open" }], server: "https://p.example/" });
+    expect(config).toEqual({
+      org: "acme",
+      sources: [{ search: "is:open", limit: 200 }],
+      server: "https://p.example",
+      fields: { status: "Status", priority: "Priority" },
+    });
+  });
+  test("reads a project source", () => {
+    const config = parseConfig({ org: "acme", sources: [{ project: 3, status: ["Todo"], limit: 50 }] });
+    expect(config.sources).toEqual([{ project: 3, status: ["Todo"], limit: 50 }]);
+  });
+  test.each([
+    [null, "must be a map"],
+    [{ sources: [{ search: "x" }] }, "org is required"],
+    [{ org: "a", sources: [] }, "at least one source"],
+    [{ org: "a", sources: [{ nope: 1 }] }, "needs search"],
+    [{ org: "a", sources: [{ search: "x", limit: 0 }] }, "limit"],
+    [{ org: "a", sources: [{ search: "x" }], server: "ftp://x" }, "server must be a URL"],
+  ])("rejects %p", (document, message) => {
+    expect(() => parseConfig(document)).toThrow(ConfigError);
+    expect(() => parseConfig(document)).toThrow(message);
+  });
+});
+
+describe("web", () => {
+  test("serves the page and the board", async () => {
+    const board = async () => emptyBoard();
+    expect((await handle(new Request("http://x/"), board)).headers.get("content-type")).toContain("text/html");
+    const json = await (await handle(new Request("http://x/api/board"), board)).json();
+    expect(Array.isArray(json)).toBe(true);
+    expect((await handle(new Request("http://x/api/board", { method: "POST" }), board)).status).toBe(405);
+    expect((await handle(new Request("http://x/nope"), board)).status).toBe(404);
+  });
+  test("reports a failed fetch as 502", async () => {
+    const response = await handle(new Request("http://x/api/board"), async () => Promise.reject(new Error("down")));
+    expect(response.status).toBe(502);
+  });
+  test("caches within the period", async () => {
+    let calls = 0;
+    let clock = 0;
+    const board = cached(
+      async () => (calls++, emptyBoard()),
+      1000,
+      () => clock,
+    );
+    await board();
+    await board();
+    clock = 2000;
+    await board();
+    expect(calls).toBe(2);
+  });
+});

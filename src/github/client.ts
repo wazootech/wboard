@@ -1,0 +1,43 @@
+/** GitHubError is a failed GitHub API call. It never includes the token. */
+export class GitHubError extends Error {}
+
+/** githubToken returns GITHUB_TOKEN or GH_TOKEN, or asks the gh CLI for the signed-in token. */
+export function githubToken(): string {
+  const fromEnv = process.env.GITHUB_TOKEN ?? process.env.GH_TOKEN;
+  if (fromEnv) return fromEnv;
+  const result = Bun.spawnSync(["gh", "auth", "token"], { stdout: "pipe", stderr: "ignore" });
+  const token = result.stdout.toString().trim();
+  if (result.exitCode !== 0 || !token) {
+    throw new GitHubError("no GitHub token: set GITHUB_TOKEN, or sign in with `gh auth login`");
+  }
+  return token;
+}
+
+/** Fetch is the fetch function GitHub calls go through, replaceable in tests. */
+export type Fetch = (input: string, init: RequestInit) => Promise<Response>;
+
+/** GitHub runs GraphQL queries with one token. */
+export interface GitHub {
+  graphql(query: string, variables: Record<string, unknown>): Promise<unknown>;
+}
+
+/** createGitHub returns a GraphQL client for api.github.com. */
+export function createGitHub(token: string, fetcher: Fetch = fetch): GitHub {
+  return {
+    async graphql(query, variables) {
+      const response = await fetcher("https://api.github.com/graphql", {
+        method: "POST",
+        headers: { authorization: `bearer ${token}`, "content-type": "application/json", "user-agent": "wboard" },
+        body: JSON.stringify({ query, variables }),
+      });
+      if (!response.ok) throw new GitHubError(`GitHub GraphQL returned HTTP ${response.status}`);
+      const body: unknown = await response.json();
+      if (typeof body !== "object" || body === null) throw new GitHubError("GitHub GraphQL returned no JSON object");
+      const { data, errors } = body as { data?: unknown; errors?: { message?: unknown }[] };
+      if (Array.isArray(errors) && errors.length > 0) {
+        throw new GitHubError(`GitHub GraphQL: ${errors.map((error) => String(error.message)).join("; ")}`);
+      }
+      return data;
+    },
+  };
+}

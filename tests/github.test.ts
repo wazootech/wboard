@@ -1,0 +1,87 @@
+import { describe, expect, test } from "bun:test";
+import { parseConfig } from "@/config/parse.ts";
+import { createGitHub, GitHubError, type Fetch } from "@/github/client.ts";
+import { parseTask } from "@/github/parse.ts";
+import { collectTasks } from "@/github/sources.ts";
+
+const issue = (number: number, extra: Record<string, unknown> = {}) => ({
+  __typename: "Issue",
+  number,
+  title: `Issue ${number}`,
+  url: `https://github.com/acme/app/issues/${number}`,
+  updatedAt: "2026-12-01T00:00:00Z",
+  issueState: "OPEN",
+  repository: { nameWithOwner: "Acme/App" },
+  assignees: { nodes: [{ login: "ada" }] },
+  labels: { nodes: [{ name: "p1" }, { name: "bug" }] },
+  closedByPullRequestsReferences: { nodes: [] },
+  ...extra,
+});
+
+const prNode = (number: number, state: string, check = "SUCCESS") => ({
+  number,
+  url: `https://github.com/acme/app/pull/${number}`,
+  state,
+  isDraft: false,
+  reviewDecision: "REVIEW_REQUIRED",
+  commits: { nodes: [{ commit: { statusCheckRollup: { state: check } } }] },
+});
+
+describe("parseTask", () => {
+  test("reads an issue and prefers its open pull request", () => {
+    const task = parseTask(
+      issue(7, { closedByPullRequestsReferences: { nodes: [prNode(9, "CLOSED"), prNode(8, "OPEN", "PENDING")] } }),
+    );
+    expect(task).toMatchObject({ id: "acme/app#7", kind: "issue", priority: "P1", assignees: ["ada"] });
+    expect(task?.pull).toMatchObject({ number: 8, state: "open", checks: "pending", review: "required" });
+  });
+  test("reads a pull request as its own pull", () => {
+    const node = { ...issue(3), __typename: "PullRequest", ...prNode(3, "MERGED") };
+    expect(parseTask(node)).toMatchObject({ kind: "pr", state: "merged", pull: { number: 3 } });
+  });
+  test("skips what is not an issue or pull request", () => {
+    expect(parseTask({ __typename: "DraftIssue" })).toBeUndefined();
+    expect(parseTask(null)).toBeUndefined();
+  });
+});
+
+const respond = (bodies: unknown[]): Fetch => {
+  let call = 0;
+  return async () => Response.json(bodies[call++]);
+};
+
+describe("collectTasks", () => {
+  test("merges sources, keeps project fields, and filters by Status", async () => {
+    const config = parseConfig({ org: "acme", sources: [{ search: "is:open" }, { project: 1, status: ["Todo"] }] });
+    const github = createGitHub(
+      "t",
+      respond([
+        { data: { search: { pageInfo: { hasNextPage: false }, nodes: [issue(1), issue(2)] } } },
+        {
+          data: {
+            organization: {
+              projectV2: {
+                items: {
+                  pageInfo: { hasNextPage: false },
+                  nodes: [
+                    { status: { name: "Todo" }, priority: { name: "P0" }, content: issue(1) },
+                    { status: { name: "Done" }, priority: null, content: issue(5) },
+                  ],
+                },
+              },
+            },
+          },
+        },
+      ]),
+    );
+    const tasks = await collectTasks(github, config);
+    expect(tasks.map((task) => task.id)).toEqual(["acme/app#1", "acme/app#2"]);
+    expect(tasks[0]).toMatchObject({ status: "Todo", priority: "P1" });
+  });
+  test("reports GraphQL errors without the token", async () => {
+    const github = createGitHub("secret-token", respond([{ errors: [{ message: "Bad query" }] }]));
+    const failure = github.graphql("q", {}).catch((error: unknown) => error);
+    expect(await failure).toBeInstanceOf(GitHubError);
+    expect(String(await failure)).not.toContain("secret-token");
+  });
+});

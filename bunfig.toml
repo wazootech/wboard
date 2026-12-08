@@ -1,0 +1,6 @@
+[install]
+# Skip releases younger than a day, as a supply-chain delay.
+minimumReleaseAge = 86400
+
+[fmt]
+printWidth = 120

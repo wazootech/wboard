@@ -1,0 +1,16 @@
+# Copy to wboard.yml (here or in ~/.config/wboard/) and edit.
+org: wazootech
+
+sources:
+  # A project board. status keeps only items in these columns.
+  - project: 1
+    status: [Todo, In Progress]
+  # Any GitHub search for issues and pull requests, as typed on github.com.
+  - search: org:wazootech is:issue is:open label:P0
+  - search: org:wazootech is:pr is:open review-requested:@me
+    limit: 50
+
+# The project field names, if yours differ.
+# fields:
+#   status: Status
+#   priority: Priority

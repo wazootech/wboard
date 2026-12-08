@@ -1,0 +1,48 @@
+import { boardStage, STAGES, type PresencePhase, type Stage } from "@/core/stage.ts";
+import type { Task } from "@/core/task.ts";
+
+/** Holder is who holds a task, as the board shows it. */
+export interface Holder {
+  login: string;
+  /** The agent acting for the login, such as `codex`; absent for a person. */
+  agent?: string;
+  harness: string;
+  phase: PresencePhase;
+  note?: string;
+  /** When the holder last sent a heartbeat, in milliseconds since the epoch. */
+  seenAt: number;
+  /** Whether the heartbeat is late enough that the holder may be gone. */
+  stale: boolean;
+}
+
+/** Card is one task with its stage and holder. */
+export interface Card {
+  task: Task;
+  stage: Stage;
+  holder?: Holder;
+}
+
+/** Column is the cards in one stage. */
+export interface Column {
+  stage: Stage;
+  cards: Card[];
+}
+
+const rank = (priority?: string) => {
+  const match = /([0-9])/.exec(priority ?? "");
+  return match ? Number(match[1]) : 9;
+};
+
+/** byPriority sorts P0 first, then the most recently updated. */
+export function byPriority(a: Task, b: Task): number {
+  return rank(a.priority) - rank(b.priority) || b.updatedAt.localeCompare(a.updatedAt);
+}
+
+/** buildBoard groups tasks into stage columns, in board order, applying presence. */
+export function buildBoard(tasks: Task[], holders: ReadonlyMap<string, Holder> = new Map()): Column[] {
+  const cards = tasks.toSorted(byPriority).map((task): Card => {
+    const holder = holders.get(task.id);
+    return { task, stage: boardStage(task, holder?.phase), holder };
+  });
+  return STAGES.map((stage) => ({ stage, cards: cards.filter((card) => card.stage === stage) }));
+}
