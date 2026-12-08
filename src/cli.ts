@@ -18,6 +18,7 @@ const OPTIONS = {
   agent: { type: "string" },
   session: { type: "string" },
   "no-assign": { type: "boolean", default: false },
+  limit: { type: "string", default: "5" },
   help: { type: "boolean", short: "h", default: false },
 } as const;
 
@@ -58,6 +59,15 @@ async function run(command: string, task: string | undefined, values: Values): P
     await (await import("@/commands/claim.ts")).update(needTask(task), { ...hold, session: values.session });
   } else if (command === "release") {
     await (await import("@/commands/claim.ts")).release(needTask(task), { config });
+  } else if (command === "next") {
+    const limit = Number(values.limit);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new ConfigError("--limit must be from 1 to 50");
+    await (await import("@/commands/next.ts")).next({ config, json: values.json, limit });
+  } else if (command === "mcp") {
+    await (await import("@/commands/mcp.ts")).mcp({ config });
+  } else if (command === "hook") {
+    // Codex notify passes its JSON as the last argument; Claude Code sends it on stdin.
+    await (await import("@/commands/hook.ts")).hook({ config, payload: task });
   } else {
     process.stderr.write(`wboard: unknown command "${command}"\n\n${HELP}`);
     return 2;

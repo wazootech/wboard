@@ -30,6 +30,8 @@ export class PresenceStore {
       return { ok: false, holder: current };
     const record: PresenceRecord = {
       ...input,
+      // A heartbeat without a note keeps the last one.
+      note: input.note ?? current?.note,
       login,
       claimedAt: current?.claimedAt ?? now,
       seenAt: now,

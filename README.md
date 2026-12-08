@@ -33,6 +33,7 @@ your sources. Then:
 wboard ls              # the board once, grouped by stage
 wboard ls --json       # the same, as JSON
 wboard web             # the board at http://127.0.0.1:4800, or the next free port
+wboard next            # what to pick up: open, unheld, unassigned or yours, by priority
 ```
 
 ### Presence
@@ -54,6 +55,39 @@ wboard release wazootech/wiki#442
 An agent sets `--harness` and `--agent` (or `WBOARD_HARNESS` and `WBOARD_AGENT`), and `--session` (or
 `WBOARD_SESSION`) so two of your sessions cannot hold one task. A restarted server loses nothing that matters: the next
 heartbeat claims the task again.
+
+### Agents
+
+Add wboard as an MCP server. It gives the agent `wboard_next`, `wboard_claim`, `wboard_update` and `wboard_release`, and
+tells Claude Code and Codex apart by the client name.
+
+```sh
+claude mcp add wboard -- wboard mcp
+```
+
+```toml
+# ~/.codex/config.toml
+[mcp_servers.wboard]
+command = "wboard"
+args = ["mcp"]
+```
+
+Claims made through MCP do not assign the issue on GitHub; only `wboard claim` does.
+
+For heartbeats that do not depend on the model, add `wboard hook` to Claude Code's hooks. It acts only when
+`WBOARD_TASK` is set (the runner sets it), always exits 0, and gives up after 5 seconds:
+
+```json
+{
+  "hooks": {
+    "SessionStart": [{ "hooks": [{ "type": "command", "command": "wboard hook" }] }],
+    "PostToolUse": [{ "matcher": "*", "hooks": [{ "type": "command", "command": "wboard hook" }] }],
+    "SessionEnd": [{ "hooks": [{ "type": "command", "command": "wboard hook" }] }]
+  }
+}
+```
+
+Codex can call it from `notify = ["wboard", "hook"]`; that path is not tested yet.
 
 ## How it works
 

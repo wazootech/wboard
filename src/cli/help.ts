@@ -8,6 +8,9 @@ Usage:
   wboard update <owner/repo#N>      renew your hold with --phase or --note
   wboard release <owner/repo#N>     let go of a task
   wboard serve [--port N] [--host H] run a presence server (state in memory)
+  wboard next [--limit N] [--json]  suggest what to pick up next
+  wboard mcp                        run as an MCP server on stdio (tools: next, claim, update, release)
+  wboard hook                       for Claude Code hooks and Codex notify: heartbeats for $WBOARD_TASK
 
 Options:
   --config PATH     the config file (default: ./wboard.yml, then ~/.config/wboard/wboard.yml)
