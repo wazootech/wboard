@@ -9,6 +9,7 @@ Usage:
   wboard release <owner/repo#N>     let go of a task
   wboard serve [--port N] [--host H] run a presence server (state in memory)
   wboard next [--limit N] [--json]  suggest what to pick up next
+  wboard runner                     let the board start sessions on this machine (see runner: in wboard.yml)
   wboard mcp                        run as an MCP server on stdio (tools: next, claim, update, release)
   wboard hook                       for Claude Code hooks and Codex notify: heartbeats for $WBOARD_TASK
 

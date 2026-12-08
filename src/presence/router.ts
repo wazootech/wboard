@@ -1,5 +1,6 @@
 import { bearer, type Verify } from "@/presence/auth.ts";
 import { InputError, parseInput } from "@/presence/input.ts";
+import type { RunnerRegistry } from "@/presence/runners.ts";
 import type { PresenceStore } from "@/presence/store.ts";
 import type { PresenceEvent } from "@/presence/types.ts";
 
@@ -9,6 +10,7 @@ export type Broadcast = (event: PresenceEvent) => void;
 /** RouterDeps is what the presence API needs from its host: a store, a verifier, and a way to reach watchers. */
 export interface RouterDeps {
   store: PresenceStore;
+  runners: RunnerRegistry;
   verify: Verify;
   broadcast: Broadcast;
 }
@@ -53,6 +55,11 @@ export async function handlePresence(request: Request, deps: RouterDeps): Promis
   if (login instanceof Response) return login;
   if (url.pathname === "/v1/presence" && request.method === "GET") return Response.json(deps.store.list());
   if (url.pathname === "/v1/whoami" && request.method === "GET") return Response.json({ login });
+  if (url.pathname === "/v1/runners" && request.method === "GET") return Response.json(deps.runners.list(login));
+  if (url.pathname === "/v1/start" && request.method === "POST") {
+    const result = deps.runners.start(login, await request.json().catch(() => null));
+    return result.ok ? new Response(null, { status: 202 }) : error(result.status, result.error);
+  }
   const match = TASK_PATH.exec(url.pathname);
   if (!match) return error(404, "not found");
   const task = `${decodeURIComponent(match[1] ?? "")}/${decodeURIComponent(match[2] ?? "")}#${match[3]}`.toLowerCase();

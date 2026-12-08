@@ -25,6 +25,19 @@ export interface Config {
   server?: string;
   /** The project field names wboard reads. */
   fields: { status: string; priority: string };
+  /** This machine's runner settings, when it can start sessions. */
+  runner?: RunnerConfig;
+}
+
+/** RunnerConfig says where checkouts live and how to launch each harness. */
+export interface RunnerConfig {
+  /** A folder holding `repos/<repo>` checkouts; worktrees go in `worktrees/<repo>/`. */
+  root: string;
+  /**
+   * The program and arguments to run per harness, as an array (never a shell line). `{prompt}`, `{cwd}`, and `{task}`
+   * in an argument are replaced.
+   */
+  harnesses: Record<string, string[]>;
 }
 
 /** DEFAULT_LIMIT is how many tasks a source reads when it does not say. */

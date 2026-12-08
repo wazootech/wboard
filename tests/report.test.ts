@@ -37,6 +37,9 @@ function fakePresence() {
     ),
     release: async (id) => void calls.push(`release ${id}`),
     watch: () => () => {},
+    whoami: async () => ({ login: "ada" }),
+    runners: async () => [],
+    start: async () => {},
   };
   return { client, calls, puts };
 }

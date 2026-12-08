@@ -3,6 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="wboard-token" content="__WBOARD_TOKEN__" />
     <title>wboard</title>
     <style>
       :root {
@@ -84,6 +85,16 @@
       .stale {
         opacity: 0.6;
       }
+      .start {
+        display: flex;
+        gap: 6px;
+        margin-top: 6px;
+      }
+      .start select,
+      .start button {
+        font: inherit;
+        font-size: 12px;
+      }
     </style>
   </head>
   <body>
@@ -101,7 +112,36 @@
 
       const who = (holder) => (holder.agent ? `${holder.agent} via ${holder.login}` : holder.login);
 
-      function card({ task, holder }) {
+      const token = document.querySelector('meta[name="wboard-token"]').content;
+      let runners = [];
+
+      async function start(task, choice, button) {
+        const [runner, harness] = choice.split("|");
+        button.disabled = true;
+        button.textContent = "Starting…";
+        const response = await fetch("/api/start", {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-wboard-token": token },
+          body: JSON.stringify({ runner, task, harness }),
+        });
+        const body = await response.json().catch(() => ({}));
+        button.textContent = response.ok ? "Sent" : `Failed: ${body.error || response.status}`;
+      }
+
+      function startControl(task) {
+        const options = runners.flatMap((runner) =>
+          runner.harnesses.map((harness) =>
+            el("option", { value: `${runner.id}|${harness}` }, `${runner.machine} · ${harness}`),
+          ),
+        );
+        if (options.length === 0) return undefined;
+        const select = el("select", { title: "Runner and harness" }, ...options);
+        const button = el("button", { type: "button" }, "Start");
+        button.addEventListener("click", () => start(task.id, select.value, button));
+        return el("div", { className: "start" }, select, button);
+      }
+
+      function card({ task, holder, stage }) {
         const meta = [task.priority, task.id, task.status].filter(Boolean).join(" · ");
         const people = holder
           ? el(
@@ -119,6 +159,7 @@
           el("a", { href: task.url, target: "_blank", rel: "noopener" }, task.title),
           el("div", { className: "meta" }, meta),
           people,
+          stage === "todo" && !holder ? startControl(task) : undefined,
         );
       }
 
@@ -136,6 +177,9 @@
       async function refresh() {
         const status = document.getElementById("status");
         try {
+          runners = await fetch("/api/runners")
+            .then((r) => r.json())
+            .catch(() => []);
           const response = await fetch("/api/board");
           const body = await response.json();
           if (!response.ok) throw new Error(body.error || response.statusText);

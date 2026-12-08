@@ -4,6 +4,7 @@ import { createGitHub, githubToken } from "@/github/client.ts";
 import { collectTasks } from "@/github/sources.ts";
 import { createPresenceClient } from "@/presence/client.ts";
 import { PresenceMirror } from "@/presence/holders.ts";
+import type { StartRequest } from "@/web/actions.ts";
 import { cached, serve } from "@/web/server.ts";
 
 /** WebCommandOptions are the flags `wboard web` takes. */
@@ -22,8 +23,14 @@ export function web(options: WebCommandOptions): void {
   const tasks = cached(() => collectTasks(createGitHub(token), config), 30_000);
   const mirror = new PresenceMirror();
   const listeners = new Set<() => void>();
-  if (config.server) {
-    createPresenceClient(config.server, token).watch((event) => {
+  const presence = config.server ? createPresenceClient(config.server, token) : undefined;
+  const actions = presence && {
+    token: crypto.randomUUID(),
+    runners: () => presence.runners(),
+    start: (request: StartRequest) => presence.start(request),
+  };
+  if (presence) {
+    presence.watch((event) => {
       mirror.apply(event);
       for (const listener of listeners) listener();
     });
@@ -32,6 +39,7 @@ export function web(options: WebCommandOptions): void {
     {
       board: async () => buildBoard(await tasks(), mirror.holders()),
       subscribe: (listener) => (listeners.add(listener), () => listeners.delete(listener)),
+      actions,
     },
     options.port,
   );
