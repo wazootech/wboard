@@ -101,6 +101,24 @@ runner:
     codex: [codex, exec, "{prompt}"] # headless
 ```
 
+On macOS and Linux, `root` is a normal path, and a harness either opens a terminal or runs in the background:
+
+```yaml
+runner:
+  root: /Users/me/workspaces/acme
+  harnesses:
+    # macOS: a new WezTerm window
+    claude-code: [wezterm, start, --cwd, "{cwd}", --, claude, "{prompt}"]
+    # Linux: a new GNOME Terminal window
+    # claude-code: [gnome-terminal, "--working-directory={cwd}", --, claude, "{prompt}"]
+    # macOS or Linux: a detached tmux session; see it with `tmux attach`
+    # claude-code: [tmux, new-session, -d, -c, "{cwd}", claude, "{prompt}"]
+    codex: [codex, exec, "{prompt}"] # headless
+```
+
+macOS Terminal.app cannot take a command as arguments, so use a terminal that can, or tmux. Only the Windows setup has
+been run end to end so far.
+
 Each command is an argument array, never a shell line. `{prompt}`, `{cwd}` and `{task}` are replaced. The web view then
 shows a Start control on each unheld todo card. Pressing it asks your runner to:
 
