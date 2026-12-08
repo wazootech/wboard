@@ -129,3 +129,10 @@ describe("PresenceMirror", () => {
     expect(mirror.holders(0).size).toBe(0);
   });
 });
+
+test("a heartbeat without a note keeps the last note", () => {
+  const store = new PresenceStore();
+  store.put("ada", input({ note: "bisecting" }));
+  const beat = store.put("ada", input());
+  expect(beat).toMatchObject({ ok: true, record: { note: "bisecting" } });
+});
