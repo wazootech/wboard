@@ -2,7 +2,9 @@ import { loadConfig } from "@/config/load.ts";
 import { buildBoard } from "@/core/board.ts";
 import { createGitHub, githubToken } from "@/github/client.ts";
 import { collectTasks } from "@/github/sources.ts";
-import { serve } from "@/web/server.ts";
+import { createPresenceClient } from "@/presence/client.ts";
+import { PresenceMirror } from "@/presence/holders.ts";
+import { cached, serve } from "@/web/server.ts";
 
 /** WebCommandOptions are the flags `wboard web` takes. */
 export interface WebCommandOptions {
@@ -10,13 +12,28 @@ export interface WebCommandOptions {
   port: number;
 }
 
-/** web serves the board at a local address until the process is stopped. */
+/**
+ * web serves the board at a local address until the process is stopped. Tasks are fetched with your token and reused
+ * for 30 seconds. With a presence server configured, holders update live and the page is told to redraw.
+ */
 export function web(options: WebCommandOptions): void {
   const { config } = loadConfig(options.config);
-  const github = createGitHub(githubToken());
-  const { url } = serve(async () => buildBoard(await collectTasks(github, config)), {
-    port: options.port,
-    cacheMs: 30_000,
-  });
-  process.stdout.write(`wboard web: ${url}\n`);
+  const token = githubToken();
+  const tasks = cached(() => collectTasks(createGitHub(token), config), 30_000);
+  const mirror = new PresenceMirror();
+  const listeners = new Set<() => void>();
+  if (config.server) {
+    createPresenceClient(config.server, token).watch((event) => {
+      mirror.apply(event);
+      for (const listener of listeners) listener();
+    });
+  }
+  const { url } = serve(
+    {
+      board: async () => buildBoard(await tasks(), mirror.holders()),
+      subscribe: (listener) => (listeners.add(listener), () => listeners.delete(listener)),
+    },
+    options.port,
+  );
+  process.stdout.write(`wboard web: ${url}${config.server ? ` (presence: ${config.server})` : ""}\n`);
 }

@@ -1,0 +1,64 @@
+import { parseTaskId } from "@/core/task.ts";
+import type { Fetch } from "@/github/client.ts";
+import type { PresenceEvent, PresenceInput, PresenceRecord } from "@/presence/types.ts";
+
+/** PresenceError is a refused or failed presence call. `holder` is set when another holder has the task. */
+export class PresenceError extends Error {
+  constructor(
+    message: string,
+    readonly holder?: PresenceRecord,
+  ) {
+    super(message);
+  }
+}
+
+/** PresenceClient talks to a presence server with a GitHub token. */
+export interface PresenceClient {
+  list(): Promise<PresenceRecord[]>;
+  put(input: PresenceInput): Promise<PresenceRecord>;
+  release(task: string): Promise<void>;
+  /** watch calls `onEvent` for each change until the returned function is called. */
+  watch(onEvent: (event: PresenceEvent) => void): () => void;
+}
+
+function taskPath(task: string): string {
+  const parsed = parseTaskId(task);
+  if (!parsed) throw new PresenceError(`not a task id: ${task} (expected owner/repo#123)`);
+  return `/v1/presence/${parsed.owner}/${parsed.repo}/${parsed.number}`;
+}
+
+/** createPresenceClient returns a client for the server at `base`. */
+export function createPresenceClient(base: string, token: string, fetcher: Fetch = fetch): PresenceClient {
+  const headers = { authorization: `bearer ${token}`, "content-type": "application/json", "user-agent": "wboard" };
+  const call = async (method: string, path: string, body?: unknown) => {
+    const response = await fetcher(`${base}${path}`, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    if (response.ok) return response;
+    const detail = (await response.json().catch(() => ({}))) as { error?: unknown; holder?: PresenceRecord };
+    if (response.status === 409 && detail.holder) {
+      const who = detail.holder.agent ? `${detail.holder.agent} via ${detail.holder.login}` : detail.holder.login;
+      throw new PresenceError(`already held by ${who}`, detail.holder);
+    }
+    throw new PresenceError(`presence server: HTTP ${response.status} ${String(detail.error ?? "")}`.trim());
+  };
+  return {
+    list: async () => (await (await call("GET", "/v1/presence")).json()) as PresenceRecord[],
+    put: async (input) => (await (await call("PUT", taskPath(input.task), input)).json()) as PresenceRecord,
+    release: async (task) => void (await call("DELETE", taskPath(task))),
+    watch(onEvent) {
+      let closed = false;
+      let socket: WebSocket | undefined;
+      const open = () => {
+        if (closed) return;
+        socket = new WebSocket(`${base.replace(/^http/, "ws")}/v1/events`, { headers });
+        socket.onmessage = (message) => onEvent(JSON.parse(String(message.data)) as PresenceEvent);
+        socket.onclose = () => void setTimeout(open, 5_000);
+      };
+      open();
+      return () => ((closed = true), socket?.close());
+    },
+  };
+}

@@ -2,19 +2,21 @@ import { buildBoard, type Column } from "@/core/board.ts";
 
 const page = await Bun.file(new URL("./page.html", import.meta.url)).text();
 
-/** BoardSource returns the current board; the server calls it at most once per cache period. */
+/** BoardSource returns the current board. */
 export type BoardSource = () => Promise<Column[]>;
 
-/** WebOptions configure the local web view. */
-export interface WebOptions {
-  port: number;
-  /** How long a fetched board is reused, in milliseconds. */
-  cacheMs: number;
+/** Subscribe registers a listener for "the board changed" and returns a function that removes it. */
+export type Subscribe = (listener: () => void) => () => void;
+
+/** WebDeps is what the web view serves: the board, and optionally a change feed for live updates. */
+export interface WebDeps {
+  board: BoardSource;
+  subscribe?: Subscribe;
 }
 
-/** cached wraps a board source so callers within `ms` of a fetch share its result. */
-export function cached(source: BoardSource, ms: number, now = Date.now): BoardSource {
-  let last: { at: number; value: Promise<Column[]> } | undefined;
+/** cached wraps a source so callers within `ms` of a fetch share its result. A failed fetch is not kept. */
+export function cached<T>(source: () => Promise<T>, ms: number, now = Date.now): () => Promise<T> {
+  let last: { at: number; value: Promise<T> } | undefined;
   return () => {
     if (!last || now() - last.at > ms) {
       const value = source();
@@ -25,14 +27,30 @@ export function cached(source: BoardSource, ms: number, now = Date.now): BoardSo
   };
 }
 
+/** events streams a `change` server-sent event each time the board changes, and a comment every 25s to stay open. */
+function events(subscribe: Subscribe): Response {
+  let stop = () => {};
+  const stream = new ReadableStream<string>({
+    start(controller) {
+      controller.enqueue("retry: 5000\n\n");
+      const off = subscribe(() => controller.enqueue("event: change\ndata: {}\n\n"));
+      const ping = setInterval(() => controller.enqueue(": ping\n\n"), 25_000);
+      stop = () => (off(), clearInterval(ping));
+    },
+    cancel: () => stop(),
+  });
+  return new Response(stream, { headers: { "content-type": "text/event-stream", "cache-control": "no-store" } });
+}
+
 /** handle answers one request to the web view. */
-export async function handle(request: Request, board: BoardSource): Promise<Response> {
+export async function handle(request: Request, deps: WebDeps): Promise<Response> {
   const url = new URL(request.url);
   if (request.method !== "GET") return new Response("Method not allowed", { status: 405 });
   if (url.pathname === "/") return new Response(page, { headers: { "content-type": "text/html; charset=utf-8" } });
+  if (url.pathname === "/api/events" && deps.subscribe) return events(deps.subscribe);
   if (url.pathname === "/api/board") {
     try {
-      return Response.json(await board());
+      return Response.json(await deps.board());
     } catch (error) {
       return Response.json({ error: error instanceof Error ? error.message : String(error) }, { status: 502 });
     }
@@ -41,13 +59,12 @@ export async function handle(request: Request, board: BoardSource): Promise<Resp
 }
 
 /** serve starts the web view on 127.0.0.1, on the given port or, if it is taken, any free one. */
-export function serve(source: BoardSource, options: WebOptions): { url: string; stop: () => void } {
-  const board = cached(source, options.cacheMs);
-  const start = (port: number) =>
-    Bun.serve({ hostname: "127.0.0.1", port, fetch: (request) => handle(request, board) });
+export function serve(deps: WebDeps, port: number): { url: string; stop: () => void } {
+  const start = (at: number) =>
+    Bun.serve({ hostname: "127.0.0.1", port: at, idleTimeout: 0, fetch: (request) => handle(request, deps) });
   let server: ReturnType<typeof start>;
   try {
-    server = start(options.port);
+    server = start(port);
   } catch {
     server = start(0);
   }

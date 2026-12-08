@@ -1,0 +1,62 @@
+import { bearer, type Verify } from "@/presence/auth.ts";
+import { InputError, parseInput } from "@/presence/input.ts";
+import type { PresenceStore } from "@/presence/store.ts";
+import type { PresenceEvent } from "@/presence/types.ts";
+
+/** Broadcast sends one presence change to every watcher. */
+export type Broadcast = (event: PresenceEvent) => void;
+
+/** RouterDeps is what the presence API needs from its host: a store, a verifier, and a way to reach watchers. */
+export interface RouterDeps {
+  store: PresenceStore;
+  verify: Verify;
+  broadcast: Broadcast;
+}
+
+const TASK_PATH = /^\/v1\/presence\/([^/]+)\/([^/]+)\/([0-9]+)$/;
+
+const error = (status: number, message: string) => Response.json({ error: message }, { status });
+
+/** authenticate returns the verified login for a request, or a 401 response. */
+export async function authenticate(request: Request, verify: Verify): Promise<string | Response> {
+  const token = bearer(request);
+  const login = token ? await verify(token) : undefined;
+  return login ?? error(401, "send a GitHub token of an org member as Authorization: Bearer");
+}
+
+async function put(request: Request, login: string, task: string, deps: RouterDeps): Promise<Response> {
+  let input;
+  try {
+    input = parseInput(task, await request.json().catch(() => null));
+  } catch (caught) {
+    if (caught instanceof InputError) return error(400, caught.message);
+    throw caught;
+  }
+  const result = deps.store.put(login, input);
+  if (!result.ok) return Response.json({ error: "held", holder: result.holder }, { status: 409 });
+  deps.broadcast({ type: "put", record: result.record });
+  return Response.json(result.record);
+}
+
+function release(login: string, task: string, deps: RouterDeps): Response {
+  const result = deps.store.release(login, task);
+  if (result === "forbidden") return error(403, "only the holder's login may release this task");
+  if (result === "released") deps.broadcast({ type: "release", task });
+  return new Response(null, { status: 204 });
+}
+
+/** handlePresence answers the presence API. WebSocket upgrades are left to the host; this returns 404 for them. */
+export async function handlePresence(request: Request, deps: RouterDeps): Promise<Response> {
+  const url = new URL(request.url);
+  if (url.pathname === "/healthz") return new Response("ok");
+  const login = await authenticate(request, deps.verify);
+  if (login instanceof Response) return login;
+  if (url.pathname === "/v1/presence" && request.method === "GET") return Response.json(deps.store.list());
+  if (url.pathname === "/v1/whoami" && request.method === "GET") return Response.json({ login });
+  const match = TASK_PATH.exec(url.pathname);
+  if (!match) return error(404, "not found");
+  const task = `${decodeURIComponent(match[1] ?? "")}/${decodeURIComponent(match[2] ?? "")}#${match[3]}`.toLowerCase();
+  if (request.method === "PUT") return put(request, login, task, deps);
+  if (request.method === "DELETE") return release(login, task, deps);
+  return error(405, "method not allowed");
+}

@@ -35,6 +35,26 @@ wboard ls --json       # the same, as JSON
 wboard web             # the board at http://127.0.0.1:4800, or the next free port
 ```
 
+### Presence
+
+Someone runs a presence server, and everyone puts its URL in `server:` in their `wboard.yml`:
+
+```sh
+wboard serve --port 4900   # accepts GitHub tokens of the config org's members; state lives in memory
+```
+
+Then hold tasks from the CLI. `wboard ls` and `wboard web` show holders, and the web view updates live.
+
+```sh
+wboard claim wazootech/wiki#442 --note "reproducing"   # also assigns the issue to you if nobody is assigned
+wboard update wazootech/wiki#442 --phase coding --note "bisecting"
+wboard release wazootech/wiki#442
+```
+
+An agent sets `--harness` and `--agent` (or `WBOARD_HARNESS` and `WBOARD_AGENT`), and `--session` (or
+`WBOARD_SESSION`) so two of your sessions cannot hold one task. A restarted server loses nothing that matters: the next
+heartbeat claims the task again.
+
 ## How it works
 
 - **Tasks come from GitHub.** A `wboard.yml` lists one or more sources: search queries for issues and pull requests, and

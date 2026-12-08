@@ -31,7 +31,7 @@ describe("parseConfig", () => {
 
 describe("web", () => {
   test("serves the page and the board", async () => {
-    const board = async () => emptyBoard();
+    const board = { board: async () => emptyBoard() };
     expect((await handle(new Request("http://x/"), board)).headers.get("content-type")).toContain("text/html");
     const json = await (await handle(new Request("http://x/api/board"), board)).json();
     expect(Array.isArray(json)).toBe(true);
@@ -39,7 +39,9 @@ describe("web", () => {
     expect((await handle(new Request("http://x/nope"), board)).status).toBe(404);
   });
   test("reports a failed fetch as 502", async () => {
-    const response = await handle(new Request("http://x/api/board"), async () => Promise.reject(new Error("down")));
+    const response = await handle(new Request("http://x/api/board"), {
+      board: async () => Promise.reject(new Error("down")),
+    });
     expect(response.status).toBe(502);
   });
   test("caches within the period", async () => {
