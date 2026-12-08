@@ -5,7 +5,7 @@ import { startPresenceServer } from "@/presence/bun-server.ts";
 import { createPresenceClient, type PresenceClient } from "@/presence/client.ts";
 import { RunnerRegistry, type StartMessage } from "@/presence/runners.ts";
 import type { PresenceInput, PresenceRecord } from "@/presence/types.ts";
-import { connectRunner } from "@/runner/connect.ts";
+import { connectRunner, parseRegistered, parseStart } from "@/runner/connect.ts";
 import { ensureWorktree } from "@/runner/launch.ts";
 import { planLaunch, PlanError } from "@/runner/plan.ts";
 import { allowed, handleAction } from "@/web/actions.ts";
@@ -145,4 +145,12 @@ test("a start pressed on the server reaches the runner over its WebSocket", asyn
   expect(await got.promise).toEqual({ type: "start", task: "acme/app#2", harness: "codex", by: "ada" });
   stop();
   server.stop();
+});
+
+test("the runner ignores messages it cannot read", () => {
+  expect(parseRegistered("not json")).toBeUndefined();
+  expect(parseRegistered('{"type":"registered","id":3}')).toBeUndefined();
+  expect(parseRegistered('{"type":"registered","id":"r1"}')).toBe("r1");
+  expect(parseStart("{")).toBeUndefined();
+  expect(parseStart('{"type":"start","task":1,"harness":"x"}')).toBeUndefined();
 });

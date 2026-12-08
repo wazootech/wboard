@@ -24,6 +24,16 @@ export function parseStart(text: string): StartMessage | undefined {
   }
 }
 
+/** parseRegistered reads the server's registration reply, or undefined for anything else. */
+export function parseRegistered(text: string): string | undefined {
+  try {
+    const value = JSON.parse(text) as { type?: unknown; id?: unknown };
+    return value.type === "registered" && typeof value.id === "string" ? value.id : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** connectRunner keeps a runner connected to the server, reconnecting after 5 seconds, until stopped. */
 export function connectRunner(base: string, token: string, hello: RunnerHello, events: RunnerEvents): () => void {
   let stopped = false;
@@ -37,8 +47,8 @@ export function connectRunner(base: string, token: string, hello: RunnerHello, e
       const text = String(message.data);
       const start = parseStart(text);
       if (start) return events.onStart(start);
-      const registered = JSON.parse(text) as { type?: string; id?: string };
-      if (registered.type === "registered" && registered.id) events.onRegistered(registered.id);
+      const registered = parseRegistered(text);
+      if (registered) events.onRegistered(registered);
     };
     socket.onclose = (event) => {
       events.onClosed(event.reason || `code ${event.code}`);
