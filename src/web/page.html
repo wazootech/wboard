@@ -1,99 +1,156 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-wz-density="compact">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="wboard-token" content="__WBOARD_TOKEN__" />
     <title>wboard</title>
+    <!-- The shared Wazoo tokens (wazoo.dev DESIGN.md), served by wboard itself. -->
+    <link rel="stylesheet" href="/tokens.css" />
     <style>
+      /* Styled only with --wz-* tokens, in compact density, to match wtop. Orange is the only accent and means
+         "needs you"; other statuses are neutral steps, and red is only for errors. Secondary text uses
+         --wz-status-muted, not --wz-text-muted, which is 4.3:1 on eggshell and under WCAG AA. */
       :root {
         color-scheme: light dark;
-        --bg: #f6f6f4;
-        --card: #ffffff;
-        --line: #e2e2dd;
-        --muted: #6b6b66;
-        --accent: #2f6fde;
       }
-      @media (prefers-color-scheme: dark) {
-        :root {
-          --bg: #151515;
-          --card: #1f1f1f;
-          --line: #2d2d2d;
-          --muted: #9a9a94;
-          --accent: #6b9cf0;
-        }
+      * {
+        box-sizing: border-box;
       }
       body {
         margin: 0;
-        font:
-          14px/1.4 system-ui,
-          sans-serif;
-        background: var(--bg);
+        padding: var(--wz-space-1) var(--wz-space-3) var(--wz-space-8);
+        background: var(--wz-bg);
+        color: var(--wz-text);
+        font: var(--wz-text-body) / var(--wz-leading-body) var(--wz-font-body);
+        letter-spacing: var(--wz-tracking-body);
+        overflow-wrap: anywhere;
+      }
+      h1,
+      h2 {
+        margin: 0;
+        color: var(--wz-heading);
+        font-family: var(--wz-font-heading);
+        letter-spacing: var(--wz-tracking-heading);
+        line-height: 1.3;
       }
       header {
         display: flex;
-        gap: 12px;
+        flex-wrap: wrap;
+        gap: var(--wz-space-2);
         align-items: baseline;
-        padding: 12px 16px;
-        border-bottom: 1px solid var(--line);
+        padding: var(--wz-space-2) 0;
       }
       header h1 {
-        font-size: 16px;
-        margin: 0;
+        font-size: var(--wz-text-h3);
       }
       #status {
-        color: var(--muted);
-        font-size: 12px;
+        color: var(--wz-status-muted);
+        font-size: var(--wz-text-caption);
+      }
+      #status[data-status="error"] {
+        color: var(--wz-status-error);
+        font-weight: 600;
       }
       main {
         display: grid;
         grid-auto-flow: column;
-        grid-auto-columns: minmax(240px, 1fr);
-        gap: 12px;
-        padding: 12px 16px;
+        grid-auto-columns: minmax(13rem, 1fr);
+        gap: var(--wz-space-3);
         overflow-x: auto;
       }
       section h2 {
-        font-size: 12px;
-        text-transform: uppercase;
-        letter-spacing: 0.04em;
-        color: var(--muted);
-        margin: 0 0 8px;
+        padding: var(--wz-space-1) 0;
+        font-size: var(--wz-text-caption);
+        font-weight: 600;
       }
+      [data-status="attention"] {
+        --tone: var(--wz-status-attention);
+      }
+      [data-status="active"] {
+        --tone: var(--wz-status-active);
+      }
+      [data-status="quiet"] {
+        --tone: var(--wz-status-quiet);
+      }
+      [data-status="muted"] {
+        --tone: var(--wz-status-muted);
+      }
+      [data-status="error"] {
+        --tone: var(--wz-status-error);
+      }
+      /* Status is a shape and a word; color only reinforces it. */
+      .mark {
+        display: inline-block;
+        width: 1rem;
+        color: var(--tone);
+      }
+      /* One task is one row, split by a hairline. */
       .card {
-        background: var(--card);
-        border: 1px solid var(--line);
-        border-radius: 8px;
-        padding: 8px 10px;
-        margin-bottom: 8px;
+        display: grid;
+        grid-template-columns: 1rem minmax(0, 1fr);
+        column-gap: var(--wz-space-1-5);
+        padding: var(--wz-space-1-5) var(--wz-space-2);
+        border-top: var(--wz-border-width) solid var(--wz-line);
+        font-size: var(--wz-text-caption);
+      }
+      .card:last-child {
+        border-bottom: var(--wz-border-width) solid var(--wz-line);
+      }
+      .card:hover {
+        background: var(--wz-surface);
+      }
+      .card > :not(.mark) {
+        grid-column: 2;
       }
       .card a {
-        color: inherit;
+        color: var(--wz-heading);
         text-decoration: none;
       }
       .card a:hover {
-        color: var(--accent);
+        text-decoration: underline;
+        text-decoration-color: var(--wz-primary);
+      }
+      :focus-visible {
+        outline: 2px solid var(--wz-focus);
+        outline-offset: 2px;
       }
       .meta {
-        color: var(--muted);
-        font-size: 12px;
-        margin-top: 4px;
+        color: var(--wz-status-muted);
       }
       .holder {
-        color: var(--accent);
+        color: var(--wz-text);
       }
-      .stale {
-        opacity: 0.6;
+      .holder .stale {
+        color: var(--tone);
+        font-weight: 600;
       }
       .start {
         display: flex;
-        gap: 6px;
-        margin-top: 6px;
+        gap: var(--wz-space-1-5);
+        margin-top: var(--wz-space-1-5);
       }
       .start select,
       .start button {
         font: inherit;
-        font-size: 12px;
+        color: inherit;
+        background: var(--wz-surface);
+        border: var(--wz-border-width) solid var(--wz-status-muted);
+        border-radius: var(--wz-radius);
+        padding: var(--wz-space-0-5) var(--wz-space-2);
+        cursor: pointer;
+      }
+      .start select {
+        min-width: 0;
+        flex: 1 1 auto;
+      }
+      .start button {
+        flex: none;
+        white-space: nowrap;
+      }
+      .start button:disabled {
+        cursor: default;
+        color: var(--wz-status-muted);
       }
     </style>
   </head>
@@ -111,6 +168,23 @@
       };
 
       const who = (holder) => (holder.agent ? `${holder.agent} via ${holder.login}` : holder.login);
+
+      // Each stage maps onto a Wazoo status role, and each role has its own shape.
+      const ROLES = {
+        todo: "muted",
+        claimed: "active",
+        coding: "active",
+        pr: "quiet",
+        ci: "quiet",
+        "ci-failed": "error",
+        review: "quiet",
+        done: "muted",
+      };
+      const MARKS = { attention: "◆", active: "◐", quiet: "●", muted: "○", error: "✕" };
+      // A stale holder needs someone's attention, unless the task has already failed.
+      const role = (stage, holder) =>
+        ROLES[stage] !== "error" && holder && holder.stale ? "attention" : ROLES[stage] || "muted";
+      const mark = (status) => el("span", { className: "mark", ariaHidden: "true" }, MARKS[status]);
 
       const token = document.querySelector('meta[name="wboard-token"]').content;
       let runners = [];
@@ -143,35 +217,41 @@
 
       function card({ task, holder, stage }) {
         const meta = [task.priority, task.id, task.status].filter(Boolean).join(" · ");
+        const status = role(stage, holder);
         const people = holder
           ? el(
               "div",
-              { className: "holder" + (holder.stale ? " stale" : "") },
+              { className: "holder" },
               who(holder),
+              holder.stale ? el("span", { className: "stale" }, " (stale)") : undefined,
               holder.note ? ` — ${holder.note}` : "",
             )
           : task.assignees.length
             ? el("div", { className: "meta" }, task.assignees.map((login) => "@" + login).join(" "))
             : undefined;
-        return el(
+        const row = el(
           "div",
           { className: "card" },
+          mark(status),
           el("a", { href: task.url, target: "_blank", rel: "noopener" }, task.title),
           el("div", { className: "meta" }, meta),
           people,
           stage === "todo" && !holder ? startControl(task) : undefined,
         );
+        row.dataset.status = status;
+        row.dataset.stage = stage;
+        return row;
+      }
+
+      function column({ stage, cards }) {
+        const heading = el("h2", {}, mark(ROLES[stage]), `${stage} (${cards.length})`);
+        heading.dataset.status = ROLES[stage];
+        return el("section", {}, heading, ...cards.map(card));
       }
 
       function render(columns) {
         const shown = columns.filter((column) => column.cards.length > 0 && column.stage !== "done");
-        document
-          .getElementById("board")
-          .replaceChildren(
-            ...shown.map((column) =>
-              el("section", {}, el("h2", {}, `${column.stage} (${column.cards.length})`), ...column.cards.map(card)),
-            ),
-          );
+        document.getElementById("board").replaceChildren(...shown.map(column));
       }
 
       async function refresh() {
@@ -185,8 +265,10 @@
           if (!response.ok) throw new Error(body.error || response.statusText);
           render(body);
           status.textContent = `Updated ${new Date().toLocaleTimeString()}`;
+          delete status.dataset.status;
         } catch (error) {
           status.textContent = `Could not load the board: ${error.message}`;
+          status.dataset.status = "error";
         }
       }
 

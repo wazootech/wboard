@@ -17,3 +17,5 @@ worktrees for all changes.
 - Transcripts and conversation text never leave the machine.
 - Run programs with an argument array, never through a shell.
 - Import across folders with the `@/` alias for `src/`, never `../`.
+- The web view follows wazoo.dev's [`DESIGN.md`](https://github.com/wazootech/wazoo.dev/blob/main/DESIGN.md) and styles
+  only with `--wz-*` tokens from the copied `src/web/tokens.css`, in compact density.
