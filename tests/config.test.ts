@@ -38,6 +38,17 @@ describe("web", () => {
     expect((await handle(new Request("http://x/api/board", { method: "POST" }), board)).status).toBe(405);
     expect((await handle(new Request("http://x/nope"), board)).status).toBe(404);
   });
+  test("serves the shared tokens from wboard itself", async () => {
+    const response = await handle(new Request("http://x/tokens.css"), { board: async () => emptyBoard() });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toContain("text/css");
+    const css = await response.text();
+    expect(css).toContain("Wazoo Design Tokens v1.2.0");
+    expect(css).toContain('[data-wz-density="compact"]');
+    const page = await (await handle(new Request("http://x/"), { board: async () => emptyBoard() })).text();
+    expect(page).toContain('href="/tokens.css"');
+    expect(page).not.toMatch(/https?:\/\/[^"]*wazoo\.dev/);
+  });
   test("reports a failed fetch as 502", async () => {
     const response = await handle(new Request("http://x/api/board"), {
       board: async () => Promise.reject(new Error("down")),

@@ -2,6 +2,8 @@ import { buildBoard, type Column } from "@/core/board.ts";
 import { handleAction, type Actions } from "@/web/actions.ts";
 
 const page = await Bun.file(new URL("./page.html", import.meta.url)).text();
+// The shared Wazoo tokens, copied from wazoo.dev and served from here so the page needs no network.
+const tokens = await Bun.file(new URL("./tokens.css", import.meta.url)).text();
 
 /** BoardSource returns the current board. */
 export type BoardSource = () => Promise<Column[]>;
@@ -55,6 +57,11 @@ export async function handle(request: Request, deps: WebDeps): Promise<Response>
     // The token goes in the page, so only this page (same Origin) can read it and press Start.
     const html = page.replace("__WBOARD_TOKEN__", deps.actions?.token ?? "");
     return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+  }
+  if (url.pathname === "/tokens.css") {
+    return new Response(tokens, {
+      headers: { "content-type": "text/css; charset=utf-8", "cache-control": "no-cache" },
+    });
   }
   if (url.pathname === "/api/events" && deps.subscribe) return events(deps.subscribe);
   if (url.pathname === "/api/board") {
