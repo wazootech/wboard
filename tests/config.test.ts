@@ -43,7 +43,7 @@ describe("web", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toContain("text/css");
     const css = await response.text();
-    expect(css).toContain("Wazoo Design Tokens v1.2.0");
+    expect(css).toContain("Wazoo Design Tokens v1.3.0");
     expect(css).toContain('[data-wz-density="compact"]');
     const page = await (await handle(new Request("http://x/"), { board: async () => emptyBoard() })).text();
     expect(page).toContain('href="/tokens.css"');

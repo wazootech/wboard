@@ -10,7 +10,7 @@
     <style>
       /* Styled only with --wz-* tokens, in compact density, to match wtop. Orange is the only accent and means
          "needs you"; other statuses are neutral steps, and red is only for errors. Secondary text uses
-         --wz-status-muted, not --wz-text-muted, which is 4.3:1 on eggshell and under WCAG AA. */
+         --wz-text-muted; status marks use the --wz-status-* roles. */
       :root {
         color-scheme: light dark;
       }
@@ -45,7 +45,7 @@
         font-size: var(--wz-text-h3);
       }
       #status {
-        color: var(--wz-status-muted);
+        color: var(--wz-text-muted);
         font-size: var(--wz-text-caption);
       }
       #status[data-status="error"] {
@@ -116,7 +116,7 @@
         outline-offset: 2px;
       }
       .meta {
-        color: var(--wz-status-muted);
+        color: var(--wz-text-muted);
       }
       .holder {
         color: var(--wz-text);
@@ -150,7 +150,7 @@
       }
       .start button:disabled {
         cursor: default;
-        color: var(--wz-status-muted);
+        color: var(--wz-text-muted);
       }
     </style>
   </head>
