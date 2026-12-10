@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { attachedTask, hookSession } from "@/commands/attach.ts";
 import { holdInput, presenceFor } from "@/commands/claim.ts";
 import type { PresenceClient } from "@/presence/client.ts";
 
@@ -32,18 +33,35 @@ export function throttled(session: string, now: number, dir = join(tmpdir(), "wb
   return false;
 }
 
-/** HookDeps lets tests replace the presence client and clock. */
+/** HookDeps lets tests replace the presence client, the clock, and the attached-session lookup. */
 export interface HookDeps {
   presence: () => PresenceClient;
   now: () => number;
+  /** attached returns the task `wboard attach` tied a session id to (default: the per-user sessions file). */
+  attached?: (id: string) => string | undefined;
 }
 
-/** runHook applies one hook event to WBOARD_TASK. Without WBOARD_TASK it does nothing. */
-export async function runHook(payload: Record<string, unknown>, deps: HookDeps): Promise<HookAction> {
+/** HookTarget is the task a hook event acts on, and the presence session that holds it. */
+interface HookTarget {
+  task: string;
+  session: string;
+}
+
+/** hookTarget picks WBOARD_TASK, or else the task the payload's session was attached to. */
+function hookTarget(payload: Record<string, unknown>, deps: HookDeps): HookTarget | undefined {
+  const id = typeof payload.session_id === "string" ? payload.session_id : undefined;
   const task = process.env.WBOARD_TASK;
+  if (task) return { task, session: process.env.WBOARD_SESSION ?? hookSession(id ?? "unknown") };
+  const attached = id ? (deps.attached ?? attachedTask)(id) : undefined;
+  return attached && id ? { task: attached, session: hookSession(id) } : undefined;
+}
+
+/** runHook applies one hook event to WBOARD_TASK, or to the task `wboard attach` tied the session to. */
+export async function runHook(payload: Record<string, unknown>, deps: HookDeps): Promise<HookAction> {
   const action = hookAction(payload);
-  if (!task || action === "none") return "none";
-  const session = process.env.WBOARD_SESSION ?? `hook-${String(payload.session_id ?? "unknown")}`;
+  const target = action === "none" ? undefined : hookTarget(payload, deps);
+  if (!target) return "none";
+  const { task, session } = target;
   if (action === "end") return (await deps.presence().release(task), action);
   if (action === "beat" && throttled(session, deps.now())) return "none";
   const note = action === "start" ? "session started" : undefined;

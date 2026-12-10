@@ -97,6 +97,19 @@ For heartbeats that do not depend on the model, add `wboard hook` to Claude Code
 
 Codex can call it from `notify = ["wboard", "hook"]`; that path is not tested yet.
 
+### Attach
+
+To tie a session that is already running to a task, attach it by its session id (Claude Code's `session_id`):
+
+```sh
+wboard attach wazootech/wiki#442 --session <session-id>   # claims the task, and assigns it if nobody is assigned
+wboard attach --clear --session <session-id>              # forget it
+```
+
+This claims the task and records the session in `~/.config/wboard/sessions.json`, which stays on the machine. When
+`WBOARD_TASK` is unset, `wboard hook` looks up the hook's `session_id` there, so the attached session sends heartbeats
+like one the runner started. The record outlives the session, so a resumed session claims the task again.
+
 ### Start
 
 Run `wboard runner` on each machine that should start sessions, with a `runner:` section in its `wboard.yml`:
