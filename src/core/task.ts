@@ -37,6 +37,8 @@ export interface Task {
   updatedAt: string;
   /** For an issue, the open pull request that closes it, else the newest one; for a pull request, itself. */
   pull?: Pull;
+  /** Claude Code session links from the linked pull requests' `Claude-Session` commit trailers, oldest first. */
+  sessions?: string[];
 }
 
 /** taskId is the presence key for a task: `owner/repo#number`, lower case. */

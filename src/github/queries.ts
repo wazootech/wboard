@@ -1,6 +1,9 @@
+import { SESSION_COMMITS } from "@/github/sessions.ts";
+
 const PULL = `
   number url state isDraft reviewDecision
-  commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }`;
+  commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+  history: commits(last: ${SESSION_COMMITS}) { nodes { commit { message } } }`;
 
 // IssueState and PullRequestState are different enums, so the issue's state needs its own name.
 const COMMON = `

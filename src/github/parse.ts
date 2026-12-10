@@ -1,3 +1,4 @@
+import { sessionUrls } from "@/github/sessions.ts";
 import { taskId, type Checks, type Pull, type PullState, type Review, type Task } from "@/core/task.ts";
 
 type Node = Record<string, unknown>;
@@ -59,8 +60,10 @@ export function parseTask(value: unknown, extra: { status?: string; priority?: s
   if (!item || !kind || !repo || typeof number !== "number") return undefined;
   const labels = nodes(item.labels).flatMap((label) => str(label.name) ?? []);
   const own = kind === "pr" ? pull(item) : undefined;
-  const linked =
-    kind === "issue" ? pickPull(nodes(item.closedByPullRequestsReferences).flatMap((p) => pull(p) ?? [])) : own;
+  const pullNodes = kind === "issue" ? nodes(item.closedByPullRequestsReferences) : [item];
+  const linked = kind === "issue" ? pickPull(pullNodes.flatMap((p) => pull(p) ?? [])) : own;
+  const messages = pullNodes.flatMap((p) => nodes(p.history).flatMap((c) => str(node(c.commit)?.message) ?? []));
+  const sessions = sessionUrls(messages);
   return {
     id: taskId(repo, number),
     kind,
@@ -75,5 +78,6 @@ export function parseTask(value: unknown, extra: { status?: string; priority?: s
     status: extra.status,
     updatedAt: str(item.updatedAt) ?? "",
     pull: linked,
+    sessions: sessions.length > 0 ? sessions : undefined,
   };
 }

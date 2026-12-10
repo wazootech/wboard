@@ -13,6 +13,8 @@ function line(card: Card): string {
   const who = holderText(card) || card.task.assignees.map((login) => `@${login}`).join(" ");
   if (who) parts.push(`[${who}]`);
   if (card.holder?.note) parts.push(`- ${card.holder.note}`);
+  const sessions = card.task.sessions?.length ?? 0;
+  if (sessions > 0) parts.push(`(${sessions} past session${sessions === 1 ? "" : "s"})`);
   return `  ${parts.join("  ")}`;
 }
 
