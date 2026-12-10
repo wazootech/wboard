@@ -151,6 +151,15 @@ shows a Start control on each unheld todo card. Pressing it asks your runner to:
 
 A runner takes starts only from its own GitHub login, and builds the prompt itself.
 
+### Past sessions
+
+Each card lists the sessions that worked on its task, such as "2 past sessions", with a link to each. `wboard ls` shows
+the count. wboard reads them from the `Claude-Session: https://claude.ai/code/session_…` trailers in the last 30
+commits of the task's linked pull requests, so nothing new is stored.
+
+Only sessions that committed show up, and only harnesses that write the trailer. Claude Code does; Codex does not, as
+far as we know.
+
 ## How it works
 
 - **Tasks come from GitHub.** A `wboard.yml` lists one or more sources: search queries for issues and pull requests, and

@@ -118,6 +118,9 @@
       .meta {
         color: var(--wz-text-muted);
       }
+      .card .sessions a {
+        color: var(--wz-text-muted);
+      }
       .holder {
         color: var(--wz-text);
       }
@@ -215,6 +218,18 @@
         return el("div", { className: "start" }, select, button);
       }
 
+      // Past sessions come from the linked pull requests' Claude-Session commit trailers.
+      function sessions(task) {
+        const urls = task.sessions || [];
+        if (urls.length === 0) return undefined;
+        const links = urls.flatMap((url) => [
+          " · ",
+          el("a", { href: url, target: "_blank", rel: "noopener", title: url }, url.slice(-6)),
+        ]);
+        const label = `${urls.length} past session${urls.length === 1 ? "" : "s"}`;
+        return el("div", { className: "meta sessions" }, label, ...links);
+      }
+
       function card({ task, holder, stage }) {
         const meta = [task.priority, task.id, task.status].filter(Boolean).join(" · ");
         const status = role(stage, holder);
@@ -236,6 +251,7 @@
           el("a", { href: task.url, target: "_blank", rel: "noopener" }, task.title),
           el("div", { className: "meta" }, meta),
           people,
+          sessions(task),
           stage === "todo" && !holder ? startControl(task) : undefined,
         );
         row.dataset.status = status;
