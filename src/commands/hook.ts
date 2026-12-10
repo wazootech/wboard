@@ -11,13 +11,36 @@ export type HookAction = "start" | "beat" | "end" | "none";
 /** HEARTBEAT_MS is the least time between two tool-use heartbeats, so a busy session does not flood the server. */
 export const HEARTBEAT_MS = 30_000;
 
-/** hookAction maps a Claude Code hook event, or a Codex notify payload, to an action. */
-export function hookAction(payload: Record<string, unknown>): HookAction {
-  const event = payload.hook_event_name ?? payload.type;
+/** HookPayload is a hook's JSON: a Claude Code or Codex hook event on stdin, or a Codex notify as the last argument. */
+export type HookPayload = Record<string, unknown>;
+
+/** HookSource is the harness that sent a payload. */
+export type HookSource = "claude" | "codex";
+
+const BEATS = new Set(["UserPromptSubmit", "PostToolUse", "Stop", "agent-turn-complete"]);
+
+/** hookAction maps a Claude Code or Codex hook event, or a Codex notify payload, to an action. */
+export function hookAction(payload: HookPayload): HookAction {
+  const event = String(payload.hook_event_name ?? payload.type);
   if (event === "SessionStart") return "start";
   if (event === "SessionEnd") return "end";
-  if (event === "PostToolUse" || event === "Stop" || event === "agent-turn-complete") return "beat";
-  return "none";
+  return BEATS.has(event) ? "beat" : "none";
+}
+
+/**
+ * hookSource says which harness sent a payload. Codex hooks use Claude Code's event names, so a Codex hook is told
+ * apart by its `turn_id` or its `rollout-*.jsonl` transcript. A payload without `hook_event_name` is a Codex notify.
+ */
+export function hookSource(payload: HookPayload): HookSource {
+  if (payload.hook_event_name === undefined || typeof payload.turn_id === "string") return "codex";
+  const transcript = typeof payload.transcript_path === "string" ? payload.transcript_path : "";
+  return /(^|[\\/])rollout-[^\\/]*\.jsonl$/.test(transcript) ? "codex" : "claude";
+}
+
+/** hookSessionId is the harness's own session id: `session_id` in hook events, `thread-id` in a Codex notify. */
+export function hookSessionId(payload: HookPayload): string {
+  const id = payload.session_id ?? payload["thread-id"] ?? payload.thread_id;
+  return typeof id === "string" && id !== "" ? id : "unknown";
 }
 
 /** throttled says whether a heartbeat for `session` ran within HEARTBEAT_MS, and records this one if not. */
@@ -48,16 +71,16 @@ interface HookTarget {
 }
 
 /** hookTarget picks WBOARD_TASK, or else the task the payload's session was attached to. */
-function hookTarget(payload: Record<string, unknown>, deps: HookDeps): HookTarget | undefined {
-  const id = typeof payload.session_id === "string" ? payload.session_id : undefined;
+function hookTarget(payload: HookPayload, deps: HookDeps): HookTarget | undefined {
+  const id = hookSessionId(payload);
   const task = process.env.WBOARD_TASK;
-  if (task) return { task, session: process.env.WBOARD_SESSION ?? hookSession(id ?? "unknown") };
-  const attached = id ? (deps.attached ?? attachedTask)(id) : undefined;
-  return attached && id ? { task: attached, session: hookSession(id) } : undefined;
+  if (task) return { task, session: process.env.WBOARD_SESSION ?? hookSession(id) };
+  const attached = id === "unknown" ? undefined : (deps.attached ?? attachedTask)(id);
+  return attached ? { task: attached, session: hookSession(id) } : undefined;
 }
 
 /** runHook applies one hook event to WBOARD_TASK, or to the task `wboard attach` tied the session to. */
-export async function runHook(payload: Record<string, unknown>, deps: HookDeps): Promise<HookAction> {
+export async function runHook(payload: HookPayload, deps: HookDeps): Promise<HookAction> {
   const action = hookAction(payload);
   const target = action === "none" ? undefined : hookTarget(payload, deps);
   if (!target) return "none";
@@ -65,19 +88,19 @@ export async function runHook(payload: Record<string, unknown>, deps: HookDeps):
   if (action === "end") return (await deps.presence().release(task), action);
   if (action === "beat" && throttled(session, deps.now())) return "none";
   const note = action === "start" ? "session started" : undefined;
-  const from = payload.hook_event_name === undefined ? "codex" : "claude";
+  const from = hookSource(payload);
   const harness = process.env.WBOARD_HARNESS ?? (from === "claude" ? "claude-code" : "codex");
   const agent = process.env.WBOARD_AGENT ?? from;
   await deps.presence().put(holdInput(task, { session, note, harness, agent }, "coding"));
   return action;
 }
 
-/** readPayload reads the hook's JSON from stdin (Claude Code) or from the last argument (Codex notify). */
-async function readPayload(arg: string | undefined): Promise<Record<string, unknown>> {
+/** readPayload reads the hook's JSON from stdin (hook events) or from the last argument (Codex notify). */
+async function readPayload(arg: string | undefined): Promise<HookPayload> {
   const text = arg ?? (await Bun.stdin.text());
   try {
     const value: unknown = JSON.parse(text || "{}");
-    return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
+    return typeof value === "object" && value !== null ? (value as HookPayload) : {};
   } catch {
     return {};
   }

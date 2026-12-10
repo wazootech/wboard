@@ -1,0 +1,8 @@
+{
+  "session_id": "5c1e0000-0000-4000-8000-000000000000",
+  "transcript_path": "C:\\Users\\me\\.claude\\projects\\C--work-acme\\5c1e0000-0000-4000-8000-000000000000.jsonl",
+  "cwd": "C:\\work\\acme",
+  "hook_event_name": "SessionStart",
+  "source": "startup",
+  "model": "claude-opus-5-5"
+}

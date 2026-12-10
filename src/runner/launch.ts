@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { PlanError, type Launch } from "@/runner/plan.ts";
+import { resolveShim } from "@/runner/shim.ts";
 
 /** Exec runs a program to completion with an argument array and returns its exit code and stderr. */
 export type Exec = (argv: string[]) => { code: number; stderr: string };
@@ -13,9 +14,9 @@ export const execSync: Exec = (argv) => {
   return { code: result.exitCode ?? 1, stderr: result.stderr.toString().trim() };
 };
 
-/** spawnDetached is the real Spawn. The child keeps running after the runner exits. */
+/** spawnDetached is the real Spawn. The child keeps running after the runner exits. npm shims run without cmd.exe. */
 export const spawnDetached: Spawn = (argv, cwd, env) => {
-  const child = Bun.spawn(argv, {
+  const child = Bun.spawn(resolveShim(argv), {
     cwd,
     env: { ...process.env, ...env },
     stdin: "ignore",

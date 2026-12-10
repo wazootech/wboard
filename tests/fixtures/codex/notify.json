@@ -1,0 +1,9 @@
+{
+  "type": "agent-turn-complete",
+  "thread-id": "0000aaaa-1111-2222-3333-444455556666",
+  "turn-id": "0000bbbb-1111-2222-3333-444455556666",
+  "cwd": "C:\\work\\acme\\worktrees\\app\\wboard-12",
+  "client": "codex_exec",
+  "input-messages": ["Work on the GitHub task acme/app#12."],
+  "last-assistant-message": "done"
+}

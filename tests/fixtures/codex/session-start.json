@@ -1,0 +1,9 @@
+{
+  "session_id": "0000aaaa-1111-2222-3333-444455556666",
+  "transcript_path": "C:\\Users\\me\\.codex\\sessions\\2026\\12\\09\\rollout-2026-12-09T23-29-39-0000aaaa-1111-2222-3333-444455556666.jsonl",
+  "cwd": "C:\\work\\acme\\worktrees\\app\\wboard-12",
+  "hook_event_name": "SessionStart",
+  "model": "gpt-5.5",
+  "permission_mode": "bypassPermissions",
+  "source": "startup"
+}
