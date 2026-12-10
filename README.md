@@ -94,24 +94,37 @@ claude mcp add wboard -- wboard mcp
 [mcp_servers.wboard]
 command = "wboard"
 args = ["mcp"]
+# Codex starts MCP servers with a filtered environment. Without this, a session the runner started holds its task
+# twice, once from hooks and once from MCP, and the MCP claim is refused.
+env_vars = ["WBOARD_TASK", "WBOARD_SESSION", "WBOARD_HARNESS", "WBOARD_AGENT"]
 ```
 
 Claims made through MCP do not assign the issue on GitHub; only `wboard claim` does.
 
-For heartbeats that do not depend on the model, add `wboard hook` to Claude Code's hooks. It acts only when
-`WBOARD_TASK` is set (the runner sets it), always exits 0, and gives up after 5 seconds:
+For heartbeats that do not depend on the model, add `wboard hook` to the harness's hooks. It acts only when
+`WBOARD_TASK` is set (the runner sets it), always exits 0, and gives up after 5 seconds. Claude Code reads this from
+`.claude/settings.json`, and Codex reads the same shape from `~/.codex/hooks.json`:
 
 ```json
 {
   "hooks": {
     "SessionStart": [{ "hooks": [{ "type": "command", "command": "wboard hook" }] }],
+    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "wboard hook" }] }],
     "PostToolUse": [{ "matcher": "*", "hooks": [{ "type": "command", "command": "wboard hook" }] }],
+    "Stop": [{ "hooks": [{ "type": "command", "command": "wboard hook" }] }],
     "SessionEnd": [{ "hooks": [{ "type": "command", "command": "wboard hook" }] }]
   }
 }
 ```
 
-Codex can call it from `notify = ["wboard", "hook"]`; that path is not tested yet.
+Codex asks you to trust new hooks before it runs them. Its older `notify = ["wboard", "hook"]` also works, but fires only
+at the end of each turn. `wboard hook` tells a Codex hook from a Claude Code one by its `turn_id` or its `rollout-`
+transcript, so the board shows the right harness even outside the runner.
+
+What has been checked for Codex: codex-cli 0.162.1 on Windows, run against a local stand-in for the model API and a
+local `wboard serve`. SessionStart claimed the task as `codex`, UserPromptSubmit and PostToolUse renewed it,
+`wboard_claim` over MCP was told apart as Codex by its client name, and SessionEnd released the task. Not yet checked:
+a session with a real model, and macOS or Linux.
 
 ### Attach
 
@@ -156,7 +169,8 @@ runner:
 macOS Terminal.app cannot take a command as arguments, so use a terminal that can, or tmux. Only the Windows setup has
 been run end to end so far.
 
-Each command is an argument array, never a shell line. `{prompt}`, `{cwd}` and `{task}` are replaced. The web view then
+Each command is an argument array, never a shell line. On Windows, an npm `.cmd` shim such as `codex` runs as
+`node <script>`, so cmd.exe never parses the arguments. `{prompt}`, `{cwd}` and `{task}` are replaced. The web view then
 shows a Start control on each unheld todo card. Pressing it asks your runner to:
 
 1. check the task is in the config's org and has a checkout under `root/repos/`;
@@ -198,8 +212,8 @@ far as we know.
   to GitHub is the assignee, when a task is claimed.
 
 - **Sessions report on themselves.** Any harness that speaks MCP uses `wboard mcp` (`claim`, `update`, `release`,
-  `next`). Claude Code hooks call `wboard hook` for heartbeats that do not depend on the model. People and other tools
-  use the CLI: `wboard claim owner/repo#123`.
+  `next`). Claude Code and Codex hooks call `wboard hook` for heartbeats that do not depend on the model. People and
+  other tools use the CLI: `wboard claim owner/repo#123`.
 - **Start launches a session.** `wboard runner` registers a machine and the harnesses it has. Start on a card asks one
   of your own runners to create a worktree and launch the harness with "work on owner/repo#123". The runner builds the
   prompt itself and only accepts starts from its own GitHub login.
