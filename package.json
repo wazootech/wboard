@@ -16,6 +16,7 @@
     "fmt:check": "bun fmt --no-script --check",
     "lint": "oxlint --deny-warnings",
     "lint:imports": "bun scripts/lint_imports.ts",
+    "screenshots": "bun scripts/screenshots.ts",
     "test": "bun test"
   },
   "devDependencies": {
