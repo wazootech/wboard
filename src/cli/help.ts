@@ -2,7 +2,13 @@
 export const HELP = `wboard: who is working on which GitHub task
 
 Usage:
-  wboard ls [--json] [--done]       print the board once
+  wboard ls [--json] [--done]       print the board once: grouped on a terminal, one card per line when piped
+                                    (stage, priority or -, id, holder, title, tab-separated)
+  wboard ls --watch [--interval S]  redraw the board when presence changes, and refetch GitHub every S seconds
+                                    (default 60); piped, prints a fresh block per redraw, then a blank line
+  wboard watch [--json]             print one line per presence change until stopped (needs server:): time, event,
+                                    task, holder, phase, note, tab-separated, or JSON lines with --json. Events are
+                                    held (already held when it connects), claim, renew, release
   wboard web [--port N]             serve the board at http://127.0.0.1:4800, or the next free port
   wboard claim <owner/repo#N>       hold a task (and assign it on GitHub if nobody is)
   wboard attach <owner/repo#N> --session ID
@@ -11,7 +17,7 @@ Usage:
   wboard update <owner/repo#N>      renew your hold with --phase or --note
   wboard release <owner/repo#N>     let go of a task
   wboard serve [--port N] [--host H] run a presence server (state in memory)
-  wboard next [--limit N] [--json]  suggest what to pick up next
+  wboard next [--limit N] [--json]  suggest what to pick up next; piped, one line each: id, title, reason, url
   wboard runner                     let the board start sessions on this machine (see runner: in wboard.yml)
   wboard mcp                        run as an MCP server on stdio (tools: next, claim, update, release)
   wboard hook                       for Claude Code hooks and Codex notify: heartbeats for $WBOARD_TASK or an attached session
@@ -27,7 +33,11 @@ Options:
   --clear           for attach: forget the session instead of attaching it
   --no-assign       claim or attach without assigning on GitHub
   --org NAME        for serve: the org whose members may use it (default: the config's org)
+  --watch           for ls: keep redrawing (not with --json)
+  --interval S      for ls --watch: seconds between GitHub refetches, 10 to 3600 (default 60)
   -h, --help        show this help
+
+ls and next print nothing on stdout and exit 1 when there is nothing to show (\`[]\` with --json), like grep.
 
 The GitHub token comes from GITHUB_TOKEN, GH_TOKEN, or \`gh auth token\`.
 `;

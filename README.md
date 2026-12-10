@@ -42,6 +42,28 @@ wboard ls              # the board once, grouped by stage
 wboard ls --json       # the same, as JSON
 wboard web             # the board at http://127.0.0.1:4800, or the next free port
 wboard next            # what to pick up: open, unheld, unassigned or yours, by priority
+wboard ls --watch      # redraw on presence changes, and refetch GitHub every 60 seconds (--interval S)
+wboard watch           # one line per claim, renewal and release (needs server:)
+```
+
+### Scripts
+
+Piped, `ls` and `next` print one tab-separated line per row, with no headers. Tabs and line breaks in titles become
+spaces.
+
+- `ls`: stage, priority (or `-`), id, holder (empty if nobody), title.
+- `next`: id, title, reason, url.
+- `watch`: time, event, task, holder, phase, note. Events are `held` (already held when it connects), `claim`, `renew`
+  and `release`. `--json` prints one JSON object per line instead.
+
+When there is nothing to show, `ls` and `next` print nothing on stdout (`[]` with `--json`), say so on stderr, and exit
+1, like grep. Piped, `ls --watch` prints a fresh block per redraw, followed by a blank line.
+
+```sh
+wboard ls | grep coding                        # cards in the coding stage
+wboard ls | awk -F'\t' '$4 == ""'              # cards nobody holds
+wboard next --limit 1 | cut -f1 | xargs wboard claim
+if wboard next > /dev/null; then echo "work to do"; fi
 ```
 
 ### Presence

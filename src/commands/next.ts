@@ -2,6 +2,7 @@ import { loadConfig } from "@/config/load.ts";
 import { suggestNext, type Suggestion } from "@/core/next.ts";
 import { createGitHub, githubToken } from "@/github/client.ts";
 import { collectTasks } from "@/github/sources.ts";
+import { emit, NOTHING_NEXT, renderNext, suggestionText } from "@/output/render.ts";
 import { createPresenceClient } from "@/presence/client.ts";
 
 /** viewerLogin asks GitHub whose token this is. */
@@ -22,14 +23,20 @@ export async function findNext(configPath: string | undefined, limit: number): P
   return suggestNext(tasks, new Set(records.map((record) => record.task)), login, limit);
 }
 
-/** formatSuggestions prints one suggestion per line, with its reason. */
+/** formatSuggestions prints one suggestion per line, with its reason, for the MCP tool. */
 export function formatSuggestions(suggestions: Suggestion[]): string {
-  if (suggestions.length === 0) return "Nothing to suggest: every open task is held, assigned, or in a pull request.\n";
-  return suggestions.map(({ task, reason }) => `${task.id}  ${task.title}  (${reason})\n  ${task.url}\n`).join("");
+  if (suggestions.length === 0) return NOTHING_NEXT;
+  return suggestionText(suggestions);
 }
 
-/** next prints what to pick up next. */
-export async function next(options: { config?: string; json: boolean; limit: number }): Promise<void> {
-  const suggestions = await findNext(options.config, options.limit);
-  process.stdout.write(options.json ? `${JSON.stringify(suggestions, null, 2)}\n` : formatSuggestions(suggestions));
+/** NextOptions are the flags `wboard next` takes. */
+export interface NextOptions {
+  config?: string;
+  json: boolean;
+  limit: number;
+}
+
+/** next prints what to pick up next, and returns 1 when there is nothing to suggest. */
+export async function next(options: NextOptions, tty = process.stdout.isTTY === true): Promise<number> {
+  return emit(renderNext(await findNext(options.config, options.limit), { json: options.json, tty }));
 }

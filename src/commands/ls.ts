@@ -2,9 +2,9 @@ import { loadConfig } from "@/config/load.ts";
 import { buildBoard } from "@/core/board.ts";
 import { createGitHub, githubToken } from "@/github/client.ts";
 import { collectTasks } from "@/github/sources.ts";
+import { emit, renderBoard } from "@/output/render.ts";
 import { createPresenceClient } from "@/presence/client.ts";
 import { PresenceMirror } from "@/presence/holders.ts";
-import { formatBoard } from "@/output/text.ts";
 
 /** LsOptions are the flags `wboard ls` takes. */
 export interface LsOptions {
@@ -13,8 +13,11 @@ export interface LsOptions {
   done: boolean;
 }
 
-/** ls prints the board once: every task from the configured sources, grouped by stage, with holders when configured. */
-export async function ls(options: LsOptions): Promise<void> {
+/**
+ * ls prints the board once: every task from the configured sources, with holders when configured. A terminal gets the
+ * view grouped by stage; a pipe gets one tab-separated card per line. It returns 1 when there are no cards to show.
+ */
+export async function ls(options: LsOptions, tty = process.stdout.isTTY === true): Promise<number> {
   const { config } = loadConfig(options.config);
   const token = githubToken();
   const mirror = new PresenceMirror();
@@ -23,7 +26,5 @@ export async function ls(options: LsOptions): Promise<void> {
     config.server ? createPresenceClient(config.server, token).list() : Promise.resolve([]),
   ]);
   mirror.apply({ type: "snapshot", records });
-  const columns = buildBoard(tasks, mirror.holders());
-  if (options.json) process.stdout.write(`${JSON.stringify(columns, null, 2)}\n`);
-  else process.stdout.write(formatBoard(columns, { done: options.done }));
+  return emit(renderBoard(buildBoard(tasks, mirror.holders()), { json: options.json, done: options.done, tty }));
 }

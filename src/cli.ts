@@ -20,6 +20,8 @@ const OPTIONS = {
   "no-assign": { type: "boolean", default: false },
   clear: { type: "boolean", default: false },
   limit: { type: "string", default: "5" },
+  watch: { type: "boolean", default: false },
+  interval: { type: "string", default: "60" },
   help: { type: "boolean", short: "h", default: false },
 } as const;
 
@@ -28,6 +30,12 @@ type Values = ReturnType<typeof parseArgs<{ options: typeof OPTIONS; allowPositi
 function port(text: string | undefined, fallback: number): number {
   const value = Number(text ?? fallback);
   if (!Number.isInteger(value) || value < 0 || value > 65535) throw new ConfigError("--port must be a port number");
+  return value;
+}
+
+function interval(text: string): number {
+  const value = Number(text);
+  if (!Number.isInteger(value) || value < 10 || value > 3600) throw new ConfigError("--interval must be 10 to 3600");
   return value;
 }
 
@@ -40,8 +48,19 @@ function needTask(task: string | undefined): string {
 async function run(command: string, task: string | undefined, values: Values): Promise<number> {
   const config = values.config;
   const hold = { config, note: values.note, phase: values.phase, harness: values.harness, agent: values.agent };
-  if (command === "ls") {
-    await (await import("@/commands/ls.ts")).ls({ config, json: values.json, done: values.done });
+  if (command === "ls" && values.watch) {
+    if (values.json) throw new ConfigError("--watch does not take --json");
+    (await import("@/commands/ls-watch.ts")).lsWatch({
+      config,
+      done: values.done,
+      interval: interval(values.interval),
+    });
+    return -1;
+  } else if (command === "ls") {
+    return (await import("@/commands/ls.ts")).ls({ config, json: values.json, done: values.done });
+  } else if (command === "watch") {
+    (await import("@/commands/watch.ts")).watch({ config, json: values.json });
+    return -1;
   } else if (command === "web") {
     (await import("@/commands/web.ts")).web({ config, port: port(values.port, 4800) });
     return -1;
@@ -66,7 +85,7 @@ async function run(command: string, task: string | undefined, values: Values): P
   } else if (command === "next") {
     const limit = Number(values.limit);
     if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new ConfigError("--limit must be from 1 to 50");
-    await (await import("@/commands/next.ts")).next({ config, json: values.json, limit });
+    return (await import("@/commands/next.ts")).next({ config, json: values.json, limit });
   } else if (command === "runner") {
     await (await import("@/commands/runner.ts")).runner({ config });
     return -1;
