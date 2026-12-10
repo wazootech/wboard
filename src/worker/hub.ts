@@ -1,0 +1,123 @@
+import type { Verify } from "@/presence/auth.ts";
+import { authenticate, handlePresence, type RouterDeps } from "@/presence/router.ts";
+import { RunnerRegistry, type RunnerInfo } from "@/presence/runners.ts";
+import { acceptHello, registeredText, snapshotText, SOCKET_PATHS } from "@/presence/sockets.ts";
+import { PresenceStore } from "@/presence/store.ts";
+import type { PresenceEvent, PresenceRecord } from "@/presence/types.ts";
+
+/**
+ * SocketTag is what a hibernating socket remembers about itself: a watcher, or a runner with its login and, once its
+ * hello is accepted, its registration.
+ */
+export type SocketTag = { kind: "watch" } | { kind: "runner"; login: string; runner?: RunnerInfo };
+
+/** HubSocket is one accepted WebSocket that may outlive the hub's memory. */
+export interface HubSocket {
+  send(text: string): void;
+  close(code: number, reason: string): void;
+  /** tag reads what the socket remembers, or undefined if it remembers nothing. */
+  tag(): SocketTag | undefined;
+  /** retag replaces what the socket remembers. */
+  retag(tag: SocketTag): void;
+}
+
+/** Accepted is a socket the host just accepted and the response that completes the upgrade. */
+export interface Accepted {
+  socket: HubSocket;
+  response: Response;
+}
+
+/** HubHost is what a presence hub needs from the runtime that hosts it. */
+export interface HubHost {
+  /** sockets returns every open socket, including those accepted before the hub last left memory. */
+  sockets(): HubSocket[];
+  /** accept upgrades the current request to a socket that remembers `tag`. */
+  accept(tag: SocketTag): Accepted;
+  /** load returns the records saved by `save`, or none. */
+  load(): PresenceRecord[];
+  save(records: PresenceRecord[]): void;
+  /** wakeAt asks for `alarm` to run at a time, or cancels it when undefined. */
+  wakeAt(time: number | undefined): void;
+}
+
+/**
+ * PresenceHub serves one org's presence API on a host whose memory can be dropped between requests, as a hibernating
+ * Durable Object's is. Records survive through `save` and `load`; runners survive in their sockets' tags.
+ */
+export class PresenceHub {
+  private readonly store: PresenceStore;
+  private readonly runners = new RunnerRegistry(() => `r-${crypto.randomUUID()}`);
+
+  constructor(
+    private readonly host: HubHost,
+    private readonly verify: Verify,
+    now: () => number = Date.now,
+  ) {
+    this.store = new PresenceStore(now);
+    this.store.load(host.load());
+    for (const socket of host.sockets()) {
+      const tag = socket.tag();
+      if (tag?.kind === "runner" && tag.runner) {
+        this.runners.add(tag.login, tag.runner, (text) => socket.send(text), tag.runner.id);
+      }
+    }
+  }
+
+  private readonly broadcast = (event: PresenceEvent): void => {
+    const text = JSON.stringify(event);
+    for (const socket of this.host.sockets()) if (socket.tag()?.kind === "watch") socket.send(text);
+  };
+
+  /** fetch answers one HTTP request, or upgrades it to a watcher or runner socket. */
+  async fetch(request: Request): Promise<Response> {
+    const kind = SOCKET_PATHS[new URL(request.url).pathname];
+    if (!kind) {
+      const deps: RouterDeps = {
+        store: this.store,
+        runners: this.runners,
+        verify: this.verify,
+        broadcast: this.broadcast,
+      };
+      const response = await handlePresence(request, deps);
+      if (request.method === "PUT" || request.method === "DELETE") this.persist();
+      return response;
+    }
+    const login = await authenticate(request, this.verify);
+    if (login instanceof Response) return login;
+    if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") {
+      return new Response("expected a WebSocket upgrade", { status: 426 });
+    }
+    const { socket, response } = this.host.accept(kind === "watch" ? { kind } : { kind, login });
+    if (kind === "watch") socket.send(snapshotText(this.store));
+    return response;
+  }
+
+  /** message handles text from a socket. Only a runner's first message, its hello, means anything. */
+  message(socket: HubSocket, text: string): void {
+    const tag = socket.tag();
+    if (tag?.kind !== "runner" || tag.runner) return;
+    const result = acceptHello(this.runners, tag.login, text, (message) => socket.send(message));
+    if ("close" in result) return socket.close(1003, result.close);
+    const runner = this.runners.list(tag.login).find((info) => info.id === result.id);
+    socket.retag({ ...tag, runner });
+    socket.send(registeredText(result.id));
+  }
+
+  /** close forgets a runner whose socket closed. */
+  close(socket: HubSocket): void {
+    const tag = socket.tag();
+    if (tag?.kind === "runner" && tag.runner) this.runners.remove(tag.runner.id);
+  }
+
+  /** alarm drops lapsed leases, tells watchers, and asks to wake again for the next lease to lapse. */
+  alarm(): void {
+    for (const task of this.store.expire()) this.broadcast({ type: "release", task });
+    this.persist();
+  }
+
+  private persist(): void {
+    const records = this.store.list();
+    this.host.save(records);
+    this.host.wakeAt(records.length ? Math.min(...records.map((record) => record.expiresAt)) : undefined);
+  }
+}

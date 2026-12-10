@@ -1,0 +1,108 @@
+/**
+ * worker_smoke.ts bundles the Worker with Wrangler (a dry run, no upload) and runs it in Miniflare, on this machine
+ * only. A fake GitHub answers the token check, so nothing leaves the machine. It then drives the real presence client
+ * and runner connection through the Worker and its Durable Object.
+ *
+ * Run with `bun run worker:smoke` from the repository root.
+ */
+
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import process from "node:process";
+import { convertV4MiniflareOptions, Miniflare } from "miniflare";
+import { createPresenceClient } from "@/presence/client.ts";
+import type { PresenceEvent } from "@/presence/types.ts";
+import { connectRunner } from "@/runner/connect.ts";
+
+const LOGINS: Record<string, string> = { "t-ada": "ada", "t-bob": "bob" };
+
+/** fakeGitHub answers the two calls githubVerifier makes: who a token is, and whether that login is in acme. */
+function fakeGitHub(request: Request): Response {
+  const url = new URL(request.url);
+  const token = /^bearer (\S+)$/i.exec(request.headers.get("authorization") ?? "")?.[1] ?? "";
+  if (url.hostname !== "api.github.com") return new Response("offline", { status: 502 });
+  if (url.pathname === "/user")
+    return LOGINS[token] ? Response.json({ login: LOGINS[token] }) : new Response(null, { status: 401 });
+  const member = /^\/orgs\/acme\/members\/([^/]+)$/.exec(url.pathname)?.[1];
+  return new Response(null, { status: member && Object.values(LOGINS).includes(member) ? 204 : 404 });
+}
+
+function within<T>(promise: Promise<T>, what: string): Promise<T> {
+  const timeout = new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`timed out: ${what}`)), 10_000));
+  return Promise.race([promise, timeout]);
+}
+
+async function bundle(outdir: string): Promise<void> {
+  const env = { ...process.env, WRANGLER_SEND_METRICS: "false" };
+  const argv = ["bunx", "wrangler", "deploy", "--dry-run", "--outdir", outdir];
+  const child = Bun.spawn(argv, { env, stdout: "ignore", stderr: "inherit" });
+  if ((await child.exited) !== 0) throw new Error("wrangler deploy --dry-run failed");
+}
+
+async function drive(base: string): Promise<void> {
+  const ada = createPresenceClient(base, "t-ada");
+  const bob = createPresenceClient(base, "t-bob");
+  if ((await ada.whoami()).login !== "ada") throw new Error("whoami did not return ada");
+  const events: PresenceEvent[] = [];
+  const snapshot = Promise.withResolvers<void>();
+  const released = Promise.withResolvers<void>();
+  const stopWatch = bob.watch((event) => {
+    events.push(event);
+    if (event.type === "snapshot") snapshot.resolve();
+    if (event.type === "release") released.resolve();
+  });
+  await within(snapshot.promise, "snapshot");
+  await ada.put({ task: "acme/app#7", session: "s1", harness: "codex", phase: "claimed", note: "smoke" });
+  if ((await bob.list()).length !== 1) throw new Error("bob does not see ada's claim");
+  const registered = Promise.withResolvers<string>();
+  const started = Promise.withResolvers<string>();
+  const stopRunner = connectRunner(
+    base,
+    "t-ada",
+    { machine: "smoke", harnesses: ["codex"] },
+    {
+      onRegistered: (id) => registered.resolve(id),
+      onStart: (message) => started.resolve(message.task),
+      onClosed: () => {},
+    },
+  );
+  const runner = await within(registered.promise, "runner registration");
+  await ada.start({ runner, task: "acme/app#8", harness: "codex" });
+  if ((await within(started.promise, "start")) !== "acme/app#8") throw new Error("runner got the wrong task");
+  await ada.release("acme/app#7");
+  await within(released.promise, "release event");
+  stopRunner();
+  stopWatch();
+  const order = events.map((event) => event.type).join(",");
+  if (order !== "snapshot,put,release") throw new Error(`unexpected events: ${order}`);
+}
+
+const outdir = await mkdtemp(join(tmpdir(), "wboard-worker-"));
+let mf: Miniflare | undefined;
+try {
+  await bundle(outdir);
+  // cf: false keeps Miniflare from fetching a real request.cf object from Cloudflare. The script is passed inline
+  // because this Miniflare beta fails to start from a Windows scriptPath.
+  const options = convertV4MiniflareOptions({
+    cf: false,
+    modules: true,
+    script: await readFile(join(outdir, "index.js"), "utf8"),
+    compatibilityDate: "2026-12-01",
+    bindings: { ORGS: "acme" },
+    durableObjects: { PRESENCE: { className: "PresenceObject", useSQLite: true } },
+    outboundService: fakeGitHub,
+  });
+  mf = new Miniflare(options);
+  const url = await mf.ready;
+  await drive(new URL("acme", url).toString());
+  const outside = await fetch(new URL("other/v1/presence", url));
+  if (outside.status !== 404) throw new Error(`an unlisted org got HTTP ${outside.status}`);
+  console.log("OK: the Worker served claims, events, and a runner start in Miniflare");
+} catch (caught) {
+  console.error(caught);
+  process.exitCode = 1;
+} finally {
+  await mf?.dispose();
+  await rm(outdir, { recursive: true, force: true });
+}

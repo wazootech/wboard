@@ -64,6 +64,22 @@ An agent sets `--harness` and `--agent` (or `WBOARD_HARNESS` and `WBOARD_AGENT`)
 `WBOARD_SESSION`) so two of your sessions cannot hold one task. A restarted server loses nothing that matters: the next
 heartbeat claims the task again.
 
+### Hosting on Workers
+
+The presence server also runs on Cloudflare Workers, with one Durable Object per org. Its WebSockets hibernate, claims
+are kept in the object's storage, and an alarm drops lapsed leases. One Worker can serve several orgs: list them in
+`ORGS` in [`wrangler.jsonc`](wrangler.jsonc), and each org's `server:` is `https://<host>/<org>`.
+
+Deploying needs an owner's go, since it uses a Cloudflare account and a route. The owner then:
+
+1. adds `account_id` and a route or custom domain to `wrangler.jsonc` (or sets `workers_dev` to `true`);
+2. sets `ORGS` to the orgs it serves;
+3. runs `bunx wrangler deploy`;
+4. checks `https://<host>/healthz`, then puts `https://<host>/<org>` in `server:`.
+
+`bun run worker:smoke` runs the Worker in Miniflare on your machine, with a fake GitHub, and touches no Cloudflare
+account.
+
 ### Agents
 
 Add wboard as an MCP server. It gives the agent `wboard_next`, `wboard_claim`, `wboard_update` and `wboard_release`, and

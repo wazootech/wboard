@@ -24,3 +24,6 @@ jobs:
       - run: bun install --frozen-lockfile --ignore-scripts
       - run: bun run ci
       - run: bun src/cli.ts --help
+      # Runs the Worker in Miniflare on the runner, with a fake GitHub; nothing reaches Cloudflare.
+      - run: bun run worker:smoke
+        if: matrix.os == 'ubuntu-latest'

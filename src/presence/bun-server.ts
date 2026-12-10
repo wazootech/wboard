@@ -2,6 +2,7 @@ import type { ServerWebSocket } from "bun";
 import { githubVerifier, type Verify } from "@/presence/auth.ts";
 import { authenticate, handlePresence } from "@/presence/router.ts";
 import { RunnerRegistry } from "@/presence/runners.ts";
+import { acceptHello, registeredText, snapshotText, SOCKET_PATHS } from "@/presence/sockets.ts";
 import { PresenceStore } from "@/presence/store.ts";
 import type { PresenceEvent } from "@/presence/types.ts";
 
@@ -17,8 +18,6 @@ export interface ServeOptions {
 
 /** Socket is a watcher, or a runner that has not yet sent its hello (no id) or has (id). */
 type Socket = ServerWebSocket<{ kind: "watch" } | { kind: "runner"; login: string; id?: string }>;
-
-const SOCKET_PATHS: Record<string, "watch" | "runner"> = { "/v1/events": "watch", "/v1/runner": "runner" };
 
 /**
  * startPresenceServer runs the presence API on Bun, with `/v1/events` for watchers and `/v1/runner` for runners.
@@ -53,7 +52,7 @@ export function startPresenceServer(options: ServeOptions): { url: string; stop:
       open(socket: Socket) {
         if (socket.data.kind !== "watch") return;
         watchers.add(socket);
-        socket.send(JSON.stringify({ type: "snapshot", records: store.list() } satisfies PresenceEvent));
+        socket.send(snapshotText(store));
       },
       close(socket: Socket) {
         watchers.delete(socket);
@@ -62,16 +61,10 @@ export function startPresenceServer(options: ServeOptions): { url: string; stop:
       message(socket: Socket, text) {
         const data = socket.data;
         if (data.kind !== "runner" || data.id) return;
-        let hello: unknown;
-        try {
-          hello = JSON.parse(String(text));
-        } catch {
-          return void socket.close(1003, "expected a JSON hello");
-        }
-        const id = runners.add(data.login, hello, (message) => socket.send(message));
-        if (!id) return void socket.close(1003, "malformed hello");
-        data.id = id;
-        socket.send(JSON.stringify({ type: "registered", id }));
+        const result = acceptHello(runners, data.login, String(text), (message) => socket.send(message));
+        if ("close" in result) return void socket.close(1003, result.close);
+        data.id = result.id;
+        socket.send(registeredText(result.id));
       },
     },
   });

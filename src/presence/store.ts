@@ -57,6 +57,12 @@ export class PresenceStore {
     return [...this.records.values()].sort((a, b) => a.claimedAt - b.claimedAt);
   }
 
+  /** load replaces every record with saved ones, as a host that persists records does after a restart. */
+  load(records: PresenceRecord[]): void {
+    this.records.clear();
+    for (const record of records) this.records.set(record.task, record);
+  }
+
   /** expire drops lapsed leases and returns the tasks they held. */
   expire(): string[] {
     const before = new Set(this.records.keys());

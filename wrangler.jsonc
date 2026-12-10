@@ -1,0 +1,19 @@
+// The wboard presence server on Cloudflare Workers. An owner adds account_id and a route before the first deploy;
+// see "Hosting on Workers" in README.md.
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "wboard-presence",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  "send_metrics": false,
+  "workers_dev": false,
+  "vars": {
+    // The orgs this Worker serves, comma-separated. A client's `server:` is https://<host>/<org>.
+    "ORGS": "wazootech",
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "PRESENCE", "class_name": "PresenceObject" }],
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PresenceObject"] }],
+  "observability": { "enabled": true },
+}
