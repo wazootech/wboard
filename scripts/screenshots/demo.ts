@@ -1,0 +1,66 @@
+// A made-up board for the README screenshots. Every repository, login, and title here is invented; never put real
+// tasks or people in this repository.
+import { buildBoard, type Column, type Holder } from "@/core/board.ts";
+import type { Pull, Task } from "@/core/task.ts";
+import type { RunnerInfo } from "@/presence/runners.ts";
+
+const MINUTE = 60_000;
+
+const task = (repo: string, number: number, title: string, over: Partial<Task> = {}): Task => ({
+  id: `${repo}#${number}`,
+  kind: "issue",
+  repo,
+  number,
+  title,
+  url: `https://github.com/${repo}/issues/${number}`,
+  state: "open",
+  assignees: [],
+  labels: [],
+  updatedAt: "2026-01-01T00:00:00Z",
+  ...over,
+});
+
+const pull = (repo: string, number: number, over: Partial<Pull> = {}): Pull => ({
+  number,
+  url: `https://github.com/${repo}/pull/${number}`,
+  state: "open",
+  draft: false,
+  ...over,
+});
+
+const API = "example/garden-api";
+const WEB = "example/garden-web";
+
+/** demoBoard returns a board with cards in every open stage and three holders, one of them gone quiet. */
+export function demoBoard(now: number): Column[] {
+  const tasks = [
+    task(API, 12, "Add rate limits to the upload route", { priority: "P1" }),
+    task(WEB, 31, "Dark mode for the settings page", { priority: "P2" }),
+    task(API, 14, "Retry webhooks with backoff", { priority: "P2" }),
+    task(WEB, 28, "Move the settings page to the new form components", { priority: "P1" }),
+    task(API, 9, "Fix the --json output for empty lists", { priority: "P2" }),
+    task(WEB, 25, "Lazy-load the image gallery", { pull: pull(WEB, 40, { checks: "pending" }) }),
+    task(API, 7, "Upgrade the database driver", { priority: "P0", pull: pull(API, 44, { checks: "failure" }) }),
+    task(WEB, 22, "Keyboard shortcuts for the editor", { pull: pull(WEB, 39, { checks: "success" }) }),
+    task(API, 5, "Draft the backup runbook", { pull: pull(API, 41, { draft: true }) }),
+  ];
+  const holder = (login: string, phase: Holder["phase"], over: Partial<Holder> = {}): Holder => ({
+    login,
+    harness: "claude",
+    phase,
+    seenAt: now - MINUTE,
+    stale: false,
+    ...over,
+  });
+  const holders = new Map<string, Holder>([
+    [`${WEB}#28`, holder("river", "coding", { agent: "claude", note: "updating the profile form" })],
+    [`${API}#9`, holder("sam", "claimed", { harness: "codex", agent: "codex" })],
+    [`${API}#14`, holder("alex", "coding", { stale: true, seenAt: now - 6 * MINUTE, note: "writing the retry loop" })],
+  ]);
+  return buildBoard(tasks, holders);
+}
+
+/** DEMO_RUNNERS is one runner, so the Start control shows. */
+export const DEMO_RUNNERS: RunnerInfo[] = [
+  { id: "runner-1", login: "river", machine: "studio", harnesses: ["claude", "codex"] },
+];

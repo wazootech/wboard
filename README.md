@@ -8,6 +8,14 @@ start a coding session on one of your machines from a button.
 
 Owner: [@EthanThatOneKid](https://github.com/EthanThatOneKid). Status: design, pre-release.
 
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/web-light.png" />
+  <img alt="The wboard web view: GitHub tasks in stage columns from todo to review, with who holds each one and a Start control." src="docs/screenshots/web-dark.png" />
+</picture>
+
+The picture uses a made-up board. To draw it again after changing the web view, run `bun run screenshots` (it needs
+Chrome or Edge; set `CHROME` to its path if it is somewhere else).
+
 ## Install
 
 Needs [Bun](https://bun.com) 1.4.5 or newer, and a GitHub token (`GITHUB_TOKEN`, `GH_TOKEN`, or a signed-in `gh`).
