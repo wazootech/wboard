@@ -27,16 +27,22 @@ export class RunnerRegistry {
   private readonly runners = new Map<string, RunnerInfo & { send: (text: string) => void }>();
   private next = 1;
 
-  /** add registers a runner from its hello message and returns its id, or undefined if the hello is malformed. */
-  add(login: string, hello: unknown, send: (text: string) => void): string | undefined {
+  /** `newId` names a new runner. A host that restarts while runners stay connected passes one that never repeats. */
+  constructor(private readonly newId?: () => string) {}
+
+  /**
+   * add registers a runner from its hello message and returns its id, or undefined if the hello is malformed. A host
+   * restoring a runner it already registered passes the runner's `id`.
+   */
+  add(login: string, hello: unknown, send: (text: string) => void, id?: string): string | undefined {
     const { machine, harnesses } = (hello ?? {}) as { machine?: unknown; harnesses?: unknown };
     if (typeof machine !== "string" || !NAME.test(machine)) return undefined;
     if (!Array.isArray(harnesses) || !harnesses.every((name) => typeof name === "string" && NAME.test(name))) {
       return undefined;
     }
-    const id = `r${this.next++}`;
-    this.runners.set(id, { id, login, machine, harnesses: harnesses.slice(0, 20), send });
-    return id;
+    const key = id ?? this.newId?.() ?? `r${this.next++}`;
+    this.runners.set(key, { id: key, login, machine, harnesses: harnesses.slice(0, 20), send });
+    return key;
   }
 
   /** remove forgets a runner when its connection closes. */
