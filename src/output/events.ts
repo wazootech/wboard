@@ -1,0 +1,22 @@
+import { row } from "@/output/lines.ts";
+import type { Change } from "@/presence/changes.ts";
+
+/** changeHolder says who a change is about, as "codex via ethan" or "ethan", or "" when unknown. */
+function changeHolder(change: Change): string {
+  const record = change.record;
+  if (!record) return "";
+  return record.agent ? `${record.agent} via ${record.login}` : record.login;
+}
+
+/** changeLine prints a change as one tab-separated line: time, event, task, holder, phase, note. */
+export function changeLine(change: Change): string {
+  const released = change.event === "release";
+  const phase = released ? "" : change.record?.phase;
+  const note = released ? "" : change.record?.note;
+  return row([new Date(change.time).toISOString(), change.event, change.task, changeHolder(change), phase, note]);
+}
+
+/** changeJson prints a change as one line of JSON, with the time as an ISO string. */
+export function changeJson(change: Change): string {
+  return `${JSON.stringify({ ...change, time: new Date(change.time).toISOString() })}\n`;
+}
