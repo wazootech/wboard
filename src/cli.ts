@@ -18,6 +18,7 @@ const OPTIONS = {
   agent: { type: "string" },
   session: { type: "string" },
   "no-assign": { type: "boolean", default: false },
+  clear: { type: "boolean", default: false },
   limit: { type: "string", default: "5" },
   help: { type: "boolean", short: "h", default: false },
 } as const;
@@ -55,6 +56,9 @@ async function run(command: string, task: string | undefined, values: Values): P
   } else if (command === "claim") {
     const assign = !values["no-assign"];
     await (await import("@/commands/claim.ts")).claim(needTask(task), { ...hold, session: values.session, assign });
+  } else if (command === "attach") {
+    const flags = { ...hold, session: values.session, assign: !values["no-assign"], clear: values.clear };
+    await (await import("@/commands/attach.ts")).attach(task, flags);
   } else if (command === "update") {
     await (await import("@/commands/claim.ts")).update(needTask(task), { ...hold, session: values.session });
   } else if (command === "release") {
