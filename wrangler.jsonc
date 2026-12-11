@@ -1,12 +1,14 @@
-// The wboard presence server on Cloudflare Workers. An owner adds account_id and a route before the first deploy;
-// see "Hosting on Workers" in README.md.
+// The wboard presence server on Cloudflare Workers, live at https://wboard.wazoo.dev on the Wazoo account.
+// See "Hosting on Workers" in README.md.
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "wboard-presence",
+  "account_id": "f8db9be82f3b629e3cf186fcf2c5925a",
   "main": "src/worker/index.ts",
   "compatibility_date": "2026-12-01",
   "send_metrics": false,
   "workers_dev": false,
+  "routes": [{ "pattern": "wboard.wazoo.dev", "custom_domain": true }],
   "vars": {
     // The orgs this Worker serves, comma-separated. A client's `server:` is https://<host>/<org>.
     "ORGS": "wazootech",
