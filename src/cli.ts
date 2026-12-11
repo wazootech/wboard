@@ -1,32 +1,9 @@
 #!/usr/bin/env bun
-import { parseArgs } from "node:util";
 import { HELP } from "@/cli/help.ts";
+import { checkOptions, parseCommandLine, UsageError, type Values } from "@/cli/options.ts";
 import { ConfigError } from "@/config/parse.ts";
 import { GitHubError } from "@/github/client.ts";
 import { PresenceError } from "@/presence/client.ts";
-
-const OPTIONS = {
-  config: { type: "string" },
-  json: { type: "boolean", default: false },
-  done: { type: "boolean", default: false },
-  port: { type: "string" },
-  host: { type: "string", default: "127.0.0.1" },
-  org: { type: "string" },
-  note: { type: "string" },
-  phase: { type: "string" },
-  harness: { type: "string" },
-  agent: { type: "string" },
-  session: { type: "string" },
-  url: { type: "string" },
-  "no-assign": { type: "boolean", default: false },
-  clear: { type: "boolean", default: false },
-  limit: { type: "string", default: "5" },
-  watch: { type: "boolean", default: false },
-  interval: { type: "string", default: "60" },
-  help: { type: "boolean", short: "h", default: false },
-} as const;
-
-type Values = ReturnType<typeof parseArgs<{ options: typeof OPTIONS; allowPositionals: true }>>["values"];
 
 function port(text: string | undefined, fallback: number): number {
   const value = Number(text ?? fallback);
@@ -104,18 +81,26 @@ async function run(command: string, task: string | undefined, values: Values): P
 }
 
 try {
-  const { values, positionals } = parseArgs({ args: process.argv.slice(2), allowPositionals: true, options: OPTIONS });
+  const { values, positionals, given } = parseCommandLine(process.argv.slice(2));
   const [command, task] = positionals;
-  if (values.help || !command) {
+  if (values.help) {
     process.stdout.write(HELP);
-    process.exitCode = values.help ? 0 : 2;
+  } else if (!command) {
+    process.stderr.write(HELP);
+    process.exitCode = 2;
   } else {
+    checkOptions(command, given);
     const code = await run(command, task, values);
     if (code >= 0) process.exitCode = code;
   }
 } catch (error) {
-  const known = [ConfigError, GitHubError, PresenceError, TypeError].some((kind) => error instanceof kind);
-  if (!known || !(error instanceof Error)) throw error;
-  process.stderr.write(`wboard: ${error.message}\n`);
-  process.exitCode = 1;
+  if (error instanceof UsageError) {
+    process.stderr.write(`${error.message.startsWith("wboard") ? "" : "wboard: "}${error.message}\n`);
+    process.exitCode = 2;
+  } else {
+    const known = [ConfigError, GitHubError, PresenceError, TypeError].some((kind) => error instanceof kind);
+    if (!known || !(error instanceof Error)) throw error;
+    process.stderr.write(`wboard: ${error.message}\n`);
+    process.exitCode = 1;
+  }
 }
