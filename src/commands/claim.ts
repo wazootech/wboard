@@ -4,6 +4,7 @@ import { ConfigError } from "@/config/parse.ts";
 import type { PresencePhase } from "@/core/stage.ts";
 import { parseTaskId } from "@/core/task.ts";
 import { githubToken } from "@/github/client.ts";
+import { isSessionUrl } from "@/github/sessions.ts";
 import { createPresenceClient, type PresenceClient } from "@/presence/client.ts";
 import type { PresenceInput } from "@/presence/types.ts";
 
@@ -15,6 +16,8 @@ export interface HoldOptions {
   session?: string;
   phase?: string;
   note?: string;
+  /** The live session's claude.ai link. */
+  url?: string;
 }
 
 /** machineName is this computer's name, reduced to the characters presence accepts. */
@@ -38,12 +41,15 @@ export function holdInput(task: string, options: HoldOptions, defaultPhase: Pres
   const harness = options.harness ?? process.env.WBOARD_HARNESS ?? "human";
   const phase = options.phase ?? defaultPhase;
   if (phase !== "claimed" && phase !== "coding") throw new ConfigError("--phase must be claimed or coding");
+  const url = options.url || undefined;
+  if (url && !isSessionUrl(url)) throw new ConfigError("--url must be a claude.ai/code/session_… link");
   return {
     task: id,
     harness,
     agent: options.agent ?? process.env.WBOARD_AGENT,
     session: options.session ?? process.env.WBOARD_SESSION ?? `${machineName()}:${harness}`,
     machine: machineName(),
+    url,
     phase,
     note: options.note,
   };

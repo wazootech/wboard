@@ -124,6 +124,9 @@
       .holder {
         color: var(--wz-text);
       }
+      .holder a {
+        color: var(--wz-text-muted);
+      }
       .holder .stale {
         color: var(--tone);
         font-weight: 600;
@@ -170,7 +173,15 @@
         return node;
       };
 
-      const who = (holder) => (holder.agent ? `${holder.agent} via ${holder.login}` : holder.login);
+      const who = (holder) =>
+        (holder.agent ? `${holder.agent} via ${holder.login}` : holder.login) +
+        (holder.machine ? ` on ${holder.machine}` : "");
+
+      // The live session link is only ever a claude.ai session: the presence server checks it, and so does the page.
+      const live = (holder) =>
+        /^https:\/\/claude\.ai\/code\/session_[A-Za-z0-9_-]+$/.test(holder.url || "")
+          ? el("a", { href: holder.url, target: "_blank", rel: "noopener", title: holder.url }, "live session")
+          : undefined;
 
       // Each stage maps onto a Wazoo status role, and each role has its own shape.
       const ROLES = {
@@ -236,10 +247,11 @@
         const people = holder
           ? el(
               "div",
-              { className: "holder" },
+              { className: "holder", title: holder.session ? `session ${holder.session}` : "" },
               who(holder),
               holder.stale ? el("span", { className: "stale" }, " (stale)") : undefined,
               holder.note ? ` — ${holder.note}` : "",
+              ...(live(holder) ? [" · ", live(holder)] : []),
             )
           : task.assignees.length
             ? el("div", { className: "meta" }, task.assignees.map((login) => "@" + login).join(" "))

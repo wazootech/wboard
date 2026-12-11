@@ -17,11 +17,15 @@ export function visibleCards(columns: Column[], done = false): Card[] {
   return columns.filter((column) => done || column.stage !== "done").flatMap((column) => column.cards);
 }
 
-/** boardLines prints one card per line for scripts: stage, priority or "-", id, holder or empty, title. */
+/** cardLine is one card for scripts: stage, priority or "-", id, holder or empty, title, machine or empty. */
+function cardLine(card: Card): string {
+  const { stage, task, holder } = card;
+  return row([stage, task.priority ?? "-", task.id, holderText(card, { machine: false }), task.title, holder?.machine]);
+}
+
+/** boardLines prints one card per line for scripts: stage, priority or "-", id, holder, title, machine. */
 export function boardLines(columns: Column[], done = false): string {
-  return visibleCards(columns, done)
-    .map((card) => row([card.stage, card.task.priority ?? "-", card.task.id, holderText(card), card.task.title]))
-    .join("");
+  return visibleCards(columns, done).map(cardLine).join("");
 }
 
 /** suggestionLines prints one suggestion per line, id first: id, title, reason, url. */

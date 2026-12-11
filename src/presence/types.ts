@@ -18,6 +18,8 @@ export interface PresenceInput {
   agent?: string;
   /** The machine the session runs on. */
   machine?: string;
+  /** The live session's claude.ai link, when the harness has one. */
+  url?: string;
   phase: PresencePhase;
   /** One line on what is happening now, at most NOTE_MAX characters. */
   note?: string;

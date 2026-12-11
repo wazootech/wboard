@@ -1,4 +1,5 @@
 import { parseTaskId } from "@/core/task.ts";
+import { isSessionUrl } from "@/github/sessions.ts";
 import { NOTE_MAX, type PresenceInput } from "@/presence/types.ts";
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/;
@@ -6,6 +7,12 @@ const NAME = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/;
 const optionalName = (value: unknown, field: string): string | undefined => {
   if (value === undefined || value === null || value === "") return undefined;
   if (typeof value !== "string" || !NAME.test(value)) throw new InputError(`${field} must be a short name`);
+  return value;
+};
+
+const optionalUrl = (value: unknown): string | undefined => {
+  if (value === undefined || value === null || value === "") return undefined;
+  if (!isSessionUrl(value)) throw new InputError("url must be a https://claude.ai/code/session_… link");
   return value;
 };
 
@@ -37,6 +44,7 @@ export function parseInput(task: string, body: unknown): PresenceInput {
     harness,
     agent: optionalName(value.agent, "agent"),
     machine: optionalName(value.machine, "machine"),
+    url: optionalUrl(value.url),
     phase,
     note: note || undefined,
   };

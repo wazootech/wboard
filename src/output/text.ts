@@ -1,11 +1,18 @@
 import type { Card, Column } from "@/core/board.ts";
 
-/** holderText says who holds a card, as "codex via ethan" or "ethan". */
-export function holderText(card: Card): string {
+/** HolderTextOptions picks what `holderText` includes. */
+export interface HolderTextOptions {
+  /** Whether to add " on <machine>" (default true). */
+  machine?: boolean;
+}
+
+/** holderText says who holds a card, as "codex via ethan on box", "ethan", or with " (stale)" after. */
+export function holderText(card: Card, { machine = true }: HolderTextOptions = {}): string {
   const holder = card.holder;
   if (!holder) return "";
   const who = holder.agent ? `${holder.agent} via ${holder.login}` : holder.login;
-  return holder.stale ? `${who} (stale)` : who;
+  const where = machine && holder.machine ? `${who} on ${holder.machine}` : who;
+  return holder.stale ? `${where} (stale)` : where;
 }
 
 function line(card: Card): string {

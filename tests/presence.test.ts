@@ -51,11 +51,21 @@ describe("parseInput", () => {
     expect(parsed.note?.length).toBe(200);
     expect(parsed.note).not.toContain("\n");
   });
+  test("keeps the machine and a claude.ai session link", () => {
+    const url = "https://claude.ai/code/session_01TestAaaaaaaaaaaaaaaaaaa";
+    const parsed = parseInput("acme/app#1", { session: "s", harness: "h", machine: "box", url });
+    expect(parsed).toMatchObject({ machine: "box", url });
+    expect(parseInput("acme/app#1", { session: "s", harness: "h", url: "" }).url).toBeUndefined();
+  });
   test.each([
     [{ harness: "h" }, "session"],
     [{ session: "s", harness: "h", phase: "done" }, "phase"],
     [{ session: "s; rm", harness: "h" }, "session"],
     [{ session: "s", harness: "h", note: 3 }, "note"],
+    [{ session: "s", harness: "h", url: "https://example.com/code/session_01Abc" }, "url"],
+    [{ session: "s", harness: "h", url: "https://claude.ai/code/session_01Abc?x=1" }, "url"],
+    [{ session: "s", harness: "h", url: "javascript:alert(1)" }, "url"],
+    [{ session: "s", harness: "h", url: 7 }, "url"],
   ])("refuses %p", (body, message) => {
     expect(() => parseInput("acme/app#1", body)).toThrow(InputError);
     expect(() => parseInput("acme/app#1", body)).toThrow(message);

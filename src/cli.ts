@@ -17,6 +17,7 @@ const OPTIONS = {
   harness: { type: "string" },
   agent: { type: "string" },
   session: { type: "string" },
+  url: { type: "string" },
   "no-assign": { type: "boolean", default: false },
   clear: { type: "boolean", default: false },
   limit: { type: "string", default: "5" },
@@ -47,7 +48,8 @@ function needTask(task: string | undefined): string {
 /** run dispatches one command. It returns an exit code, or -1 for a command that keeps running. */
 async function run(command: string, task: string | undefined, values: Values): Promise<number> {
   const config = values.config;
-  const hold = { config, note: values.note, phase: values.phase, harness: values.harness, agent: values.agent };
+  const { note, phase, harness, agent, url } = values;
+  const hold = { config, note, phase, harness, agent, url };
   if (command === "ls" && values.watch) {
     if (values.json) throw new ConfigError("--watch does not take --json");
     (await import("@/commands/ls-watch.ts")).lsWatch({

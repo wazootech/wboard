@@ -3,12 +3,12 @@ export const HELP = `wboard: who is working on which GitHub task
 
 Usage:
   wboard ls [--json] [--done]       print the board once: grouped on a terminal, one card per line when piped
-                                    (stage, priority or -, id, holder, title, tab-separated)
+                                    (stage, priority or -, id, holder, title, machine, tab-separated)
   wboard ls --watch [--interval S]  redraw the board when presence changes, and refetch GitHub every S seconds
                                     (default 60); piped, prints a fresh block per redraw, then a blank line
   wboard watch [--json]             print one line per presence change until stopped (needs server:): time, event,
-                                    task, holder, phase, note, tab-separated, or JSON lines with --json. Events are
-                                    held (already held when it connects), claim, renew, release
+                                    task, holder, phase, note, machine, tab-separated, or JSON lines with --json.
+                                    Events are held (already held when it connects), claim, renew, release
   wboard web [--port N]             serve the board at http://127.0.0.1:4800, or the next free port
   wboard claim <owner/repo#N>       hold a task (and assign it on GitHub if nobody is)
   wboard attach <owner/repo#N> --session ID
@@ -30,6 +30,7 @@ Options:
   --agent NAME      the agent acting for you, such as claude (default: $WBOARD_AGENT)
   --session ID      names this session (default: $WBOARD_SESSION or machine:harness);
                     for attach, the harness's session id (Claude Code's session_id)
+  --url LINK        for claim, update, attach: the live session's https://claude.ai/code/session_… link
   --clear           for attach: forget the session instead of attaching it
   --no-assign       claim or attach without assigning on GitHub
   --org NAME        for serve: the org whose members may use it (default: the config's org)

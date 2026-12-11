@@ -7,6 +7,12 @@ export interface Holder {
   /** The agent acting for the login, such as `codex`; absent for a person. */
   agent?: string;
   harness: string;
+  /** The machine the session runs on. */
+  machine?: string;
+  /** The holder's session name, as it sent it. */
+  session?: string;
+  /** The live session's claude.ai link, when the holder sent one. */
+  url?: string;
   phase: PresencePhase;
   note?: string;
   /** When the holder last sent a heartbeat, in milliseconds since the epoch. */
