@@ -6,7 +6,7 @@ import { createPresenceClient, type PresenceClient } from "@/presence/client.ts"
 import { RunnerRegistry, type StartMessage } from "@/presence/runners.ts";
 import type { PresenceInput, PresenceRecord } from "@/presence/types.ts";
 import { connectRunner, parseRegistered, parseStart } from "@/runner/connect.ts";
-import { ensureWorktree } from "@/runner/launch.ts";
+import { childEnv, ensureWorktree } from "@/runner/launch.ts";
 import { planLaunch, PlanError } from "@/runner/plan.ts";
 import { allowed, handleAction } from "@/web/actions.ts";
 
@@ -153,4 +153,14 @@ test("the runner ignores messages it cannot read", () => {
   expect(parseRegistered('{"type":"registered","id":"r1"}')).toBe("r1");
   expect(parseStart("{")).toBeUndefined();
   expect(parseStart('{"type":"start","task":1,"harness":"x"}')).toBeUndefined();
+});
+
+describe("childEnv", () => {
+  test("drops the runner's own session link and keeps the rest", () => {
+    const env = childEnv(
+      { PATH: "/bin", CLAUDE_CODE_BRIDGE_SESSION_ID: "session_parent", UNSET: undefined },
+      { WBOARD_TASK: "acme/app#1" },
+    );
+    expect(env).toEqual({ PATH: "/bin", WBOARD_TASK: "acme/app#1" });
+  });
 });

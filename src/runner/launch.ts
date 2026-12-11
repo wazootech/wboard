@@ -14,11 +14,27 @@ export const execSync: Exec = (argv) => {
   return { code: result.exitCode ?? 1, stderr: result.stderr.toString().trim() };
 };
 
+// Variables that name the session the runner itself was started from. A started session must not inherit them, or
+// `wboard hook` would link its claim to that other session.
+const PARENT_SESSION = ["CLAUDE_CODE_BRIDGE_SESSION_ID"];
+
+/** childEnv is the environment a started session gets: the runner's, minus its parent session's, plus `extra`. */
+export function childEnv(
+  parent: Record<string, string | undefined>,
+  extra: Record<string, string>,
+): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [key, value] of Object.entries(parent)) {
+    if (value !== undefined && !PARENT_SESSION.includes(key)) env[key] = value;
+  }
+  return { ...env, ...extra };
+}
+
 /** spawnDetached is the real Spawn. The child keeps running after the runner exits. npm shims run without cmd.exe. */
 export const spawnDetached: Spawn = (argv, cwd, env) => {
   const child = Bun.spawn(resolveShim(argv), {
     cwd,
-    env: { ...process.env, ...env },
+    env: childEnv(process.env, env),
     stdin: "ignore",
     stdout: "ignore",
     stderr: "ignore",
