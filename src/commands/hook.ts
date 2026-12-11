@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { attachedTask, hookSession } from "@/commands/attach.ts";
 import { holdInput, presenceFor } from "@/commands/claim.ts";
+import { isSessionUrl } from "@/github/sessions.ts";
 import type { PresenceClient } from "@/presence/client.ts";
 
 /** HookAction is what one hook event does to the task's presence. */
@@ -56,6 +57,15 @@ export function throttled(session: string, now: number, dir = join(tmpdir(), "wb
   return false;
 }
 
+/**
+ * hookUrl is the live claude.ai link of a Claude Code session, when Claude Code runs it there (web or Remote Control)
+ * and sets CLAUDE_CODE_BRIDGE_SESSION_ID to its `session_…` id. Otherwise none: a local `session_id` is not a link.
+ */
+export function hookUrl(env: Record<string, string | undefined> = process.env): string | undefined {
+  const url = `https://claude.ai/code/${env.CLAUDE_CODE_BRIDGE_SESSION_ID ?? ""}`;
+  return isSessionUrl(url) ? url : undefined;
+}
+
 /** HookDeps lets tests replace the presence client, the clock, and the attached-session lookup. */
 export interface HookDeps {
   presence: () => PresenceClient;
@@ -91,7 +101,8 @@ export async function runHook(payload: HookPayload, deps: HookDeps): Promise<Hoo
   const from = hookSource(payload);
   const harness = process.env.WBOARD_HARNESS ?? (from === "claude" ? "claude-code" : "codex");
   const agent = process.env.WBOARD_AGENT ?? from;
-  await deps.presence().put(holdInput(task, { session, note, harness, agent }, "coding"));
+  const url = from === "claude" ? hookUrl() : undefined;
+  await deps.presence().put(holdInput(task, { session, note, harness, agent, url }, "coding"));
   return action;
 }
 

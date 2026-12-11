@@ -50,13 +50,17 @@ describe("ls piped (#20)", () => {
       new Map([["acme/app#1", holder]]),
     );
     expect(boardLines(columns)).toBe(
-      "todo\t-\tacme/app#2\t\tacme/app#2\ncoding\tP1\tacme/app#1\tcodex via ada\tfix the bug\n",
+      "todo\t-\tacme/app#2\t\tacme/app#2\t\ncoding\tP1\tacme/app#1\tcodex via ada\tfix the bug\t\n",
     );
+  });
+  test("adds the machine as the last column, and keeps it out of the holder column", () => {
+    const columns = buildBoard([task("acme/app#1")], new Map([["acme/app#1", { ...holder, machine: "box" }]]));
+    expect(boardLines(columns)).toBe("coding\t-\tacme/app#1\tcodex via ada\tacme/app#1\tbox\n");
   });
   test("leaves done out unless asked for", () => {
     const columns = buildBoard([task("acme/app#3", { state: "closed" })]);
     expect(boardLines(columns)).toBe("");
-    expect(boardLines(columns, true)).toBe("done\t-\tacme/app#3\t\tacme/app#3\n");
+    expect(boardLines(columns, true)).toBe("done\t-\tacme/app#3\t\tacme/app#3\t\n");
   });
   test("field turns tabs and line breaks into spaces", () => {
     expect(field("a\t\tb\r\nc")).toBe("a b c");
@@ -126,10 +130,11 @@ describe("watch (#23)", () => {
   });
   test("prints a tab-separated line, and keeps the holder on release", () => {
     const tracker = new ChangeTracker();
-    const [claim] = tracker.changes({ type: "put", record: record("a/b#1", { note: "two\tparts" }) }, NOW);
+    const put = record("a/b#1", { note: "two\tparts", machine: "box" });
+    const [claim] = tracker.changes({ type: "put", record: put }, NOW);
     const [release] = tracker.changes({ type: "release", task: "a/b#1" }, NOW);
-    expect(claim && changeLine(claim)).toBe(`${TIME}\tclaim\ta/b#1\tcodex via ada\tcoding\ttwo parts\n`);
-    expect(release && changeLine(release)).toBe(`${TIME}\trelease\ta/b#1\tcodex via ada\t\t\n`);
+    expect(claim && changeLine(claim)).toBe(`${TIME}\tclaim\ta/b#1\tcodex via ada\tcoding\ttwo parts\tbox\n`);
+    expect(release && changeLine(release)).toBe(`${TIME}\trelease\ta/b#1\tcodex via ada\t\t\tbox\n`);
   });
   test("--json prints one JSON object per line", () => {
     const line = changeJson({ time: NOW, event: "claim", task: "a/b#1", record: record("a/b#1") });
@@ -156,7 +161,7 @@ describe("ls --watch (#24)", () => {
   });
   test("a piped frame is a block of lines, then a blank line", () => {
     expect(frame(buildBoard([task("acme/app#1")]), { tty: false, done: false })).toBe(
-      "todo\t-\tacme/app#1\t\tacme/app#1\n\n",
+      "todo\t-\tacme/app#1\t\tacme/app#1\t\n\n",
     );
   });
 });

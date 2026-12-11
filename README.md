@@ -51,9 +51,9 @@ wboard watch           # one line per claim, renewal and release (needs server:)
 Piped, `ls` and `next` print one tab-separated line per row, with no headers. Tabs and line breaks in titles become
 spaces.
 
-- `ls`: stage, priority (or `-`), id, holder (empty if nobody), title.
+- `ls`: stage, priority (or `-`), id, holder (empty if nobody), title, machine (empty if unknown).
 - `next`: id, title, reason, url.
-- `watch`: time, event, task, holder, phase, note. Events are `held` (already held when it connects), `claim`, `renew`
+- `watch`: time, event, task, holder, phase, note, machine. Events are `held` (already held when it connects), `claim`, `renew`
   and `release`. `--json` prints one JSON object per line instead.
 
 When there is nothing to show, `ls` and `next` print nothing on stdout (`[]` with `--json`), say so on stderr, and exit
@@ -85,6 +85,10 @@ wboard release wazootech/wiki#442
 An agent sets `--harness` and `--agent` (or `WBOARD_HARNESS` and `WBOARD_AGENT`), and `--session` (or
 `WBOARD_SESSION`) so two of your sessions cannot hold one task. A restarted server loses nothing that matters: the next
 heartbeat claims the task again.
+
+Cards show where a holder runs, as "claude via ethan on ethan-laptop", with the session name on hover. Pass `--url` to
+`claim`, `update` or `attach` with the session's `https://claude.ai/code/session_…` link, and the card links to the live
+session. The server refuses any other link.
 
 ### Hosting on Workers
 
@@ -211,6 +215,13 @@ commits of the task's linked pull requests, so nothing new is stored.
 
 Only sessions that committed show up, and only harnesses that write the trailer. Claude Code does; Codex does not, as
 far as we know.
+
+### Live session link
+
+`wboard hook` sets the live link only when the harness gives it one. Claude Code documents no hook field or variable
+for it; in claude.ai and Remote Control sessions it sets `CLAUDE_CODE_BRIDGE_SESSION_ID` to the `session_…` id, and
+the hook uses that when it is set. A local `session_id` is not a claude.ai link, so wboard never makes one from it.
+Codex has no such link.
 
 ## How it works
 
