@@ -123,6 +123,8 @@ args = ["mcp"]
 # Codex starts MCP servers with a filtered environment. Without this, a session the runner started holds its task
 # twice, once from hooks and once from MCP, and the MCP claim is refused.
 env_vars = ["WBOARD_TASK", "WBOARD_SESSION", "WBOARD_HARNESS", "WBOARD_AGENT"]
+# `codex exec`, which the runner starts, cannot ask before a tool call, so without this it refuses wboard's tools.
+default_tools_approval_mode = "approve"
 ```
 
 Claims made through MCP do not assign the issue on GitHub; only `wboard claim` does.
@@ -149,8 +151,11 @@ transcript, so the board shows the right harness even outside the runner.
 
 What has been checked for Codex: codex-cli 0.162.1 on Windows, run against a local stand-in for the model API and a
 local `wboard serve`. SessionStart claimed the task as `codex`, UserPromptSubmit and PostToolUse renewed it,
-`wboard_claim` over MCP was told apart as Codex by its client name, and SessionEnd released the task. Not yet checked:
-a session with a real model, and macOS or Linux.
+`wboard_claim` over MCP was told apart as Codex by its client name, and SessionEnd released the task.
+
+With a real model (`codex exec -m gpt-6-luna` on a ChatGPT account; `gpt-5.5` is refused there), an MCP
+`wboard_update` claimed the task as Codex and `notify` renewed it at the end of the turn. Not yet checked: hooks with a real model (they need
+trusting first), and macOS or Linux.
 
 ### Attach
 
