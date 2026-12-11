@@ -23,7 +23,7 @@ Usage:
   wboard hook                       for Claude Code hooks and Codex notify: heartbeats for $WBOARD_TASK or an attached session
 
 Options:
-  --config PATH     the config file (default: ./wboard.yml, then ~/.config/wboard/wboard.yml)
+  --config PATH     the config file (default: $WBOARD_CONFIG, then ./wboard.yml, then ~/.config/wboard/wboard.yml)
   --note TEXT       one line on what is happening now
   --phase P         claimed or coding
   --harness NAME    claude-code, codex, human (default: $WBOARD_HARNESS or human)
@@ -39,6 +39,7 @@ Options:
   -h, --help        show this help
 
 ls and next print nothing on stdout and exit 1 when there is nothing to show (\`[]\` with --json), like grep.
+An option the command does not take is an error (exit 2). With no command, this help goes to stderr (exit 2).
 
 The GitHub token comes from GITHUB_TOKEN, GH_TOKEN, or \`gh auth token\`.
 `;

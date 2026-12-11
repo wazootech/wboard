@@ -35,7 +35,7 @@ bun install --frozen-lockfile && bun run ci
 ## Use
 
 Copy [`wboard.example.yml`](wboard.example.yml) to `wboard.yml` (in the current folder or `~/.config/wboard/`) and list
-your sources. Then:
+your sources. `--config` or `WBOARD_CONFIG` points at another file. Then:
 
 ```sh
 wboard ls              # the board once, grouped by stage
@@ -174,7 +174,7 @@ runner:
   root: C:/Users/me/workspaces/acme # holds repos/<repo> checkouts; worktrees go to worktrees/<repo>/
   harnesses:
     claude-code: [wt, -d, "{cwd}", claude, "{prompt}"] # a new Windows Terminal tab
-    codex: [codex, exec, "{prompt}"] # headless
+    codex: [codex, exec, --sandbox, workspace-write, "{prompt}"] # headless
 ```
 
 On macOS and Linux, `root` is a normal path, and a harness either opens a terminal or runs in the background:
@@ -189,11 +189,14 @@ runner:
     # claude-code: [gnome-terminal, "--working-directory={cwd}", --, claude, "{prompt}"]
     # macOS or Linux: a detached tmux session; see it with `tmux attach`
     # claude-code: [tmux, new-session, -d, -c, "{cwd}", claude, "{prompt}"]
-    codex: [codex, exec, "{prompt}"] # headless
+    codex: [codex, exec, --sandbox, workspace-write, "{prompt}"] # headless
 ```
 
 macOS Terminal.app cannot take a command as arguments, so use a terminal that can, or tmux. Only the Windows setup has
 been run end to end so far.
+
+By default `codex exec` runs read-only, so the session could not edit its worktree. `--sandbox workspace-write` lets it
+write the folder it starts in, without lifting the sandbox.
 
 Each command is an argument array, never a shell line. On Windows, an npm `.cmd` shim such as `codex` runs as
 `node <script>`, so cmd.exe never parses the arguments. `{prompt}`, `{cwd}` and `{task}` are replaced. The web view then
