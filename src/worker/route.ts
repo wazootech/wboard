@@ -4,6 +4,12 @@ export const ORG_HEADER = "x-wboard-org";
 /** Forward sends a request to one org's presence hub. */
 export type Forward = (org: string, request: Request) => Promise<Response>;
 
+/** ROOT_NOTE is what the Worker says at `/`, so a browser visit explains what this is instead of a bare 404. */
+export const ROOT_NOTE = `wboard presence server.
+Point a wboard config's server: at https://<this host>/<org>, such as /wazootech. Every API call needs a GitHub token.
+See https://github.com/wazootech/wboard#hosting-on-workers
+`;
+
 const ORG_PATH = /^\/([A-Za-z0-9][A-Za-z0-9-]{0,38})(\/.*)$/;
 
 /** parseOrgs reads the allowed orgs from a comma-separated list, lower-cased. */
@@ -23,6 +29,8 @@ export function parseOrgs(list: string | undefined): Set<string> {
 export function routeToOrg(request: Request, orgs: Set<string>, forward: Forward): Promise<Response> | Response {
   const url = new URL(request.url);
   if (url.pathname === "/healthz") return new Response("ok");
+  if (url.pathname === "/")
+    return new Response(ROOT_NOTE, { headers: { "content-type": "text/plain; charset=utf-8" } });
   const match = ORG_PATH.exec(url.pathname);
   const org = match?.[1]?.toLowerCase();
   if (!match || !org || !orgs.has(org)) return Response.json({ error: "not found" }, { status: 404 });

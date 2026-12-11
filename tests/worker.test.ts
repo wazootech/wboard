@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { LEASE_MS, type PresenceRecord } from "@/presence/types.ts";
 import { type HubHost, type HubSocket, PresenceHub, type SocketTag } from "@/worker/hub.ts";
-import { ORG_HEADER, parseOrgs, routeToOrg } from "@/worker/route.ts";
+import { ORG_HEADER, parseOrgs, ROOT_NOTE, routeToOrg } from "@/worker/route.ts";
 
 /** FakeSocket records what a hub sends and keeps its tag, as a hibernating WebSocket's attachment would. */
 class FakeSocket implements HubSocket {
@@ -149,4 +149,5 @@ test("the Worker routes /<org>/... to that org's hub with the org in a trusted h
   expect((await routeToOrg(new Request("https://h/other/v1/presence"), orgs, forward)).status).toBe(404);
   expect((await routeToOrg(new Request("https://h/v1/presence"), orgs, forward)).status).toBe(404);
   expect(await (await routeToOrg(new Request("https://h/healthz"), orgs, forward)).text()).toBe("ok");
+  expect(await (await routeToOrg(new Request("https://h/"), orgs, forward)).text()).toBe(ROOT_NOTE);
 });
