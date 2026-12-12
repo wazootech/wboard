@@ -10,7 +10,7 @@ export function keyedCache<T>(ms: number, now: () => number = Date.now): KeyedCa
     for (const [old, entry] of entries) if (now() - entry.at > ms) entries.delete(old);
     const value = source();
     entries.set(key, { at: now(), value });
-    value.catch(() => entries.delete(key));
+    value.catch(() => entries.get(key)?.value === value && entries.delete(key));
     return value;
   };
 }

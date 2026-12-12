@@ -5,10 +5,10 @@ import type { Task } from "@/core/task.ts";
 import { createGitHub, type Fetch } from "@/github/client.ts";
 import { collectTasks } from "@/github/sources.ts";
 import { fetchBoardConfig } from "@/hosted/board-config.ts";
-import { keyedCache } from "@/hosted/cache.ts";
 import type { Session } from "@/hosted/session.ts";
 import { createPresenceClient } from "@/presence/client.ts";
 import { PresenceMirror } from "@/presence/holders.ts";
+import { keyedCache } from "@/web/cache.ts";
 import type { WebDeps } from "@/web/server.ts";
 import { ORG_HEADER, type PresenceStub } from "@/worker/route.ts";
 

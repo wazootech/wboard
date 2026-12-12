@@ -63,9 +63,10 @@ export async function currentSession(request: Request, deps: SessionDeps): Promi
   const session = raw ? await unseal(deps.app.key, raw) : undefined;
   if (!isSession(session)) return undefined;
   if (session.expiresAt === undefined || session.expiresAt - deps.now() > REFRESH_EARLY_MS) return { session };
-  if (!session.refreshToken) return undefined;
-  const grant = await sharedRefresh(deps, session.refreshToken);
-  if (!grant) return undefined;
+  const grant = session.refreshToken ? await sharedRefresh(deps, session.refreshToken) : undefined;
+  // Another isolate may have spent the single-use refresh token for a parallel request. Its response carries the
+  // new cookie, so keep using this token while it still works rather than refusing the request.
+  if (!grant) return session.expiresAt > deps.now() ? { session } : undefined;
   const fresh: Session = { ...grant, login: session.login, csrf: session.csrf };
   return { session: fresh, setCookie: await sessionCookie(request, deps, fresh) };
 }

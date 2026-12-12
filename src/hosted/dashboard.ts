@@ -17,13 +17,16 @@ export interface DashboardDeps {
   now: () => number;
 }
 
+// A 401 leaves the cookie alone: a parallel request may just have set a refreshed one, and clearing it here could
+// arrive later and sign the person out. Sign-in overwrites the cookie anyway. A 403 clears it.
 const refuse = (request: Request, path: string, status: 401 | 403, message: string, org: string): Response => {
+  if (status === 401) {
+    if (path.startsWith("/api/")) return Response.json({ error: message }, { status });
+    const next = encodeURIComponent(`/${org}${path}`);
+    return redirect(`/auth/login?org=${encodeURIComponent(org)}&next=${next}`);
+  }
   const clear = clearCookie(request, SESSION_COOKIE);
   if (path.startsWith("/api/")) return withCookies(Response.json({ error: message }, { status }), [clear]);
-  if (status === 401) {
-    const next = encodeURIComponent(`/${org}${path}`);
-    return withCookies(redirect(`/auth/login?org=${encodeURIComponent(org)}&next=${next}`), [clear]);
-  }
   const links = [{ href: "/auth/logout", label: "Sign out" }];
   return withCookies(notice(403, "Not a member", message, links, `/${org}/tokens.css`), [clear]);
 };

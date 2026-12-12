@@ -1,12 +1,10 @@
+import { escapeHtml } from "@/web/html.ts";
+
 /** NoticeLink is a link a notice page offers, such as "Sign in with GitHub". */
 export interface NoticeLink {
   href: string;
   label: string;
 }
-
-/** escapeHtml makes text safe inside HTML text and double-quoted attributes. */
-export const escapeHtml = (text: string): string =>
-  text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 
 /**
  * notice renders a small page for the hosted dashboard's sign-in and error states, styled with the shared tokens, which

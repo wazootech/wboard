@@ -23,6 +23,10 @@ Point a wboard config's server: at https://<this host>/<org>, such as /wazootech
 See https://github.com/wazootech/wboard#hosting-on-workers
 `;
 
+/** rootNote answers `/` with ROOT_NOTE as plain text. */
+export const rootNote = (): Response =>
+  new Response(ROOT_NOTE, { headers: { "content-type": "text/plain; charset=utf-8" } });
+
 const ORG_PATH = /^\/([A-Za-z0-9][A-Za-z0-9-]{0,38})(\/.*)?$/;
 const DASHBOARD_PATH = /^\/(?:tokens\.css$|api\/|$)/;
 
@@ -49,8 +53,7 @@ export function routeToOrg(
 ): Promise<Response> | Response {
   const url = new URL(request.url);
   if (url.pathname === "/healthz") return new Response("ok");
-  if (url.pathname === "/")
-    return hosted?.root() ?? new Response(ROOT_NOTE, { headers: { "content-type": "text/plain; charset=utf-8" } });
+  if (url.pathname === "/") return hosted?.root() ?? rootNote();
   if (hosted && url.pathname.startsWith("/auth/")) return hosted.auth(request);
   const match = ORG_PATH.exec(url.pathname);
   const org = match?.[1]?.toLowerCase();

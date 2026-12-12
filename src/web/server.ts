@@ -1,6 +1,8 @@
 import { buildBoard, type Column } from "@/core/board.ts";
 import { handleAction, type Actions } from "@/web/actions.ts";
 import { PAGE, TOKENS } from "@/web/assets.ts";
+import { keyedCache } from "@/web/cache.ts";
+import { escapeHtml } from "@/web/html.ts";
 
 /** BoardSource returns the current board. */
 export type BoardSource = () => Promise<Column[]>;
@@ -18,19 +20,10 @@ export interface WebDeps {
   signOut?: string;
 }
 
-const attribute = (text: string) => text.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;");
-
 /** cached wraps a source so callers within `ms` of a fetch share its result. A failed fetch is not kept. */
 export function cached<T>(source: () => Promise<T>, ms: number, now = Date.now): () => Promise<T> {
-  let last: { at: number; value: Promise<T> } | undefined;
-  return () => {
-    if (!last || now() - last.at > ms) {
-      const value = source();
-      last = { at: now(), value };
-      value.catch(() => (last = undefined));
-    }
-    return last.value;
-  };
+  const cache = keyedCache<T>(ms, now);
+  return () => cache("", source);
 }
 
 /** events streams a `change` server-sent event each time the board changes, and a comment every 25s to stay open. */
@@ -59,9 +52,9 @@ export async function handle(request: Request, deps: WebDeps): Promise<Response>
   if (request.method !== "GET") return new Response("Method not allowed", { status: 405 });
   if (url.pathname === "/") {
     // The token goes in the page, so only this page (same Origin) can read it and press Start.
-    const html = PAGE.replace("__WBOARD_TOKEN__", attribute(deps.actions?.token ?? "")).replace(
+    const html = PAGE.replace("__WBOARD_TOKEN__", escapeHtml(deps.actions?.token ?? "")).replace(
       "__WBOARD_SIGNOUT__",
-      attribute(deps.signOut ?? ""),
+      escapeHtml(deps.signOut ?? ""),
     );
     return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
   }

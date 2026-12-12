@@ -5,7 +5,7 @@ import { notice, redirect } from "@/hosted/notice.ts";
 import type { OAuthApp } from "@/hosted/oauth.ts";
 import type { Fetch } from "@/github/client.ts";
 import { githubVerifier, type Verify } from "@/presence/auth.ts";
-import { type Hosted, type PresenceStub, ROOT_NOTE } from "@/worker/route.ts";
+import { type Hosted, type PresenceStub, rootNote } from "@/worker/route.ts";
 
 /** HostedEnv is the Worker secrets the hosted dashboard reads. Without all three, only the presence API is served. */
 export interface HostedEnv {
@@ -35,7 +35,7 @@ const verifier = (org: string): Verify => {
 };
 
 function root(orgs: Set<string>, configured: boolean): Response {
-  if (!configured) return new Response(ROOT_NOTE, { headers: { "content-type": "text/plain; charset=utf-8" } });
+  if (!configured) return rootNote();
   const list = [...orgs];
   if (list.length === 1) return redirect(`/${list[0]}/`);
   const links = list.map((org) => ({ href: `/${org}/`, label: org }));

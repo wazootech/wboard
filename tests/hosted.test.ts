@@ -167,6 +167,28 @@ test("an expiring token is refreshed once, and a revoked member is refused", asy
   expect(refused.headers.get("set-cookie")).toContain("Max-Age=0");
 });
 
+test("a request that loses a refresh race keeps its still-valid token, and a 401 leaves the cookie", async () => {
+  const cookie = cookieOf(await signIn(), "wboard_session");
+  now += 28_800_000 - 60_000;
+  // Another isolate already spent the single-use refresh token.
+  const spent: Fetch = async (input, init) =>
+    new URL(input).pathname === "/login/oauth/access_token"
+      ? Response.json({ error: "bad_refresh_token" })
+      : fakeGitHub(input, init);
+  const call = () =>
+    dashboard("acme", new Request(`${H}/acme/api/runners`, { headers: { cookie } }), "/api/runners", {
+      ...dashDeps,
+      fetch: spent,
+    });
+  const raced = await call();
+  expect(raced.status).toBe(200);
+  expect(raced.headers.get("set-cookie")).toBeNull();
+  now += 120_000;
+  const expired = await call();
+  expect(expired.status).toBe(401);
+  expect(expired.headers.get("set-cookie")).toBeNull();
+});
+
 test("hosted routing keeps /<org>/v1 for the hub and sends the rest to the dashboard", async () => {
   const calls: string[] = [];
   const hosted: Hosted = {
