@@ -136,17 +136,18 @@ To turn it on, an owner:
 1. registers a GitHub App owned by the org, with the callback URL `https://<host>/auth/callback`, expiring user
    tokens on, and these permissions. It needs no webhook. Install it on the org's repositories;
 
-   | Permission                    | Access         | Why                                                    |
-   | ----------------------------- | -------------- | ------------------------------------------------------ |
-   | Contents (repository)         | Read and write | read `wboard.yml`; cloud sessions push branches        |
-   | Pull requests (repository)    | Read and write | show review state; cloud sessions open pull requests   |
-   | Issues, Metadata (repository) | Read           | show tasks                                             |
-   | Projects, Members (org)       | Read           | read project boards; check that a person is in the org |
+   | Permission                    | Access         | Why                                                                                                           |
+   | ----------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------- |
+   | Contents (repository)         | Read and write | read `wboard.yml`; write: cloud sessions ([#39](https://github.com/wazootech/wboard/issues/39)) push branches |
+   | Pull requests (repository)    | Read and write | show review state; write: cloud sessions open pull requests                                                   |
+   | Issues, Metadata (repository) | Read           | show tasks                                                                                                    |
+   | Projects, Members (org)       | Read           | read project boards; check that a person is in the org                                                        |
 
    A user token can never do more than the person who signed in: GitHub grants the overlap of the App's permissions
    and that person's own access. Without Contents, the App reads `wboard.yml` only when `.github` is public. After
    an owner widens the permissions, GitHub asks them to accept the change on the installation, and each person's
-   token gains it the next time they sign in;
+   token gains it the next time they sign in. Until cloud sessions ship, read access is enough, and nothing
+   in wboard writes;
 
 2. sets the Worker secrets with `bunx wrangler secret put`: `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, and
    `SESSION_SECRET` (32 random bytes, such as the output of `openssl rand -hex 32`);
