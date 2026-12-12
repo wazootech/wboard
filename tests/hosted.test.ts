@@ -106,6 +106,10 @@ test("a member gets a session cookie; a non-member gets a 403 and no session", a
   expect(eve.status).toBe(403);
   expect(cookieOf(eve, "wboard_session")).toBe("");
   expect((await signIn("bad")).status).toBe(502);
+  const out = await handleAuth(new Request(`${H}/auth/logout`, { headers: { cookie: session } }), authDeps);
+  expect(out.status).toBe(200);
+  expect(await out.text()).toContain("Signed out");
+  expect(out.headers.get("set-cookie")).toContain("wboard_session=; Path=/; Max-Age=0");
 });
 
 test("the dashboard fails closed without a session", async () => {
