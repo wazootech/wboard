@@ -1,14 +1,18 @@
 import { expect, test } from "bun:test";
 import { safeNext, handleAuth, type AuthDeps } from "@/hosted/auth-routes.ts";
-import { importKey, seal, unseal } from "@/hosted/crypto.ts";
+import { deriveKey, importKey, seal, unseal } from "@/hosted/crypto.ts";
 import { dashboard, type DashboardDeps } from "@/hosted/dashboard.ts";
 import type { OAuthApp } from "@/hosted/oauth.ts";
 import { githubVerifier } from "@/presence/auth.ts";
 import type { Fetch } from "@/github/client.ts";
 import { ORG_HEADER, routeToOrg, type Hosted } from "@/worker/route.ts";
 
-const LOGINS: Record<string, string> = { "t-ada": "ada", "t-ada2": "ada", "t-eve": "eve" };
-const GRANTS: Record<string, [string, string]> = { "code=good": ["t-ada", "r1"], "code=eve": ["t-eve", "r9"] };
+const LOGINS: Record<string, string> = { "t-ada": "ada", "t-ada2": "ada", "t-eve": "eve", "t-anon": "ada" };
+const GRANTS: Record<string, [string, string]> = {
+  "code=good": ["t-ada", "r1"],
+  "code=eve": ["t-eve", "r9"],
+  "code=anon": ["t-anon", "r8"],
+};
 const BOARD_YML = "sources:\n  - search: org:acme is:open\n";
 let now = 1_000_000;
 let seen: string[] = [];
@@ -26,7 +30,9 @@ const fakeGitHub: Fetch = async (input, init) => {
     return Response.json({ access_token: grant[0], refresh_token: grant[1], expires_in: 28_800 });
   }
   if (url.pathname === "/user")
-    return LOGINS[token] ? Response.json({ login: LOGINS[token] }) : new Response(null, { status: 401 });
+    return LOGINS[token]
+      ? Response.json({ login: LOGINS[token], id: token === "t-anon" ? null : 42 })
+      : new Response(null, { status: 401 });
   if (url.pathname.startsWith("/orgs/acme/members/"))
     return new Response(null, { status: url.pathname.endsWith("/ada") ? 204 : 404 });
   if (url.pathname === "/repos/acme/.github/contents/wboard.yml") return new Response(BOARD_YML);
@@ -51,7 +57,12 @@ const presence = {
   },
 };
 
-const app: OAuthApp = { clientId: "Iv1.test", clientSecret: "shh", key: (await importKey("ab".repeat(32)))! };
+const app: OAuthApp = {
+  clientId: "Iv1.test",
+  clientSecret: "shh",
+  key: (await importKey("ab".repeat(32)))!,
+  vaultKey: (await deriveKey("ab".repeat(32), "wboard credentials"))!,
+};
 const verifier = () => githubVerifier("acme", fakeGitHub, () => now);
 const authDeps: AuthDeps = { app, orgs: new Set(["acme"]), verifier, fetch: fakeGitHub, now: () => now };
 const dashDeps: DashboardDeps = { app, verifier, presence: () => presence, fetch: fakeGitHub, now: () => now };
@@ -165,6 +176,8 @@ test("an expiring token is refreshed once, and a revoked member is refused", asy
   expect(seen.filter((call) => call.startsWith("/login/oauth/access_token"))).toHaveLength(1);
   expect(cookieOf(first!, "wboard_session")).not.toBe(cookie);
   const refreshed = cookieOf(first!, "wboard_session");
+  const kept = await unseal(app.key, refreshed.slice("wboard_session=".length));
+  expect(kept).toMatchObject({ login: "ada", userId: 42, accessToken: "t-ada2" });
   const outsider = { ...dashDeps, verifier: () => async () => undefined };
   const refused = await dashboard("acme", new Request(`${H}/acme/`, { headers: { cookie: refreshed } }), "/", outsider);
   expect(refused.status).toBe(403);
@@ -191,6 +204,23 @@ test("a request that loses a refresh race keeps its still-valid token, and a 401
   const expired = await call();
   expect(expired.status).toBe(401);
   expect(expired.headers.get("set-cookie")).toBeNull();
+});
+
+test("sign-in fails, with no session, when GitHub does not say which account the token is", async () => {
+  const response = await signIn("anon");
+  expect(response.status).toBe(502);
+  expect(cookieOf(response, "wboard_session")).toBe("");
+});
+
+test("the dashboard serves key settings only to a signed-in member, keyed by their GitHub account ID", async () => {
+  const signedOut = await dashboard("acme", new Request(`${H}/acme/api/credentials`), "/api/credentials", dashDeps);
+  expect(signedOut.status).toBe(401);
+  const cookie = cookieOf(await signIn(), "wboard_session");
+  presence.calls = [];
+  const request = new Request(`${H}/acme/api/credentials`, { headers: { cookie } });
+  const response = await dashboard("acme", request, "/api/credentials", dashDeps);
+  expect(await response.json()).toEqual({ anthropic: { connected: false, canConnect: true, orgKey: false } });
+  expect(presence.calls).toEqual(["GET /internal/vault/anthropic/42 acme null"]);
 });
 
 test("hosted routing keeps /<org>/v1 for the hub and sends the rest to the dashboard", async () => {

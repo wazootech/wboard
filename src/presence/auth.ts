@@ -5,7 +5,8 @@ export type Verify = (token: string) => Promise<string | undefined>;
 
 const CACHE_MS = 5 * 60_000;
 
-async function digest(token: string): Promise<string> {
+/** digest is the hex SHA-256 of a secret, for cache keys that must never hold the secret itself. */
+export async function digest(token: string): Promise<string> {
   const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
   return [...new Uint8Array(bytes)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
@@ -16,10 +17,7 @@ async function digest(token: string): Promise<string> {
  */
 export function githubVerifier(org: string, fetcher: Fetch = fetch, now: () => number = Date.now): Verify {
   const cache = new Map<string, { login: string | undefined; until: number }>();
-  const get = (token: string, path: string) =>
-    fetcher(`https://api.github.com${path}`, {
-      headers: { authorization: `bearer ${token}`, accept: "application/vnd.github+json", "user-agent": "wboard" },
-    });
+  const get = (token: string, path: string) => githubGet(token, path, fetcher);
   return async (token) => {
     const key = await digest(token);
     const hit = cache.get(key);
@@ -43,4 +41,11 @@ export function bearer(request: Request): string | undefined {
   const header = request.headers.get("authorization") ?? "";
   const match = /^bearer\s+(\S+)$/i.exec(header);
   return match?.[1];
+}
+
+/** githubGet reads a GitHub REST path as the token's owner. */
+export function githubGet(token: string, path: string, fetcher: Fetch): Promise<Response> {
+  return fetcher(`https://api.github.com${path}`, {
+    headers: { authorization: `bearer ${token}`, accept: "application/vnd.github+json", "user-agent": "wboard" },
+  });
 }

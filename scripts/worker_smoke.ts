@@ -26,7 +26,7 @@ function fakeGitHub(request: Request): Response {
   const token = /^bearer (\S+)$/i.exec(request.headers.get("authorization") ?? "")?.[1] ?? "";
   if (url.hostname !== "api.github.com") return new Response("offline", { status: 502 });
   if (url.pathname === "/user")
-    return LOGINS[token] ? Response.json({ login: LOGINS[token] }) : new Response(null, { status: 401 });
+    return LOGINS[token] ? Response.json({ login: LOGINS[token], id: 7 }) : new Response(null, { status: 401 });
   const member = /^\/orgs\/acme\/members\/([^/]+)$/.exec(url.pathname)?.[1];
   return new Response(null, { status: member && Object.values(LOGINS).includes(member) ? 204 : 404 });
 }

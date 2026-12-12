@@ -1,5 +1,5 @@
 import { handleAuth } from "@/hosted/auth-routes.ts";
-import { importKey } from "@/hosted/crypto.ts";
+import { deriveKey, importKey } from "@/hosted/crypto.ts";
 import { dashboard } from "@/hosted/dashboard.ts";
 import { notice, redirect } from "@/hosted/notice.ts";
 import type { OAuthApp } from "@/hosted/oauth.ts";
@@ -14,9 +14,12 @@ export interface HostedEnv {
   GITHUB_CLIENT_SECRET?: string;
   /** 32 random bytes, as 64 hex digits or base64, that seal session cookies. */
   SESSION_SECRET?: string;
+  /** An Anthropic API key that pays for cloud sessions of people who have not connected their own. Optional. */
+  ANTHROPIC_API_KEY?: string;
 }
 
 const keys = new Map<string, Promise<CryptoKey | undefined>>();
+const vaultKeys = new Map<string, Promise<CryptoKey | undefined>>();
 const verifiers = new Map<string, Verify>();
 const fetcher: Fetch = (input, init) => fetch(input, init);
 
@@ -24,8 +27,10 @@ async function oauthApp(env: HostedEnv): Promise<OAuthApp | string> {
   const { GITHUB_CLIENT_ID: clientId, GITHUB_CLIENT_SECRET: clientSecret, SESSION_SECRET: secret } = env;
   if (!clientId || !clientSecret || !secret) return "set GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, and SESSION_SECRET.";
   if (!keys.has(secret)) keys.set(secret, importKey(secret));
-  const key = await keys.get(secret);
-  return key ? { clientId, clientSecret, key } : "SESSION_SECRET must be 32 bytes, as 64 hex digits or base64.";
+  if (!vaultKeys.has(secret)) vaultKeys.set(secret, deriveKey(secret, "wboard credentials"));
+  const [key, vaultKey] = await Promise.all([keys.get(secret), vaultKeys.get(secret)]);
+  if (!key || !vaultKey) return "SESSION_SECRET must be 32 bytes, as 64 hex digits or base64.";
+  return { clientId, clientSecret, key, vaultKey };
 }
 
 const verifier = (org: string): Verify => {
@@ -56,6 +61,14 @@ export async function createHosted(
       typeof app === "string"
         ? notice(503, "Not set up", `Sign-in is not configured: ${app}`)
         : handleAuth(request, { app, orgs, verifier, fetch: fetcher, now }),
-    dashboard: (org, request, path) => dashboard(org, request, path, { app, verifier, presence, fetch: fetcher, now }),
+    dashboard: (org, request, path) =>
+      dashboard(org, request, path, {
+        app,
+        verifier,
+        presence,
+        fetch: fetcher,
+        now,
+        anthropicKey: env.ANTHROPIC_API_KEY,
+      }),
   };
 }

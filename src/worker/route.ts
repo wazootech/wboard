@@ -64,6 +64,8 @@ export function routeToOrg(
     return new Response(null, { status: 302, headers: { location: `/${org}/${url.search}` } });
   }
   if (hosted && DASHBOARD_PATH.test(rest)) return hosted.dashboard(org, request, rest);
+  // Only the Worker itself reaches the PresenceObject's internal paths, such as the credential vault.
+  if (rest.startsWith("/internal/")) return Response.json({ error: "not found" }, { status: 404 });
   url.pathname = rest;
   const inner = new Request(url.toString(), request);
   inner.headers.set(ORG_HEADER, org);

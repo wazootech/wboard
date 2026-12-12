@@ -1,9 +1,11 @@
 import type { Fetch } from "@/github/client.ts";
-import { hostedBoard } from "@/hosted/board.ts";
+import { boardConfig, hostedBoard } from "@/hosted/board.ts";
 import { clearCookie, withCookies } from "@/hosted/cookies.ts";
 import { notice, redirect } from "@/hosted/notice.ts";
 import type { OAuthApp } from "@/hosted/oauth.ts";
-import { currentSession, SESSION_COOKIE } from "@/hosted/session.ts";
+import { currentSession, type Session, SESSION_COOKIE } from "@/hosted/session.ts";
+import { handleSettings, type SettingsDeps } from "@/hosted/settings.ts";
+import { personVault } from "@/hosted/vault.ts";
 import type { Verify } from "@/presence/auth.ts";
 import { handle } from "@/web/server.ts";
 import type { PresenceStub } from "@/worker/route.ts";
@@ -15,6 +17,18 @@ export interface DashboardDeps {
   presence: (org: string) => PresenceStub;
   fetch: Fetch;
   now: () => number;
+  /** anthropicKey is the org's Anthropic key, for people who have not connected their own. */
+  anthropicKey?: string;
+  /** anthropic replaces the fetch the Anthropic SDK uses, for tests. */
+  anthropic?: Fetch;
+}
+
+/** settingsFor is what the key and model routes need for one signed-in member. */
+function settingsFor(org: string, session: Session, deps: DashboardDeps, key: CryptoKey): SettingsDeps {
+  const { userId } = session;
+  const vault = userId === undefined ? undefined : personVault({ org, userId, presence: deps.presence(org), key });
+  const config = () => boardConfig(org, session.accessToken, deps.fetch);
+  return { vault, orgKey: deps.anthropicKey, config, anthropic: deps.anthropic, csrf: session.csrf };
 }
 
 // A 401 leaves the cookie alone: a parallel request may just have set a refreshed one, and clearing it here could
@@ -48,6 +62,8 @@ export async function dashboard(org: string, request: Request, path: string, dep
   if (!login || login.toLowerCase() !== current.session.login.toLowerCase()) {
     return refuse(request, path, 403, `Only members of the ${org} GitHub org can open this board.`, org);
   }
+  const answer = await handleSettings(inner, path, settingsFor(org, current.session, deps, deps.app.vaultKey));
+  if (answer) return withCookies(answer, [current.setCookie]);
   const web = hostedBoard({ org, session: current.session, presence: deps.presence(org), fetch: deps.fetch });
   return withCookies(await handle(inner, web), [current.setCookie]);
 }

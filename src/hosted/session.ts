@@ -6,6 +6,8 @@ import { type Grant, type OAuthApp, refreshGrant } from "@/hosted/oauth.ts";
 /** Session is what the sealed session cookie holds. It never reaches page scripts or URLs. */
 export interface Session extends Grant {
   login: string;
+  /** The GitHub account ID, which keys stored credentials. Sessions from before it was kept have none. */
+  userId?: number;
   /** A random value the page echoes on POSTs, so other sites cannot act for the signed-in person. */
   csrf: string;
 }
@@ -67,6 +69,6 @@ export async function currentSession(request: Request, deps: SessionDeps): Promi
   // Another isolate may have spent the single-use refresh token for a parallel request. Its response carries the
   // new cookie, so keep using this token while it still works rather than refusing the request.
   if (!grant) return session.expiresAt > deps.now() ? { session } : undefined;
-  const fresh: Session = { ...grant, login: session.login, csrf: session.csrf };
+  const fresh: Session = { ...grant, login: session.login, userId: session.userId, csrf: session.csrf };
   return { session: fresh, setCookie: await sessionCookie(request, deps, fresh) };
 }

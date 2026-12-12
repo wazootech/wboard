@@ -16,6 +16,10 @@ const INTERNAL = "https://presence.internal";
 const configs = keyedCache<Config>(60_000);
 const tasks = keyedCache<Task[]>(30_000);
 
+/** boardConfig reads the org's `wboard.yml` with a person's token, shared across people for a minute. */
+export const boardConfig = (org: string, token: string, fetcher: Fetch): Promise<Config> =>
+  configs(org, () => fetchBoardConfig(org, token, fetcher));
+
 /** BoardDeps is what one signed-in person's hosted board needs. */
 export interface BoardDeps {
   org: string;
@@ -67,7 +71,7 @@ export function hostedBoard(deps: BoardDeps): WebDeps {
   const presence = createPresenceClient(INTERNAL, session.accessToken, toPresence(deps));
   const github = createGitHub(session.accessToken, deps.fetch);
   const board = async () => {
-    const config = await configs(org, () => fetchBoardConfig(org, session.accessToken, deps.fetch));
+    const config = await boardConfig(org, session.accessToken, deps.fetch);
     const [list, records] = await Promise.all([
       tasks(`${org}\n${session.login}`, () => collectTasks(github, config)),
       presence.list(),
