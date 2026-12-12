@@ -78,6 +78,18 @@ describe("collectTasks", () => {
     expect(tasks.map((task) => task.id)).toEqual(["acme/app#1", "acme/app#2"]);
     expect(tasks[0]).toMatchObject({ status: "Todo", priority: "P1" });
   });
+  test("skips project items the token may not see, as a GitHub App token gets them", async () => {
+    const config = parseConfig({ org: "acme", sources: [{ project: 1 }] });
+    const forbidden = { type: "FORBIDDEN", message: "Resource not accessible by integration" };
+    const items = { pageInfo: { hasNextPage: false }, nodes: [{ content: issue(1) }, { content: null }] };
+    const github = createGitHub(
+      "t",
+      respond([{ data: { organization: { projectV2: { items } } }, errors: [forbidden] }]),
+    );
+    expect((await collectTasks(github, config)).map((task) => task.id)).toEqual(["acme/app#1"]);
+    const failing = createGitHub("t", respond([{ data: null, errors: [forbidden] }]));
+    expect(await failing.graphql("q", {}).catch((error: unknown) => error)).toBeInstanceOf(GitHubError);
+  });
   test("reports GraphQL errors without the token", async () => {
     const github = createGitHub("secret-token", respond([{ errors: [{ message: "Bad query" }] }]));
     const failure = github.graphql("q", {}).catch((error: unknown) => error);

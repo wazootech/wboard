@@ -33,8 +33,11 @@ export function createGitHub(token: string, fetcher: Fetch = fetch): GitHub {
       if (!response.ok) throw new GitHubError(`GitHub GraphQL returned HTTP ${response.status}`);
       const body: unknown = await response.json();
       if (typeof body !== "object" || body === null) throw new GitHubError("GitHub GraphQL returned no JSON object");
-      const { data, errors } = body as { data?: unknown; errors?: { message?: unknown }[] };
-      if (Array.isArray(errors) && errors.length > 0) {
+      const { data, errors } = body as { data?: unknown; errors?: { message?: unknown; type?: unknown }[] };
+      // A GitHub App token cannot see items in repos the App is not installed on. GitHub still answers, with those
+      // items set to null and a FORBIDDEN error each; skip them so the board shows what the token can see.
+      const forbiddenOnly = data != null && errors?.every((error) => error.type === "FORBIDDEN");
+      if (Array.isArray(errors) && errors.length > 0 && !forbiddenOnly) {
         throw new GitHubError(`GitHub GraphQL: ${errors.map((error) => String(error.message)).join("; ")}`);
       }
       return data;
