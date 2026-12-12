@@ -39,6 +39,7 @@ export const COMMANDS: Record<string, readonly OptionName[]> = {
   claim: [...HOLD, "no-assign"],
   attach: [...HOLD, "no-assign", "clear"],
   update: HOLD,
+  run: [...HOLD, "no-assign"],
   release: [],
   next: ["limit", "json"],
   runner: [],
@@ -55,6 +56,8 @@ export interface Parsed {
   positionals: string[];
   /** The long names of the options actually given, without defaults. */
   given: string[];
+  /** rest is everything after `--`, untouched, or undefined when there is no `--`. */
+  rest?: string[];
 }
 
 /** parseCommandLine parses argv, turning parseArgs errors into UsageError. */
@@ -62,7 +65,10 @@ export function parseCommandLine(args: string[]): Parsed {
   try {
     const { values, positionals, tokens } = parseArgs({ args, allowPositionals: true, options: OPTIONS, tokens: true });
     const given = tokens.flatMap((token) => (token.kind === "option" ? [token.name] : []));
-    return { values, positionals, given };
+    const end = tokens.find((token) => token.kind === "option-terminator");
+    if (!end) return { values, positionals, given };
+    const rest = args.slice(end.index + 1);
+    return { values, positionals: positionals.slice(0, positionals.length - rest.length), given, rest };
   } catch (error) {
     if (error instanceof TypeError && "code" in error && String(error.code).startsWith("ERR_PARSE_ARGS")) {
       throw new UsageError(error.message);

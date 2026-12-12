@@ -16,6 +16,8 @@ Usage:
   wboard attach --clear --session ID  forget an attached session
   wboard update <owner/repo#N>      renew your hold with --phase or --note
   wboard release <owner/repo#N>     let go of a task
+  wboard run <owner/repo#N> -- CMD  hold a task while CMD runs: renew the hold, release it when CMD ends, and
+                                    exit with CMD's exit code (127 if it cannot start); a held task never starts CMD
   wboard serve [--port N] [--host H] run a presence server (state in memory)
   wboard next [--limit N] [--json]  suggest what to pick up next; piped, one line each: id, title, reason, url
   wboard runner                     let the board start sessions on this machine (see runner: in wboard.yml)
