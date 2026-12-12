@@ -140,15 +140,17 @@ To turn it on, an owner:
 3. adds `wboard.yml` to the org's `.github` repository;
 4. deploys with `bunx wrangler deploy` and opens `https://<host>/<org>/`.
 
-Changing `SESSION_SECRET` signs everyone out and forgets every stored Anthropic key.
+Changing `SESSION_SECRET` signs everyone out and makes every stored Anthropic key unreadable, so people connect theirs again.
 
 #### Cloud sessions: who pays, and which model
 
-Cloud sessions ([#39](https://github.com/wazootech/wboard/issues/39)) run on Claude, so someone's Anthropic key pays:
+Cloud sessions ([#39](https://github.com/wazootech/wboard/issues/39)) will run on Claude, so someone's Anthropic key
+pays. Starting them is not built yet; for now the board stores the key and lists the models it can use.
 
 - **Your own key.** Open **Cloud sessions** on the board and paste an Anthropic API key. wboard checks that it works,
-  seals it with a key derived from `SESSION_SECRET`, and keeps it in the org's PresenceObject. The page never gets it
-  back; you can remove it at any time.
+  seals it with a key derived from `SESSION_SECRET`, and keeps it in the org's PresenceObject under your GitHub
+  account ID, so a renamed login never hands it to someone else. The page never gets it back; you can remove it at
+  any time. Sessions from before this change sign in again first.
 - **The org's key.** Set `ANTHROPIC_API_KEY` as a Worker secret, and it pays for anyone who has not connected their own.
 
 The model picker lists the models the paying key can use, narrowed by `models` in `wboard.yml`:

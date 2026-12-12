@@ -8,10 +8,10 @@ export interface VaultStorage {
   delete(key: string): boolean;
 }
 
-const NAME = /^[a-z0-9-]{1,40}\/[a-z0-9-]{1,39}$/;
+const NAME = /^[a-z0-9-]{1,40}\/[0-9]{1,20}$/;
 
 /**
- * handleVault answers `/internal/vault/<kind>/<login>`: GET returns the sealed value, PUT stores the request body, and
+ * handleVault answers `/internal/vault/<kind>/<GitHub account ID>`: GET returns the sealed value, PUT stores the request body, and
  * DELETE removes it. The object stores only what the Worker sealed; it cannot read it.
  */
 export async function handleVault(request: Request, storage: VaultStorage): Promise<Response> {

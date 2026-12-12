@@ -10,6 +10,7 @@ import { handleVault, VAULT_PATH, type VaultStorage } from "@/worker/vault.ts";
 const SECRET = "cd".repeat(32);
 const H = "https://board.test";
 const GOOD = "sk-ant-good-0123456789abcdef";
+const OTHER = "sk-ant-other-0123456789abcdef";
 const BASE = { org: "acme", sources: [{ search: "org:acme" }] };
 
 /** memory is a Durable Object's key-value storage, kept in a Map. */
@@ -23,25 +24,31 @@ function memory(): VaultStorage & { map: Map<string, unknown> } {
   };
 }
 
-/** anthropic answers the Models API for GOOD and refuses every other key. */
+const model = (id: string, name: string) => ({
+  type: "model",
+  id,
+  display_name: name,
+  created_at: "2026-11-01T00:00:00Z",
+});
+/** MODELS is what each working key may use. */
+const MODELS: Record<string, ReturnType<typeof model>[]> = {
+  [GOOD]: [model("claude-opus-5-5", "Claude Opus 5.5"), model("claude-sonnet-5-5", "Claude Sonnet 5.5")],
+  [OTHER]: [model("claude-sonnet-5-5", "Claude Sonnet 5.5")],
+};
+
+/** anthropic answers the Models API for the keys in MODELS and refuses every other key. */
 const anthropic: Fetch = async (input, init) => {
   const headers = new Headers(init.headers);
   // The SDK sends the key as x-api-key or as a bearer token, depending on its version.
-  const key = headers.get("x-api-key") ?? headers.get("authorization")?.replace(/^Bearer /, "");
-  if (!new URL(input).pathname.endsWith("/v1/models") || key !== GOOD) {
+  const key = headers.get("x-api-key") ?? headers.get("authorization")?.replace(/^Bearer /, "") ?? "";
+  const data = MODELS[key];
+  if (!new URL(input).pathname.endsWith("/v1/models") || !data) {
     return Response.json(
       { type: "error", error: { type: "authentication_error", message: "bad key" } },
       { status: 401 },
     );
   }
-  const model = (id: string, name: string) => ({
-    type: "model",
-    id,
-    display_name: name,
-    created_at: "2026-11-01T00:00:00Z",
-  });
-  const data = [model("claude-opus-5-5", "Claude Opus 5.5"), model("claude-sonnet-5-5", "Claude Sonnet 5.5")];
-  return Response.json({ data, has_more: false, first_id: data[0]!.id, last_id: data[1]!.id });
+  return Response.json({ data, has_more: false, first_id: data[0]!.id, last_id: data.at(-1)!.id });
 };
 
 test("models in wboard.yml: an allowlist and a default from it", () => {
@@ -50,6 +57,9 @@ test("models in wboard.yml: an allowlist and a default from it", () => {
   expect(parseConfig(BASE).models).toBeUndefined();
   expect(() => parseConfig({ ...BASE, models: { allow: ["a"], default: "b" } })).toThrow(ConfigError);
   expect(() => parseConfig({ ...BASE, models: { allow: "a" } })).toThrow(ConfigError);
+  // An empty `models:` reads as null and means no limit, like an empty `fields:`.
+  expect(parseConfig({ ...BASE, models: null }).models).toBeUndefined();
+  expect(parseConfig({ ...BASE, models: { allow: ["a", "a"] } }).models?.allow).toEqual(["a"]);
 });
 
 test("the credential key is derived apart from the cookie key", async () => {
@@ -60,28 +70,41 @@ test("the credential key is derived apart from the cookie key", async () => {
   expect(await deriveKey("short", "x")).toBeUndefined();
 });
 
-test("the vault stores only sealed text, per kind and login, and reads back only for its owner", async () => {
+test("the vault stores only sealed text, per kind and account ID, and reads back only for its owner", async () => {
   const storage = memory();
   const presence = { fetch: (request: Request) => handleVault(request, storage) };
   const key = (await deriveKey(SECRET, "wboard credentials"))!;
-  const ada = personVault({ org: "acme", login: "Ada", presence, key });
+  const ada = personVault({ org: "acme", userId: 101, presence, key });
   await ada.put("anthropic", GOOD);
   expect(await ada.get("anthropic")).toBe(GOOD);
-  expect(String(storage.map.get("vault:anthropic/ada"))).not.toContain(GOOD);
-  storage.map.set("vault:anthropic/bob", storage.map.get("vault:anthropic/ada"));
-  expect(await personVault({ org: "acme", login: "bob", presence, key }).get("anthropic")).toBeUndefined();
+  expect(String(storage.map.get("vault:anthropic/101"))).not.toContain(GOOD);
+  // A value copied to another account's slot, as a reused login might hope for, does not open there.
+  storage.map.set("vault:anthropic/202", storage.map.get("vault:anthropic/101"));
+  expect(await personVault({ org: "acme", userId: 202, presence, key }).get("anthropic")).toBeUndefined();
   await ada.remove("anthropic");
   expect(await ada.get("anthropic")).toBeUndefined();
-  expect((await handleVault(new Request(`${H}${VAULT_PATH}../x`), storage)).status).toBe(400);
+  for (const name of ["../x", "anthropic/ada", "anthropic/1/2"]) {
+    expect((await handleVault(new Request(`${H}${VAULT_PATH}${name}`), storage)).status).toBe(400);
+  }
 });
 
-test("the internal vault path is never routed from outside", async () => {
+test("the internal vault path is never routed from outside, however it is spelled", async () => {
   const reached: string[] = [];
-  const forward = async (_org: string, request: Request) => (reached.push(request.url), new Response("hub"));
-  const response = await routeToOrg(new Request(`${H}/acme/internal/vault/anthropic/ada`), new Set(["acme"]), forward);
-  expect(response.status).toBe(404);
-  expect(reached).toEqual([]);
+  const forward = async (_org: string, request: Request) => (
+    reached.push(new URL(request.url).pathname),
+    new Response()
+  );
+  const spellings = [
+    "/internal/vault/anthropic/1",
+    "//internal/vault/a/1",
+    "/%69nternal/vault/a/1",
+    "/x/../internal/vault/a/1",
+  ];
+  for (const path of spellings) await routeToOrg(new Request(`${H}/acme${path}`), new Set(["acme"]), forward);
+  expect(reached.filter((path) => path.startsWith(VAULT_PATH))).toEqual([]);
 });
+
+let nextId = 1000;
 
 async function settingsDeps(extra: Partial<SettingsDeps> = {}): Promise<SettingsDeps> {
   const storage = memory();
@@ -89,8 +112,8 @@ async function settingsDeps(extra: Partial<SettingsDeps> = {}): Promise<Settings
   const key = (await deriveKey(SECRET, "wboard credentials"))!;
   const models = { allow: ["claude-sonnet-5-5", "claude-opus-5-5"], default: "claude-sonnet-5-5" };
   const config = async () => parseConfig({ ...BASE, models });
-  const vault = personVault({ org: "acme", login: `ada-${crypto.randomUUID().slice(0, 8)}`, presence, key });
-  return { login: `ada-${crypto.randomUUID()}`, vault, config, anthropic, csrf: "t0k", ...extra };
+  const vault = personVault({ org: "acme", userId: nextId++, presence, key });
+  return { vault, config, anthropic, csrf: "t0k", ...extra };
 }
 
 /** ModelsBody is what `/api/models` answers. */
@@ -133,11 +156,47 @@ test("a member connects a working key, picks from the allowed models, and remove
   expect((await read<CredentialsBody>(call(deps, "/api/credentials"))).anthropic.connected).toBe(false);
 });
 
-test("without a personal key the org key pays, and without either nothing does", async () => {
-  const org = await settingsDeps({ orgKey: GOOD });
-  expect((await read<ModelsBody>(call(org, "/api/models"))).payer).toBe("org");
+test("a personal key pays before the org key, and without either nothing does", async () => {
+  const both = await settingsDeps({ orgKey: OTHER });
+  expect((await read<ModelsBody>(call(both, "/api/models"))).payer).toBe("org");
+  await call(both, "/api/credentials/anthropic", "PUT", { key: GOOD });
+  expect((await read<ModelsBody>(call(both, "/api/models"))).payer).toBe("personal");
   const none = await settingsDeps({ vault: undefined });
   expect(await read<ModelsBody>(call(none, "/api/models"))).toEqual({ payer: null, models: [] });
-  expect((await call(none, "/api/credentials/anthropic", "PUT", { key: GOOD })).status).toBe(503);
+  expect((await read<CredentialsBody>(call(none, "/api/credentials"))).anthropic.canConnect).toBe(false);
+  expect((await call(none, "/api/credentials/anthropic", "PUT", { key: GOOD })).status).toBe(409);
   expect(await handleSettings(new Request(`${H}/api/board`), "/api/board", none)).toBeUndefined();
+});
+
+test("the model list follows the paying key, not the person: a swapped key shows its own models", async () => {
+  const deps = await settingsDeps();
+  await call(deps, "/api/credentials/anthropic", "PUT", { key: GOOD });
+  const ids = async () => (await read<ModelsBody>(call(deps, "/api/models"))).models.map((model) => model.id);
+  expect(await ids()).toEqual(["claude-opus-5-5", "claude-sonnet-5-5"]);
+  await call(deps, "/api/credentials/anthropic", "PUT", { key: OTHER });
+  expect(await ids()).toEqual(["claude-sonnet-5-5"]);
+  // Another org's allowlist applies to the same key at once.
+  const narrow = async () => parseConfig({ ...BASE, models: { allow: ["claude-opus-5-5"] } });
+  const elsewhere = await settingsDeps({ orgKey: GOOD, config: narrow });
+  expect((await read<ModelsBody>(call(elsewhere, "/api/models"))).models.map((model) => model.id)).toEqual([
+    "claude-opus-5-5",
+  ]);
+});
+
+test("writes need this page's origin and token; failures say what failed", async () => {
+  const deps = await settingsDeps({ orgKey: GOOD });
+  expect((await call(deps, "/api/credentials/anthropic", "DELETE", undefined, "wrong")).status).toBe(403);
+  const foreign = new Request(`${H}/api/credentials/anthropic`, {
+    method: "PUT",
+    headers: { origin: "https://evil.test", "content-type": "application/json", "x-wboard-token": "t0k" },
+    body: JSON.stringify({ key: GOOD }),
+  });
+  expect((await handleSettings(foreign, "/api/credentials/anthropic", deps))?.status).toBe(403);
+  const noConfig = await settingsDeps({ orgKey: GOOD, config: () => Promise.reject(new Error("404")) });
+  const broken = await call(noConfig, "/api/models");
+  expect(broken.status).toBe(502);
+  expect(await broken.text()).toContain("wboard.yml");
+  const down = { get: () => Promise.reject(new Error("down")), put: async () => {}, remove: async () => {} };
+  const outage = await call(await settingsDeps({ vault: down }), "/api/credentials");
+  expect(outage.status).toBe(503);
 });

@@ -5,7 +5,8 @@ export type Verify = (token: string) => Promise<string | undefined>;
 
 const CACHE_MS = 5 * 60_000;
 
-async function digest(token: string): Promise<string> {
+/** digest is the hex SHA-256 of a secret, for cache keys that must never hold the secret itself. */
+export async function digest(token: string): Promise<string> {
   const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
   return [...new Uint8Array(bytes)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }

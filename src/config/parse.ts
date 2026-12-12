@@ -41,7 +41,8 @@ function source(value: unknown, index: number): Source {
 }
 
 function models(value: unknown): ModelsConfig | undefined {
-  if (value === undefined) return undefined;
+  // An empty `models:` reads as null, like an empty `fields:`.
+  if (value === undefined || value === null) return undefined;
   if (!isRecord(value)) throw new ConfigError("models: must be a map with allow and default");
   const allow = value.allow ?? [];
   if (!Array.isArray(allow) || !allow.every((id) => typeof id === "string" && id.trim() !== "")) {
@@ -49,7 +50,7 @@ function models(value: unknown): ModelsConfig | undefined {
   }
   const chosen = text(value, "default", "models");
   if (chosen && allow.length > 0 && !allow.includes(chosen)) throw new ConfigError("models: default must be in allow");
-  return { allow, default: chosen };
+  return { allow: [...new Set(allow)], default: chosen };
 }
 
 /** parseConfig checks a parsed YAML document and returns the config it describes. */

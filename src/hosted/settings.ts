@@ -1,14 +1,14 @@
 import type { Config } from "@/config/types.ts";
 import type { Fetch } from "@/github/client.ts";
-import { allowedModels, listModels, type ModelList } from "@/hosted/models.ts";
+import { allowedModels, listModels, type ModelChoice } from "@/hosted/models.ts";
 import type { Vault } from "@/hosted/vault.ts";
+import { digest } from "@/presence/auth.ts";
 import { allowed } from "@/web/actions.ts";
 import { keyedCache } from "@/web/cache.ts";
 
 /** SettingsDeps is what one signed-in person's settings routes need. */
 export interface SettingsDeps {
-  login: string;
-  /** vault is undefined when the Worker has no key to seal credentials with. */
+  /** vault is undefined for a session from before account IDs were kept; signing in again gives one. */
   vault?: Vault;
   /** orgKey is the Worker's ANTHROPIC_API_KEY, which pays for anyone who has not connected a key. */
   orgKey?: string;
@@ -19,15 +19,18 @@ export interface SettingsDeps {
   csrf: string;
 }
 
-/** Payer says whose Anthropic key pays: the person's own, the org's, or nobody's. */
-export type Payer = "personal" | "org" | null;
+/** Paying is whose Anthropic key pays for a person's sessions, and the key. */
+interface Paying {
+  payer: "personal" | "org" | null;
+  key?: string;
+}
 
 const KIND = "anthropic";
-const lists = keyedCache<ModelList>(5 * 60_000);
+// What a key can use depends only on the key, so lists are shared by key, under a hash of it, across people and orgs.
+const lists = keyedCache<ModelChoice[]>(5 * 60_000);
 const json = (status: number, body: unknown) => Response.json(body, { status });
 
-/** payingKey returns the key that pays for this person's sessions: their own if connected, else the org's. */
-export async function payingKey(deps: SettingsDeps): Promise<{ payer: Payer; key?: string }> {
+async function payingKey(deps: SettingsDeps): Promise<Paying> {
   const own = await deps.vault?.get(KIND);
   if (own) return { payer: "personal", key: own };
   return deps.orgKey ? { payer: "org", key: deps.orgKey } : { payer: null };
@@ -36,9 +39,11 @@ export async function payingKey(deps: SettingsDeps): Promise<{ payer: Payer; key
 async function models(deps: SettingsDeps): Promise<Response> {
   const { payer, key } = await payingKey(deps);
   if (!key) return Response.json({ payer, models: [] });
-  const load = async () => allowedModels(await listModels(key, deps.anthropic), (await deps.config()).models);
+  const config = await deps.config().catch(() => undefined);
+  if (!config) return json(502, { error: "could not read the org's wboard.yml" });
   try {
-    return Response.json({ payer, ...(await lists(`${payer}\n${deps.login}`, load)) });
+    const all = await lists(await digest(key), () => listModels(key, deps.anthropic));
+    return Response.json({ payer, ...allowedModels(all, config.models) });
   } catch {
     return json(502, { error: "Anthropic did not list models for this key" });
   }
@@ -58,20 +63,28 @@ async function connect(request: Request, deps: SettingsDeps, vault: Vault): Prom
   return json(200, { connected: true });
 }
 
-/**
- * handleSettings answers `/api/credentials`, `/api/credentials/anthropic`, and `/api/models`, or returns undefined.
- * A stored key never leaves the Worker: the page only learns whether one is connected.
- */
-export async function handleSettings(request: Request, path: string, deps: SettingsDeps) {
+async function route(request: Request, path: string, deps: SettingsDeps): Promise<Response | undefined> {
   if (path === "/api/models" && request.method === "GET") return models(deps);
   if (path === "/api/credentials" && request.method === "GET") {
     const connected = Boolean(await deps.vault?.get(KIND));
     return Response.json({ anthropic: { connected, canConnect: Boolean(deps.vault), orgKey: Boolean(deps.orgKey) } });
   }
   if (path !== "/api/credentials/anthropic") return undefined;
-  if (!deps.vault) return json(503, { error: "storing keys is not set up on this server" });
   if (!allowed(request, deps.csrf)) return json(403, { error: "refused: not from this page" });
+  if (!deps.vault) return json(409, { error: "sign out and in again to connect a key" });
   if (request.method === "PUT") return connect(request, deps, deps.vault);
   if (request.method === "DELETE") return (await deps.vault.remove(KIND), json(200, { connected: false }));
   return json(405, { error: "method not allowed" });
+}
+
+/**
+ * handleSettings answers `/api/credentials`, `/api/credentials/anthropic`, and `/api/models`, or returns undefined.
+ * A stored key never leaves the Worker: the page only learns whether one is connected.
+ */
+export async function handleSettings(request: Request, path: string, deps: SettingsDeps) {
+  try {
+    return await route(request, path, deps);
+  } catch {
+    return json(503, { error: "stored keys are unavailable right now" });
+  }
 }

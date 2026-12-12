@@ -12,23 +12,24 @@ export interface Vault {
 /** VaultDeps is where one person's vault lives and the key that seals it. */
 export interface VaultDeps {
   org: string;
-  login: string;
+  /** userId is the GitHub account ID. A login can be renamed and claimed by someone else; an ID cannot. */
+  userId: number;
   presence: PresenceStub;
-  /** key is derived from SESSION_SECRET for credentials only, so changing that secret forgets every stored value. */
+  /** key is derived from SESSION_SECRET for credentials only, so changing that secret makes stored values unreadable. */
   key: CryptoKey;
 }
 
 interface Sealed {
-  login: string;
+  userId: number;
   kind: string;
   value: string;
 }
 
 /** personVault returns the vault of one signed-in person. A value sealed for someone else never reads back. */
 export function personVault(deps: VaultDeps): Vault {
-  const login = deps.login.toLowerCase();
+  const { userId } = deps;
   const call = async (kind: string, method: string, body?: string) => {
-    const url = `https://presence.internal${VAULT_PATH}${encodeURIComponent(kind)}/${encodeURIComponent(login)}`;
+    const url = `https://presence.internal${VAULT_PATH}${encodeURIComponent(kind)}/${userId}`;
     const request = new Request(url, { method, body });
     request.headers.set(ORG_HEADER, deps.org);
     const response = await deps.presence.fetch(request);
@@ -41,10 +42,10 @@ export function personVault(deps: VaultDeps): Vault {
       if (response.status === 404) return undefined;
       const { sealed } = (await response.json()) as { sealed: string };
       const open = (await unseal(deps.key, sealed)) as Partial<Sealed> | undefined;
-      return open?.login === login && open.kind === kind ? open.value : undefined;
+      return open?.userId === userId && open.kind === kind ? open.value : undefined;
     },
     async put(kind, value) {
-      await call(kind, "PUT", await seal(deps.key, { login, kind, value } satisfies Sealed));
+      await call(kind, "PUT", await seal(deps.key, { userId, kind, value } satisfies Sealed));
     },
     async remove(kind) {
       await call(kind, "DELETE");

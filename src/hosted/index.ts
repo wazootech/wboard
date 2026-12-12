@@ -29,7 +29,7 @@ async function oauthApp(env: HostedEnv): Promise<OAuthApp | string> {
   if (!keys.has(secret)) keys.set(secret, importKey(secret));
   if (!vaultKeys.has(secret)) vaultKeys.set(secret, deriveKey(secret, "wboard credentials"));
   const [key, vaultKey] = await Promise.all([keys.get(secret), vaultKeys.get(secret)]);
-  if (!key) return "SESSION_SECRET must be 32 bytes, as 64 hex digits or base64.";
+  if (!key || !vaultKey) return "SESSION_SECRET must be 32 bytes, as 64 hex digits or base64.";
   return { clientId, clientSecret, key, vaultKey };
 }
 

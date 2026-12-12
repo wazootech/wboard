@@ -17,7 +17,7 @@ export interface ModelList {
 /** listModels returns the models an Anthropic API key can use, newest first. It throws when the key is refused. */
 export async function listModels(apiKey: string, fetcher?: Fetch): Promise<ModelChoice[]> {
   const options = fetcher ? { fetch: fetcher as unknown as typeof fetch } : {};
-  const client = new Anthropic({ apiKey, maxRetries: 1, ...options });
+  const client = new Anthropic({ apiKey, maxRetries: 1, timeout: 10_000, ...options });
   const models: ModelChoice[] = [];
   for await (const model of client.models.list()) models.push({ id: model.id, name: model.display_name });
   return models;

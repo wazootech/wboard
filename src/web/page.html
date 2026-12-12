@@ -352,31 +352,37 @@
       const modelPick = document.getElementById("model");
       const keyForm = document.getElementById("key-form");
       const keyRemove = document.getElementById("key-remove");
-      const saveKey = async (method, body) => {
-        const response = await fetch("api/credentials/anthropic", {
+      // Reads a JSON answer, and turns a refusal into an error carrying the server's message.
+      const getJson = async (url, init) => {
+        const response = await fetch(url, init);
+        const body = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(body.error || response.statusText);
+        return body;
+      };
+      const saveKey = (method, body) =>
+        getJson("api/credentials/anthropic", {
           method,
           headers: { "content-type": "application/json", "x-wboard-token": token },
           body: body && JSON.stringify(body),
         });
-        if (!response.ok) throw new Error((await response.json()).error || response.statusText);
-      };
       async function loadSettings() {
-        const { anthropic } = await fetch("api/credentials").then((r) => r.json());
-        const list = await fetch("api/models")
-          .then((r) => r.json())
-          .catch(() => ({ models: [] }));
-        keyNote.textContent = anthropic.connected
-          ? "Your Anthropic key pays for your cloud sessions."
-          : anthropic.orgKey
-            ? "The org's Anthropic key pays for your cloud sessions. Connect yours to use your own credits."
-            : "Connect your Anthropic key to start cloud sessions.";
+        const { anthropic } = await getJson("api/credentials");
         keyForm.hidden = !anthropic.canConnect;
         keyRemove.hidden = !anthropic.connected;
+        keyNote.textContent = !anthropic.canConnect
+          ? "Sign out and in again to connect your Anthropic key."
+          : anthropic.connected
+            ? "Your Anthropic key pays for your cloud sessions."
+            : anthropic.orgKey
+              ? "The org's Anthropic key pays for your cloud sessions. Connect yours to use your own credits."
+              : "Connect your Anthropic key to start cloud sessions.";
+        const list = await getJson("api/models").catch((error) => {
+          keyNote.textContent += ` Models are unavailable: ${error.message}.`;
+          return { models: [] };
+        });
         const saved = localStorage.getItem("wboard-model");
-        const chosen = (list.models || []).some((model) => model.id === saved) ? saved : list.default;
-        const options = (list.models || []).map((m) =>
-          el("option", { value: m.id, selected: m.id === chosen }, m.name),
-        );
+        const chosen = list.models.some((model) => model.id === saved) ? saved : list.default;
+        const options = list.models.map((m) => el("option", { value: m.id, selected: m.id === chosen }, m.name));
         modelPick.replaceChildren(...options);
         modelPick.disabled = options.length === 0;
       }

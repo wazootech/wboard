@@ -2,7 +2,7 @@ import type { Fetch } from "@/github/client.ts";
 import { clearCookie, readCookie, setCookie, withCookies } from "@/hosted/cookies.ts";
 import { seal, unseal } from "@/hosted/crypto.ts";
 import { notice, redirect } from "@/hosted/notice.ts";
-import { authorizeUrl, exchangeCode, type OAuthApp } from "@/hosted/oauth.ts";
+import { authorizeUrl, exchangeCode, githubUserId, type OAuthApp } from "@/hosted/oauth.ts";
 import { SESSION_COOKIE, sessionCookie } from "@/hosted/session.ts";
 import type { Verify } from "@/presence/auth.ts";
 
@@ -62,7 +62,8 @@ async function callback(request: Request, url: URL, deps: AuthDeps): Promise<Res
     const message = `Only members of the ${saved.org} GitHub org can open this board.`;
     return withCookies(notice(403, "Not a member", message), [clearState]);
   }
-  const session = { ...grant, login: member, csrf: crypto.randomUUID() };
+  const userId = await githubUserId(grant.accessToken, deps.fetch);
+  const session = { ...grant, login: member, userId, csrf: crypto.randomUUID() };
   const cookie = await sessionCookie(request, deps, session);
   return withCookies(redirect(saved.next), [clearState, cookie]);
 }
