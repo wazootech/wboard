@@ -4,13 +4,27 @@ export const ORG_HEADER = "x-wboard-org";
 /** Forward sends a request to one org's presence hub. */
 export type Forward = (org: string, request: Request) => Promise<Response>;
 
+/** PresenceStub is the part of a Durable Object stub the Worker uses. */
+export interface PresenceStub {
+  fetch(request: Request): Promise<Response>;
+}
+
+/** Hosted is the browser side of the Worker: the root page, sign-in under `/auth/`, and dashboards under `/<org>/`. */
+export interface Hosted {
+  root(): Response;
+  auth(request: Request): Promise<Response> | Response;
+  /** dashboard answers `/<org>/`, `/<org>/tokens.css`, and `/<org>/api/...`; `path` is the part below `/<org>`. */
+  dashboard(org: string, request: Request, path: string): Promise<Response>;
+}
+
 /** ROOT_NOTE is what the Worker says at `/`, so a browser visit explains what this is instead of a bare 404. */
 export const ROOT_NOTE = `wboard presence server.
 Point a wboard config's server: at https://<this host>/<org>, such as /wazootech. Every API call needs a GitHub token.
 See https://github.com/wazootech/wboard#hosting-on-workers
 `;
 
-const ORG_PATH = /^\/([A-Za-z0-9][A-Za-z0-9-]{0,38})(\/.*)$/;
+const ORG_PATH = /^\/([A-Za-z0-9][A-Za-z0-9-]{0,38})(\/.*)?$/;
+const DASHBOARD_PATH = /^\/(?:tokens\.css$|api\/|$)/;
 
 /** parseOrgs reads the allowed orgs from a comma-separated list, lower-cased. */
 export function parseOrgs(list: string | undefined): Set<string> {
@@ -24,17 +38,30 @@ export function parseOrgs(list: string | undefined): Set<string> {
 
 /**
  * routeToOrg sends `/<org>/v1/...` to that org's hub as `/v1/...`, so a client's `server:` is `https://host/<org>`.
- * Orgs outside `orgs` get a 404 without reaching a hub.
+ * Orgs outside `orgs` get a 404 without reaching a hub. With `hosted`, `/`, `/auth/...`, and the dashboard paths
+ * under `/<org>/` go to it instead; every other path under `/<org>/` still reaches the hub unchanged.
  */
-export function routeToOrg(request: Request, orgs: Set<string>, forward: Forward): Promise<Response> | Response {
+export function routeToOrg(
+  request: Request,
+  orgs: Set<string>,
+  forward: Forward,
+  hosted?: Hosted,
+): Promise<Response> | Response {
   const url = new URL(request.url);
   if (url.pathname === "/healthz") return new Response("ok");
   if (url.pathname === "/")
-    return new Response(ROOT_NOTE, { headers: { "content-type": "text/plain; charset=utf-8" } });
+    return hosted?.root() ?? new Response(ROOT_NOTE, { headers: { "content-type": "text/plain; charset=utf-8" } });
+  if (hosted && url.pathname.startsWith("/auth/")) return hosted.auth(request);
   const match = ORG_PATH.exec(url.pathname);
   const org = match?.[1]?.toLowerCase();
   if (!match || !org || !orgs.has(org)) return Response.json({ error: "not found" }, { status: 404 });
-  url.pathname = match[2] ?? "/";
+  const rest = match[2];
+  if (rest === undefined) {
+    if (!hosted) return Response.json({ error: "not found" }, { status: 404 });
+    return new Response(null, { status: 302, headers: { location: `/${org}/${url.search}` } });
+  }
+  if (hosted && DASHBOARD_PATH.test(rest)) return hosted.dashboard(org, request, rest);
+  url.pathname = rest;
   const inner = new Request(url.toString(), request);
   inner.headers.set(ORG_HEADER, org);
   return forward(org, inner);

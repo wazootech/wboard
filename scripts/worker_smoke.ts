@@ -6,7 +6,7 @@
  * Run with `bun run worker:smoke` from the repository root.
  */
 
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
@@ -14,12 +14,15 @@ import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { createPresenceClient } from "@/presence/client.ts";
 import type { PresenceEvent } from "@/presence/types.ts";
 import { connectRunner } from "@/runner/connect.ts";
+import { driveHosted, fakeOAuth, HOSTED_BINDINGS } from "./smoke_hosted.ts";
 
 const LOGINS: Record<string, string> = { "t-ada": "ada", "t-bob": "bob" };
 
 /** fakeGitHub answers the two calls githubVerifier makes: who a token is, and whether that login is in acme. */
 function fakeGitHub(request: Request): Response {
   const url = new URL(request.url);
+  const oauth = fakeOAuth(url);
+  if (oauth) return oauth;
   const token = /^bearer (\S+)$/i.exec(request.headers.get("authorization") ?? "")?.[1] ?? "";
   if (url.hostname !== "api.github.com") return new Response("offline", { status: 502 });
   if (url.pathname === "/user")
@@ -38,6 +41,18 @@ async function bundle(outdir: string): Promise<void> {
   const argv = ["bunx", "wrangler", "deploy", "--dry-run", "--outdir", outdir];
   const child = Bun.spawn(argv, { env, stdout: "ignore", stderr: "inherit" });
   if ((await child.exited) !== 0) throw new Error("wrangler deploy --dry-run failed");
+}
+
+/** bundled lists the bundle's modules with their contents: the entry, and the page wrangler keeps as a text module. */
+async function bundled(outdir: string) {
+  const names = (await readdir(outdir)).filter((name) => name.endsWith(".js") || name.endsWith(".html"));
+  return Promise.all(
+    names.map(async (name) => ({
+      type: name.endsWith(".js") ? ("ESModule" as const) : ("Text" as const),
+      path: join(outdir, name),
+      contents: await readFile(join(outdir, name), "utf8"),
+    })),
+  );
 }
 
 async function drive(base: string): Promise<void> {
@@ -86,19 +101,20 @@ try {
   // because this Miniflare beta fails to start from a Windows scriptPath.
   const options = convertV4MiniflareOptions({
     cf: false,
-    modules: true,
-    script: await readFile(join(outdir, "index.js"), "utf8"),
+    modules: await bundled(outdir),
+    modulesRoot: outdir,
     compatibilityDate: "2026-12-01",
-    bindings: { ORGS: "acme" },
+    bindings: { ORGS: "acme", ...HOSTED_BINDINGS },
     durableObjects: { PRESENCE: { className: "PresenceObject", useSQLite: true } },
     outboundService: fakeGitHub,
   });
   mf = new Miniflare(options);
   const url = await mf.ready;
   await drive(new URL("acme", url).toString());
+  await driveHosted(url.origin, within);
   const outside = await fetch(new URL("other/v1/presence", url));
   if (outside.status !== 404) throw new Error(`an unlisted org got HTTP ${outside.status}`);
-  console.log("OK: the Worker served claims, events, and a runner start in Miniflare");
+  console.log("OK: the Worker served claims, events, a runner start, and the signed-in dashboard in Miniflare");
 } catch (caught) {
   console.error(caught);
   process.exitCode = 1;

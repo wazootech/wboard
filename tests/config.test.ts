@@ -46,7 +46,7 @@ describe("web", () => {
     expect(css).toContain("Wazoo Design Tokens v1.3.0");
     expect(css).toContain('[data-wz-density="compact"]');
     const page = await (await handle(new Request("http://x/"), { board: async () => emptyBoard() })).text();
-    expect(page).toContain('href="/tokens.css"');
+    expect(page).toContain('href="tokens.css"');
     expect(page).not.toMatch(/https?:\/\/[^"]*wazoo\.dev/);
   });
   test("reports a failed fetch as 502", async () => {

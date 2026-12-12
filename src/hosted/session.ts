@@ -1,0 +1,71 @@
+import type { Fetch } from "@/github/client.ts";
+import { readCookie, setCookie } from "@/hosted/cookies.ts";
+import { seal, unseal } from "@/hosted/crypto.ts";
+import { type Grant, type OAuthApp, refreshGrant } from "@/hosted/oauth.ts";
+
+/** Session is what the sealed session cookie holds. It never reaches page scripts or URLs. */
+export interface Session extends Grant {
+  login: string;
+  /** A random value the page echoes on POSTs, so other sites cannot act for the signed-in person. */
+  csrf: string;
+}
+
+/** Current is the request's session and, when it was just refreshed, the cookie that saves the new token. */
+export interface Current {
+  session: Session;
+  setCookie?: string;
+}
+
+/** SessionDeps is what reading a session needs: GitHub, for refreshing, and a clock. */
+export interface SessionDeps {
+  app: OAuthApp;
+  fetch: Fetch;
+  now: () => number;
+}
+
+/** SESSION_COOKIE names the sealed session cookie. */
+export const SESSION_COOKIE = "wboard_session";
+
+const REFRESH_EARLY_MS = 5 * 60_000;
+const DEFAULT_AGE_S = 30 * 24 * 60 * 60;
+
+// Refresh tokens are single-use, and a page load sends several requests at once, so they share one refresh.
+const refreshing = new Map<string, { at: number; grant: Promise<Grant | undefined> }>();
+
+function isSession(value: unknown): value is Session {
+  const record = value as Partial<Session> | null;
+  return typeof record?.login === "string" && typeof record.accessToken === "string" && typeof record.csrf === "string";
+}
+
+/** sessionCookie seals a session into a cookie that lasts as long as its refresh token, or 30 days. */
+export async function sessionCookie(request: Request, deps: SessionDeps, session: Session): Promise<string> {
+  const left = session.refreshExpiresAt ? Math.floor((session.refreshExpiresAt - deps.now()) / 1000) : DEFAULT_AGE_S;
+  const value = await seal(deps.app.key, session);
+  return setCookie(request, SESSION_COOKIE, value, { maxAge: Math.max(left, 60), path: "/" });
+}
+
+function sharedRefresh(deps: SessionDeps, refreshToken: string): Promise<Grant | undefined> {
+  const now = deps.now();
+  for (const [key, entry] of refreshing) if (now - entry.at > 60_000) refreshing.delete(key);
+  const hit = refreshing.get(refreshToken);
+  if (hit) return hit.grant;
+  const grant = refreshGrant(deps.app, refreshToken, deps.fetch, now);
+  refreshing.set(refreshToken, { at: now, grant });
+  return grant;
+}
+
+/**
+ * currentSession reads the request's session, refreshing a token that expires within five minutes. It returns
+ * undefined when there is no valid session or the refresh failed, so callers fail closed.
+ */
+export async function currentSession(request: Request, deps: SessionDeps): Promise<Current | undefined> {
+  const raw = readCookie(request, SESSION_COOKIE);
+  const session = raw ? await unseal(deps.app.key, raw) : undefined;
+  if (!isSession(session)) return undefined;
+  if (session.expiresAt === undefined || session.expiresAt - deps.now() > REFRESH_EARLY_MS) return { session };
+  if (!session.refreshToken) return undefined;
+  const grant = await sharedRefresh(deps, session.refreshToken);
+  if (!grant) return undefined;
+  const fresh: Session = { ...grant, login: session.login, csrf: session.csrf };
+  return { session: fresh, setCookie: await sessionCookie(request, deps, fresh) };
+}
