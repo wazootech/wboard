@@ -125,7 +125,8 @@ is not signed in or is no longer a member of the org (checked at most five minut
 - `/auth/login`, `/auth/callback`, and `/auth/logout` handle sign-in.
 - `/<org>/v1/...` is the presence API, unchanged, so every `server:` config keeps working.
 
-The session is an AES-GCM sealed, `HttpOnly` cookie. GitHub App user tokens last eight hours; the Worker renews
+The session is an AES-GCM sealed, `HttpOnly` cookie holding the person's login, their GitHub user token and
+refresh token with their expiry times, and a CSRF token; nothing else, and it never reaches the page's script. GitHub App user tokens last eight hours; the Worker renews
 them with the refresh token, so people stay signed in. The board's sources come from `<org>/.github/wboard.yml`, in
 the same format as a local `wboard.yml` (see [`wboard.example.yml`](wboard.example.yml)), read with the
 person's token and cached for a minute. `org` defaults to the board's org; `server` and `runner` are ignored.
@@ -133,8 +134,20 @@ person's token and cached for a minute. `org` defaults to the board's org; `serv
 To turn it on, an owner:
 
 1. registers a GitHub App owned by the org, with the callback URL `https://<host>/auth/callback`, expiring user
-   tokens on, and read-only permissions: Issues, Pull requests, and Metadata on repositories; Projects and Members on
-   the organization. It needs no webhook. Install it on the org so its repositories are readable;
+   tokens on, and these permissions. It needs no webhook. Install it on the org's repositories;
+
+   | Permission                    | Access         | Why                                                    |
+   | ----------------------------- | -------------- | ------------------------------------------------------ |
+   | Contents (repository)         | Read and write | read `wboard.yml`; cloud sessions push branches        |
+   | Pull requests (repository)    | Read and write | show review state; cloud sessions open pull requests   |
+   | Issues, Metadata (repository) | Read           | show tasks                                             |
+   | Projects, Members (org)       | Read           | read project boards; check that a person is in the org |
+
+   A user token can never do more than the person who signed in: GitHub grants the overlap of the App's permissions
+   and that person's own access. Without Contents, the App reads `wboard.yml` only when `.github` is public. After
+   an owner widens the permissions, GitHub asks them to accept the change on the installation, and each person's
+   token gains it the next time they sign in;
+
 2. sets the Worker secrets with `bunx wrangler secret put`: `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, and
    `SESSION_SECRET` (32 random bytes, such as the output of `openssl rand -hex 32`);
 3. adds `wboard.yml` to the org's `.github` repository;
