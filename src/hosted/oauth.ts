@@ -1,4 +1,5 @@
 import type { Fetch } from "@/github/client.ts";
+import { githubGet } from "@/presence/auth.ts";
 
 /** OAuthApp is the GitHub App's OAuth credentials and the key that seals cookies, from Worker secrets. */
 export interface OAuthApp {
@@ -62,11 +63,13 @@ export function refreshGrant(app: OAuthApp, refreshToken: string, fetcher: Fetch
   return tokenCall(app, { grant_type: "refresh_token", refresh_token: refreshToken }, fetcher, now);
 }
 
-/** githubUserId returns the token's numeric GitHub account ID, which, unlike a login, is never reused by someone else. */
+/**
+ * githubUserId returns the token's numeric GitHub account ID, which, unlike a login, is never reused by someone else.
+ * It costs one request at sign-in, beside the membership check, which caches logins for every API call.
+ */
 export async function githubUserId(token: string, fetcher: Fetch): Promise<number | undefined> {
-  const headers = { authorization: `bearer ${token}`, accept: "application/vnd.github+json", "user-agent": "wboard" };
-  const response = await fetcher("https://api.github.com/user", { headers });
-  if (!response.ok) return undefined;
+  const response = await githubGet(token, "/user", fetcher).catch(() => undefined);
+  if (!response?.ok) return undefined;
   const id = ((await response.json()) as { id?: unknown }).id;
   return typeof id === "number" ? id : undefined;
 }

@@ -63,6 +63,11 @@ async function callback(request: Request, url: URL, deps: AuthDeps): Promise<Res
     return withCookies(notice(403, "Not a member", message), [clearState]);
   }
   const userId = await githubUserId(grant.accessToken, deps.fetch);
+  if (userId === undefined) {
+    return withCookies(notice(502, "Sign-in failed", "GitHub did not say who you are.", again(saved.org)), [
+      clearState,
+    ]);
+  }
   const session = { ...grant, login: member, userId, csrf: crypto.randomUUID() };
   const cookie = await sessionCookie(request, deps, session);
   return withCookies(redirect(saved.next), [clearState, cookie]);

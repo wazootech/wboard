@@ -84,7 +84,9 @@ async function route(request: Request, path: string, deps: SettingsDeps): Promis
 export async function handleSettings(request: Request, path: string, deps: SettingsDeps) {
   try {
     return await route(request, path, deps);
-  } catch {
+  } catch (error) {
+    // Log the cause only: the request body may hold a key.
+    console.error("wboard settings:", error instanceof Error ? error.message : String(error));
     return json(503, { error: "stored keys are unavailable right now" });
   }
 }
