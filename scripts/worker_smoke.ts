@@ -45,7 +45,9 @@ async function bundle(outdir: string): Promise<void> {
 
 /** bundled lists the bundle's modules with their contents: the entry, and the page wrangler keeps as a text module. */
 async function bundled(outdir: string) {
-  const names = (await readdir(outdir)).filter((name) => name.endsWith(".js") || name.endsWith(".html"));
+  // The entry must come first: Miniflare treats the first module as the main one, and readdir's order varies.
+  const names = (await readdir(outdir)).filter((name) => name.endsWith(".html")).toSorted();
+  names.unshift("index.js");
   return Promise.all(
     names.map(async (name) => ({
       type: name.endsWith(".js") ? ("ESModule" as const) : ("Text" as const),
