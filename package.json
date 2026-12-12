@@ -28,6 +28,7 @@
     "wrangler": "4.171.1"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.20.0",
     "yaml": "2.9.1"
   }
 }

@@ -5,6 +5,8 @@ export interface OAuthApp {
   clientId: string;
   clientSecret: string;
   key: CryptoKey;
+  /** vaultKey seals stored credentials. It is derived from the same secret, but is never the cookie key. */
+  vaultKey?: CryptoKey;
 }
 
 /** Grant is a GitHub App user token and, when tokens expire, how to renew it. Times are ms since the epoch. */

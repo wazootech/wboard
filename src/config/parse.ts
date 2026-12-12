@@ -1,5 +1,5 @@
 import { parseRunner } from "@/config/runner.ts";
-import { DEFAULT_LIMIT, type Config, type Source } from "@/config/types.ts";
+import { DEFAULT_LIMIT, type Config, type ModelsConfig, type Source } from "@/config/types.ts";
 
 type Record_ = Record<string, unknown>;
 
@@ -40,6 +40,18 @@ function source(value: unknown, index: number): Source {
   return { project, status, limit: limit(value, where) };
 }
 
+function models(value: unknown): ModelsConfig | undefined {
+  if (value === undefined) return undefined;
+  if (!isRecord(value)) throw new ConfigError("models: must be a map with allow and default");
+  const allow = value.allow ?? [];
+  if (!Array.isArray(allow) || !allow.every((id) => typeof id === "string" && id.trim() !== "")) {
+    throw new ConfigError("models: allow must be a list of model IDs");
+  }
+  const chosen = text(value, "default", "models");
+  if (chosen && allow.length > 0 && !allow.includes(chosen)) throw new ConfigError("models: default must be in allow");
+  return { allow, default: chosen };
+}
+
 /** parseConfig checks a parsed YAML document and returns the config it describes. */
 export function parseConfig(document: unknown): Config {
   if (!isRecord(document)) throw new ConfigError("wboard.yml must be a map");
@@ -59,5 +71,6 @@ export function parseConfig(document: unknown): Config {
       priority: text(fields, "priority", "fields") ?? "Priority",
     },
     runner: parseRunner(document.runner),
+    models: models(document.models),
   };
 }

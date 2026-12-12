@@ -55,6 +55,20 @@
         color: var(--wz-text-muted);
         font-size: var(--wz-text-caption);
       }
+      #settings {
+        margin-left: auto;
+        color: var(--wz-text-muted);
+        font-size: var(--wz-text-caption);
+      }
+      #settings:not([hidden]) + #signout {
+        margin-left: 0;
+      }
+      #settings .panel {
+        display: grid;
+        gap: var(--wz-space-1);
+        max-width: 28rem;
+        padding-top: var(--wz-space-1);
+      }
       #status[data-status="error"] {
         color: var(--wz-status-error);
         font-weight: 600;
@@ -171,6 +185,27 @@
     <header>
       <h1>wboard</h1>
       <span id="status">Loading…</span>
+      <details id="settings" hidden>
+        <summary>Cloud sessions</summary>
+        <div class="panel">
+          <p id="key-note"></p>
+          <form id="key-form" hidden>
+            <input
+              name="key"
+              type="password"
+              autocomplete="off"
+              aria-label="Anthropic API key"
+              placeholder="Anthropic API key"
+            />
+            <button>Save my key</button>
+          </form>
+          <button id="key-remove" hidden>Remove my key</button>
+          <label
+            >Model
+            <select id="model" disabled></select
+          ></label>
+        </div>
+      </details>
       <a id="signout" hidden>Sign out</a>
     </header>
     <main id="board"></main>
@@ -309,6 +344,55 @@
           status.textContent = `Could not load the board: ${error.message}`;
           status.dataset.status = "error";
         }
+      }
+
+      // Hosted only: whose Anthropic key pays for cloud sessions, and which model they use. The page only learns
+      // whether a key is connected; the key itself never comes back.
+      const keyNote = document.getElementById("key-note");
+      const modelPick = document.getElementById("model");
+      const keyForm = document.getElementById("key-form");
+      const keyRemove = document.getElementById("key-remove");
+      const saveKey = async (method, body) => {
+        const response = await fetch("api/credentials/anthropic", {
+          method,
+          headers: { "content-type": "application/json", "x-wboard-token": token },
+          body: body && JSON.stringify(body),
+        });
+        if (!response.ok) throw new Error((await response.json()).error || response.statusText);
+      };
+      async function loadSettings() {
+        const { anthropic } = await fetch("api/credentials").then((r) => r.json());
+        const list = await fetch("api/models")
+          .then((r) => r.json())
+          .catch(() => ({ models: [] }));
+        keyNote.textContent = anthropic.connected
+          ? "Your Anthropic key pays for your cloud sessions."
+          : anthropic.orgKey
+            ? "The org's Anthropic key pays for your cloud sessions. Connect yours to use your own credits."
+            : "Connect your Anthropic key to start cloud sessions.";
+        keyForm.hidden = !anthropic.canConnect;
+        keyRemove.hidden = !anthropic.connected;
+        const saved = localStorage.getItem("wboard-model");
+        const chosen = (list.models || []).some((model) => model.id === saved) ? saved : list.default;
+        const options = (list.models || []).map((m) =>
+          el("option", { value: m.id, selected: m.id === chosen }, m.name),
+        );
+        modelPick.replaceChildren(...options);
+        modelPick.disabled = options.length === 0;
+      }
+      const settingsFailed = (error) => (keyNote.textContent = error.message);
+      if (signOut) {
+        document.getElementById("settings").hidden = false;
+        modelPick.addEventListener("change", () => localStorage.setItem("wboard-model", modelPick.value));
+        keyForm.addEventListener("submit", (event) => {
+          event.preventDefault();
+          const input = keyForm.elements.key;
+          saveKey("PUT", { key: input.value })
+            .then(() => ((input.value = ""), loadSettings()))
+            .catch(settingsFailed);
+        });
+        keyRemove.addEventListener("click", () => saveKey("DELETE").then(loadSettings).catch(settingsFailed));
+        loadSettings().catch(settingsFailed);
       }
 
       let pending;

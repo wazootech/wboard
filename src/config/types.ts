@@ -27,6 +27,16 @@ export interface Config {
   fields: { status: string; priority: string };
   /** This machine's runner settings, when it can start sessions. */
   runner?: RunnerConfig;
+  /** Which Claude models cloud sessions may use. Absent allows every model the paying key can use. */
+  models?: ModelsConfig;
+}
+
+/** ModelsConfig narrows the model picker. */
+export interface ModelsConfig {
+  /** Model IDs people may pick, such as `claude-sonnet-5-5`. Empty allows every model the key can use. */
+  allow: string[];
+  /** The model picked unless the person chooses another. */
+  default?: string;
 }
 
 /** RunnerConfig says where checkouts live and how to launch each harness. */

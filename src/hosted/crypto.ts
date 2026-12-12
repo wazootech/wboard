@@ -28,6 +28,18 @@ export async function importKey(secret: string): Promise<CryptoKey | undefined> 
   return crypto.subtle.importKey("raw", bytes, "AES-GCM", false, ["encrypt", "decrypt"]);
 }
 
+/**
+ * deriveKey derives a separate AES-GCM key for one purpose, such as stored credentials, from the same 32-byte secret,
+ * so a cookie key and a credential key are never the same key. It returns undefined when the secret is not 32 bytes.
+ */
+export async function deriveKey(secret: string, purpose: string): Promise<CryptoKey | undefined> {
+  const bytes = secretBytes(secret);
+  if (bytes?.length !== 32) return undefined;
+  const base = await crypto.subtle.importKey("raw", bytes, "HKDF", false, ["deriveKey"]);
+  const params = { name: "HKDF", hash: "SHA-256", salt: new Uint8Array(32), info: new TextEncoder().encode(purpose) };
+  return crypto.subtle.deriveKey(params, base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+}
+
 /** seal encrypts a JSON value into URL-safe text that only `unseal` with the same key can read. */
 export async function seal(key: CryptoKey, value: unknown): Promise<string> {
   const iv = crypto.getRandomValues(new Uint8Array(12));

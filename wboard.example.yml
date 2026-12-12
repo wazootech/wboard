@@ -13,6 +13,11 @@ sources:
   - search: org:wazootech is:pr is:open review-requested:@me
     limit: 50
 
+# Hosted only: which Claude models cloud sessions may use, and the default.
+# models:
+#   allow: [claude-sonnet-5-5, claude-opus-5-5]
+#   default: claude-sonnet-5-5
+
 # The project field names, if yours differ.
 # fields:
 #   status: Status
