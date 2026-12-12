@@ -1,0 +1,78 @@
+import type { Fetch } from "@/github/client.ts";
+import { clearCookie, readCookie, setCookie, withCookies } from "@/hosted/cookies.ts";
+import { seal, unseal } from "@/hosted/crypto.ts";
+import { notice, redirect } from "@/hosted/notice.ts";
+import { authorizeUrl, exchangeCode, type OAuthApp } from "@/hosted/oauth.ts";
+import { SESSION_COOKIE, sessionCookie } from "@/hosted/session.ts";
+import type { Verify } from "@/presence/auth.ts";
+
+/** AuthDeps is what the sign-in routes need. */
+export interface AuthDeps {
+  app: OAuthApp;
+  orgs: Set<string>;
+  /** verifier returns the org-membership check for an org. */
+  verifier: (org: string) => Verify;
+  fetch: Fetch;
+  now: () => number;
+}
+
+/** OAuthState is what the short-lived sign-in cookie holds between /auth/login and /auth/callback. */
+interface OAuthState {
+  state: string;
+  org: string;
+  next: string;
+}
+
+const STATE_COOKIE = "wboard_oauth";
+
+/** safeNext returns `next` when it is a path on this host, or the org's dashboard otherwise. */
+export function safeNext(next: string | null, org: string): string {
+  if (next && /^\/(?![/\\])/.test(next) && !/[\\\s]/.test(next)) return next;
+  return `/${org}/`;
+}
+
+async function login(request: Request, url: URL, deps: AuthDeps): Promise<Response> {
+  const org = (url.searchParams.get("org") ?? "").toLowerCase();
+  if (!deps.orgs.has(org)) return notice(404, "Unknown org", "This wboard does not serve that org.");
+  const state: OAuthState = { state: crypto.randomUUID(), org, next: safeNext(url.searchParams.get("next"), org) };
+  const cookie = setCookie(request, STATE_COOKIE, await seal(deps.app.key, state), { maxAge: 600, path: "/auth" });
+  const target = authorizeUrl(deps.app, `${url.origin}/auth/callback`, state.state);
+  return withCookies(redirect(target), [cookie]);
+}
+
+async function callback(request: Request, url: URL, deps: AuthDeps): Promise<Response> {
+  const raw = readCookie(request, STATE_COOKIE);
+  const saved = (raw ? await unseal(deps.app.key, raw) : undefined) as Partial<OAuthState> | undefined;
+  const code = url.searchParams.get("code");
+  const again = (org: string) => [{ href: `/auth/login?org=${encodeURIComponent(org)}`, label: "Try again" }];
+  if (!saved?.state || !saved.org || !saved.next || saved.state !== url.searchParams.get("state") || !code) {
+    return notice(
+      400,
+      "Sign-in expired",
+      "The sign-in did not match this browser. Start it again.",
+      again(saved?.org ?? ""),
+    );
+  }
+  const redirectUri = `${url.origin}/auth/callback`;
+  const grant = await exchangeCode(deps.app, code, redirectUri, deps.fetch, deps.now());
+  if (!grant) return notice(502, "Sign-in failed", "GitHub did not return a token.", again(saved.org));
+  const member = await deps.verifier(saved.org)(grant.accessToken);
+  const clearState = clearCookie(request, STATE_COOKIE, "/auth");
+  if (!member) {
+    const message = `Only members of the ${saved.org} GitHub org can open this board.`;
+    return withCookies(notice(403, "Not a member", message), [clearState]);
+  }
+  const session = { ...grant, login: member, csrf: crypto.randomUUID() };
+  const cookie = await sessionCookie(request, deps, session);
+  return withCookies(redirect(saved.next), [clearState, cookie]);
+}
+
+/** handleAuth answers `/auth/login`, `/auth/callback`, and `/auth/logout`. */
+export function handleAuth(request: Request, deps: AuthDeps): Promise<Response> | Response {
+  const url = new URL(request.url);
+  if (request.method !== "GET") return new Response("Method not allowed", { status: 405 });
+  if (url.pathname === "/auth/login") return login(request, url, deps);
+  if (url.pathname === "/auth/callback") return callback(request, url, deps);
+  if (url.pathname === "/auth/logout") return withCookies(redirect("/"), [clearCookie(request, SESSION_COOKIE)]);
+  return notice(404, "Not found", "There is nothing here.");
+}

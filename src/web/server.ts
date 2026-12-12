@@ -1,9 +1,8 @@
 import { buildBoard, type Column } from "@/core/board.ts";
 import { handleAction, type Actions } from "@/web/actions.ts";
-
-const page = await Bun.file(new URL("./page.html", import.meta.url)).text();
-// The shared Wazoo tokens, copied from wazoo.dev and served from here so the page needs no network.
-const tokens = await Bun.file(new URL("./tokens.css", import.meta.url)).text();
+import { PAGE, TOKENS } from "@/web/assets.ts";
+import { keyedCache } from "@/web/cache.ts";
+import { escapeHtml } from "@/web/html.ts";
 
 /** BoardSource returns the current board. */
 export type BoardSource = () => Promise<Column[]>;
@@ -17,29 +16,27 @@ export interface WebDeps {
   subscribe?: Subscribe;
   /** Start and runner listing; absent without a presence server. */
   actions?: Actions;
+  /** Where the page's Sign out link goes; absent when there is nothing to sign out of, as in wboard web. */
+  signOut?: string;
 }
 
 /** cached wraps a source so callers within `ms` of a fetch share its result. A failed fetch is not kept. */
 export function cached<T>(source: () => Promise<T>, ms: number, now = Date.now): () => Promise<T> {
-  let last: { at: number; value: Promise<T> } | undefined;
-  return () => {
-    if (!last || now() - last.at > ms) {
-      const value = source();
-      last = { at: now(), value };
-      value.catch(() => (last = undefined));
-    }
-    return last.value;
-  };
+  const cache = keyedCache<T>(ms, now);
+  return () => cache("", source);
 }
 
 /** events streams a `change` server-sent event each time the board changes, and a comment every 25s to stay open. */
 function events(subscribe: Subscribe): Response {
   let stop = () => {};
-  const stream = new ReadableStream<string>({
+  // Bytes, not strings: Workers only stream bytes.
+  const bytes = new TextEncoder();
+  const stream = new ReadableStream<Uint8Array>({
     start(controller) {
-      controller.enqueue("retry: 5000\n\n");
-      const off = subscribe(() => controller.enqueue("event: change\ndata: {}\n\n"));
-      const ping = setInterval(() => controller.enqueue(": ping\n\n"), 25_000);
+      const send = (text: string) => controller.enqueue(bytes.encode(text));
+      send("retry: 5000\n\n");
+      const off = subscribe(() => send("event: change\ndata: {}\n\n"));
+      const ping = setInterval(() => send(": ping\n\n"), 25_000);
       stop = () => (off(), clearInterval(ping));
     },
     cancel: () => stop(),
@@ -55,11 +52,14 @@ export async function handle(request: Request, deps: WebDeps): Promise<Response>
   if (request.method !== "GET") return new Response("Method not allowed", { status: 405 });
   if (url.pathname === "/") {
     // The token goes in the page, so only this page (same Origin) can read it and press Start.
-    const html = page.replace("__WBOARD_TOKEN__", deps.actions?.token ?? "");
+    const html = PAGE.replace("__WBOARD_TOKEN__", escapeHtml(deps.actions?.token ?? "")).replace(
+      "__WBOARD_SIGNOUT__",
+      escapeHtml(deps.signOut ?? ""),
+    );
     return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
   }
   if (url.pathname === "/tokens.css") {
-    return new Response(tokens, {
+    return new Response(TOKENS, {
       headers: { "content-type": "text/css; charset=utf-8", "cache-control": "no-cache" },
     });
   }

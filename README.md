@@ -113,6 +113,35 @@ Cloudflare account and a route. To deploy elsewhere, the owner:
 `bun run worker:smoke` runs the Worker in Miniflare on your machine, with a fake GitHub, and touches no Cloudflare
 account.
 
+### Hosted dashboard
+
+The same Worker serves the web view to members of each org at `https://<host>/<org>/`, such as
+[wboard.wazoo.dev/wazootech](https://wboard.wazoo.dev/wazootech/). People sign in with GitHub, through a GitHub App's
+user-to-server OAuth. Every GitHub read uses the signed-in person's own token, so they see only what GitHub lets them
+see, and each person uses their own rate limit. The page, board API, live updates, and Start are refused to anyone who
+is not signed in or is no longer a member of the org (checked at most five minutes apart).
+
+- `/` goes to the only org's board, or lists the boards when the Worker serves several.
+- `/auth/login`, `/auth/callback`, and `/auth/logout` handle sign-in.
+- `/<org>/v1/...` is the presence API, unchanged, so every `server:` config keeps working.
+
+The session is an AES-GCM sealed, `HttpOnly` cookie. GitHub App user tokens last eight hours; the Worker renews
+them with the refresh token, so people stay signed in. The board's sources come from `<org>/.github/wboard.yml`, in
+the same format as a local `wboard.yml` (see [`wboard.example.yml`](wboard.example.yml)), read with the
+person's token and cached for a minute. `org` defaults to the board's org; `server` and `runner` are ignored.
+
+To turn it on, an owner:
+
+1. registers a GitHub App owned by the org, with the callback URL `https://<host>/auth/callback`, expiring user
+   tokens on, and read-only permissions: Issues, Pull requests, and Metadata on repositories; Projects and Members on
+   the organization. It needs no webhook. Install it on the org so its repositories are readable;
+2. sets the Worker secrets with `bunx wrangler secret put`: `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, and
+   `SESSION_SECRET` (32 random bytes, such as the output of `openssl rand -hex 32`);
+3. adds `wboard.yml` to the org's `.github` repository;
+4. deploys with `bunx wrangler deploy` and opens `https://<host>/<org>/`.
+
+Changing `SESSION_SECRET` signs everyone out.
+
 ### Agents
 
 Add wboard as an MCP server. It gives the agent `wboard_next`, `wboard_claim`, `wboard_update` and `wboard_release`, and

@@ -4,9 +4,11 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="wboard-token" content="__WBOARD_TOKEN__" />
+    <meta name="wboard-signout" content="__WBOARD_SIGNOUT__" />
     <title>wboard</title>
-    <!-- The shared Wazoo tokens (wazoo.dev DESIGN.md), served by wboard itself. -->
-    <link rel="stylesheet" href="/tokens.css" />
+    <!-- The shared Wazoo tokens (wazoo.dev DESIGN.md), served by wboard itself. Paths are relative so the page works
+         at / locally and at /<org>/ when hosted. -->
+    <link rel="stylesheet" href="tokens.css" />
     <style>
       /* Styled only with --wz-* tokens, in compact density, to match wtop. Orange is the only accent and means
          "needs you"; other statuses are neutral steps, and red is only for errors. Secondary text uses
@@ -45,6 +47,11 @@
         font-size: var(--wz-text-h3);
       }
       #status {
+        color: var(--wz-text-muted);
+        font-size: var(--wz-text-caption);
+      }
+      #signout {
+        margin-left: auto;
         color: var(--wz-text-muted);
         font-size: var(--wz-text-caption);
       }
@@ -164,6 +171,7 @@
     <header>
       <h1>wboard</h1>
       <span id="status">Loading…</span>
+      <a id="signout" hidden>Sign out</a>
     </header>
     <main id="board"></main>
     <script>
@@ -202,12 +210,15 @@
 
       const token = document.querySelector('meta[name="wboard-token"]').content;
       let runners = [];
+      // Hosted, the server names a sign-out address; locally there is nothing to sign out of.
+      const signOut = document.querySelector('meta[name="wboard-signout"]').content;
+      if (signOut) Object.assign(document.getElementById("signout"), { href: signOut, hidden: false });
 
       async function start(task, choice, button) {
         const [runner, harness] = choice.split("|");
         button.disabled = true;
         button.textContent = "Starting…";
-        const response = await fetch("/api/start", {
+        const response = await fetch("api/start", {
           method: "POST",
           headers: { "content-type": "application/json", "x-wboard-token": token },
           body: JSON.stringify({ runner, task, harness }),
@@ -285,10 +296,10 @@
       async function refresh() {
         const status = document.getElementById("status");
         try {
-          runners = await fetch("/api/runners")
+          runners = await fetch("api/runners")
             .then((r) => r.json())
             .catch(() => []);
-          const response = await fetch("/api/board");
+          const response = await fetch("api/board");
           const body = await response.json();
           if (!response.ok) throw new Error(body.error || response.statusText);
           render(body);
@@ -305,7 +316,7 @@
         clearTimeout(pending);
         pending = setTimeout(refresh, 250);
       };
-      new EventSource("/api/events").addEventListener("change", soon);
+      new EventSource("api/events").addEventListener("change", soon);
       refresh();
       setInterval(refresh, 60_000);
     </script>

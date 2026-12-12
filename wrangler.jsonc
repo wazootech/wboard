@@ -1,5 +1,7 @@
 // The wboard presence server on Cloudflare Workers, live at https://wboard.wazoo.dev on the Wazoo account.
-// See "Hosting on Workers" in README.md.
+// See "Hosting on Workers" and "Hosted dashboard" in README.md.
+// Secrets, set with "bunx wrangler secret put <NAME>" and never committed: GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, and
+// SESSION_SECRET. Without all three the Worker serves only the presence API, and the dashboard says it is not set up.
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "wboard-presence",
