@@ -10,12 +10,13 @@ Usage:
                                     task, holder, phase, note, machine, tab-separated, or JSON lines with --json.
                                     Events are held (already held when it connects), claim, renew, release
   wboard web [--port N]             serve the board at http://127.0.0.1:4800, or the next free port
-  wboard claim <owner/repo#N>       hold a task (and assign it on GitHub if nobody is)
+  wboard claim <task>... | -        hold tasks (and assign each on GitHub if nobody is); - reads tasks from
+                                    stdin, one per line (the first field that is a task), so ls and next pipe in
   wboard attach <owner/repo#N> --session ID
                                     claim a task for a running session, so \`wboard hook\` sends its heartbeats
   wboard attach --clear --session ID  forget an attached session
-  wboard update <owner/repo#N>      renew your hold with --phase or --note
-  wboard release <owner/repo#N>     let go of a task
+  wboard update <task>... | -       renew your holds with --phase or --note
+  wboard release <task>... | -      let go of tasks
   wboard run <owner/repo#N> -- CMD  hold a task while CMD runs: renew the hold, release it when CMD ends, and
                                     exit with CMD's exit code (127 if it cannot start); a held task never starts CMD
   wboard serve [--port N] [--host H] run a presence server (state in memory)
