@@ -67,12 +67,19 @@ async function callback(request: Request, url: URL, deps: AuthDeps): Promise<Res
   return withCookies(redirect(saved.next), [clearState, cookie]);
 }
 
+// A page, not a redirect: `/` leads back through GitHub, which signs an authorized person straight back in.
+function signedOut(orgs: Set<string>): Response {
+  const [org] = orgs;
+  const css = org ? `/${org}/tokens.css` : "";
+  return notice(200, "Signed out", "You are signed out of wboard.", [{ href: "/", label: "Sign in again" }], css);
+}
+
 /** handleAuth answers `/auth/login`, `/auth/callback`, and `/auth/logout`. */
 export function handleAuth(request: Request, deps: AuthDeps): Promise<Response> | Response {
   const url = new URL(request.url);
   if (request.method !== "GET") return new Response("Method not allowed", { status: 405 });
   if (url.pathname === "/auth/login") return login(request, url, deps);
   if (url.pathname === "/auth/callback") return callback(request, url, deps);
-  if (url.pathname === "/auth/logout") return withCookies(redirect("/"), [clearCookie(request, SESSION_COOKIE)]);
+  if (url.pathname === "/auth/logout") return withCookies(signedOut(deps.orgs), [clearCookie(request, SESSION_COOKIE)]);
   return notice(404, "Not found", "There is nothing here.");
 }
