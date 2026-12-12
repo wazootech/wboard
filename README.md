@@ -125,11 +125,12 @@ is not signed in or is no longer a member of the org (checked at most five minut
 - `/auth/login`, `/auth/callback`, and `/auth/logout` handle sign-in.
 - `/<org>/v1/...` is the presence API, unchanged, so every `server:` config keeps working.
 
-The session is an AES-GCM sealed, `HttpOnly` cookie holding the person's login, their GitHub user token and
-refresh token with their expiry times, and a CSRF token; nothing else, and it never reaches the page's script. GitHub App user tokens last eight hours; the Worker renews
-them with the refresh token, so people stay signed in. The board's sources come from `<org>/.github/wboard.yml`, in
-the same format as a local `wboard.yml` (see [`wboard.example.yml`](wboard.example.yml)), read with the
-person's token and cached for a minute. `org` defaults to the board's org; `server` and `runner` are ignored.
+The session is an AES-GCM sealed, `HttpOnly` cookie holding the person's login and GitHub account ID, their
+GitHub user token and refresh token with their expiry times, and a CSRF token; nothing else, and it never reaches
+the page's script. GitHub App user tokens last eight hours; the Worker renews them with the refresh token, so
+people stay signed in. The board's sources come from `<org>/.github/wboard.yml`, in the same format as a local
+`wboard.yml` (see [`wboard.example.yml`](wboard.example.yml)), read with the person's token and cached for a minute.
+`org` defaults to the board's org; `server` and `runner` are ignored.
 
 To turn it on, an owner:
 
