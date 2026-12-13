@@ -1,11 +1,22 @@
 import { buildBoard, type Column } from "@/core/board.ts";
 import { handleAction, type Actions } from "@/web/actions.ts";
 import { PAGE, TOKENS } from "@/web/assets.ts";
-import { keyedCache } from "@/web/cache.ts";
 import { escapeHtml } from "@/web/html.ts";
+import { NDJSON, streamLines } from "@/web/ndjson.ts";
 
 /** BoardSource returns the current board. */
 export type BoardSource = () => Promise<Column[]>;
+
+/** BoardView is one line of a streamed board: the columns so far, when their tasks were read, and whether it is done. */
+export interface BoardView {
+  columns: Column[];
+  /** readAt is when the tasks were read from GitHub, in milliseconds since the epoch. */
+  readAt: number;
+  done: boolean;
+}
+
+/** BoardStream sends board views as tasks arrive, ending with a done one. */
+export type BoardStream = (emit: (view: BoardView) => void) => Promise<void>;
 
 /** Subscribe registers a listener for "the board changed" and returns a function that removes it. */
 export type Subscribe = (listener: () => void) => () => void;
@@ -13,17 +24,13 @@ export type Subscribe = (listener: () => void) => () => void;
 /** WebDeps is what the web view serves: the board, and optionally a change feed for live updates. */
 export interface WebDeps {
   board: BoardSource;
+  /** stream sends the board a band at a time, for a request that accepts JSON lines. Without it, one line is sent. */
+  stream?: BoardStream;
   subscribe?: Subscribe;
   /** Start and runner listing; absent without a presence server. */
   actions?: Actions;
   /** Where the page's Sign out link goes; absent when there is nothing to sign out of, as in wboard web. */
   signOut?: string;
-}
-
-/** cached wraps a source so callers within `ms` of a fetch share its result. A failed fetch is not kept. */
-export function cached<T>(source: () => Promise<T>, ms: number, now = Date.now): () => Promise<T> {
-  const cache = keyedCache<T>(ms, now);
-  return () => cache("", source);
 }
 
 /** events streams a `change` server-sent event each time the board changes, and a comment every 25s to stay open. */
@@ -64,6 +71,11 @@ export async function handle(request: Request, deps: WebDeps): Promise<Response>
     });
   }
   if (url.pathname === "/api/events" && deps.subscribe) return events(deps.subscribe);
+  if (url.pathname === "/api/board" && request.headers.get("accept")?.includes(NDJSON)) {
+    const stream: BoardStream =
+      deps.stream ?? (async (emit) => emit({ columns: await deps.board(), readAt: Date.now(), done: true }));
+    return streamLines(stream);
+  }
   if (url.pathname === "/api/board") {
     try {
       return Response.json(await deps.board());

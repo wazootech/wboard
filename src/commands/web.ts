@@ -1,11 +1,12 @@
 import { loadConfig } from "@/config/load.ts";
 import { buildBoard } from "@/core/board.ts";
-import { createGitHub, githubToken } from "@/github/client.ts";
-import { collectTasks } from "@/github/sources.ts";
+import { TaskCache } from "@/core/task-cache.ts";
+import { githubToken } from "@/github/client.ts";
+import { configKey, taskReader } from "@/github/reader.ts";
 import { createPresenceClient } from "@/presence/client.ts";
 import { PresenceMirror } from "@/presence/holders.ts";
 import type { StartRequest } from "@/web/actions.ts";
-import { cached, serve } from "@/web/server.ts";
+import { type BoardStream, type BoardView, serve } from "@/web/server.ts";
 
 /** WebCommandOptions are the flags `wboard web` takes. */
 export interface WebCommandOptions {
@@ -14,13 +15,17 @@ export interface WebCommandOptions {
 }
 
 /**
- * web serves the board at a local address until the process is stopped. Tasks are fetched with your token and reused
- * for 30 seconds. With a presence server configured, holders update live and the page is told to redraw.
+ * web serves the board at a local address until the process is stopped. Tasks are read with your token and kept in
+ * memory, refreshed as the hosted board's are; a cold read streams to the page a band at a time. With a presence
+ * server configured, holders update live and the page is told to redraw.
  */
 export function web(options: WebCommandOptions): void {
   const { config } = loadConfig(options.config);
   const token = githubToken();
-  const tasks = cached(() => collectTasks(createGitHub(token), config), 30_000);
+  const warn = (error: unknown) =>
+    process.stderr.write(`wboard web: ${error instanceof Error ? error.message : error}\n`);
+  const cache = new TaskCache({ now: Date.now, load: () => undefined, save() {}, background() {}, warn });
+  const reader = taskReader(token, config);
   const mirror = new PresenceMirror();
   const listeners = new Set<() => void>();
   const presence = config.server ? createPresenceClient(config.server, token) : undefined;
@@ -35,9 +40,19 @@ export function web(options: WebCommandOptions): void {
       for (const listener of listeners) listener();
     });
   }
+  const stream: BoardStream = (emit) =>
+    cache.read(configKey(config), reader, ({ tasks, readAt, done }) =>
+      emit({ columns: buildBoard(tasks, mirror.holders()), readAt, done }),
+    );
+  const board = async () => {
+    let last: BoardView | undefined;
+    await stream((view) => (last = view));
+    return last?.columns ?? [];
+  };
   const { url } = serve(
     {
-      board: async () => buildBoard(await tasks(), mirror.holders()),
+      board,
+      stream,
       subscribe: (listener) => (listeners.add(listener), () => listeners.delete(listener)),
       actions,
     },
