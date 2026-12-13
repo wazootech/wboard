@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { parseConfig } from "@/config/parse.ts";
 import { createGitHub, GitHubError, type Fetch } from "@/github/client.ts";
 import { parseTask } from "@/github/parse.ts";
+import { projectBands } from "@/github/project.ts";
 import { collectTasks, statusQuery } from "@/github/sources.ts";
 
 const issue = (number: number, extra: Record<string, unknown> = {}) => ({
@@ -121,6 +122,42 @@ describe("collectTasks", () => {
   test("statusQuery quotes names and leaves an empty list unfiltered", () => {
     expect(statusQuery("Stage", ['Say "hi"'])).toBe('"Stage":"Say hi"');
     expect(statusQuery("Status", [])).toBeUndefined();
+  });
+  test("first: reads those Priority values, then the rest, and reports each band", async () => {
+    const config = parseConfig({ org: "acme", sources: [{ project: 1, status: ["Todo"], first: ["P0"], limit: 3 }] });
+    const sent: unknown[] = [];
+    const items = (numbers: number[]) => ({
+      data: {
+        organization: {
+          projectV2: {
+            items: {
+              pageInfo: { hasNextPage: false },
+              nodes: numbers.map((n) => ({ status: { name: "Todo" }, content: issue(n) })),
+            },
+          },
+        },
+      },
+    });
+    const bodies = [items([1]), items([2, 3])];
+    const github = createGitHub("t", async (_url, init) => {
+      const variables = JSON.parse(String(init.body)).variables;
+      sent.push([variables.query, variables.first]);
+      return Response.json(bodies[sent.length - 1]);
+    });
+    const seen: string[][] = [];
+    const tasks = await collectTasks(github, config, (so) => seen.push(so.map((task) => task.id)));
+    expect(sent).toEqual([
+      ['"Status":"Todo" "Priority":"P0"', 3],
+      ['"Status":"Todo" -"Priority":"P0"', 2],
+    ]);
+    expect(seen).toEqual([["acme/app#1"], ["acme/app#1", "acme/app#2", "acme/app#3"]]);
+    expect(tasks).toHaveLength(3);
+  });
+  test("projectBands is one band without first:, and leaves out an empty Status list", () => {
+    const config = parseConfig({ org: "acme", sources: [{ project: 1 }, { project: 1, first: ["P0", "P1"] }] });
+    const [plain, banded] = config.sources as Parameters<typeof projectBands>[1][];
+    expect(projectBands(config, plain!)).toEqual([undefined]);
+    expect(projectBands(config, banded!)).toEqual(['"Priority":"P0","P1"', '-"Priority":"P0","P1"']);
   });
   test("reports GraphQL errors without the token", async () => {
     const github = createGitHub("secret-token", respond([{ errors: [{ message: "Bad query" }] }]));

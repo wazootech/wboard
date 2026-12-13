@@ -10,6 +10,8 @@ export interface ProjectSource {
   project: number;
   /** Keep only items whose Status is one of these. Empty keeps every item. */
   status: string[];
+  /** Priority values to read first, so they show while the rest load. Absent reads in project order. */
+  first?: string[];
   limit: number;
 }
 

@@ -15,6 +15,9 @@ describe("parseConfig", () => {
   test("reads a project source", () => {
     const config = parseConfig({ org: "acme", sources: [{ project: 3, status: ["Todo"], limit: 50 }] });
     expect(config.sources).toEqual([{ project: 3, status: ["Todo"], limit: 50 }]);
+    const banded = parseConfig({ org: "acme", sources: [{ project: 3, first: ["P0", "P1"] }] });
+    expect(banded.sources[0]).toMatchObject({ first: ["P0", "P1"] });
+    expect(() => parseConfig({ org: "acme", sources: [{ project: 3, first: "P0" }] })).toThrow("first must be a list");
   });
   test.each([
     [null, "must be a map"],

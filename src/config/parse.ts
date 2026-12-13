@@ -37,7 +37,12 @@ function source(value: unknown, index: number): Source {
   if (!Array.isArray(status) || !status.every((item) => typeof item === "string")) {
     throw new ConfigError(`${where}: status must be a list of Status names`);
   }
-  return { project, status, limit: limit(value, where) };
+  const first = value.first;
+  if (first === undefined) return { project, status, limit: limit(value, where) };
+  if (!Array.isArray(first) || !first.every((item) => typeof item === "string" && item.trim() !== "")) {
+    throw new ConfigError(`${where}: first must be a list of Priority names`);
+  }
+  return { project, status, first, limit: limit(value, where) };
 }
 
 function models(value: unknown): ModelsConfig | undefined {
