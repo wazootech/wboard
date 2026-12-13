@@ -107,7 +107,10 @@ try {
     modulesRoot: outdir,
     compatibilityDate: "2026-12-01",
     bindings: { ORGS: "acme", ...HOSTED_BINDINGS },
-    durableObjects: { PRESENCE: { className: "PresenceObject", useSQLite: true } },
+    durableObjects: {
+      PRESENCE: { className: "PresenceObject", useSQLite: true },
+      BOARDS: { className: "BoardObject", useSQLite: true },
+    },
     outboundService: fakeGitHub,
   });
   mf = new Miniflare(options);

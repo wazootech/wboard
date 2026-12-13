@@ -145,6 +145,11 @@ people stay signed in. The board's sources come from `<org>/.github/wboard.yml`,
 `wboard.yml` (see [`wboard.example.yml`](wboard.example.yml)), read with the person's token and cached for a minute.
 `org` defaults to the board's org; `server` and `runner` are ignored.
 
+Each person's tasks are cached in their own BoardObject (a Durable Object named `<org>/<login>`), which stores the
+task list but no token. A request gets the cache at once; when it is over 30 seconds old, the object refreshes in the
+background with that request's token, reading only items changed since the day before, and everything every ten
+minutes. Without a cache, the first read is shared by every request that arrives while it runs.
+
 To turn it on, an owner:
 
 1. registers a GitHub App owned by the org, with the callback URL `https://<host>/auth/callback`, expiring user

@@ -1,11 +1,10 @@
 import type { WebSocket as CfWebSocket } from "@cloudflare/workers-types";
 import type { Config } from "@/config/types.ts";
 import { buildBoard } from "@/core/board.ts";
-import type { Task } from "@/core/task.ts";
-import { createGitHub, type Fetch } from "@/github/client.ts";
-import { collectTasks } from "@/github/sources.ts";
+import type { Fetch } from "@/github/client.ts";
 import { fetchBoardConfig } from "@/hosted/board-config.ts";
 import type { Session } from "@/hosted/session.ts";
+import { lastSnapshot, requestTasks } from "@/hosted/tasks.ts";
 import { createPresenceClient } from "@/presence/client.ts";
 import { PresenceMirror } from "@/presence/holders.ts";
 import { keyedCache } from "@/web/cache.ts";
@@ -14,7 +13,6 @@ import { ORG_HEADER, type PresenceStub } from "@/worker/route.ts";
 
 const INTERNAL = "https://presence.internal";
 const configs = keyedCache<Config>(60_000);
-const tasks = keyedCache<Task[]>(30_000);
 
 /** boardConfig reads the org's `wboard.yml` with a person's token, shared across people for a minute. */
 export const boardConfig = (org: string, token: string, fetcher: Fetch): Promise<Config> =>
@@ -26,6 +24,8 @@ export interface BoardDeps {
   session: Session;
   /** presence is the org's PresenceObject. */
   presence: PresenceStub;
+  /** board is this person's BoardObject, which caches their tasks. */
+  board: PresenceStub;
   fetch: Fetch;
 }
 
@@ -62,23 +62,22 @@ function liveFeed(deps: BoardDeps): NonNullable<WebDeps["subscribe"]> {
 }
 
 /**
- * hostedBoard is the web view's data for one signed-in person. Tasks are read from GitHub with their own token, so
- * they see only what GitHub lets them see and use their own rate limit; holders and runners come from the org's
- * PresenceObject, called with the same token.
+ * hostedBoard is the web view's data for one signed-in person. Tasks come from their BoardObject, which reads GitHub
+ * with their own token, so they see only what GitHub lets them see and use their own rate limit; holders and runners
+ * come from the org's PresenceObject, called with the same token.
  */
 export function hostedBoard(deps: BoardDeps): WebDeps {
   const { org, session } = deps;
   const presence = createPresenceClient(INTERNAL, session.accessToken, toPresence(deps));
-  const github = createGitHub(session.accessToken, deps.fetch);
   const board = async () => {
     const config = await boardConfig(org, session.accessToken, deps.fetch);
     const [list, records] = await Promise.all([
-      tasks(`${org}\n${session.login}`, () => collectTasks(github, config)),
+      requestTasks(deps.board, session.accessToken, config).then(lastSnapshot),
       presence.list(),
     ]);
     const mirror = new PresenceMirror();
     mirror.apply({ type: "snapshot", records });
-    return buildBoard(list, mirror.holders());
+    return buildBoard(list.tasks, mirror.holders());
   };
   return {
     board,

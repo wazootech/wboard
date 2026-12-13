@@ -52,6 +52,7 @@ export async function createHosted(
   env: HostedEnv,
   orgs: Set<string>,
   presence: (org: string) => PresenceStub,
+  boards: (org: string, login: string) => PresenceStub,
 ): Promise<Hosted> {
   const app = await oauthApp(env);
   const now = Date.now;
@@ -66,6 +67,7 @@ export async function createHosted(
         app,
         verifier,
         presence,
+        boards,
         fetch: fetcher,
         now,
         anthropicKey: env.ANTHROPIC_API_KEY,

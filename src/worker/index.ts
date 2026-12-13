@@ -1,12 +1,15 @@
 import { createHosted, type HostedEnv } from "@/hosted/index.ts";
 import { parseOrgs, type PresenceStub, routeToOrg } from "@/worker/route.ts";
 
+export { BoardObject } from "@/worker/board-object.ts";
 export { PresenceObject } from "@/worker/durable-object.ts";
 
 /** Env is the Worker's bindings and secrets, as `wrangler.jsonc` and README.md describe them. */
 export interface Env extends HostedEnv {
   /** One PresenceObject per org, named by the org. */
   PRESENCE: { getByName(name: string): PresenceStub };
+  /** One BoardObject per person and org, named `<org>/<login>`, caching their tasks. */
+  BOARDS: { getByName(name: string): PresenceStub };
   /** The orgs this Worker serves, comma-separated. */
   ORGS?: string;
 }
@@ -19,7 +22,8 @@ const worker = {
   async fetch(request: Request, env: Env): Promise<Response> {
     const orgs = parseOrgs(env.ORGS);
     const presence = (org: string) => env.PRESENCE.getByName(org);
-    const hosted = await createHosted(env, orgs, presence);
+    const boards = (org: string, login: string) => env.BOARDS.getByName(`${org}/${login}`);
+    const hosted = await createHosted(env, orgs, presence, boards);
     return routeToOrg(request, orgs, (org, inner) => presence(org).fetch(inner), hosted);
   },
 };

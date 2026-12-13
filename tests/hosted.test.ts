@@ -5,7 +5,9 @@ import { dashboard, type DashboardDeps } from "@/hosted/dashboard.ts";
 import type { OAuthApp } from "@/hosted/oauth.ts";
 import { githubVerifier } from "@/presence/auth.ts";
 import type { Fetch } from "@/github/client.ts";
-import { ORG_HEADER, routeToOrg, type Hosted } from "@/worker/route.ts";
+import { TaskCache } from "@/core/task-cache.ts";
+import { answerTasks } from "@/worker/board-object.ts";
+import { ORG_HEADER, routeToOrg, type Hosted, type PresenceStub } from "@/worker/route.ts";
 
 const LOGINS: Record<string, string> = { "t-ada": "ada", "t-ada2": "ada", "t-eve": "eve", "t-anon": "ada" };
 const GRANTS: Record<string, [string, string]> = {
@@ -65,7 +67,12 @@ const app: OAuthApp = {
 };
 const verifier = () => githubVerifier("acme", fakeGitHub, () => now);
 const authDeps: AuthDeps = { app, orgs: new Set(["acme"]), verifier, fetch: fakeGitHub, now: () => now };
-const dashDeps: DashboardDeps = { app, verifier, presence: () => presence, fetch: fakeGitHub, now: () => now };
+/** boards stands in for each person's BoardObject: an in-memory cache reading the fake GitHub. */
+const boards = (_org: string, _login: string): PresenceStub => {
+  const cache = new TaskCache({ now: () => now, load: () => undefined, save() {}, background() {}, warn() {} });
+  return { fetch: (request) => answerTasks(request, cache, fakeGitHub) };
+};
+const dashDeps: DashboardDeps = { app, verifier, presence: () => presence, boards, fetch: fakeGitHub, now: () => now };
 const H = "https://board.test";
 const cookieOf = (response: Response, name: string) =>
   response.headers

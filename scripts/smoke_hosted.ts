@@ -70,6 +70,7 @@ export async function driveHosted(base: string, within: <T>(promise: Promise<T>,
   const page = await get("/");
   expect(page.status === 200 && (await page.text()).includes('content="/auth/logout"'), "no dashboard page");
   expect(Array.isArray(await (await get("/api/board")).json()), "the board is not a list");
+  expect(Array.isArray(await (await get("/api/board")).json()), "the cached board is not a list");
   expect(Array.isArray(await (await get("/api/runners")).json()), "runners are not a list");
   const events = await get("/api/events");
   expect(events.ok && events.body !== null, "no event stream");
