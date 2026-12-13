@@ -4,7 +4,7 @@ import type { GitHub } from "@/github/client.ts";
 import { nodes, parseTask } from "@/github/parse.ts";
 import { PROJECT_QUERY, SEARCH_QUERY } from "@/github/queries.ts";
 
-const PAGE = 50;
+const PAGE = 100;
 
 type Page = { items: unknown; pageInfo: unknown };
 
@@ -38,8 +38,19 @@ const selectName = (value: unknown): string | undefined => {
   return typeof name === "string" ? name : undefined;
 };
 
+/**
+ * statusQuery is GitHub's project filter for a Status list, such as `"Status":"Todo","In Progress"`, so `limit` counts
+ * only matching items. Quotes inside names are dropped, since the filter syntax cannot escape them.
+ */
+export function statusQuery(field: string, status: string[]): string | undefined {
+  if (status.length === 0) return undefined;
+  const quote = (name: string) => `"${name.replaceAll('"', "")}"`;
+  return `${quote(field)}:${status.map(quote).join(",")}`;
+}
+
 async function project(github: GitHub, config: Config, source: ProjectSource): Promise<Task[]> {
-  const variables = { org: config.org, number: source.project, ...config.fields };
+  const query = statusQuery(config.fields.status, source.status);
+  const variables = { org: config.org, number: source.project, query, ...config.fields };
   const items = await paginate(source.limit, async (first, after) => {
     const data = (await github.graphql(PROJECT_QUERY, { ...variables, first, after })) as {
       organization?: { projectV2?: { items?: { pageInfo?: unknown } } };
@@ -47,6 +58,7 @@ async function project(github: GitHub, config: Config, source: ProjectSource): P
     const connection = data?.organization?.projectV2?.items;
     return { items: connection, pageInfo: connection?.pageInfo };
   });
+  // GitHub already filtered by Status; checking again keeps the board right if a filter ever matches loosely.
   const wanted = new Set(source.status.map((name) => name.toLowerCase()));
   return nodes({ nodes: items }).flatMap((item) => {
     const status = selectName(item.status);

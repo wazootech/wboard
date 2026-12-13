@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { parseConfig } from "@/config/parse.ts";
 import { createGitHub, GitHubError, type Fetch } from "@/github/client.ts";
 import { parseTask } from "@/github/parse.ts";
-import { collectTasks } from "@/github/sources.ts";
+import { collectTasks, statusQuery } from "@/github/sources.ts";
 
 const issue = (number: number, extra: Record<string, unknown> = {}) => ({
   __typename: "Issue",
@@ -89,6 +89,38 @@ describe("collectTasks", () => {
     expect((await collectTasks(github, config)).map((task) => task.id)).toEqual(["acme/app#1"]);
     const failing = createGitHub("t", respond([{ data: null, errors: [forbidden] }]));
     expect(await failing.graphql("q", {}).catch((error: unknown) => error)).toBeInstanceOf(GitHubError);
+  });
+  test("asks GitHub to filter by Status, so limit counts matching items past the first pages", async () => {
+    const config = parseConfig({ org: "acme", sources: [{ project: 1, status: ["Todo", "In Progress"], limit: 150 }] });
+    const sent: Record<string, unknown>[] = [];
+    const page = (from: number, count: number, more: boolean) => ({
+      data: {
+        organization: {
+          projectV2: {
+            items: {
+              pageInfo: { hasNextPage: more, endCursor: `c${from + count}` },
+              nodes: Array.from({ length: count }, (_, i) => ({ status: { name: "Todo" }, content: issue(from + i) })),
+            },
+          },
+        },
+      },
+    });
+    const bodies = [page(1, 100, true), page(101, 50, true)];
+    const github = createGitHub("t", async (_url, init) => {
+      sent.push(JSON.parse(String(init.body)).variables);
+      return Response.json(bodies[sent.length - 1]);
+    });
+    const tasks = await collectTasks(github, config);
+    expect(tasks).toHaveLength(150);
+    expect(tasks.at(-1)?.id).toBe("acme/app#150");
+    expect(sent.map((vars) => [vars.first, vars.after, vars.query])).toEqual([
+      [100, undefined, '"Status":"Todo","In Progress"'],
+      [50, "c101", '"Status":"Todo","In Progress"'],
+    ]);
+  });
+  test("statusQuery quotes names and leaves an empty list unfiltered", () => {
+    expect(statusQuery("Stage", ['Say "hi"'])).toBe('"Stage":"Say hi"');
+    expect(statusQuery("Status", [])).toBeUndefined();
   });
   test("reports GraphQL errors without the token", async () => {
     const github = createGitHub("secret-token", respond([{ errors: [{ message: "Bad query" }] }]));
