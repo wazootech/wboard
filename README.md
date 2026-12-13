@@ -56,13 +56,17 @@ spaces.
 - `watch`: time, event, task, holder, phase, note, machine. Events are `held` (already held when it connects), `claim`, `renew`
   and `release`. `--json` prints one JSON object per line instead.
 
+`claim`, `update` and `release` take several tasks, or `-` to read them from stdin, one per line, using the first
+tab-separated field of each line that is a task ID. A task someone else holds is reported and the rest still run, then the command exits 1.
+
 When there is nothing to show, `ls` and `next` print nothing on stdout (`[]` with `--json`), say so on stderr, and exit
 1, like grep. Piped, `ls --watch` prints a fresh block per redraw, followed by a blank line.
 
 ```sh
 wboard ls | grep coding                        # cards in the coding stage
 wboard ls | awk -F'\t' '$4 == ""'              # cards nobody holds
-wboard next --limit 1 | cut -f1 | xargs wboard claim
+wboard next --limit 3 | wboard claim -        # claim the top three suggestions
+wboard ls | grep coding | wboard release -     # let go of everything in the coding stage
 if wboard next > /dev/null; then echo "work to do"; fi
 ```
 

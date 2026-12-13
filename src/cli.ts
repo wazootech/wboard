@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 import { HELP } from "@/cli/help.ts";
 import { checkOptions, parseCommandLine, UsageError, type Values } from "@/cli/options.ts";
+import { eachTask, taskArgs } from "@/cli/tasks.ts";
 import { ConfigError } from "@/config/parse.ts";
 import { GitHubError } from "@/github/client.ts";
 import { PresenceError } from "@/presence/client.ts";
@@ -23,7 +24,8 @@ function needTask(task: string | undefined): string {
 }
 
 /** run dispatches one command. It returns an exit code, or -1 for a command that keeps running. */
-async function run(command: string, task: string | undefined, values: Values, rest?: string[]): Promise<number> {
+async function run(command: string, args: string[], values: Values, rest?: string[]): Promise<number> {
+  const [task] = args;
   const config = values.config;
   const { note, phase, harness, agent, url } = values;
   const hold = { config, note, phase, harness, agent, url };
@@ -51,9 +53,12 @@ async function run(command: string, task: string | undefined, values: Values, re
       port: port(values.port, 4900),
     });
     return -1;
-  } else if (command === "claim") {
+  } else if (command === "claim" || command === "update" || command === "release") {
+    const { claim, update, release } = await import("@/commands/claim.ts");
+    const flags = { ...hold, session: values.session };
     const assign = !values["no-assign"];
-    await (await import("@/commands/claim.ts")).claim(needTask(task), { ...hold, session: values.session, assign });
+    const act = { claim: (id: string) => claim(id, { ...flags, assign }), update: (id: string) => update(id, flags) };
+    return eachTask(await taskArgs(args), command === "release" ? (id) => release(id, { config }) : act[command]);
   } else if (command === "attach") {
     const flags = { ...hold, session: values.session, assign: !values["no-assign"], clear: values.clear };
     await (await import("@/commands/attach.ts")).attach(task, flags);
@@ -62,10 +67,6 @@ async function run(command: string, task: string | undefined, values: Values, re
       throw new UsageError("wboard run: give the command after --, as in: wboard run owner/repo#1 -- claude");
     const flags = { ...hold, session: values.session, assign: !values["no-assign"] };
     return (await import("@/commands/run.ts")).run(needTask(task), rest, flags);
-  } else if (command === "update") {
-    await (await import("@/commands/claim.ts")).update(needTask(task), { ...hold, session: values.session });
-  } else if (command === "release") {
-    await (await import("@/commands/claim.ts")).release(needTask(task), { config });
   } else if (command === "next") {
     const limit = Number(values.limit);
     if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new ConfigError("--limit must be from 1 to 50");
@@ -87,7 +88,7 @@ async function run(command: string, task: string | undefined, values: Values, re
 
 try {
   const { values, positionals, given, rest } = parseCommandLine(process.argv.slice(2));
-  const [command, task] = positionals;
+  const [command, ...args] = positionals;
   if (values.help) {
     process.stdout.write(HELP);
   } else if (!command) {
@@ -96,7 +97,7 @@ try {
   } else {
     checkOptions(command, given);
     if (rest && command !== "run") throw new UsageError(`wboard ${command}: -- is only for wboard run`);
-    const code = await run(command, task, values, rest);
+    const code = await run(command, args, values, rest);
     if (code >= 0) process.exitCode = code;
   }
 } catch (error) {
