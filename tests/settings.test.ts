@@ -113,7 +113,7 @@ async function settingsDeps(extra: Partial<SettingsDeps> = {}): Promise<Settings
   const models = { allow: ["claude-sonnet-5-5", "claude-opus-5-5"], default: "claude-sonnet-5-5" };
   const config = async () => parseConfig({ ...BASE, models });
   const vault = personVault({ org: "acme", userId: nextId++, presence, key });
-  return { vault, config, anthropic, csrf: "t0k", ...extra };
+  return { vault, config, anthropic, csrf: "t0k", login: "ada", ...extra };
 }
 
 /** ModelsBody is what `/api/models` answers. */
@@ -199,4 +199,27 @@ test("writes need this page's origin and token; failures say what failed", async
   const down = { get: () => Promise.reject(new Error("down")), put: async () => {}, remove: async () => {} };
   const outage = await call(await settingsDeps({ vault: down }), "/api/credentials");
   expect(outage.status).toBe(503);
+});
+
+test("the settings page carries the login and CSRF token, escaped", async () => {
+  const page = await call(await settingsDeps({ login: 'a"<b', csrf: "t0k" }), "/settings");
+  expect(page.headers.get("content-type")).toContain("text/html");
+  const html = await page.text();
+  expect(html).toContain('content="a&quot;&lt;b"');
+  expect(html).toContain('content="t0k"');
+  expect(html).not.toContain("__WBOARD_");
+});
+
+test("the default model is saved with the account, from this page only", async () => {
+  const deps = await settingsDeps();
+  expect(await read(call(deps, "/api/preferences"))).toEqual({ model: null });
+  expect((await call(deps, "/api/preferences", "PUT", { model: "claude-opus-5-5" }, "wrong")).status).toBe(403);
+  expect((await call(deps, "/api/preferences", "PUT", { model: "no spaces allowed" })).status).toBe(400);
+  expect((await call(deps, "/api/preferences", "PUT", { model: "claude-opus-5-5" })).status).toBe(200);
+  expect(await read(call(deps, "/api/preferences"))).toEqual({ model: "claude-opus-5-5" });
+  // Another browser is just another request with the same account: the vault, not the browser, keeps the choice.
+  expect(await deps.vault?.get("model")).toBe("claude-opus-5-5");
+  const old = await settingsDeps({ vault: undefined });
+  expect((await call(old, "/api/preferences", "PUT", { model: "claude-opus-5-5" })).status).toBe(409);
+  expect((await call(deps, "/api/preferences", "DELETE")).status).toBe(405);
 });

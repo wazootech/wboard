@@ -175,12 +175,23 @@ To turn it on, an owner:
 
 Changing `SESSION_SECRET` signs everyone out and makes every stored Anthropic key unreadable, so people connect theirs again.
 
+#### Settings
+
+**Settings** in the board's header opens `/<org>/settings`: who you're signed in as, with Sign out; what the wboard
+App may do as you, with **Sign in again** to pick up a permission the App gained; your Anthropic key; and your default
+model. Local `wboard web` has no settings.
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/settings-light.png" />
+  <img alt="The wboard settings page: account, GitHub access, Anthropic key, and default model." src="docs/screenshots/settings-dark.png" width="450" />
+</picture>
+
 #### Cloud sessions: who pays, and which model
 
 Cloud sessions ([#39](https://github.com/wazootech/wboard/issues/39)) will run on Claude, so someone's Anthropic key
 pays. Starting them is not built yet; for now the board stores the key and lists the models it can use.
 
-- **Your own key.** Open **Cloud sessions** on the board and paste an Anthropic API key. wboard checks that it works,
+- **Your own key.** Open **Settings** and paste an Anthropic API key. wboard checks that it works,
   seals it with a key derived from `SESSION_SECRET`, and keeps it in the org's PresenceObject under your GitHub
   account ID, so a renamed login never hands it to someone else. The page never gets it back; you can remove it at
   any time. Sessions from before this change sign in again first.
@@ -193,6 +204,9 @@ models:
   allow: [claude-sonnet-5-5, claude-opus-5-5] # empty or absent: every model the key can use
   default: claude-sonnet-5-5
 ```
+
+The model you pick in Settings is saved with your account, sealed in the same vault as the key, so it follows you to
+another browser.
 
 ### Agents
 

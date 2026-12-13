@@ -30,7 +30,8 @@ function settingsFor(org: string, session: Session, deps: DashboardDeps, key: Cr
   const { userId } = session;
   const vault = userId === undefined ? undefined : personVault({ org, userId, presence: deps.presence(org), key });
   const config = () => boardConfig(org, session.accessToken, deps.fetch);
-  return { vault, orgKey: deps.anthropicKey, config, anthropic: deps.anthropic, csrf: session.csrf };
+  const { csrf, login } = session;
+  return { vault, orgKey: deps.anthropicKey, config, anthropic: deps.anthropic, csrf, login };
 }
 
 // A 401 leaves the cookie alone: a parallel request may just have set a refreshed one, and clearing it here could
