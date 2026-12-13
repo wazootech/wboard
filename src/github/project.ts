@@ -37,14 +37,19 @@ const selectName = (value: unknown): string | undefined => {
   return typeof name === "string" ? name : undefined;
 };
 
-/** readProject reads up to `limit` of a project's items that match `query`, as tasks. */
-export async function readProject(
+/** ProjectItem is one project item as read: its task, and whether its Status is one the source keeps. */
+interface ProjectItem {
+  task: Task;
+  wanted: boolean;
+}
+
+async function readItems(
   github: GitHub,
   config: Config,
   source: ProjectSource,
   query: string | undefined,
   limit: number,
-): Promise<Task[]> {
+): Promise<ProjectItem[]> {
   const variables = { org: config.org, number: source.project, query, ...config.fields };
   const items = await paginate(limit, async (first, after) => {
     const data = (await github.graphql(PROJECT_QUERY, { ...variables, first, after })) as {
@@ -53,11 +58,49 @@ export async function readProject(
     const connection = data?.organization?.projectV2?.items;
     return { items: connection, pageInfo: connection?.pageInfo };
   });
-  // GitHub already filtered by Status; checking again keeps the board right if a filter ever matches loosely.
   const wanted = new Set(source.status.map((name) => name.toLowerCase()));
   return nodes({ nodes: items }).flatMap((item) => {
     const status = selectName(item.status);
-    if (wanted.size > 0 && !wanted.has((status ?? "").toLowerCase())) return [];
-    return parseTask(item.content, { status, priority: selectName(item.priority) }) ?? [];
+    const task = parseTask(item.content, { status, priority: selectName(item.priority) });
+    return task ? [{ task, wanted: wanted.size === 0 || wanted.has((status ?? "").toLowerCase()) }] : [];
   });
+}
+
+/** readProject reads up to `limit` of a project's items that match `query`, as tasks. */
+export async function readProject(
+  github: GitHub,
+  config: Config,
+  source: ProjectSource,
+  query: string | undefined,
+  limit: number,
+): Promise<Task[]> {
+  // GitHub already filtered by Status; checking again keeps the board right if a filter ever matches loosely.
+  const items = await readItems(github, config, source, query, limit);
+  return items.flatMap((item) => (item.wanted ? [item.task] : []));
+}
+
+/** Changed is what changed on a project since a time: tasks the source keeps, and IDs of tasks it no longer keeps. */
+export interface Changed {
+  keep: Task[];
+  drop: string[];
+}
+
+const DAY = 24 * 60 * 60_000;
+
+/**
+ * readChanged reads a project's items updated since `since`. GitHub's `updated:` filter takes only a date, so it asks
+ * from the day before, which is at most a page or two of extra items.
+ */
+export async function readChanged(
+  github: GitHub,
+  config: Config,
+  source: ProjectSource,
+  since: number,
+): Promise<Changed> {
+  const day = new Date(since - DAY).toISOString().slice(0, 10);
+  const items = await readItems(github, config, source, `updated:>=${day}`, source.limit);
+  return {
+    keep: items.flatMap((item) => (item.wanted ? [item.task] : [])),
+    drop: items.flatMap((item) => (item.wanted ? [] : [item.task.id])),
+  };
 }

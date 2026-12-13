@@ -15,6 +15,8 @@ export interface DashboardDeps {
   app: OAuthApp | string;
   verifier: (org: string) => Verify;
   presence: (org: string) => PresenceStub;
+  /** boards is one person's BoardObject for an org. */
+  boards: (org: string, login: string) => PresenceStub;
   fetch: Fetch;
   now: () => number;
   /** anthropicKey is the org's Anthropic key, for people who have not connected their own. */
@@ -64,6 +66,7 @@ export async function dashboard(org: string, request: Request, path: string, dep
   }
   const answer = await handleSettings(inner, path, settingsFor(org, current.session, deps, deps.app.vaultKey));
   if (answer) return withCookies(answer, [current.setCookie]);
-  const web = hostedBoard({ org, session: current.session, presence: deps.presence(org), fetch: deps.fetch });
+  const board = deps.boards(org, current.session.login.toLowerCase());
+  const web = hostedBoard({ org, session: current.session, presence: deps.presence(org), board, fetch: deps.fetch });
   return withCookies(await handle(inner, web), [current.setCookie]);
 }

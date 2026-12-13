@@ -3,6 +3,7 @@ import { parseConfig } from "@/config/parse.ts";
 import { createGitHub, GitHubError, type Fetch } from "@/github/client.ts";
 import { parseTask } from "@/github/parse.ts";
 import { projectBands } from "@/github/project.ts";
+import { refreshLists } from "@/github/refresh.ts";
 import { collectTasks, statusQuery } from "@/github/sources.ts";
 
 const issue = (number: number, extra: Record<string, unknown> = {}) => ({
@@ -158,6 +159,33 @@ describe("collectTasks", () => {
     const [plain, banded] = config.sources as Parameters<typeof projectBands>[1][];
     expect(projectBands(config, plain!)).toEqual([undefined]);
     expect(projectBands(config, banded!)).toEqual(['"Priority":"P0","P1"', '-"Priority":"P0","P1"']);
+  });
+  test("refreshLists reads changed project items since the day before, and searches again", async () => {
+    const config = parseConfig({ org: "acme", sources: [{ project: 1, status: ["Todo"] }, { search: "is:open" }] });
+    const sent: unknown[] = [];
+    const changed = [
+      { status: { name: "Done" }, content: issue(1) },
+      { status: { name: "Todo" }, content: issue(4, { title: "Renamed" }) },
+    ];
+    const bodies = [
+      { data: { organization: { projectV2: { items: { pageInfo: { hasNextPage: false }, nodes: changed } } } } },
+      { data: { search: { pageInfo: { hasNextPage: false }, nodes: [issue(7)] } } },
+    ];
+    const github = createGitHub("t", async (_url, init) => {
+      const variables = JSON.parse(String(init.body)).variables;
+      sent.push(variables.query ?? variables.q);
+      return Response.json(variables.q ? bodies[1] : bodies[0]);
+    });
+    const before = [[1, 2, 3].flatMap((n) => parseTask(issue(n), { status: "Todo" }) ?? []), []];
+    const since = Date.parse("2026-12-13T05:00:00Z");
+    const lists = await refreshLists(github, config, before, since);
+    expect(sent.sort()).toEqual(["is:open", "updated:>=2026-12-12"]);
+    expect(lists[0]?.map((t) => [t.number, t.title])).toEqual([
+      [2, "Issue 2"],
+      [3, "Issue 3"],
+      [4, "Renamed"],
+    ]);
+    expect(lists[1]?.map((t) => t.number)).toEqual([7]);
   });
   test("reports GraphQL errors without the token", async () => {
     const github = createGitHub("secret-token", respond([{ errors: [{ message: "Bad query" }] }]));
