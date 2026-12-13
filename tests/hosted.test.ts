@@ -226,8 +226,13 @@ test("the dashboard serves key settings only to a signed-in member, keyed by the
   presence.calls = [];
   const request = new Request(`${H}/acme/api/credentials`, { headers: { cookie } });
   const response = await dashboard("acme", request, "/api/credentials", dashDeps);
-  expect(await response.json()).toEqual({ anthropic: { connected: false, canConnect: true, orgKey: false } });
-  expect(presence.calls).toEqual(["GET /internal/vault/anthropic/42 acme null"]);
+  expect(await response.json()).toEqual({
+    anthropic: { connected: false, canConnect: true, orgKey: false, payer: null },
+  });
+  expect(presence.calls).toEqual([
+    "GET /internal/vault/anthropic/42 acme null",
+    "GET /internal/vault/payer/42 acme null",
+  ]);
 });
 
 test("hosted routing keeps /<org>/v1 for the hub and sends the rest to the dashboard", async () => {

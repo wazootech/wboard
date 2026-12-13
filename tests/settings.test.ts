@@ -125,7 +125,7 @@ interface ModelsBody {
 
 /** CredentialsBody is what `/api/credentials` answers. */
 interface CredentialsBody {
-  anthropic: { connected: boolean; canConnect: boolean; orgKey: boolean };
+  anthropic: { connected: boolean; canConnect: boolean; orgKey: boolean; payer: string | null };
 }
 
 const read = async <T>(response: Promise<Response>): Promise<T> => (await (await response).json()) as T;
@@ -146,7 +146,7 @@ test("a member connects a working key, picks from the allowed models, and remove
   expect((await call(deps, "/api/credentials/anthropic", "PUT", { key: "sk-ant-refused-000000000" })).status).toBe(400);
   expect((await call(deps, "/api/credentials/anthropic", "PUT", { key: GOOD })).status).toBe(200);
   const status = await read<CredentialsBody>(call(deps, "/api/credentials"));
-  expect(status).toEqual({ anthropic: { connected: true, canConnect: true, orgKey: false } });
+  expect(status).toEqual({ anthropic: { connected: true, canConnect: true, orgKey: false, payer: "personal" } });
   expect(JSON.stringify(status)).not.toContain(GOOD);
   const list = await read<ModelsBody>(call(deps, "/api/models"));
   expect(list.payer).toBe("personal");
@@ -166,6 +166,30 @@ test("a personal key pays before the org key, and without either nothing does", 
   expect((await read<CredentialsBody>(call(none, "/api/credentials"))).anthropic.canConnect).toBe(false);
   expect((await call(none, "/api/credentials/anthropic", "PUT", { key: GOOD })).status).toBe(409);
   expect(await handleSettings(new Request(`${H}/api/board`), "/api/board", none)).toBeUndefined();
+});
+
+test("with both keys, a person picks whose key pays, and the models follow", async () => {
+  const both = await settingsDeps({ orgKey: OTHER });
+  await call(both, "/api/credentials/anthropic", "PUT", { key: GOOD });
+  const personalModels = await read<ModelsBody>(call(both, "/api/models"));
+  expect(personalModels.payer).toBe("personal");
+  expect((await call(both, "/api/preferences", "PUT", { payWith: "org" }, "wrong")).status).toBe(403);
+  expect((await call(both, "/api/preferences", "PUT", { payWith: "someone" })).status).toBe(400);
+  expect((await call(both, "/api/preferences", "PUT", {})).status).toBe(400);
+  const saved = await read(call(both, "/api/preferences", "PUT", { payWith: "org" }));
+  expect(saved).toEqual({ model: null, payWith: "org" });
+  const orgModels = await read<ModelsBody>(call(both, "/api/models"));
+  expect(orgModels.payer).toBe("org");
+  expect(orgModels.models).not.toEqual(personalModels.models);
+  expect((await read<CredentialsBody>(call(both, "/api/credentials"))).anthropic).toMatchObject({
+    connected: true,
+    payer: "org",
+  });
+  // Choosing the org's key does nothing once there is none: the person's own key pays.
+  const alone = await settingsDeps();
+  await call(alone, "/api/credentials/anthropic", "PUT", { key: GOOD });
+  await call(alone, "/api/preferences", "PUT", { payWith: "org" });
+  expect((await read<ModelsBody>(call(alone, "/api/models"))).payer).toBe("personal");
 });
 
 test("the model list follows the paying key, not the person: a swapped key shows its own models", async () => {
@@ -212,11 +236,11 @@ test("the settings page carries the login and CSRF token, escaped", async () => 
 
 test("the default model is saved with the account, from this page only", async () => {
   const deps = await settingsDeps();
-  expect(await read(call(deps, "/api/preferences"))).toEqual({ model: null });
+  expect(await read(call(deps, "/api/preferences"))).toEqual({ model: null, payWith: "personal" });
   expect((await call(deps, "/api/preferences", "PUT", { model: "claude-opus-5-5" }, "wrong")).status).toBe(403);
   expect((await call(deps, "/api/preferences", "PUT", { model: "no spaces allowed" })).status).toBe(400);
   expect((await call(deps, "/api/preferences", "PUT", { model: "claude-opus-5-5" })).status).toBe(200);
-  expect(await read(call(deps, "/api/preferences"))).toEqual({ model: "claude-opus-5-5" });
+  expect(await read(call(deps, "/api/preferences"))).toEqual({ model: "claude-opus-5-5", payWith: "personal" });
   // Another browser is just another request with the same account: the vault, not the browser, keeps the choice.
   expect(await deps.vault?.get("model")).toBe("claude-opus-5-5");
   const old = await settingsDeps({ vault: undefined });

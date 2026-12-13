@@ -1,6 +1,7 @@
 import type { Config } from "@/config/types.ts";
 import type { Fetch } from "@/github/client.ts";
 import { allowedModels, listModels, type ModelChoice } from "@/hosted/models.ts";
+import { handlePreferences, readPayWith } from "@/hosted/preferences.ts";
 import type { Vault } from "@/hosted/vault.ts";
 import { digest } from "@/presence/auth.ts";
 import { allowed } from "@/web/actions.ts";
@@ -27,20 +28,21 @@ export interface SettingsDeps {
 interface Paying {
   payer: "personal" | "org" | null;
   key?: string;
+  /** connected says whether the person has a key of their own, whether or not it pays. */
+  connected: boolean;
 }
 
 const KIND = "anthropic";
-// The default model is not secret, but it belongs to the person, so it lives in their vault beside the key.
-const MODEL = "model";
-const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:@-]{0,99}$/;
 // What a key can use depends only on the key, so lists are shared by key, under a hash of it, across people and orgs.
 const lists = keyedCache<ModelChoice[]>(5 * 60_000);
 const json = (status: number, body: unknown) => Response.json(body, { status });
 
+/** payingKey picks the key that pays: the person's own, unless they chose the org's and it is set. */
 async function payingKey(deps: SettingsDeps): Promise<Paying> {
-  const own = await deps.vault?.get(KIND);
-  if (own) return { payer: "personal", key: own };
-  return deps.orgKey ? { payer: "org", key: deps.orgKey } : { payer: null };
+  const [own, payWith] = await Promise.all([deps.vault?.get(KIND), readPayWith(deps.vault)]);
+  const connected = Boolean(own);
+  if (own && !(payWith === "org" && deps.orgKey)) return { payer: "personal", key: own, connected };
+  return deps.orgKey ? { payer: "org", key: deps.orgKey, connected } : { payer: null, connected };
 }
 
 async function models(deps: SettingsDeps): Promise<Response> {
@@ -79,25 +81,14 @@ function settingsPage(deps: SettingsDeps): Response {
   return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
 }
 
-async function preferences(request: Request, deps: SettingsDeps): Promise<Response> {
-  if (request.method === "GET") return Response.json({ model: (await deps.vault?.get(MODEL)) ?? null });
-  if (request.method !== "PUT") return json(405, { error: "method not allowed" });
-  if (!allowed(request, deps.csrf)) return json(403, { error: "refused: not from this page" });
-  if (!deps.vault) return json(409, { error: "sign in again to save settings" });
-  const body = (await request.json().catch(() => null)) as { model?: unknown } | null;
-  const model = typeof body?.model === "string" ? body.model : "";
-  if (!MODEL_ID.test(model)) return json(400, { error: "pick a model" });
-  await deps.vault.put(MODEL, model);
-  return json(200, { model });
-}
-
 async function route(request: Request, path: string, deps: SettingsDeps): Promise<Response | undefined> {
   if (path === "/settings" && request.method === "GET") return settingsPage(deps);
-  if (path === "/api/preferences") return preferences(request, deps);
+  if (path === "/api/preferences") return handlePreferences(request, deps);
   if (path === "/api/models" && request.method === "GET") return models(deps);
   if (path === "/api/credentials" && request.method === "GET") {
-    const connected = Boolean(await deps.vault?.get(KIND));
-    return Response.json({ anthropic: { connected, canConnect: Boolean(deps.vault), orgKey: Boolean(deps.orgKey) } });
+    const { connected, payer } = await payingKey(deps);
+    const anthropic = { connected, canConnect: Boolean(deps.vault), orgKey: Boolean(deps.orgKey), payer };
+    return Response.json({ anthropic });
   }
   if (path !== "/api/credentials/anthropic") return undefined;
   if (!allowed(request, deps.csrf)) return json(403, { error: "refused: not from this page" });

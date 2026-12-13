@@ -70,16 +70,16 @@ await Bun.write(`${OUT}/.keep`, "");
 const server = serve({ board: async () => columns, actions }, 0);
 // The settings page as a signed-in member sees it, from made-up answers. octocat is GitHub's own sample account.
 const SETTINGS_API: Record<string, unknown> = {
-  "/demo/api/credentials": { anthropic: { connected: false, canConnect: true, orgKey: true } },
+  "/demo/api/credentials": { anthropic: { connected: true, canConnect: true, orgKey: true, payer: "personal" } },
   "/demo/api/models": {
-    payer: "org",
+    payer: "personal",
     default: "claude-sonnet-5-5",
     models: [
       { id: "claude-opus-5-5", name: "Claude Opus 5.5" },
       { id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5" },
     ],
   },
-  "/demo/api/preferences": { model: null },
+  "/demo/api/preferences": { model: null, payWith: "personal" },
 };
 const settings = Bun.serve({
   hostname: "127.0.0.1",

@@ -197,6 +197,8 @@ pays. Starting them is not built yet; for now the board stores the key and lists
   account ID, so a renamed login never hands it to someone else. The page never gets it back; you can remove it at
   any time. Sessions from before this change sign in again first.
 - **The org's key.** Set `ANTHROPIC_API_KEY` as a Worker secret, and it pays for anyone who has not connected their own.
+- **Your choice.** With both, your own key pays unless you pick **the org's key** under **Pay with** in Settings. The
+  choice is saved with your account, and your key stays saved for when you switch back.
 
 The model picker lists the models the paying key can use, narrowed by `models` in `wboard.yml`:
 
