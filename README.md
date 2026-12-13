@@ -82,6 +82,15 @@ wboard update wazootech/wiki#442 --phase coding --note "bisecting"
 wboard release wazootech/wiki#442
 ```
 
+`wboard run` holds a task for as long as a command runs, so any program shows up on the board without hooks. It
+claims the task in the coding phase, renews the hold every two minutes, releases it when the command ends, however it
+ends, and exits with the command's exit code. If wboard itself is killed outright, the ten-minute lease frees the task. If someone else holds the task, the command never starts.
+
+```sh
+wboard run wazootech/wiki#442 --note "bisecting" -- claude -p "find the regression"
+wboard run wazootech/wiki#442 -- make test && echo "passed"
+```
+
 An agent sets `--harness` and `--agent` (or `WBOARD_HARNESS` and `WBOARD_AGENT`), and `--session` (or
 `WBOARD_SESSION`) so two of your sessions cannot hold one task. A restarted server loses nothing that matters: the next
 heartbeat claims the task again.

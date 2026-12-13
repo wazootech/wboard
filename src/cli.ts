@@ -23,7 +23,7 @@ function needTask(task: string | undefined): string {
 }
 
 /** run dispatches one command. It returns an exit code, or -1 for a command that keeps running. */
-async function run(command: string, task: string | undefined, values: Values): Promise<number> {
+async function run(command: string, task: string | undefined, values: Values, rest?: string[]): Promise<number> {
   const config = values.config;
   const { note, phase, harness, agent, url } = values;
   const hold = { config, note, phase, harness, agent, url };
@@ -57,6 +57,11 @@ async function run(command: string, task: string | undefined, values: Values): P
   } else if (command === "attach") {
     const flags = { ...hold, session: values.session, assign: !values["no-assign"], clear: values.clear };
     await (await import("@/commands/attach.ts")).attach(task, flags);
+  } else if (command === "run") {
+    if (!rest?.length)
+      throw new UsageError("wboard run: give the command after --, as in: wboard run owner/repo#1 -- claude");
+    const flags = { ...hold, session: values.session, assign: !values["no-assign"] };
+    return (await import("@/commands/run.ts")).run(needTask(task), rest, flags);
   } else if (command === "update") {
     await (await import("@/commands/claim.ts")).update(needTask(task), { ...hold, session: values.session });
   } else if (command === "release") {
@@ -81,7 +86,7 @@ async function run(command: string, task: string | undefined, values: Values): P
 }
 
 try {
-  const { values, positionals, given } = parseCommandLine(process.argv.slice(2));
+  const { values, positionals, given, rest } = parseCommandLine(process.argv.slice(2));
   const [command, task] = positionals;
   if (values.help) {
     process.stdout.write(HELP);
@@ -90,7 +95,8 @@ try {
     process.exitCode = 2;
   } else {
     checkOptions(command, given);
-    const code = await run(command, task, values);
+    if (rest && command !== "run") throw new UsageError(`wboard ${command}: -- is only for wboard run`);
+    const code = await run(command, task, values, rest);
     if (code >= 0) process.exitCode = code;
   }
 } catch (error) {
