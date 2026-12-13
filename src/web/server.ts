@@ -1,6 +1,6 @@
 import { buildBoard, type Column } from "@/core/board.ts";
 import { handleAction, type Actions } from "@/web/actions.ts";
-import { PAGE, TOKENS } from "@/web/assets.ts";
+import { FAVICON, PAGE, TOKENS } from "@/web/assets.ts";
 import { escapeHtml } from "@/web/html.ts";
 import { NDJSON, streamLines } from "@/web/ndjson.ts";
 
@@ -64,6 +64,11 @@ export async function handle(request: Request, deps: WebDeps): Promise<Response>
       escapeHtml(deps.signOut ?? ""),
     );
     return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+  }
+  if (url.pathname === "/favicon.svg") {
+    return new Response(FAVICON, {
+      headers: { "content-type": "image/svg+xml", "cache-control": "public, max-age=86400" },
+    });
   }
   if (url.pathname === "/tokens.css") {
     return new Response(TOKENS, {
