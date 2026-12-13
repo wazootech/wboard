@@ -55,7 +55,7 @@ const refuse = (request: Request, path: string, status: 401 | 403, message: stri
 export async function dashboard(org: string, request: Request, path: string, deps: DashboardDeps): Promise<Response> {
   const url = new URL(request.url);
   const inner = new Request(`${url.origin}${path}${url.search}`, request);
-  if (path === "/tokens.css") return handle(inner, { board: async () => [] });
+  if (path === "/tokens.css" || path === "/favicon.svg") return handle(inner, { board: async () => [] });
   if (typeof deps.app === "string") {
     return notice(503, "Not set up", `The hosted dashboard is not configured: ${deps.app}`, [], `/${org}/tokens.css`);
   }

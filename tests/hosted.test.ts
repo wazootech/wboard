@@ -138,6 +138,8 @@ test("the dashboard fails closed without a session", async () => {
   const junk = new Request(`${H}/acme/api/board`, { headers: { cookie: "wboard_session=junk" } });
   expect((await dashboard("acme", junk, "/api/board", dashDeps)).status).toBe(401);
   expect((await dashboard("acme", new Request(`${H}/acme/tokens.css`), "/tokens.css", dashDeps)).status).toBe(200);
+  const icon = await dashboard("acme", new Request(`${H}/acme/favicon.svg`), "/favicon.svg", dashDeps);
+  expect([icon.status, icon.headers.get("content-type")]).toEqual([200, "image/svg+xml"]);
   const unset = await dashboard("acme", new Request(`${H}/acme/`), "/", { ...dashDeps, app: "set secrets" });
   expect(unset.status).toBe(503);
 });
@@ -253,6 +255,7 @@ test("hosted routing keeps /<org>/v1 for the hub and sends the rest to the dashb
   expect(await (await route("/acme/")).text()).toBe("dash acme /");
   expect(await (await route("/acme/api/board")).text()).toBe("dash acme /api/board");
   expect(await (await route("/acme/tokens.css")).text()).toBe("dash acme /tokens.css");
+  expect(await (await route("/acme/favicon.svg")).text()).toBe("dash acme /favicon.svg");
   await route("/acme/v1/presence");
   await route("/acme/v1/events");
   expect(calls).toEqual(["/v1/presence", "/v1/events"]);

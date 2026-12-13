@@ -52,6 +52,13 @@ describe("web", () => {
     expect(page).toContain('href="tokens.css"');
     expect(page).not.toMatch(/https?:\/\/[^"]*wazoo\.dev/);
   });
+  test("serves the wazoo.dev favicon from wboard itself, and the page links it", async () => {
+    const response = await handle(new Request("http://x/favicon.svg"), { board: async () => emptyBoard() });
+    expect(response.headers.get("content-type")).toBe("image/svg+xml");
+    expect(await response.text()).toContain("<svg");
+    const page = await (await handle(new Request("http://x/"), { board: async () => emptyBoard() })).text();
+    expect(page).toContain('<link rel="icon" type="image/svg+xml" href="favicon.svg" />');
+  });
   test("reports a failed fetch as 502", async () => {
     const response = await handle(new Request("http://x/api/board"), {
       board: async () => Promise.reject(new Error("down")),
