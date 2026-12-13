@@ -4,11 +4,11 @@ import { buildBoard } from "@/core/board.ts";
 import type { Fetch } from "@/github/client.ts";
 import { fetchBoardConfig } from "@/hosted/board-config.ts";
 import type { Session } from "@/hosted/session.ts";
-import { lastSnapshot, requestTasks } from "@/hosted/tasks.ts";
+import { readSnapshots, requestTasks } from "@/hosted/tasks.ts";
 import { createPresenceClient } from "@/presence/client.ts";
 import { PresenceMirror } from "@/presence/holders.ts";
 import { keyedCache } from "@/web/cache.ts";
-import type { WebDeps } from "@/web/server.ts";
+import type { BoardStream, BoardView, WebDeps } from "@/web/server.ts";
 import { ORG_HEADER, type PresenceStub } from "@/worker/route.ts";
 
 const INTERNAL = "https://presence.internal";
@@ -69,18 +69,27 @@ function liveFeed(deps: BoardDeps): NonNullable<WebDeps["subscribe"]> {
 export function hostedBoard(deps: BoardDeps): WebDeps {
   const { org, session } = deps;
   const presence = createPresenceClient(INTERNAL, session.accessToken, toPresence(deps));
-  const board = async () => {
+  const stream: BoardStream = async (emit) => {
     const config = await boardConfig(org, session.accessToken, deps.fetch);
-    const [list, records] = await Promise.all([
-      requestTasks(deps.board, session.accessToken, config).then(lastSnapshot),
+    const [response, records] = await Promise.all([
+      requestTasks(deps.board, session.accessToken, config),
       presence.list(),
     ]);
     const mirror = new PresenceMirror();
     mirror.apply({ type: "snapshot", records });
-    return buildBoard(list.tasks, mirror.holders());
+    const holders = mirror.holders();
+    await readSnapshots(response, ({ tasks, readAt, done }) =>
+      emit({ columns: buildBoard(tasks, holders), readAt, done }),
+    );
+  };
+  const board = async () => {
+    let last: BoardView | undefined;
+    await stream((view) => (last = view));
+    return last?.columns ?? [];
   };
   return {
     board,
+    stream,
     subscribe: liveFeed(deps),
     actions: { token: session.csrf, runners: () => presence.runners(), start: (request) => presence.start(request) },
     signOut: "/auth/logout",

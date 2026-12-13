@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { ConfigError, parseConfig } from "@/config/parse.ts";
-import { cached, emptyBoard, handle } from "@/web/server.ts";
+import { emptyBoard, handle } from "@/web/server.ts";
 
 describe("parseConfig", () => {
   test("fills defaults", () => {
@@ -58,18 +58,28 @@ describe("web", () => {
     });
     expect(response.status).toBe(502);
   });
-  test("caches within the period", async () => {
-    let calls = 0;
-    let clock = 0;
-    const board = cached(
-      async () => (calls++, emptyBoard()),
-      1000,
-      () => clock,
-    );
-    await board();
-    await board();
-    clock = 2000;
-    await board();
-    expect(calls).toBe(2);
+  test("streams JSON lines to a page that accepts them, and one line without a stream", async () => {
+    const accept = { headers: { accept: "application/x-ndjson" } };
+    const views = [
+      { columns: emptyBoard(), readAt: 1, done: false },
+      { columns: emptyBoard(), readAt: 1, done: true },
+    ];
+    const streamed = await handle(new Request("http://x/api/board", accept), {
+      board: async () => [],
+      stream: async (emit) => views.forEach(emit),
+    });
+    expect(streamed.headers.get("content-type")).toBe("application/x-ndjson");
+    expect(
+      (await streamed.text())
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line).done),
+    ).toEqual([false, true]);
+    const single = await handle(new Request("http://x/api/board", accept), { board: async () => emptyBoard() });
+    expect((await single.text()).trim().split("\n")).toHaveLength(1);
+    const failed = await handle(new Request("http://x/api/board", accept), {
+      board: async () => Promise.reject(new Error("down")),
+    });
+    expect(await failed.text()).toBe('{"error":"down"}\n');
   });
 });

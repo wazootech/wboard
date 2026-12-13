@@ -1,5 +1,6 @@
 import type { Config } from "@/config/types.ts";
 import type { Snapshot } from "@/core/task-cache.ts";
+import { readLines } from "@/web/ndjson.ts";
 import type { PresenceStub } from "@/worker/route.ts";
 
 /** requestTasks asks a person's BoardObject for their tasks, as a stream of JSON lines. */
@@ -8,11 +9,24 @@ export function requestTasks(board: PresenceStub, token: string, config: Config)
   return board.fetch(new Request("https://board.internal/tasks", init));
 }
 
-/** lastSnapshot reads a BoardObject's stream to its done snapshot, throwing on an error line. */
+/** readSnapshots calls `onSnapshot` with each snapshot as it arrives, and throws unless the stream ends with a done one. */
+export async function readSnapshots(response: Response, onSnapshot: (snapshot: Snapshot) => void): Promise<void> {
+  if (!response.ok) {
+    const body = (await response.json().catch(() => ({}))) as { error?: string };
+    throw new Error(body.error ?? `board cache answered ${response.status}`);
+  }
+  let done = false;
+  await readLines(response, (value) => {
+    const snapshot = value as Snapshot;
+    done = snapshot.done;
+    onSnapshot(snapshot);
+  });
+  if (!done) throw new Error("board cache stream ended early");
+}
+
+/** lastSnapshot reads a BoardObject's stream to its done snapshot. */
 export async function lastSnapshot(response: Response): Promise<Snapshot> {
-  const lines = (await response.text()).split("\n").filter(Boolean);
-  const last = JSON.parse(lines.at(-1) ?? "{}") as Partial<Snapshot> & { error?: string };
-  if (last.error || !response.ok) throw new Error(last.error ?? `board cache answered ${response.status}`);
-  if (!last.done || !last.tasks) throw new Error("board cache stream ended early");
+  let last: Snapshot | undefined;
+  await readSnapshots(response, (snapshot) => (last = snapshot));
   return last as Snapshot;
 }

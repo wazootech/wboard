@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { type CachedTasks, FULL_MS, type Snapshot, STALE_MS, TaskCache, type TaskReader } from "@/core/task-cache.ts";
 import type { Task } from "@/core/task.ts";
 import { lastSnapshot } from "@/hosted/tasks.ts";
-import { streamSnapshots } from "@/worker/board-object.ts";
+import { streamLines } from "@/web/ndjson.ts";
 
 const task = (number: number): Task => ({
   id: `acme/app#${number}`,
@@ -151,15 +151,17 @@ test("a stored cache survives a restart, and another config reads afresh", async
 
 test("a failed read is not kept, and the stream ends with the error", async () => {
   const w = world({ fail: true });
-  const response = streamSnapshots((emit) => w.cache.read("k", w.reader, emit));
+  const response = streamLines<Snapshot>((emit) => w.cache.read("k", w.reader, emit));
   expect(await response.text()).toBe('{"error":"GitHub is down"}\n');
   expect(w.stored()).toBeUndefined();
-  await expect(lastSnapshot(streamSnapshots((emit) => w.cache.read("k", w.reader, emit)))).rejects.toThrow("down");
+  await expect(lastSnapshot(streamLines<Snapshot>((emit) => w.cache.read("k", w.reader, emit)))).rejects.toThrow(
+    "down",
+  );
   expect(w.log).toEqual(["full", "full"]);
 });
 
 test("lastSnapshot reads a stream to its done line", async () => {
   const w = world({ bands: [[1], [2]] });
-  const snapshot = await lastSnapshot(streamSnapshots((emit) => w.cache.read("k", w.reader, emit)));
+  const snapshot = await lastSnapshot(streamLines<Snapshot>((emit) => w.cache.read("k", w.reader, emit)));
   expect([ids(snapshot), snapshot.done]).toEqual([[1, 2], true]);
 });

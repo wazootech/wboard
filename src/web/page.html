@@ -328,18 +328,56 @@
         document.getElementById("board").replaceChildren(...shown.map(column));
       }
 
+      // Reads the board as JSON lines and passes on each as it arrives: on a cold load, the first priorities come
+      // before the rest.
+      async function readBoard(onView) {
+        const response = await fetch("api/board", { headers: { accept: "application/x-ndjson" } });
+        if (!response.ok) {
+          const body = await response.json().catch(() => ({}));
+          throw new Error(body.error || response.statusText);
+        }
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let text = "";
+        for (;;) {
+          const { value, done } = await reader.read();
+          text += decoder.decode(value, { stream: !done });
+          const lines = text.split("\n");
+          text = lines.pop();
+          for (const line of lines.filter(Boolean)) {
+            const view = JSON.parse(line);
+            if (view.error) throw new Error(view.error);
+            onView(view);
+          }
+          if (done) return;
+        }
+      }
+
+      const status = document.getElementById("status");
+      // When the shown tasks were read from GitHub; the status line says how long ago, unless it shows an error.
+      let readAt;
+      function showAge() {
+        if (readAt === undefined || status.dataset.status === "error") return;
+        const minutes = Math.floor((Date.now() - readAt) / 60_000);
+        status.textContent = minutes < 1 ? "Updated just now" : `Updated ${minutes} min ago`;
+      }
+
       async function refresh() {
-        const status = document.getElementById("status");
         try {
           runners = await fetch("api/runners")
             .then((r) => r.json())
             .catch(() => []);
-          const response = await fetch("api/board");
-          const body = await response.json();
-          if (!response.ok) throw new Error(body.error || response.statusText);
-          render(body);
-          status.textContent = `Updated ${new Date().toLocaleTimeString()}`;
-          delete status.dataset.status;
+          let done = false;
+          await readBoard((view) => {
+            render(view.columns);
+            readAt = view.readAt;
+            done = view.done;
+            delete status.dataset.status;
+            const cards = view.columns.reduce((sum, column) => sum + column.cards.length, 0);
+            if (done) showAge();
+            else status.textContent = `Loading… ${cards} cards so far`;
+          });
+          if (!done) throw new Error("the board stopped loading");
         } catch (error) {
           status.textContent = `Could not load the board: ${error.message}`;
           status.dataset.status = "error";
@@ -409,6 +447,7 @@
       new EventSource("api/events").addEventListener("change", soon);
       refresh();
       setInterval(refresh, 60_000);
+      setInterval(showAge, 15_000);
     </script>
   </body>
 </html>
