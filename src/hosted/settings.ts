@@ -4,7 +4,9 @@ import { allowedModels, listModels, type ModelChoice } from "@/hosted/models.ts"
 import type { Vault } from "@/hosted/vault.ts";
 import { digest } from "@/presence/auth.ts";
 import { allowed } from "@/web/actions.ts";
+import { SETTINGS } from "@/web/assets.ts";
 import { keyedCache } from "@/web/cache.ts";
+import { escapeHtml } from "@/web/html.ts";
 
 /** SettingsDeps is what one signed-in person's settings routes need. */
 export interface SettingsDeps {
@@ -17,6 +19,8 @@ export interface SettingsDeps {
   anthropic?: Fetch;
   /** csrf is the token the page echoes on writes. */
   csrf: string;
+  /** login is the signed-in person's GitHub login, shown on the settings page. */
+  login: string;
 }
 
 /** Paying is whose Anthropic key pays for a person's sessions, and the key. */
@@ -26,6 +30,9 @@ interface Paying {
 }
 
 const KIND = "anthropic";
+// The default model is not secret, but it belongs to the person, so it lives in their vault beside the key.
+const MODEL = "model";
+const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:@-]{0,99}$/;
 // What a key can use depends only on the key, so lists are shared by key, under a hash of it, across people and orgs.
 const lists = keyedCache<ModelChoice[]>(5 * 60_000);
 const json = (status: number, body: unknown) => Response.json(body, { status });
@@ -63,7 +70,30 @@ async function connect(request: Request, deps: SettingsDeps, vault: Vault): Prom
   return json(200, { connected: true });
 }
 
+/** settingsPage is the settings page, with the CSRF token and login filled in. */
+function settingsPage(deps: SettingsDeps): Response {
+  const html = SETTINGS.replace("__WBOARD_TOKEN__", escapeHtml(deps.csrf)).replace(
+    "__WBOARD_LOGIN__",
+    escapeHtml(deps.login),
+  );
+  return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+}
+
+async function preferences(request: Request, deps: SettingsDeps): Promise<Response> {
+  if (request.method === "GET") return Response.json({ model: (await deps.vault?.get(MODEL)) ?? null });
+  if (request.method !== "PUT") return json(405, { error: "method not allowed" });
+  if (!allowed(request, deps.csrf)) return json(403, { error: "refused: not from this page" });
+  if (!deps.vault) return json(409, { error: "sign in again to save settings" });
+  const body = (await request.json().catch(() => null)) as { model?: unknown } | null;
+  const model = typeof body?.model === "string" ? body.model : "";
+  if (!MODEL_ID.test(model)) return json(400, { error: "pick a model" });
+  await deps.vault.put(MODEL, model);
+  return json(200, { model });
+}
+
 async function route(request: Request, path: string, deps: SettingsDeps): Promise<Response | undefined> {
+  if (path === "/settings" && request.method === "GET") return settingsPage(deps);
+  if (path === "/api/preferences") return preferences(request, deps);
   if (path === "/api/models" && request.method === "GET") return models(deps);
   if (path === "/api/credentials" && request.method === "GET") {
     const connected = Boolean(await deps.vault?.get(KIND));
@@ -78,7 +108,8 @@ async function route(request: Request, path: string, deps: SettingsDeps): Promis
 }
 
 /**
- * handleSettings answers `/api/credentials`, `/api/credentials/anthropic`, and `/api/models`, or returns undefined.
+ * handleSettings answers the settings page and `/api/credentials`, `/api/credentials/anthropic`, `/api/models`, and
+ * `/api/preferences`, or returns undefined.
  * A stored key never leaves the Worker: the page only learns whether one is connected.
  */
 export async function handleSettings(request: Request, path: string, deps: SettingsDeps) {

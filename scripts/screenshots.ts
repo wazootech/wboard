@@ -6,11 +6,13 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { SETTINGS, TOKENS } from "@/web/assets.ts";
 import { serve } from "@/web/server.ts";
 import { DEMO_RUNNERS, demoBoard } from "./screenshots/demo.ts";
 
 const OUT = "docs/screenshots";
 const WINDOW = { width: 1840, height: 320 };
+const SETTINGS_WINDOW = { width: 900, height: 760 };
 
 const CHROMES: Record<string, string[]> = {
   win32: [
@@ -29,7 +31,13 @@ async function findChrome(): Promise<string> {
 }
 
 /** Saves a screenshot of `url` with the page's color scheme set, so the web view shows its dark or light theme. */
-async function shoot(chrome: string, url: string, scheme: "dark" | "light", file: string): Promise<void> {
+async function shoot(
+  chrome: string,
+  url: string,
+  scheme: "dark" | "light",
+  file: string,
+  size = WINDOW,
+): Promise<void> {
   const profile = await mkdtemp(join(tmpdir(), "wboard-shot-"));
   const args = [
     "--headless",
@@ -37,7 +45,7 @@ async function shoot(chrome: string, url: string, scheme: "dark" | "light", file
     "--hide-scrollbars",
     `--user-data-dir=${profile}`,
     `--blink-settings=preferredColorScheme=${scheme === "dark" ? 0 : 1}`,
-    `--window-size=${WINDOW.width},${WINDOW.height}`,
+    `--window-size=${size.width},${size.height}`,
     "--force-device-scale-factor=2",
     // A fixed wait: --virtual-time-budget never ends while the page's event stream is open.
     "--timeout=3000",
@@ -60,11 +68,40 @@ const actions = {
 };
 await Bun.write(`${OUT}/.keep`, "");
 const server = serve({ board: async () => columns, actions }, 0);
+// The settings page as a signed-in member sees it, from made-up answers. octocat is GitHub's own sample account.
+const SETTINGS_API: Record<string, unknown> = {
+  "/demo/api/credentials": { anthropic: { connected: false, canConnect: true, orgKey: true } },
+  "/demo/api/models": {
+    payer: "org",
+    default: "claude-sonnet-5-5",
+    models: [
+      { id: "claude-opus-5-5", name: "Claude Opus 5.5" },
+      { id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5" },
+    ],
+  },
+  "/demo/api/preferences": { model: null },
+};
+const settings = Bun.serve({
+  hostname: "127.0.0.1",
+  port: 0,
+  fetch(request) {
+    const { pathname } = new URL(request.url);
+    if (pathname === "/demo/tokens.css") return new Response(TOKENS, { headers: { "content-type": "text/css" } });
+    if (pathname in SETTINGS_API) return Response.json(SETTINGS_API[pathname]);
+    const html = SETTINGS.replace("__WBOARD_TOKEN__", "demo").replace("__WBOARD_LOGIN__", "octocat");
+    return new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } });
+  },
+});
 try {
   const chrome = await findChrome();
-  for (const scheme of ["dark", "light"] as const) await shoot(chrome, server.url, scheme, `${OUT}/web-${scheme}.png`);
+  for (const scheme of ["dark", "light"] as const) {
+    await shoot(chrome, server.url, scheme, `${OUT}/web-${scheme}.png`);
+    const page = `http://127.0.0.1:${settings.port}/demo/settings`;
+    await shoot(chrome, page, scheme, `${OUT}/settings-${scheme}.png`, SETTINGS_WINDOW);
+  }
 } finally {
   server.stop();
+  settings.stop(true);
   await rm(`${OUT}/.keep`, { force: true });
 }
-console.log(`wrote ${OUT}/web-dark.png and web-light.png`);
+console.log(`wrote ${OUT}/web-dark.png, web-light.png, settings-dark.png and settings-light.png`);

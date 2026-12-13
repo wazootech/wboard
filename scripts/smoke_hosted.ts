@@ -69,6 +69,8 @@ export async function driveHosted(base: string, within: <T>(promise: Promise<T>,
   const get = (path: string) => fetch(`${base}/acme${path}`, { headers: { cookie } });
   const page = await get("/");
   expect(page.status === 200 && (await page.text()).includes('content="/auth/logout"'), "no dashboard page");
+  const settings = await get("/settings");
+  expect(settings.status === 200 && (await settings.text()).includes("Sign in again"), "no settings page");
   expect(Array.isArray(await (await get("/api/board")).json()), "the board is not a list");
   expect(Array.isArray(await (await get("/api/board")).json()), "the cached board is not a list");
   expect(Array.isArray(await (await get("/api/runners")).json()), "runners are not a list");

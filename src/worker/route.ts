@@ -13,7 +13,7 @@ export interface PresenceStub {
 export interface Hosted {
   root(): Response;
   auth(request: Request): Promise<Response> | Response;
-  /** dashboard answers `/<org>/`, `/<org>/tokens.css`, and `/<org>/api/...`; `path` is the part below `/<org>`. */
+  /** dashboard answers `/<org>/`, `/<org>/settings`, `/<org>/tokens.css`, and `/<org>/api/...`; `path` is the part below `/<org>`. */
   dashboard(org: string, request: Request, path: string): Promise<Response>;
 }
 
@@ -28,7 +28,7 @@ export const rootNote = (): Response =>
   new Response(ROOT_NOTE, { headers: { "content-type": "text/plain; charset=utf-8" } });
 
 const ORG_PATH = /^\/([A-Za-z0-9][A-Za-z0-9-]{0,38})(\/.*)?$/;
-const DASHBOARD_PATH = /^\/(?:tokens\.css$|api\/|$)/;
+const DASHBOARD_PATH = /^\/(?:tokens\.css$|settings$|api\/|$)/;
 
 /** parseOrgs reads the allowed orgs from a comma-separated list, lower-cased. */
 export function parseOrgs(list: string | undefined): Set<string> {
