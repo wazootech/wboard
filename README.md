@@ -115,8 +115,9 @@ It is live at `https://wboard.wazoo.dev/<org>` on the Wazoo Cloudflare account, 
 server: https://wboard.wazoo.dev/wazootech
 ```
 
-Deploys are by hand for now: merging to `main` deploys nothing. Deploying needs an owner's go, since it uses a
-Cloudflare account and a route. To deploy elsewhere, the owner:
+Merging to `main` deploys it: Cloudflare Workers Builds runs `npx wrangler deploy` on every push to `main`, so a
+merge here reaches production. Pull requests get no preview, since Cloudflare makes none for a Worker with Durable
+Objects. To deploy elsewhere, the owner:
 
 1. adds `account_id` and a route or custom domain to `wrangler.jsonc` (or sets `workers_dev` to `true`);
 2. sets `ORGS` to the orgs it serves;
