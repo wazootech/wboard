@@ -33,10 +33,10 @@ export const SEARCH_QUERY = `
 
 /** PROJECT_QUERY reads one page of an organization project's items. */
 export const PROJECT_QUERY = `
-  query ($org: String!, $number: Int!, $first: Int!, $after: String, $status: String!, $priority: String!) {
+  query ($org: String!, $number: Int!, $first: Int!, $after: String, $query: String, $status: String!, $priority: String!) {
     organization(login: $org) {
       projectV2(number: $number) {
-        items(first: $first, after: $after) {
+        items(first: $first, after: $after, query: $query) {
           pageInfo { hasNextPage endCursor }
           nodes {
             status: fieldValueByName(name: $status) { ... on ProjectV2ItemFieldSingleSelectValue { name } }
