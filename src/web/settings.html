@@ -127,6 +127,19 @@
         cursor: default;
         color: var(--wz-text-muted);
       }
+      fieldset {
+        margin: 0;
+        padding: 0;
+        border: 0;
+      }
+      legend {
+        padding: 0;
+        margin-bottom: var(--wz-space-1);
+      }
+      input[type="radio"] {
+        flex: none;
+        accent-color: var(--wz-primary);
+      }
       [data-status="error"] {
         color: var(--wz-status-error);
         font-weight: 600;
@@ -173,6 +186,11 @@
           <button>Save my key</button>
         </form>
         <div class="row"><button id="key-remove" hidden>Remove my key</button></div>
+        <fieldset id="pay-with" class="row" hidden>
+          <legend class="muted">Pay for my cloud sessions with</legend>
+          <label><input type="radio" name="pay-with" value="personal" /> my key</label>
+          <label><input type="radio" name="pay-with" value="org" /> the org's key</label>
+        </fieldset>
       </section>
 
       <section aria-labelledby="model-heading">
@@ -218,6 +236,7 @@
       const keyNote = document.getElementById("key-note");
       const keyForm = document.getElementById("key-form");
       const keyRemove = document.getElementById("key-remove");
+      const payWith = document.getElementById("pay-with");
       const modelPick = document.getElementById("model");
       const modelNote = document.getElementById("model-note");
 
@@ -227,13 +246,18 @@
         delete keyNote.dataset.status;
         keyForm.hidden = !anthropic.canConnect;
         keyRemove.hidden = !anthropic.connected;
+        // With both keys there is a choice; it shows which one pays now.
+        payWith.hidden = !(anthropic.connected && anthropic.orgKey);
+        for (const radio of payWith.elements) radio.checked = radio.value === anthropic.payer;
         keyNote.textContent = !anthropic.canConnect
           ? "Sign in again to connect your Anthropic key."
-          : anthropic.connected
+          : anthropic.payer === "personal"
             ? "Your key pays for your cloud sessions."
-            : anthropic.orgKey
-              ? "The org's key pays for your cloud sessions. Connect yours to use your own credits."
-              : "Connect your key to start cloud sessions.";
+            : anthropic.connected && anthropic.payer === "org"
+              ? "The org's key pays for your cloud sessions. Your key is saved for when you switch back."
+              : anthropic.orgKey
+                ? "The org's key pays for your cloud sessions. Connect yours to use your own credits."
+                : "Connect your key to start cloud sessions.";
       }
 
       async function loadModels() {
@@ -262,6 +286,9 @@
       });
       keyRemove.addEventListener("click", () =>
         write("api/credentials/anthropic", "DELETE").then(loadAll).catch(showError(keyNote)),
+      );
+      payWith.addEventListener("change", (event) =>
+        write("api/preferences", "PUT", { payWith: event.target.value }).then(loadAll).catch(showError(keyNote)),
       );
       modelPick.addEventListener("change", () => {
         delete modelNote.dataset.status;
