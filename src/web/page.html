@@ -48,7 +48,8 @@
       header h1 {
         font-size: var(--wz-text-h3);
       }
-      #status {
+      #status,
+      #spend {
         color: var(--wz-text-muted);
         font-size: var(--wz-text-caption);
       }
@@ -184,6 +185,7 @@
     <header>
       <h1>wboard</h1>
       <span id="status">Loading…</span>
+      <span id="spend" title="Model spend recorded on these tasks, at list price, not the billed amount"></span>
       <nav>
         <a href="https://github.com/wazootech/wboard#get-started" target="_blank" rel="noopener">Get started</a>
         <a id="feedback" href="https://github.com/wazootech/wboard/issues/new" target="_blank" rel="noopener"
@@ -281,6 +283,29 @@
         return el("div", { className: "meta sessions" }, label, ...links);
       }
 
+      // Spend is at list price, recorded per session; it holds counts and model names, never what was said.
+      const dollars = (cents) => `$${(cents / 100).toFixed(2)}`;
+      const thousands = (count) => (count >= 1000 ? `${Math.round(count / 1000)}k` : String(count));
+      const spendLine = (line) =>
+        [
+          line.model,
+          dollars(line.cents) + (line.endedAt ? "" : " so far"),
+          `${thousands(line.inputTokens)} in, ${thousands(line.outputTokens)} out, ${thousands(line.cacheReadTokens)} cached`,
+          `${Math.round(line.activeSeconds / 60)} min`,
+          `${line.login} (${line.payer === "org" ? "org key" : "own key"})`,
+        ].join(" · ");
+      function spend(card) {
+        if (!card.spend) return undefined;
+        const count = card.spend.sessions.length;
+        const label = `${dollars(card.spend.cents)} · ${count} session${count === 1 ? "" : "s"}`;
+        const title = `List price, not the billed amount.\n${card.spend.sessions.map(spendLine).join("\n")}`;
+        return el("div", { className: "meta spend", title }, label);
+      }
+      function showSpend(columns) {
+        const cents = columns.flatMap((column) => column.cards).reduce((sum, c) => sum + (c.spend?.cents || 0), 0);
+        document.getElementById("spend").textContent = cents ? `${dollars(cents)} spent (list price)` : "";
+      }
+
       const out = (href, text) => el("a", { href, target: "_blank", rel: "noopener" }, text);
       const GITHUB = "https://github.com/";
       // The meta line links what has a page of its own: the repository and the issue or pull request. Priority and
@@ -300,7 +325,7 @@
           ...logins.flatMap((login, i) => [i ? " " : "", out(GITHUB + login, "@" + login)]),
         );
 
-      function card({ task, holder, stage }) {
+      function card({ task, holder, stage, ...rest }) {
         const status = role(stage, holder);
         const holding = holder
           ? el(
@@ -322,6 +347,7 @@
           metaLine(task),
           holding,
           sessions(task),
+          spend(rest),
           stage === "todo" && !holder ? startControl(task) : undefined,
         );
         row.dataset.status = status;
@@ -338,6 +364,7 @@
       function render(columns) {
         const shown = columns.filter((column) => column.cards.length > 0 && column.stage !== "done");
         document.getElementById("board").replaceChildren(...shown.map(column));
+        showSpend(columns);
       }
 
       // Reads the board as JSON lines and passes on each as it arrives: on a cold load, the first priorities come

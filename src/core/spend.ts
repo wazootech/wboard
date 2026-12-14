@@ -1,0 +1,91 @@
+/** Payer is whose Anthropic key paid for a session: the org's, or the person's own. */
+export type Payer = "org" | "personal";
+
+/**
+ * SessionSpend is what one coding session cost. It holds counts and a model name only, never transcript text.
+ * Costs are at list price, not the billed amount.
+ */
+export interface SessionSpend {
+  /** The session's ID at its harness, such as a Managed Agents `sesn_…` ID. */
+  session: string;
+  /** Lower-case `owner/repo#123`. */
+  task: string;
+  /** The GitHub account ID of the person who started the session. */
+  userId: number;
+  login: string;
+  payer: Payer;
+  model: string;
+  /** Where the session ran, such as `claude-managed`. */
+  harness: string;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  /** Seconds the session spent working. */
+  activeSeconds: number;
+  /** The cost so far at list price, in cents. */
+  cents: number;
+  /** The session's cap in cents. While it runs, the cap counts as spent, so parallel sessions cannot overshoot. */
+  capCents?: number;
+  startedAt: number;
+  /** When the session ended; absent while it runs. */
+  endedAt?: number;
+}
+
+/** SpendLine is one session's spend as a card shows it. */
+export type SpendLine = Omit<SessionSpend, "userId" | "task">;
+
+/** TaskSpend is the spend of every recorded session on one task. */
+export interface TaskSpend {
+  cents: number;
+  sessions: SpendLine[];
+}
+
+const NAME = /^[A-Za-z0-9][A-Za-z0-9._:@#/-]{0,99}$/;
+const COUNTS = [
+  "inputTokens",
+  "outputTokens",
+  "cacheReadTokens",
+  "cacheWriteTokens",
+  "activeSeconds",
+  "cents",
+] as const;
+
+const count = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value >= 0;
+const name = (value: unknown): value is string => typeof value === "string" && NAME.test(value);
+
+/** parseSpend checks a recorded session's shape, so only counts and short names are ever stored. */
+export function parseSpend(value: unknown): SessionSpend | undefined {
+  const record = (value ?? {}) as Record<string, unknown>;
+  const { session, task, userId, login, payer, model, harness, capCents, startedAt, endedAt } = record;
+  if (![session, task, login, model, harness].every(name)) return undefined;
+  if (payer !== "org" && payer !== "personal") return undefined;
+  if (!count(userId) || !count(startedAt) || !COUNTS.every((key) => count(record[key]))) return undefined;
+  if ((capCents !== undefined && !count(capCents)) || (endedAt !== undefined && !count(endedAt))) return undefined;
+  const counts = Object.fromEntries(COUNTS.map((key) => [key, record[key]])) as Record<(typeof COUNTS)[number], number>;
+  return {
+    session,
+    task,
+    userId,
+    login,
+    payer,
+    model,
+    harness,
+    startedAt,
+    capCents,
+    endedAt,
+    ...counts,
+  } as SessionSpend;
+}
+
+/** groupByTask sums sessions per task, newest session first. */
+export function groupByTask(sessions: SessionSpend[]): Map<string, TaskSpend> {
+  const tasks = new Map<string, TaskSpend>();
+  for (const { userId: _, task, ...line } of sessions.toSorted((a, b) => b.startedAt - a.startedAt)) {
+    const total = tasks.get(task) ?? { cents: 0, sessions: [] };
+    total.cents += line.cents;
+    total.sessions.push(line);
+    tasks.set(task, total);
+  }
+  return tasks;
+}

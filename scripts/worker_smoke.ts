@@ -95,6 +95,20 @@ async function drive(base: string): Promise<void> {
   if (order !== "snapshot,put,release") throw new Error(`unexpected events: ${order}`);
 }
 
+/** driveSpend records a session's spend in the org's PresenceObject, whose SQLite storage only Miniflare has. */
+async function driveSpend(mf: Miniflare): Promise<void> {
+  const namespace = await mf.getDurableObjectNamespace("PRESENCE");
+  const stub = namespace.get(namespace.idFromName("acme"));
+  const url = "https://presence.internal/internal/spend/sessions";
+  const record = { session: "sesn_smoke", task: "acme/app#7", userId: 7, login: "ada", payer: "org" };
+  const counts = { inputTokens: 1, outputTokens: 2, cacheReadTokens: 0, cacheWriteTokens: 0, activeSeconds: 3 };
+  const body = JSON.stringify({ ...record, ...counts, model: "m", harness: "h", cents: 42, startedAt: Date.now() });
+  const put = await stub.fetch(url, { method: "PUT", body });
+  if (put.status !== 204) throw new Error(`recording spend got HTTP ${put.status}`);
+  const tasks = (await (await stub.fetch(url)).json()) as Record<string, { cents: number }>;
+  if (tasks["acme/app#7"]?.cents !== 42) throw new Error("the recorded spend did not read back");
+}
+
 const outdir = await mkdtemp(join(tmpdir(), "wboard-worker-"));
 let mf: Miniflare | undefined;
 try {
@@ -117,9 +131,10 @@ try {
   const url = await mf.ready;
   await drive(new URL("acme", url).toString());
   await driveHosted(url.origin, within);
+  await driveSpend(mf);
   const outside = await fetch(new URL("other/v1/presence", url));
   if (outside.status !== 404) throw new Error(`an unlisted org got HTTP ${outside.status}`);
-  console.log("OK: the Worker served claims, events, a runner start, and the signed-in dashboard in Miniflare");
+  console.log("OK: the Worker served claims, events, a runner start, spend, and the signed-in dashboard in Miniflare");
 } catch (caught) {
   console.error(caught);
   process.exitCode = 1;

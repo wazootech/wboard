@@ -3,6 +3,7 @@ import { githubVerifier, type Verify } from "@/presence/auth.ts";
 import type { PresenceRecord } from "@/presence/types.ts";
 import { type HubHost, type HubSocket, PresenceHub, type SocketTag } from "@/worker/hub.ts";
 import { ORG_HEADER } from "@/worker/route.ts";
+import { handleSpend, SPEND_PATH, SpendStore } from "@/worker/spend.ts";
 import { handleVault, VAULT_PATH } from "@/worker/vault.ts";
 
 const RECORDS = "records";
@@ -49,6 +50,7 @@ export class PresenceObject {
   private org = "";
   private verifier?: Verify;
   private readonly hub: PresenceHub;
+  private spendStore?: SpendStore;
 
   constructor(private readonly ctx: DurableObjectState) {
     this.hub = new PresenceHub(stateHost(ctx), (token) => (this.verifier ??= githubVerifier(this.org))(token));
@@ -57,7 +59,12 @@ export class PresenceObject {
   /** fetch serves a request the Worker routed here, which names the org in a header. */
   fetch(request: Request): Promise<Response> {
     this.org = request.headers.get(ORG_HEADER) ?? this.org;
-    if (new URL(request.url).pathname.startsWith(VAULT_PATH)) return handleVault(request, this.ctx.storage.kv);
+    const path = new URL(request.url).pathname;
+    if (path.startsWith(VAULT_PATH)) return handleVault(request, this.ctx.storage.kv);
+    if (path.startsWith(SPEND_PATH)) {
+      this.spendStore ??= new SpendStore(this.ctx.storage.sql);
+      return handleSpend(request, this.spendStore);
+    }
     return this.hub.fetch(request);
   }
 
