@@ -93,5 +93,6 @@ export function hostedBoard(deps: BoardDeps): WebDeps {
     subscribe: liveFeed(deps),
     actions: { token: session.csrf, runners: () => presence.runners(), start: (request) => presence.start(request) },
     signOut: "/auth/logout",
+    login: session.login,
   };
 }

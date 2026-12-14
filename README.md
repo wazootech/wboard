@@ -16,6 +16,52 @@ Owner: [@EthanThatOneKid](https://github.com/EthanThatOneKid). Status: design, p
 The picture uses a made-up board. To draw it again after changing the web view, run `bun run screenshots` (it needs
 Chrome or Edge; set `CHROME` to its path if it is somewhere else).
 
+## Get started
+
+Be on the [Wazoo board](https://wboard.wazoo.dev/wazootech/) in about five minutes. You need
+[Bun](https://bun.com) 1.4.5 or newer and a signed-in [`gh`](https://cli.github.com).
+
+1. Install wboard:
+
+   ```sh
+   bun add -g @wazootech/wboard
+   ```
+
+   Until [#82](https://github.com/wazootech/wboard/issues/82) puts it on npm, install from a clone (see
+   [Install](#install)).
+
+2. Save this as `~/.config/wboard/wboard.yml`:
+
+   ```yaml
+   org: wazootech
+   server: https://wboard.wazoo.dev/wazootech
+   sources:
+     - project: 2
+       status: [Todo, In Progress]
+   ```
+
+3. Open [wboard.wazoo.dev/wazootech](https://wboard.wazoo.dev/wazootech/) and sign in with GitHub.
+4. Pick a task and hold it. Your card shows you within seconds:
+
+   ```sh
+   wboard next --limit 3
+   wboard claim wazootech/<repo>#<number> --note "trying wboard"
+   wboard release wazootech/<repo>#<number>
+   ```
+
+5. Connect Claude Code, so your sessions hold their tasks themselves:
+
+   ```sh
+   claude mcp add --scope user wboard -- wboard mcp
+   ```
+
+   For heartbeats that do not depend on the model, add the hooks in [Agents](#agents).
+
+Next: start a cloud session from a card, with nothing to set up. That is coming in
+[#39](https://github.com/wazootech/wboard/issues/39).
+
+Something wrong or missing? Press **Feedback** on the board or in Settings.
+
 ## Install
 
 Needs [Bun](https://bun.com) 1.4.5 or newer, and a GitHub token (`GITHUB_TOKEN`, `GH_TOKEN`, or a signed-in `gh`).

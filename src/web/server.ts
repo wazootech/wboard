@@ -31,6 +31,8 @@ export interface WebDeps {
   actions?: Actions;
   /** Where the page's Sign out link goes; absent when there is nothing to sign out of, as in wboard web. */
   signOut?: string;
+  /** The signed-in GitHub login, put in the page's Feedback link; absent in wboard web. */
+  login?: string;
 }
 
 /** events streams a `change` server-sent event each time the board changes, and a comment every 25s to stay open. */
@@ -59,10 +61,9 @@ export async function handle(request: Request, deps: WebDeps): Promise<Response>
   if (request.method !== "GET") return new Response("Method not allowed", { status: 405 });
   if (url.pathname === "/") {
     // The token goes in the page, so only this page (same Origin) can read it and press Start.
-    const html = PAGE.replace("__WBOARD_TOKEN__", escapeHtml(deps.actions?.token ?? "")).replace(
-      "__WBOARD_SIGNOUT__",
-      escapeHtml(deps.signOut ?? ""),
-    );
+    const html = PAGE.replace("__WBOARD_TOKEN__", escapeHtml(deps.actions?.token ?? ""))
+      .replace("__WBOARD_SIGNOUT__", escapeHtml(deps.signOut ?? ""))
+      .replace("__WBOARD_LOGIN__", escapeHtml(deps.login ?? ""));
     return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
   }
   if (url.pathname === "/favicon.svg") {

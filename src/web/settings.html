@@ -52,6 +52,9 @@
       header a {
         font-size: var(--wz-text-caption);
       }
+      #feedback {
+        margin-left: auto;
+      }
       main {
         display: grid;
         gap: var(--wz-space-4);
@@ -151,6 +154,7 @@
     <header>
       <h1>Settings</h1>
       <a href="./">Back to the board</a>
+      <a id="feedback" href="https://github.com/wazootech/wboard/issues/new" target="_blank" rel="noopener">Feedback</a>
     </header>
     <main>
       <section aria-labelledby="account">
@@ -209,6 +213,13 @@
       const login = meta("wboard-login");
       const org = location.pathname.split("/")[1];
       document.getElementById("login").textContent = login;
+      // Feedback opens a new issue with the page's path and login filled in; nothing else about you.
+      document.getElementById("feedback").href =
+        "https://github.com/wazootech/wboard/issues/new?" +
+        new URLSearchParams({
+          title: "Feedback: ",
+          body: `Page: ${location.pathname}\nLogin: @${login}\n\nWhat happened, and what did you expect?\n`,
+        });
       const avatar = document.getElementById("avatar");
       // GitHub serves the avatar; without it, the login alone says who you are.
       avatar.addEventListener("error", () => (avatar.hidden = true));
