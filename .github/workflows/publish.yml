@@ -1,0 +1,107 @@
+name: Publish
+
+# A push to main that does not change package.json's version is routine (docs,
+# CI, refactors) and publishes nothing. A new version goes to npm with trusted
+# publishing: npm accepts this workflow file in this repository, so there is no
+# token, and it records where the package was built.
+on:
+  push:
+    branches:
+      - main
+
+concurrency:
+  group: publish
+
+permissions:
+  contents: read
+
+# `bash` here also means pipefail, so a failed `npm pack` stops its step.
+defaults:
+  run:
+    shell: bash
+
+env:
+  NAME: "@wazootech/wboard"
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      published: ${{ steps.publish.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.x"
+      # Trusted publishing needs npm 11.5.1 or newer; Node 24.11.1 has 11.6.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.14.0
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - run: bun run ci
+      - name: Pack, then check that exact file
+        id: pack
+        run: |
+          file=$(npm pack | tail -1)
+          test -f "$file"
+          bun run check:package "$file"
+          echo "file=$file" >> "$GITHUB_OUTPUT"
+          echo "version=$(jq -r .version package.json)" >> "$GITHUB_OUTPUT"
+      - name: Check whether this version is already on npm
+        id: guard
+        env:
+          VERSION: ${{ steps.pack.outputs.version }}
+        run: |
+          url="https://registry.npmjs.org/$NAME/$VERSION"
+          status=$(curl -s -o /dev/null -w '%{http_code}' --retry 3 "$url")
+          case "$status" in
+            200) echo "::notice::$VERSION is already on npm; nothing to publish. Change the version in package.json to release." ;;
+            404) echo "publish=true" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::npm answered $status for $url"; exit 1 ;;
+          esac
+      # A prerelease goes to the `next` tag, so a plain install never gets it.
+      # Without --tag, npm refuses to point `latest` at an older version.
+      - name: Publish
+        id: publish
+        if: steps.guard.outputs.publish == 'true'
+        env:
+          FILE: ${{ steps.pack.outputs.file }}
+          VERSION: ${{ steps.pack.outputs.version }}
+        run: |
+          case "$VERSION" in
+            *-*) npm publish "./$FILE" --tag next ;;
+            *) npm publish "./$FILE" ;;
+          esac
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+  # A job of its own, so "Re-run failed jobs" repeats the check. Within the job
+  # above, a second run would find the version on npm and skip it.
+  verify:
+    needs: publish
+    if: needs.publish.outputs.published != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.x"
+      # Trusted publishing needs npm 11.5.1 or newer; Node 24.11.1 has 11.6.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.14.0
+      - run: bun install --frozen-lockfile --ignore-scripts
+      # A new version can take a few minutes to reach every registry cache.
+      - name: Install the published version and check it again
+        env:
+          VERSION: ${{ needs.publish.outputs.published }}
+        run: |
+          for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            if bun run check:package "$NAME@$VERSION"; then exit 0; fi
+            echo "Attempt $attempt failed; trying again in 30 seconds."
+            sleep 30
+          done
+          echo "::error::$NAME@$VERSION was published, but it does not install and run from npm."
+          exit 1

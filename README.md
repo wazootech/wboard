@@ -65,18 +65,28 @@ Something wrong or missing? Press **Feedback** on the board or in Settings.
 ## Install
 
 Needs [Bun](https://bun.com) 1.4.5 or newer, and a GitHub token (`GITHUB_TOKEN`, `GH_TOKEN`, or a signed-in `gh`).
+wboard runs on Bun only for now; Node support is
+[#84](https://github.com/wazootech/wboard/issues/84).
 
 ```sh
-git clone https://github.com/wazootech/wboard
-cd wboard
-bun link
+bun add -g @wazootech/wboard
 ```
 
-To work on it, set up, check, and test with one command:
+Or run it once without installing: `bunx @wazootech/wboard ls`.
+
+To work on it, clone it, then set up, check, and test with one command (`bun link` puts your checkout on your
+`PATH` as `wboard`):
 
 ```sh
+git clone https://github.com/wazootech/wboard && cd wboard
 bun install --frozen-lockfile && bun run ci
 ```
+
+### Releasing
+
+Merging a new `version` in `package.json` to `main` publishes it to npm through
+[`publish.yml`](.github/workflows/publish.yml). A version with a `-` (such as `0.2.0-rc.0`) goes to the `next` tag.
+`bun run check:package` packs the package, installs it into an empty folder with Bun, and runs `wboard`.
 
 ## Use
 
