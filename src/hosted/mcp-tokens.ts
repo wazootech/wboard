@@ -24,6 +24,12 @@ export interface CodeBinding {
   challenge: string;
 }
 
+/** McpRequest is an MCP client's authorization request, kept in the sign-in cookie while the person signs in. */
+export interface McpRequest extends CodeBinding {
+  /** The client's own state value, echoed back with the code. */
+  state?: string;
+}
+
 /** Opened is a token that unsealed, is of the kind asked for, and has not expired. */
 export interface Opened {
   grant: McpGrant;
@@ -82,4 +88,15 @@ export async function issueTokens(key: CryptoKey, grant: McpGrant, now: number):
   const refresh = await mintToken(key, "refresh", grant, now);
   const expiresIn = Math.max(1, Math.floor((access.exp - now) / 1000));
   return { access_token: access.token, token_type: "Bearer", expires_in: expiresIn, refresh_token: refresh.token };
+}
+
+/** mcpReturn mints an authorization code for `grant` and returns where to send the browser: the client's redirect URI. */
+export async function mcpReturn(issuer: string, request: McpRequest, grant: McpGrant, key: CryptoKey, now: number) {
+  const { client, redirect, challenge } = request;
+  const { token } = await mintToken(key, "code", grant, now, { client, redirect, challenge });
+  const url = new URL(redirect);
+  url.searchParams.set("code", token);
+  if (request.state !== undefined) url.searchParams.set("state", request.state);
+  url.searchParams.set("iss", issuer);
+  return url.toString();
 }

@@ -1,6 +1,7 @@
 import type { Fetch } from "@/github/client.ts";
 import { clearCookie, readCookie, setCookie, withCookies } from "@/hosted/cookies.ts";
 import { seal, unseal } from "@/hosted/crypto.ts";
+import { type McpRequest, mcpReturn } from "@/hosted/mcp-tokens.ts";
 import { notice, redirect } from "@/hosted/notice.ts";
 import { authorizeUrl, exchangeCode, githubUserId, type OAuthApp } from "@/hosted/oauth.ts";
 import { SESSION_COOKIE, sessionCookie } from "@/hosted/session.ts";
@@ -17,13 +18,16 @@ export interface AuthDeps {
 }
 
 /** OAuthState is what the short-lived sign-in cookie holds between /auth/login and /auth/callback. */
-interface OAuthState {
+export interface OAuthState {
   state: string;
   org: string;
   next: string;
+  /** mcp is set when the sign-in is for an MCP client, which gets an authorization code instead of a cookie. */
+  mcp?: McpRequest;
 }
 
-const STATE_COOKIE = "wboard_oauth";
+/** STATE_COOKIE names the sealed cookie that carries OAuthState through GitHub. */
+export const STATE_COOKIE = "wboard_oauth";
 
 /** safeNext returns `next` when it is a path on this host, or the org's dashboard otherwise. */
 export function safeNext(next: string | null, org: string): string {
@@ -67,6 +71,11 @@ async function callback(request: Request, url: URL, deps: AuthDeps): Promise<Res
     return withCookies(notice(502, "Sign-in failed", "GitHub did not say who you are.", again(saved.org)), [
       clearState,
     ]);
+  }
+  if (saved.mcp) {
+    const mcp = { ...grant, login: member, userId, org: saved.org };
+    const back = await mcpReturn(url.origin, saved.mcp, mcp, deps.app.mcpKey, deps.now());
+    return withCookies(redirect(back), [clearState]);
   }
   const session = { ...grant, login: member, userId, csrf: crypto.randomUUID() };
   const cookie = await sessionCookie(request, deps, session);

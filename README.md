@@ -290,6 +290,24 @@ default_tools_approval_mode = "approve"
 
 Claims made through MCP do not assign the issue on GitHub; only `wboard claim` does.
 
+#### Hosted connector
+
+With nothing installed, connect to the hosted Worker instead. It serves the same four tools, from the same code, at
+`https://wboard.wazoo.dev/<org>/mcp`:
+
+```sh
+claude mcp add --transport http wboard https://wboard.wazoo.dev/wazootech/mcp
+```
+
+On first use, `/mcp` opens a browser: confirm the app, then sign in with GitHub. Claims are made as that GitHub account,
+and only members of the org get in. Membership is checked again on every call (cached five minutes) and on every token
+refresh, so leaving the org cuts access.
+
+The Worker is its own OAuth authorization server for this (dynamic client registration, PKCE S256, refresh tokens),
+and it stores nothing: client IDs, codes and tokens are sealed with a key derived from `SESSION_SECRET`, like the
+session cookie. An access token lasts at most an hour. GitHub sign-in returns through the App's existing
+`/auth/callback`.
+
 For heartbeats that do not depend on the model, add `wboard hook` to the harness's hooks. It acts only when
 `WBOARD_TASK` is set (the runner sets it), always exits 0, and gives up after 5 seconds. Claude Code reads this from
 `.claude/settings.json`, and Codex reads the same shape from `~/.codex/hooks.json`:
