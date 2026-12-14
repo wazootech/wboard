@@ -1,6 +1,8 @@
+import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import type { Fetch } from "@/github/client.ts";
 import { type AuthDeps, handleAuth } from "@/hosted/auth-routes.ts";
+import { codeSpender } from "@/hosted/codes.ts";
 import { deriveKey, importKey } from "@/hosted/crypto.ts";
 import { serveMcp } from "@/hosted/mcp.ts";
 import { handleMcpAuth, orgOf } from "@/hosted/mcp-authorize.ts";
@@ -9,9 +11,13 @@ import type { TokenResponse } from "@/hosted/mcp-tokens.ts";
 import type { OAuthApp } from "@/hosted/oauth.ts";
 import { wellKnown } from "@/hosted/well-known.ts";
 import { githubVerifier } from "@/presence/auth.ts";
+import { CodeStore, handleCodes } from "@/worker/codes.ts";
 
 const LOGINS: Record<string, string> = { "t-ada": "ada", "t-ada2": "ada", "t-eve": "eve" };
-const GRANTS: Record<string, [string, string]> = { good: ["t-ada", "r1"], eve: ["t-eve", "r9"] };
+const GRANTS: Record<string, [string, string]> = { good: ["t-ada", "rm1"], eve: ["t-eve", "rm9"] };
+// GitHub's refresh tokens are single-use: rm1 renews once, and a second use of it fails.
+const spentRefresh = new Set<string>();
+let refreshCalls = 0;
 const MEMBERS = new Set(["ada"]);
 let now = 1_000_000;
 
@@ -20,9 +26,15 @@ const fakeGitHub: Fetch = async (input, init) => {
   const token = /^bearer (\S+)$/i.exec(new Headers(init.headers).get("authorization") ?? "")?.[1] ?? "";
   if (url.pathname === "/login/oauth/access_token") {
     const body = new URLSearchParams(String(init.body));
-    const grant = body.get("refresh_token") === "r1" ? ["t-ada2", "r2"] : GRANTS[body.get("code") ?? ""];
+    const refresh = body.get("refresh_token");
+    if (refresh) refreshCalls++;
+    const usable = refresh === "rm1" && !spentRefresh.has(refresh);
+    if (refresh) spentRefresh.add(refresh);
+    const grant = refresh ? (usable ? ["t-ada2", "rm2"] : undefined) : GRANTS[body.get("code") ?? ""];
     if (!grant) return Response.json({ error: "bad_verification_code" });
-    return Response.json({ access_token: grant[0], refresh_token: grant[1], expires_in: 28_800 });
+    // GitHub's refresh tokens last about six months; wboard's own must still expire after 30 days.
+    const lives = { expires_in: 28_800, refresh_token_expires_in: 15_897_600 };
+    return Response.json({ access_token: grant[0], refresh_token: grant[1], ...lives });
   }
   if (url.pathname === "/user")
     return LOGINS[token] ? Response.json({ login: LOGINS[token], id: 42 }) : new Response(null, { status: 401 });
@@ -40,7 +52,22 @@ const app: OAuthApp = {
   mcpKey: (await deriveKey(secret, "wboard mcp"))!,
 };
 const verifier = () => githubVerifier("acme", fakeGitHub, () => now);
-const deps: AuthDeps = { app, orgs: new Set(["acme"]), verifier, fetch: fakeGitHub, now: () => now };
+const db = new Database(":memory:");
+// Like a Durable Object's exec, this runs each statement at once, not when its rows are read.
+const exec = (query: string, ...bindings: (string | number | null)[]) => {
+  const rows = db.query(query).all(...bindings) as Record<string, unknown>[];
+  return { toArray: () => rows };
+};
+const codes = new CodeStore({ exec }, () => now);
+const presence = () => ({ fetch: async (request: Request) => handleCodes(request, codes) });
+const deps: AuthDeps = {
+  app,
+  orgs: new Set(["acme"]),
+  verifier,
+  fetch: fakeGitHub,
+  now: () => now,
+  spendCode: codeSpender(presence),
+};
 const H = "https://board.test";
 const CALLBACK = "http://localhost:4567/callback";
 const VERIFIER = "v".repeat(50);
@@ -51,7 +78,7 @@ const form = (fields: Record<string, string>) => new URLSearchParams(fields).toS
 const cookieOf = (response: Response) =>
   response.headers
     .getSetCookie()
-    .find((cookie) => cookie.startsWith("wboard_oauth="))
+    .find((cookie) => cookie.startsWith("__Host-wboard_oauth="))
     ?.split(";")[0] ?? "";
 
 async function register(redirects = [CALLBACK]): Promise<string> {
@@ -124,6 +151,8 @@ test("a member signs in, gets tokens for the code and verifier, uses them, and r
   const ok = await exchange({ ...base, code_verifier: VERIFIER, resource: `${H}/acme/mcp` });
   const tokens = (await ok.json()) as TokenResponse;
   expect([ok.status, tokens.token_type, tokens.expires_in]).toEqual([200, "Bearer", 3600]);
+  // A code is redeemed once, even inside its minute.
+  expect((await exchange({ ...base, code_verifier: VERIFIER })).status).toBe(400);
   const mcp = (token: string) =>
     serveMcp(
       "acme",
@@ -141,13 +170,23 @@ test("a member signs in, gets tokens for the code and verifier, uses them, and r
   expect((await mcp(tokens.access_token)).status).toBe(200);
   expect((await mcp(tokens.refresh_token)).status).toBe(401);
   now += 28_800_000 - 60_000;
-  const renewed = await exchange({ grant_type: "refresh_token", refresh_token: tokens.refresh_token });
+  const refresh = (token: string, client = clientId) =>
+    exchange({ grant_type: "refresh_token", refresh_token: token, client_id: client });
+  // A refresh token works only for the client it was issued to.
+  expect((await exchange({ grant_type: "refresh_token", refresh_token: tokens.refresh_token })).status).toBe(400);
+  expect((await refresh(tokens.refresh_token, await register())).status).toBe(400);
+  // Two refreshes at once share GitHub's single-use refresh token instead of spending it twice.
+  const [renewed, twin] = await Promise.all([refresh(tokens.refresh_token), refresh(tokens.refresh_token)]);
+  expect([renewed.status, twin.status, refreshCalls]).toEqual([200, 200, 1]);
   const fresh = (await renewed.json()) as TokenResponse;
-  expect(renewed.status).toBe(200);
   expect((await mcp(fresh.access_token)).status).toBe(200);
+  // Far from GitHub's six months, wboard's refresh token stops after 30 days.
+  now += 30 * 86_400_000 + 1;
+  expect((await refresh(fresh.refresh_token)).status).toBe(400);
+  now -= 30 * 86_400_000 + 1;
   MEMBERS.delete("ada");
   now += 5 * 60_000 + 1;
-  const outsider = await exchange({ grant_type: "refresh_token", refresh_token: fresh.refresh_token });
+  const outsider = await refresh(fresh.refresh_token);
   expect(outsider.status).toBe(400);
   MEMBERS.add("ada");
 });
@@ -164,7 +203,8 @@ test("a non-member gets no code, and unknown apps and return addresses are refus
   expect((await query({ client_id: clientId, redirect_uri: "https://evil.test/cb" })).status).toBe(400);
   expect((await query({ client_id: "wbc_forged", redirect_uri: CALLBACK })).status).toBe(400);
   const noPkce = await query({ client_id: clientId, redirect_uri: CALLBACK, response_type: "code", state: "s" });
-  expect(new URL(noPkce.headers.get("location") ?? "").searchParams.get("error")).toBe("invalid_request");
+  // A bad request shows an error page: a redirect would bounce people to any address a self-registered app names.
+  expect([noPkce.status, noPkce.headers.get("location")]).toEqual([400, null]);
   expect((await exchange({ grant_type: "password" })).status).toBe(400);
   expect((await exchange({ grant_type: "authorization_code", code: "wbm_forged" })).status).toBe(400);
 });

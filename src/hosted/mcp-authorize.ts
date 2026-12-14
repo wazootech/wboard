@@ -17,14 +17,6 @@ export function orgOf(resource: string | null, origin: string, orgs: Set<string>
   return org && orgs.has(org) ? org : undefined;
 }
 
-function backWithError(redirect: string, origin: string, state: string | null, error: string): Response {
-  const url = new URL(redirect);
-  url.searchParams.set("error", error);
-  if (state !== null) url.searchParams.set("state", state);
-  url.searchParams.set("iss", origin);
-  return new Response(null, { status: 302, headers: { location: url.toString(), "cache-control": "no-store" } });
-}
-
 // A consent page, so a link someone else crafted cannot send a code to their app without the person agreeing. The
 // form posts back here: a cross-site post carries no SameSite=Lax cookie, and the state must match the cookie's.
 function consent(name: string, redirect: string, org: string, state: string): Response {
@@ -59,11 +51,13 @@ async function authorize(request: Request, url: URL, deps: AuthDeps): Promise<Re
   const challenge = query.get("code_challenge") ?? "";
   const valid = query.get("response_type") === "code" && query.get("code_challenge_method") === "S256";
   if (!org || !valid || !CHALLENGE.test(challenge)) {
-    return backWithError(redirect, url.origin, query.get("state"), "invalid_request");
+    // An error page, not a redirect: anyone can register an app with any return address, so redirecting a request
+    // that fails before consent would let a wboard link bounce people to any site.
+    return notice(400, "Bad sign-in request", "The app's sign-in link is incomplete. Start connecting again from it.");
   }
   const mcp = { client: clientId, redirect, challenge, state: query.get("state") ?? undefined };
   const state: OAuthState = { state: crypto.randomUUID(), org, next: `/${org}/`, mcp };
-  const cookie = setCookie(request, STATE_COOKIE, await seal(deps.app.key, state), { maxAge: 600, path: "/auth" });
+  const cookie = setCookie(request, STATE_COOKIE, await seal(deps.app.key, state), { maxAge: 600 });
   return withCookies(consent(client.name, redirect, org, state.state), [cookie]);
 }
 

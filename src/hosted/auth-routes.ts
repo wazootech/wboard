@@ -1,4 +1,5 @@
 import type { Fetch } from "@/github/client.ts";
+import type { SpendCode } from "@/hosted/codes.ts";
 import { clearCookie, readCookie, setCookie, withCookies } from "@/hosted/cookies.ts";
 import { seal, unseal } from "@/hosted/crypto.ts";
 import { type McpRequest, mcpReturn } from "@/hosted/mcp-tokens.ts";
@@ -15,6 +16,8 @@ export interface AuthDeps {
   verifier: (org: string) => Verify;
   fetch: Fetch;
   now: () => number;
+  /** spendCode marks an MCP authorization code spent, so each one is redeemed at most once. */
+  spendCode: SpendCode;
 }
 
 /** OAuthState is what the short-lived sign-in cookie holds between /auth/login and /auth/callback. */
@@ -39,7 +42,7 @@ async function login(request: Request, url: URL, deps: AuthDeps): Promise<Respon
   const org = (url.searchParams.get("org") ?? "").toLowerCase();
   if (!deps.orgs.has(org)) return notice(404, "Unknown org", "This wboard does not serve that org.");
   const state: OAuthState = { state: crypto.randomUUID(), org, next: safeNext(url.searchParams.get("next"), org) };
-  const cookie = setCookie(request, STATE_COOKIE, await seal(deps.app.key, state), { maxAge: 600, path: "/auth" });
+  const cookie = setCookie(request, STATE_COOKIE, await seal(deps.app.key, state), { maxAge: 600 });
   const target = authorizeUrl(deps.app, `${url.origin}/auth/callback`, state.state);
   return withCookies(redirect(target), [cookie]);
 }
@@ -61,7 +64,7 @@ async function callback(request: Request, url: URL, deps: AuthDeps): Promise<Res
   const grant = await exchangeCode(deps.app, code, redirectUri, deps.fetch, deps.now());
   if (!grant) return notice(502, "Sign-in failed", "GitHub did not return a token.", again(saved.org));
   const member = await deps.verifier(saved.org)(grant.accessToken);
-  const clearState = clearCookie(request, STATE_COOKIE, "/auth");
+  const clearState = clearCookie(request, STATE_COOKIE);
   if (!member) {
     const message = `Only members of the ${saved.org} GitHub org can open this board.`;
     return withCookies(notice(403, "Not a member", message), [clearState]);

@@ -69,7 +69,7 @@ const deps: McpDeps = {
 const H = "https://board.test";
 const grant = (login: string, accessToken: string, org = "mcpco"): McpGrant => ({ login, userId: 1, org, accessToken });
 const tokenFor = async (value: McpGrant, kind: "access" | "refresh" = "access") =>
-  (await mintToken(app.mcpKey, kind, value, now)).token;
+  (await mintToken(app.mcpKey, kind, now, { grant: value, client: "wbc_test" })).token;
 
 let id = 0;
 function call(token: string | undefined, body: object, session?: string): Promise<Response> {

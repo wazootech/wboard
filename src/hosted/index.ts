@@ -1,4 +1,5 @@
 import { handleAuth } from "@/hosted/auth-routes.ts";
+import { codeSpender } from "@/hosted/codes.ts";
 import { deriveKey, importKey } from "@/hosted/crypto.ts";
 import { dashboard } from "@/hosted/dashboard.ts";
 import { serveMcp } from "@/hosted/mcp.ts";
@@ -61,11 +62,12 @@ export async function createHosted(
 ): Promise<Hosted> {
   const app = await oauthApp(env);
   const now = Date.now;
+  const spendCode = codeSpender(presence);
   return {
     root: () => root(orgs, typeof app !== "string"),
     auth: (request) => {
       if (typeof app === "string") return notice(503, "Not set up", `Sign-in is not configured: ${app}`);
-      const deps = { app, orgs, verifier, fetch: fetcher, now };
+      const deps = { app, orgs, verifier, fetch: fetcher, now, spendCode };
       return new URL(request.url).pathname.startsWith("/auth/mcp/")
         ? handleMcpAuth(request, deps)
         : handleAuth(request, deps);
