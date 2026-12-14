@@ -2,7 +2,7 @@ import { loadConfig } from "@/config/load.ts";
 import { suggestNext, type Suggestion } from "@/core/next.ts";
 import { createGitHub, githubToken } from "@/github/client.ts";
 import { collectTasks } from "@/github/sources.ts";
-import { emit, NOTHING_NEXT, renderNext, suggestionText } from "@/output/render.ts";
+import { emit, renderNext } from "@/output/render.ts";
 import { createPresenceClient } from "@/presence/client.ts";
 
 /** viewerLogin asks GitHub whose token this is. */
@@ -21,12 +21,6 @@ export async function findNext(configPath: string | undefined, limit: number): P
     viewerLogin(token),
   ]);
   return suggestNext(tasks, new Set(records.map((record) => record.task)), login, limit);
-}
-
-/** formatSuggestions prints one suggestion per line, with its reason, for the MCP tool. */
-export function formatSuggestions(suggestions: Suggestion[]): string {
-  if (suggestions.length === 0) return NOTHING_NEXT;
-  return suggestionText(suggestions);
 }
 
 /** NextOptions are the flags `wboard next` takes. */

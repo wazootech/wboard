@@ -8,6 +8,8 @@ export interface OAuthApp {
   key: CryptoKey;
   /** vaultKey seals stored credentials. It is derived from the same secret, but is never the cookie key. */
   vaultKey: CryptoKey;
+  /** mcpKey seals the hosted connector's codes and tokens. It is derived from the same secret, for that use only. */
+  mcpKey: CryptoKey;
 }
 
 /** Grant is a GitHub App user token and, when tokens expire, how to renew it. Times are ms since the epoch. */

@@ -1,8 +1,10 @@
 import { handleAuth } from "@/hosted/auth-routes.ts";
 import { deriveKey, importKey } from "@/hosted/crypto.ts";
 import { dashboard } from "@/hosted/dashboard.ts";
+import { serveMcp } from "@/hosted/mcp.ts";
 import { notice, redirect } from "@/hosted/notice.ts";
 import type { OAuthApp } from "@/hosted/oauth.ts";
+import { wellKnown } from "@/hosted/well-known.ts";
 import type { Fetch } from "@/github/client.ts";
 import { githubVerifier, type Verify } from "@/presence/auth.ts";
 import { type Hosted, type PresenceStub, rootNote } from "@/worker/route.ts";
@@ -20,6 +22,7 @@ export interface HostedEnv {
 
 const keys = new Map<string, Promise<CryptoKey | undefined>>();
 const vaultKeys = new Map<string, Promise<CryptoKey | undefined>>();
+const mcpKeys = new Map<string, Promise<CryptoKey | undefined>>();
 const verifiers = new Map<string, Verify>();
 const fetcher: Fetch = (input, init) => fetch(input, init);
 
@@ -28,9 +31,10 @@ async function oauthApp(env: HostedEnv): Promise<OAuthApp | string> {
   if (!clientId || !clientSecret || !secret) return "set GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, and SESSION_SECRET.";
   if (!keys.has(secret)) keys.set(secret, importKey(secret));
   if (!vaultKeys.has(secret)) vaultKeys.set(secret, deriveKey(secret, "wboard credentials"));
-  const [key, vaultKey] = await Promise.all([keys.get(secret), vaultKeys.get(secret)]);
-  if (!key || !vaultKey) return "SESSION_SECRET must be 32 bytes, as 64 hex digits or base64.";
-  return { clientId, clientSecret, key, vaultKey };
+  if (!mcpKeys.has(secret)) mcpKeys.set(secret, deriveKey(secret, "wboard mcp"));
+  const [key, vaultKey, mcpKey] = await Promise.all([keys.get(secret), vaultKeys.get(secret), mcpKeys.get(secret)]);
+  if (!key || !vaultKey || !mcpKey) return "SESSION_SECRET must be 32 bytes, as 64 hex digits or base64.";
+  return { clientId, clientSecret, key, vaultKey, mcpKey };
 }
 
 const verifier = (org: string): Verify => {
@@ -47,7 +51,7 @@ function root(orgs: Set<string>, configured: boolean): Response {
   return notice(200, "wboard", "Pick a board.", links, list[0] ? `/${list[0]}/tokens.css` : "");
 }
 
-/** createHosted builds the browser side of the Worker from its secrets: the root page, sign-in, and dashboards. */
+/** createHosted builds the hosted side of the Worker from its secrets: the root page, sign-in, dashboards, and MCP. */
 export async function createHosted(
   env: HostedEnv,
   orgs: Set<string>,
@@ -72,5 +76,7 @@ export async function createHosted(
         now,
         anthropicKey: env.ANTHROPIC_API_KEY,
       }),
+    mcp: (org, request) => serveMcp(org, request, { app, verifier, presence, boards, fetch: fetcher, now }),
+    wellKnown: (request) => wellKnown(request, orgs),
   };
 }

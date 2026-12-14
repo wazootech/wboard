@@ -22,6 +22,9 @@ export interface RpcMessage {
 
 const PROTOCOL_VERSION = "2025-06-18";
 
+/** VERSION is the version the MCP server reports, over stdio and HTTP alike. */
+export const VERSION = "0.1.0";
+
 const reply = (id: RpcMessage["id"], result: unknown) => ({ jsonrpc: "2.0", id, result });
 const fail = (id: RpcMessage["id"], code: number, message: string) => ({
   jsonrpc: "2.0",

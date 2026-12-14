@@ -64,6 +64,7 @@ const app: OAuthApp = {
   clientSecret: "shh",
   key: (await importKey("ab".repeat(32)))!,
   vaultKey: (await deriveKey("ab".repeat(32), "wboard credentials"))!,
+  mcpKey: (await deriveKey("ab".repeat(32), "wboard mcp"))!,
 };
 const verifier = () => githubVerifier("acme", fakeGitHub, () => now);
 const authDeps: AuthDeps = { app, orgs: new Set(["acme"]), verifier, fetch: fakeGitHub, now: () => now };
@@ -245,6 +246,8 @@ test("hosted routing keeps /<org>/v1 for the hub and sends the rest to the dashb
     root: () => new Response("root"),
     auth: () => new Response("auth"),
     dashboard: async (org, _request, path) => new Response(`dash ${org} ${path}`),
+    mcp: async (org) => new Response(`mcp ${org}`),
+    wellKnown: () => new Response("well-known"),
   };
   const forward = async (org: string, request: Request) => (
     calls.push(new URL(request.url).pathname),
@@ -258,6 +261,8 @@ test("hosted routing keeps /<org>/v1 for the hub and sends the rest to the dashb
   expect(await (await route("/acme/api/board")).text()).toBe("dash acme /api/board");
   expect(await (await route("/acme/tokens.css")).text()).toBe("dash acme /tokens.css");
   expect(await (await route("/acme/favicon.svg")).text()).toBe("dash acme /favicon.svg");
+  expect(await (await route("/ACME/mcp")).text()).toBe("mcp acme");
+  expect(await (await route("/.well-known/oauth-protected-resource/acme/mcp")).text()).toBe("well-known");
   await route("/acme/v1/presence");
   await route("/acme/v1/events");
   expect(calls).toEqual(["/v1/presence", "/v1/events"]);

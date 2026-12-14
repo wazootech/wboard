@@ -1,10 +1,10 @@
 import { hostname } from "node:os";
 import { loadConfig } from "@/config/load.ts";
 import { ConfigError } from "@/config/parse.ts";
+import { holdBody } from "@/core/hold.ts";
 import type { PresencePhase } from "@/core/stage.ts";
 import { parseTaskId } from "@/core/task.ts";
 import { githubToken } from "@/github/client.ts";
-import { isSessionUrl } from "@/github/sessions.ts";
 import { createPresenceClient, type PresenceClient } from "@/presence/client.ts";
 import type { PresenceInput } from "@/presence/types.ts";
 
@@ -36,23 +36,10 @@ export function presenceFor(configPath?: string): { client: PresenceClient; toke
 
 /** holdInput builds a claim body from flags and the environment (WBOARD_SESSION, WBOARD_HARNESS, WBOARD_AGENT). */
 export function holdInput(task: string, options: HoldOptions, defaultPhase: PresencePhase): PresenceInput {
-  const id = parseTaskId(task)?.id;
-  if (!id) throw new ConfigError(`not a task id: ${task} (expected owner/repo#123)`);
   const harness = options.harness ?? process.env.WBOARD_HARNESS ?? "human";
-  const phase = options.phase ?? defaultPhase;
-  if (phase !== "claimed" && phase !== "coding") throw new ConfigError("--phase must be claimed or coding");
-  const url = options.url || undefined;
-  if (url && !isSessionUrl(url)) throw new ConfigError("--url must be a claude.ai/code/session_… link");
-  return {
-    task: id,
-    harness,
-    agent: options.agent ?? process.env.WBOARD_AGENT,
-    session: options.session ?? process.env.WBOARD_SESSION ?? `${machineName()}:${harness}`,
-    machine: machineName(),
-    url,
-    phase,
-    note: options.note,
-  };
+  const session = options.session ?? process.env.WBOARD_SESSION ?? `${machineName()}:${harness}`;
+  const agent = options.agent ?? process.env.WBOARD_AGENT;
+  return holdBody(task, { ...options, harness, agent, session, machine: machineName() }, defaultPhase);
 }
 
 /** assignIfFree assigns the issue to the token's user when nobody is assigned. Failure is reported, not fatal. */
