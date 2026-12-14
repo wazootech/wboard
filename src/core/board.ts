@@ -1,3 +1,4 @@
+import type { TaskSpend } from "@/core/spend.ts";
 import { boardStage, STAGES, type PresencePhase, type Stage } from "@/core/stage.ts";
 import type { Task } from "@/core/task.ts";
 
@@ -26,6 +27,8 @@ export interface Card {
   task: Task;
   stage: Stage;
   holder?: Holder;
+  /** What recorded sessions on this task cost, at list price; absent when none were recorded. */
+  spend?: TaskSpend;
 }
 
 /** Column is the cards in one stage. */
@@ -44,11 +47,15 @@ export function byPriority(a: Task, b: Task): number {
   return rank(a.priority) - rank(b.priority) || b.updatedAt.localeCompare(a.updatedAt);
 }
 
-/** buildBoard groups tasks into stage columns, in board order, applying presence. */
-export function buildBoard(tasks: Task[], holders: ReadonlyMap<string, Holder> = new Map()): Column[] {
+/** buildBoard groups tasks into stage columns, in board order, applying presence and recorded spend. */
+export function buildBoard(
+  tasks: Task[],
+  holders: ReadonlyMap<string, Holder> = new Map(),
+  spend: ReadonlyMap<string, TaskSpend> = new Map(),
+): Column[] {
   const cards = tasks.toSorted(byPriority).map((task): Card => {
     const holder = holders.get(task.id);
-    return { task, stage: boardStage(task, holder?.phase), holder };
+    return { task, stage: boardStage(task, holder?.phase), holder, spend: spend.get(task.id) };
   });
   return STAGES.map((stage) => ({ stage, cards: cards.filter((card) => card.stage === stage) }));
 }
