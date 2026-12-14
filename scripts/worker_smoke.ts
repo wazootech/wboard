@@ -15,6 +15,7 @@ import { createPresenceClient } from "@/presence/client.ts";
 import type { PresenceEvent } from "@/presence/types.ts";
 import { connectRunner } from "@/runner/connect.ts";
 import { driveHosted, fakeOAuth, HOSTED_BINDINGS } from "./smoke_hosted.ts";
+import { driveMcp } from "./smoke_mcp.ts";
 
 const LOGINS: Record<string, string> = { "t-ada": "ada", "t-bob": "bob" };
 
@@ -131,10 +132,13 @@ try {
   const url = await mf.ready;
   await drive(new URL("acme", url).toString());
   await driveHosted(url.origin, within);
+  await driveMcp(url.origin);
   await driveSpend(mf);
   const outside = await fetch(new URL("other/v1/presence", url));
   if (outside.status !== 404) throw new Error(`an unlisted org got HTTP ${outside.status}`);
-  console.log("OK: the Worker served claims, events, a runner start, spend, and the signed-in dashboard in Miniflare");
+  console.log(
+    "OK: the Worker served claims, events, a runner start, spend, the signed-in dashboard, and MCP in Miniflare",
+  );
 } catch (caught) {
   console.error(caught);
   process.exitCode = 1;

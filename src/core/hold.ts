@@ -1,0 +1,32 @@
+import { ConfigError } from "@/config/parse.ts";
+import type { PresencePhase } from "@/core/stage.ts";
+import { parseTaskId } from "@/core/task.ts";
+import { isSessionUrl } from "@/github/sessions.ts";
+import type { PresenceInput } from "@/presence/types.ts";
+
+/** HoldFields are a claim's fields before they are checked. The holder's login never appears: presence verifies it. */
+export interface HoldFields {
+  harness: string;
+  agent?: string;
+  session: string;
+  machine?: string;
+  /** The live session's claude.ai link. */
+  url?: string;
+  phase?: string;
+  note?: string;
+}
+
+/**
+ * holdBody checks a claim's fields and builds the body presence takes. It reads nothing from the process, so the
+ * hosted Worker and the CLI share it.
+ */
+export function holdBody(task: string, fields: HoldFields, defaultPhase: PresencePhase): PresenceInput {
+  const id = parseTaskId(task)?.id;
+  if (!id) throw new ConfigError(`not a task id: ${task} (expected owner/repo#123)`);
+  const phase = fields.phase ?? defaultPhase;
+  if (phase !== "claimed" && phase !== "coding") throw new ConfigError("--phase must be claimed or coding");
+  const url = fields.url || undefined;
+  if (url && !isSessionUrl(url)) throw new ConfigError("--url must be a claude.ai/code/session_… link");
+  const { harness, agent, session, machine, note } = fields;
+  return { task: id, harness, agent, session, machine, url, phase, note };
+}

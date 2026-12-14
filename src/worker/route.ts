@@ -15,6 +15,10 @@ export interface Hosted {
   auth(request: Request): Promise<Response> | Response;
   /** dashboard answers `/<org>/`, `/<org>/settings`, `/<org>/tokens.css`, `/<org>/favicon.svg`, and `/<org>/api/...`; `path` is the part below `/<org>`. */
   dashboard(org: string, request: Request, path: string): Promise<Response>;
+  /** mcp answers the hosted MCP connector at `/<org>/mcp`. */
+  mcp(org: string, request: Request): Promise<Response>;
+  /** wellKnown answers `/.well-known/...`: the OAuth metadata MCP clients discover sign-in from. */
+  wellKnown(request: Request): Response;
 }
 
 /** ROOT_NOTE is what the Worker says at `/`, so a browser visit explains what this is instead of a bare 404. */
@@ -42,8 +46,8 @@ export function parseOrgs(list: string | undefined): Set<string> {
 
 /**
  * routeToOrg sends `/<org>/v1/...` to that org's hub as `/v1/...`, so a client's `server:` is `https://host/<org>`.
- * Orgs outside `orgs` get a 404 without reaching a hub. With `hosted`, `/`, `/auth/...`, and the dashboard paths
- * under `/<org>/` go to it instead; every other path under `/<org>/` still reaches the hub unchanged.
+ * Orgs outside `orgs` get a 404 without reaching a hub. With `hosted`, `/`, `/auth/...`, `/.well-known/...`,
+ * `/<org>/mcp`, and the dashboard paths under `/<org>/` go to it instead; every other path under `/<org>/` still reaches the hub unchanged.
  */
 export function routeToOrg(
   request: Request,
@@ -55,6 +59,7 @@ export function routeToOrg(
   if (url.pathname === "/healthz") return new Response("ok");
   if (url.pathname === "/") return hosted?.root() ?? rootNote();
   if (hosted && url.pathname.startsWith("/auth/")) return hosted.auth(request);
+  if (hosted && url.pathname.startsWith("/.well-known/")) return hosted.wellKnown(request);
   const match = ORG_PATH.exec(url.pathname);
   const org = match?.[1]?.toLowerCase();
   if (!match || !org || !orgs.has(org)) return Response.json({ error: "not found" }, { status: 404 });
@@ -63,6 +68,7 @@ export function routeToOrg(
     if (!hosted) return Response.json({ error: "not found" }, { status: 404 });
     return new Response(null, { status: 302, headers: { location: `/${org}/${url.search}` } });
   }
+  if (hosted && rest === "/mcp") return hosted.mcp(org, request);
   if (hosted && DASHBOARD_PATH.test(rest)) return hosted.dashboard(org, request, rest);
   // Only the Worker itself reaches the PresenceObject's internal paths, such as the credential vault.
   if (rest.startsWith("/internal/")) return Response.json({ error: "not found" }, { status: 404 });

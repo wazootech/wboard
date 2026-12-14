@@ -45,6 +45,11 @@ export function suggestionText(suggestions: Suggestion[]): string {
   return suggestions.map(({ task, reason }) => `${task.id}  ${task.title}  (${reason})\n  ${task.url}\n`).join("");
 }
 
+/** formatSuggestions prints one suggestion per line, with its reason, for the MCP tool. */
+export function formatSuggestions(suggestions: Suggestion[]): string {
+  return suggestions.length === 0 ? NOTHING_NEXT : suggestionText(suggestions);
+}
+
 /** renderNext prints `next`: JSON, a two-line form on a terminal, or one tab-separated line per suggestion when piped. */
 export function renderNext(suggestions: Suggestion[], options: RenderOptions): Rendered {
   if (suggestions.length === 0) return empty(options.json, NOTHING_NEXT);
