@@ -130,7 +130,9 @@ test("an authorized member initializes, lists the shared tools, and claims as th
   const bob = await tokenFor(grant("bob", "t-bob"));
   const stolen = await tool(bob, "wboard_release", { task: "mcpco/app#1" });
   expect(((await stolen.json()) as { result: { isError?: boolean } }).result.isError).toBe(true);
-  expect(await text(await tool(token, "wboard_release", { task: "mcpco/app#1" }, session))).toBe("released mcpco/app#1");
+  expect(await text(await tool(token, "wboard_release", { task: "mcpco/app#1" }, session))).toBe(
+    "released mcpco/app#1",
+  );
   expect(store.list()).toEqual([]);
 });
 
