@@ -14,6 +14,7 @@ import { PresenceStore } from "@/presence/store.ts";
 import { answerTasks } from "@/worker/board-object.ts";
 import type { PresenceStub } from "@/worker/route.ts";
 
+// The org differs from other test files, so this file never fills their module-level board config cache.
 const LOGINS: Record<string, string> = { "t-ada": "ada", "t-bob": "bob", "t-eve": "eve" };
 const MEMBERS = new Set(["ada", "bob"]);
 let now = 1_000_000;
@@ -24,10 +25,10 @@ const fakeGitHub: Fetch = async (input, init) => {
   const token = /^bearer (\S+)$/i.exec(new Headers(init.headers).get("authorization") ?? "")?.[1] ?? "";
   if (url.pathname === "/user")
     return LOGINS[token] ? Response.json({ login: LOGINS[token], id: 1 }) : new Response(null, { status: 401 });
-  const member = /^\/orgs\/acme\/members\/(.+)$/.exec(url.pathname)?.[1];
+  const member = /^\/orgs\/mcpco\/members\/(.+)$/.exec(url.pathname)?.[1];
   if (member) return new Response(null, { status: MEMBERS.has(member) ? 204 : 404 });
-  if (url.pathname === "/repos/acme/.github/contents/wboard.yml")
-    return new Response("sources:\n  - search: org:acme\n");
+  if (url.pathname === "/repos/mcpco/.github/contents/wboard.yml")
+    return new Response("sources:\n  - search: org:mcpco\n");
   if (url.pathname === "/graphql") return Response.json({ data: { search: { nodes: [], pageInfo: {} } } });
   return new Response("unexpected", { status: 500 });
 };
@@ -48,7 +49,7 @@ const presenceStub: PresenceStub = {
     handlePresence(request, {
       store,
       runners: new RunnerRegistry(),
-      verify: githubVerifier("acme", fakeGitHub, () => now),
+      verify: githubVerifier("mcpco", fakeGitHub, () => now),
       broadcast: () => {},
     }),
 };
@@ -56,7 +57,7 @@ const boards = (): PresenceStub => {
   const cache = new TaskCache({ now: () => now, load: () => undefined, save() {}, background() {}, warn() {} });
   return { fetch: (request) => answerTasks(request, cache, fakeGitHub) };
 };
-const verify = githubVerifier("acme", fakeGitHub, () => now);
+const verify = githubVerifier("mcpco", fakeGitHub, () => now);
 const deps: McpDeps = {
   app,
   verifier: () => verify,
@@ -66,7 +67,7 @@ const deps: McpDeps = {
   now: () => now,
 };
 const H = "https://board.test";
-const grant = (login: string, accessToken: string, org = "acme"): McpGrant => ({ login, userId: 1, org, accessToken });
+const grant = (login: string, accessToken: string, org = "mcpco"): McpGrant => ({ login, userId: 1, org, accessToken });
 const tokenFor = async (value: McpGrant, kind: "access" | "refresh" = "access") =>
   (await mintToken(app.mcpKey, kind, value, now)).token;
 
@@ -75,8 +76,8 @@ function call(token: string | undefined, body: object, session?: string): Promis
   const headers: Record<string, string> = { "content-type": "application/json" };
   if (token) headers.authorization = `Bearer ${token}`;
   if (session) headers["mcp-session-id"] = session;
-  const request = new Request(`${H}/acme/mcp`, { method: "POST", headers, body: JSON.stringify(body) });
-  return serveMcp("acme", request, deps);
+  const request = new Request(`${H}/mcpco/mcp`, { method: "POST", headers, body: JSON.stringify(body) });
+  return serveMcp("mcpco", request, deps);
 }
 const tool = (token: string, name: string, args: object, session?: string) =>
   call(token, { jsonrpc: "2.0", id: ++id, method: "tools/call", params: { name, arguments: args } }, session);
@@ -86,11 +87,11 @@ const text = async (response: Response) =>
 test("an unauthenticated request gets the OAuth challenge pointing at the resource metadata", async () => {
   const response = await call(undefined, { jsonrpc: "2.0", id: 1, method: "initialize" });
   expect(response.status).toBe(401);
-  const meta = `${H}/.well-known/oauth-protected-resource/acme/mcp`;
+  const meta = `${H}/.well-known/oauth-protected-resource/mcpco/mcp`;
   expect(response.headers.get("www-authenticate")).toBe(`Bearer resource_metadata="${meta}"`);
-  const doc = await wellKnown(new Request(meta), new Set(["acme"])).json();
-  expect(doc).toMatchObject({ resource: `${H}/acme/mcp`, authorization_servers: [H] });
-  expect(wellKnown(new Request(`${H}/.well-known/oauth-protected-resource/other/mcp`), new Set(["acme"])).status).toBe(
+  const doc = await wellKnown(new Request(meta), new Set(["mcpco"])).json();
+  expect(doc).toMatchObject({ resource: `${H}/mcpco/mcp`, authorization_servers: [H] });
+  expect(wellKnown(new Request(`${H}/.well-known/oauth-protected-resource/other/mcp`), new Set(["mcpco"])).status).toBe(
     404,
   );
 });
@@ -118,18 +119,18 @@ test("an authorized member initializes, lists the shared tools, and claims as th
     "wboard_release",
   ]);
   // An extra login argument is ignored: presence records whoever GitHub says the token belongs to.
-  expect(await text(await tool(token, "wboard_claim", { task: "acme/app#1", login: "bob" }, session))).toBe(
-    "claimed acme/app#1",
+  expect(await text(await tool(token, "wboard_claim", { task: "mcpco/app#1", login: "bob" }, session))).toBe(
+    "claimed mcpco/app#1",
   );
   expect(store.list()[0]).toMatchObject({ login: "ada", harness: "claude-code", agent: "claude", session });
   expect(await text(await tool(token, "wboard_next", { limit: 3 }, session))).toContain("Nothing to suggest");
-  expect(await text(await tool(token, "wboard_update", { task: "acme/app#1", note: "coding" }, session))).toBe(
-    "acme/app#1: coding - coding",
+  expect(await text(await tool(token, "wboard_update", { task: "mcpco/app#1", note: "coding" }, session))).toBe(
+    "mcpco/app#1: coding - coding",
   );
   const bob = await tokenFor(grant("bob", "t-bob"));
-  const stolen = await tool(bob, "wboard_release", { task: "acme/app#1" });
+  const stolen = await tool(bob, "wboard_release", { task: "mcpco/app#1" });
   expect(((await stolen.json()) as { result: { isError?: boolean } }).result.isError).toBe(true);
-  expect(await text(await tool(token, "wboard_release", { task: "acme/app#1" }, session))).toBe("released acme/app#1");
+  expect(await text(await tool(token, "wboard_release", { task: "mcpco/app#1" }, session))).toBe("released mcpco/app#1");
   expect(store.list()).toEqual([]);
 });
 
@@ -140,7 +141,7 @@ test("a token cannot act as another person, another org, or past its life", asyn
   const other = await call(await tokenFor(grant("ada", "t-ada", "other")), body);
   expect([other.status, other.headers.get("www-authenticate")]).toEqual([
     401,
-    `Bearer resource_metadata="${H}/.well-known/oauth-protected-resource/acme/mcp", error="invalid_token"`,
+    `Bearer resource_metadata="${H}/.well-known/oauth-protected-resource/mcpco/mcp", error="invalid_token"`,
   ]);
   expect((await call(await tokenFor(grant("ada", "t-ada"), "refresh"), body)).status).toBe(401);
   expect((await call("wbm_forged", body)).status).toBe(401);
