@@ -1,15 +1,52 @@
 /**
- * smoke_mcp.ts drives the hosted MCP connector through the Worker in Miniflare: the sign-in challenge, the resource
- * metadata, and a claim made with a connector token, landing in the org's PresenceObject as the token's person.
+ * smoke_mcp.ts drives the hosted MCP connector through the Worker in Miniflare as an MCP client would: the sign-in
+ * challenge, discovery, registration, consent, GitHub sign-in against a fake GitHub, the token exchange, and a claim
+ * that lands in the org's PresenceObject as the signed-in person.
  */
 
-import { deriveKey } from "@/hosted/crypto.ts";
-import { mintToken } from "@/hosted/mcp-tokens.ts";
+import { s256 } from "@/hosted/mcp-token-endpoint.ts";
 import { createPresenceClient } from "@/presence/client.ts";
-import { HOSTED_BINDINGS } from "./smoke_hosted.ts";
 
 function expect(ok: boolean, what: string): void {
   if (!ok) throw new Error(`mcp: ${what}`);
+}
+
+const cookieOf = (response: Response) => response.headers.getSetCookie()[0]?.split(";")[0] ?? "";
+
+/** signIn runs the OAuth flow an MCP client and its browser would, and returns the access token. */
+async function signIn(base: string): Promise<string> {
+  const server = (await (await fetch(`${base}/.well-known/oauth-authorization-server`)).json()) as Record<
+    string,
+    string
+  >;
+  const redirect = "http://localhost:4567/callback";
+  const body = JSON.stringify({ redirect_uris: [redirect], client_name: "smoke" });
+  const registered = await fetch(server.registration_endpoint!, { method: "POST", body });
+  const { client_id } = (await registered.json()) as { client_id: string };
+  const verifier = crypto.randomUUID() + crypto.randomUUID();
+  const query = new URLSearchParams({ response_type: "code", client_id, redirect_uri: redirect, state: "s" });
+  query.set("code_challenge", await s256(verifier));
+  query.set("code_challenge_method", "S256");
+  query.set("resource", `${base}/acme/mcp`);
+  const page = await fetch(`${server.authorization_endpoint}?${query}`);
+  const state = /name="state" value="([^"]+)"/.exec(await page.text())?.[1] ?? "";
+  const cookie = cookieOf(page);
+  const headers = { cookie, "content-type": "application/x-www-form-urlencoded" };
+  const allow = await fetch(`${base}/auth/mcp/allow`, {
+    method: "POST",
+    headers,
+    body: `state=${state}`,
+    redirect: "manual",
+  });
+  const github = new URL(allow.headers.get("location") ?? "").searchParams.get("state");
+  const back = await fetch(`${base}/auth/callback?code=c&state=${github}`, { headers: { cookie }, redirect: "manual" });
+  const code = new URL(back.headers.get("location") ?? "").searchParams.get("code") ?? "";
+  expect(code.startsWith("wbm_"), `the callback returned no code (HTTP ${back.status})`);
+  const grant = { grant_type: "authorization_code", code, client_id, redirect_uri: redirect, code_verifier: verifier };
+  const tokens = await fetch(server.token_endpoint!, { method: "POST", body: new URLSearchParams(grant) });
+  const { access_token } = (await tokens.json()) as { access_token?: string };
+  expect(typeof access_token === "string", `the token exchange got HTTP ${tokens.status}`);
+  return access_token!;
 }
 
 /** driveMcp uses the connector at `base`, the Worker's root URL without a trailing slash, for the org acme. */
@@ -27,9 +64,7 @@ export async function driveMcp(base: string): Promise<void> {
   expect(challenge.headers.get("www-authenticate") === `Bearer resource_metadata="${meta}"`, "no resource_metadata");
   const doc = (await (await fetch(meta)).json()) as { resource?: string };
   expect(doc.resource === url, "the metadata names another resource");
-  const key = await deriveKey(HOSTED_BINDINGS.SESSION_SECRET, "wboard mcp");
-  const grant = { login: "ada", userId: 7, org: "acme", accessToken: "t-ada" };
-  const { token } = await mintToken(key!, "access", grant, Date.now());
+  const token = await signIn(base);
   const auth = { authorization: `Bearer ${token}` };
   const init = await rpc(
     { jsonrpc: "2.0", id: 1, method: "initialize", params: { clientInfo: { name: "claude-code" } } },
