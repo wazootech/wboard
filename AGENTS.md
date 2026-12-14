@@ -13,7 +13,8 @@ worktrees for all changes.
 ## Design
 
 - GitHub is the source of truth for tasks. wboard stores presence and, hosted, a per-person cache of the tasks it read
-  with that person's token; it writes only the assignee back to GitHub.
+  with that person's token, and each session's spend (counts and model names only); it writes only the assignee back
+  to GitHub.
 - wboard does not depend on wtop, and wtop does not depend on wboard.
 - Transcripts and conversation text never leave the machine.
 - Run programs with an argument array, never through a shell.

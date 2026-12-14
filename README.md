@@ -211,6 +211,16 @@ models:
 The model you pick in Settings is saved with your account, sealed in the same vault as the key, so it follows you to
 another browser.
 
+#### Spend
+
+Each card shows what recorded sessions on its task cost, such as "$3.10 · 2 sessions", with each session's model,
+token counts, minutes, and who started it on hover. The header shows the board's total. Figures are at list price,
+not the billed amount.
+
+wboard records one row per session in the org's PresenceObject (SQLite): counts and the model name, never transcript
+text. Unlike a lease, a row outlives its session. Cloud sessions ([#39](https://github.com/wazootech/wboard/issues/39))
+are the only source so far; sessions on your own machine are not recorded yet.
+
 ### Agents
 
 Add wboard as an MCP server. It gives the agent `wboard_next`, `wboard_claim`, `wboard_update` and `wboard_release`, and
