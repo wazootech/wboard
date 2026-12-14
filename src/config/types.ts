@@ -31,6 +31,21 @@ export interface Config {
   runner?: RunnerConfig;
   /** Which Claude models cloud sessions may use. Absent allows every model the paying key can use. */
   models?: ModelsConfig;
+  /** Limits on cloud sessions; always set, with defaults for what the file leaves out. */
+  cloud: CloudConfig;
+}
+
+/** CloudConfig is the `cloud:` section of `wboard.yml`. */
+export interface CloudConfig {
+  /** Dollar caps on what the org's key spends. A person's own key gets only the session cap. */
+  caps: {
+    /** Dollars per session, which is also the session's budget. */
+    session: number;
+    /** Dollars per person per calendar month (UTC). */
+    person: number;
+    /** Dollars for the whole org per calendar month; absent means no org cap. */
+    org?: number;
+  };
 }
 
 /** ModelsConfig narrows the model picker. */

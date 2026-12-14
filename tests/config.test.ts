@@ -10,6 +10,7 @@ describe("parseConfig", () => {
       sources: [{ search: "is:open", limit: 200 }],
       server: "https://p.example",
       fields: { status: "Status", priority: "Priority" },
+      cloud: { caps: { session: 5, person: 20 } },
     });
   });
   test("reads a project source", () => {

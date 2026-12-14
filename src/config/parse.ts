@@ -1,3 +1,4 @@
+import { parseCloud } from "@/config/cloud.ts";
 import { parseRunner } from "@/config/runner.ts";
 import { DEFAULT_LIMIT, type Config, type ModelsConfig, type Source } from "@/config/types.ts";
 
@@ -78,5 +79,6 @@ export function parseConfig(document: unknown): Config {
     },
     runner: parseRunner(document.runner),
     models: models(document.models),
+    cloud: parseCloud(document.cloud),
   };
 }
