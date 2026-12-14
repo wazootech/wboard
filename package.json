@@ -1,13 +1,28 @@
 {
-  "name": "wboard",
-  "version": "0.1.0",
-  "private": true,
+  "name": "@wazootech/wboard",
+  "version": "0.1.1",
   "license": "MIT",
   "description": "A live board of who is working on which GitHub task, people and coding agents alike.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/wazootech/wboard.git"
+  },
+  "homepage": "https://github.com/wazootech/wboard#readme",
   "type": "module",
   "packageManager": "bun@1.4.5",
+  "engines": {
+    "bun": ">=1.4.5"
+  },
   "bin": {
-    "wboard": "./src/cli.ts"
+    "wboard": "src/cli.ts"
+  },
+  "files": [
+    "src",
+    "tsconfig.json",
+    "wboard.example.yml"
+  ],
+  "publishConfig": {
+    "access": "public"
   },
   "scripts": {
     "check": "bun check --no-script",
@@ -18,7 +33,8 @@
     "lint:imports": "bun scripts/lint_imports.ts",
     "screenshots": "bun scripts/screenshots.ts",
     "test": "bun test",
-    "worker:smoke": "bun scripts/worker_smoke.ts"
+    "worker:smoke": "bun scripts/worker_smoke.ts",
+    "check:package": "bun scripts/check_package.ts"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "5.20261207.1",
