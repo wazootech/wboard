@@ -2,6 +2,7 @@ import type { DurableObjectState, WebSocket as CfWebSocket } from "@cloudflare/w
 import { githubVerifier, type Verify } from "@/presence/auth.ts";
 import type { PresenceRecord } from "@/presence/types.ts";
 import { type HubHost, type HubSocket, PresenceHub, type SocketTag } from "@/worker/hub.ts";
+import { CODES_PATH, CodeStore, handleCodes } from "@/worker/codes.ts";
 import { ORG_HEADER } from "@/worker/route.ts";
 import { handleSpend, SPEND_PATH, SpendStore } from "@/worker/spend.ts";
 import { handleVault, VAULT_PATH } from "@/worker/vault.ts";
@@ -51,6 +52,7 @@ export class PresenceObject {
   private verifier?: Verify;
   private readonly hub: PresenceHub;
   private spendStore?: SpendStore;
+  private codeStore?: CodeStore;
 
   constructor(private readonly ctx: DurableObjectState) {
     this.hub = new PresenceHub(stateHost(ctx), (token) => (this.verifier ??= githubVerifier(this.org))(token));
@@ -61,6 +63,10 @@ export class PresenceObject {
     this.org = request.headers.get(ORG_HEADER) ?? this.org;
     const path = new URL(request.url).pathname;
     if (path.startsWith(VAULT_PATH)) return handleVault(request, this.ctx.storage.kv);
+    if (path.startsWith(CODES_PATH)) {
+      this.codeStore ??= new CodeStore(this.ctx.storage.sql);
+      return Promise.resolve(handleCodes(request, this.codeStore));
+    }
     if (path.startsWith(SPEND_PATH)) {
       this.spendStore ??= new SpendStore(this.ctx.storage.sql);
       return handleSpend(request, this.spendStore);

@@ -43,10 +43,11 @@ function isSession(value: unknown): value is Session {
 export async function sessionCookie(request: Request, deps: SessionDeps, session: Session): Promise<string> {
   const left = session.refreshExpiresAt ? Math.floor((session.refreshExpiresAt - deps.now()) / 1000) : DEFAULT_AGE_S;
   const value = await seal(deps.app.key, session);
-  return setCookie(request, SESSION_COOKIE, value, { maxAge: Math.max(left, 60), path: "/" });
+  return setCookie(request, SESSION_COOKIE, value, { maxAge: Math.max(left, 60) });
 }
 
-function sharedRefresh(deps: SessionDeps, refreshToken: string): Promise<Grant | undefined> {
+/** sharedRefresh renews a GitHub grant once per refresh token, however many requests in this isolate ask at once. */
+export function sharedRefresh(deps: SessionDeps, refreshToken: string): Promise<Grant | undefined> {
   const now = deps.now();
   for (const [key, entry] of refreshing) if (now - entry.at > 60_000) refreshing.delete(key);
   const hit = refreshing.get(refreshToken);

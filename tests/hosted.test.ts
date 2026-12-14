@@ -67,7 +67,14 @@ const app: OAuthApp = {
   mcpKey: (await deriveKey("ab".repeat(32), "wboard mcp"))!,
 };
 const verifier = () => githubVerifier("acme", fakeGitHub, () => now);
-const authDeps: AuthDeps = { app, orgs: new Set(["acme"]), verifier, fetch: fakeGitHub, now: () => now };
+const authDeps: AuthDeps = {
+  app,
+  orgs: new Set(["acme"]),
+  verifier,
+  fetch: fakeGitHub,
+  now: () => now,
+  spendCode: async () => true,
+};
 /** boards stands in for each person's BoardObject: an in-memory cache reading the fake GitHub. */
 const boards = (_org: string, _login: string): PresenceStub => {
   const cache = new TaskCache({ now: () => now, load: () => undefined, save() {}, background() {}, warn() {} });
@@ -84,7 +91,7 @@ const cookieOf = (response: Response, name: string) =>
 async function signIn(code = "good"): Promise<Response> {
   const login = await handleAuth(new Request(`${H}/auth/login?org=acme&next=/acme/`), authDeps);
   const state = new URL(login.headers.get("location")!).searchParams.get("state");
-  const cookie = cookieOf(login, "wboard_oauth");
+  const cookie = cookieOf(login, "__Host-wboard_oauth");
   return handleAuth(new Request(`${H}/auth/callback?code=${code}&state=${state}`, { headers: { cookie } }), authDeps);
 }
 
@@ -109,7 +116,7 @@ test("login sends the browser to GitHub with a state that the callback checks", 
   expect(target.searchParams.get("redirect_uri")).toBe(`${H}/auth/callback`);
   expect(login.headers.get("set-cookie")).toContain("HttpOnly; SameSite=Lax; Secure");
   const forged = new Request(`${H}/auth/callback?code=good&state=nope`, {
-    headers: { cookie: cookieOf(login, "wboard_oauth") },
+    headers: { cookie: cookieOf(login, "__Host-wboard_oauth") },
   });
   expect((await handleAuth(forged, authDeps)).status).toBe(400);
   expect((await handleAuth(new Request(`${H}/auth/login?org=other`), authDeps)).status).toBe(404);
@@ -119,16 +126,16 @@ test("a member gets a session cookie; a non-member gets a 403 and no session", a
   const ok = await signIn();
   expect(ok.status).toBe(302);
   expect(ok.headers.get("location")).toBe("/acme/");
-  const session = cookieOf(ok, "wboard_session");
+  const session = cookieOf(ok, "__Host-wboard_session");
   expect(session).not.toContain("t-ada");
   const eve = await signIn("eve");
   expect(eve.status).toBe(403);
-  expect(cookieOf(eve, "wboard_session")).toBe("");
+  expect(cookieOf(eve, "__Host-wboard_session")).toBe("");
   expect((await signIn("bad")).status).toBe(502);
   const out = await handleAuth(new Request(`${H}/auth/logout`, { headers: { cookie: session } }), authDeps);
   expect(out.status).toBe(200);
   expect(await out.text()).toContain("Signed out");
-  expect(out.headers.get("set-cookie")).toContain("wboard_session=; Path=/; Max-Age=0");
+  expect(out.headers.get("set-cookie")).toContain("__Host-wboard_session=; Path=/; Max-Age=0");
 });
 
 test("the dashboard fails closed without a session", async () => {
@@ -136,7 +143,7 @@ test("the dashboard fails closed without a session", async () => {
   expect(page.status).toBe(302);
   expect(page.headers.get("location")).toBe("/auth/login?org=acme&next=%2Facme%2F");
   expect((await dashboard("acme", new Request(`${H}/acme/api/board`), "/api/board", dashDeps)).status).toBe(401);
-  const junk = new Request(`${H}/acme/api/board`, { headers: { cookie: "wboard_session=junk" } });
+  const junk = new Request(`${H}/acme/api/board`, { headers: { cookie: "__Host-wboard_session=junk" } });
   expect((await dashboard("acme", junk, "/api/board", dashDeps)).status).toBe(401);
   expect((await dashboard("acme", new Request(`${H}/acme/tokens.css`), "/tokens.css", dashDeps)).status).toBe(200);
   const icon = await dashboard("acme", new Request(`${H}/acme/favicon.svg`), "/favicon.svg", dashDeps);
@@ -146,7 +153,7 @@ test("the dashboard fails closed without a session", async () => {
 });
 
 test("a signed-in member reads the board, runners, and starts with their own token", async () => {
-  const cookie = cookieOf(await signIn(), "wboard_session");
+  const cookie = cookieOf(await signIn(), "__Host-wboard_session");
   const get = (path: string, init: RequestInit = {}) =>
     dashboard(
       "acme",
@@ -178,7 +185,7 @@ test("a signed-in member reads the board, runners, and starts with their own tok
 });
 
 test("an expiring token is refreshed once, and a revoked member is refused", async () => {
-  const cookie = cookieOf(await signIn(), "wboard_session");
+  const cookie = cookieOf(await signIn(), "__Host-wboard_session");
   now += 28_800_000;
   seen = [];
   const request = () => new Request(`${H}/acme/api/runners`, { headers: { cookie } });
@@ -186,9 +193,9 @@ test("an expiring token is refreshed once, and a revoked member is refused", asy
   expect(first!.status).toBe(200);
   expect(second!.status).toBe(200);
   expect(seen.filter((call) => call.startsWith("/login/oauth/access_token"))).toHaveLength(1);
-  expect(cookieOf(first!, "wboard_session")).not.toBe(cookie);
-  const refreshed = cookieOf(first!, "wboard_session");
-  const kept = await unseal(app.key, refreshed.slice("wboard_session=".length));
+  expect(cookieOf(first!, "__Host-wboard_session")).not.toBe(cookie);
+  const refreshed = cookieOf(first!, "__Host-wboard_session");
+  const kept = await unseal(app.key, refreshed.slice("__Host-wboard_session=".length));
   expect(kept).toMatchObject({ login: "ada", userId: 42, accessToken: "t-ada2" });
   const outsider = { ...dashDeps, verifier: () => async () => undefined };
   const refused = await dashboard("acme", new Request(`${H}/acme/`, { headers: { cookie: refreshed } }), "/", outsider);
@@ -197,7 +204,7 @@ test("an expiring token is refreshed once, and a revoked member is refused", asy
 });
 
 test("a request that loses a refresh race keeps its still-valid token, and a 401 leaves the cookie", async () => {
-  const cookie = cookieOf(await signIn(), "wboard_session");
+  const cookie = cookieOf(await signIn(), "__Host-wboard_session");
   now += 28_800_000 - 60_000;
   // Another isolate already spent the single-use refresh token.
   const spent: Fetch = async (input, init) =>
@@ -221,13 +228,13 @@ test("a request that loses a refresh race keeps its still-valid token, and a 401
 test("sign-in fails, with no session, when GitHub does not say which account the token is", async () => {
   const response = await signIn("anon");
   expect(response.status).toBe(502);
-  expect(cookieOf(response, "wboard_session")).toBe("");
+  expect(cookieOf(response, "__Host-wboard_session")).toBe("");
 });
 
 test("the dashboard serves key settings only to a signed-in member, keyed by their GitHub account ID", async () => {
   const signedOut = await dashboard("acme", new Request(`${H}/acme/api/credentials`), "/api/credentials", dashDeps);
   expect(signedOut.status).toBe(401);
-  const cookie = cookieOf(await signIn(), "wboard_session");
+  const cookie = cookieOf(await signIn(), "__Host-wboard_session");
   presence.calls = [];
   const request = new Request(`${H}/acme/api/credentials`, { headers: { cookie } });
   const response = await dashboard("acme", request, "/api/credentials", dashDeps);

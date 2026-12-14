@@ -34,6 +34,8 @@ export interface McpRequest extends CodeBinding {
 export interface Opened {
   grant: McpGrant;
   code?: CodeBinding;
+  /** The client a refresh token was issued to. Only that client may spend it. */
+  client?: string;
 }
 
 interface Sealed extends Opened {
@@ -51,21 +53,24 @@ export interface TokenResponse {
 }
 
 const PREFIX = "wbm_";
-const CODE_MS = 60_000;
+/** CODE_MS is how long an authorization code lasts. */
+export const CODE_MS = 60_000;
 /** ACCESS_MS is an access token's longest life. Membership is checked on every use besides. */
 export const ACCESS_MS = 60 * 60_000;
-const REFRESH_MS = 30 * 24 * 60 * 60_000;
+/** REFRESH_MS is a refresh token's longest life, however long GitHub's own refresh token lasts. */
+export const REFRESH_MS = 30 * 24 * 60 * 60_000;
 
 function expiry(kind: TokenKind, grant: McpGrant, now: number): number {
   if (kind === "code") return now + CODE_MS;
   if (kind === "access") return Math.min(now + ACCESS_MS, grant.expiresAt ?? Infinity);
-  return grant.refreshExpiresAt ?? now + REFRESH_MS;
+  return Math.min(now + REFRESH_MS, grant.refreshExpiresAt ?? Infinity);
 }
 
 /** mintToken seals a code, access token, or refresh token. Only a refresh token or a code carries the GitHub refresh token. */
-export async function mintToken(key: CryptoKey, kind: TokenKind, grant: McpGrant, now: number, code?: CodeBinding) {
+export async function mintToken(key: CryptoKey, kind: TokenKind, now: number, opened: Opened) {
+  const { grant, code, client } = opened;
   const kept: McpGrant = kind === "access" ? { ...grant, refreshToken: undefined, refreshExpiresAt: undefined } : grant;
-  const sealed: Sealed = { kind, exp: expiry(kind, grant, now), grant: kept, code };
+  const sealed: Sealed = { kind, exp: expiry(kind, grant, now), grant: kept, code, client };
   return { token: PREFIX + (await seal(key, sealed)), exp: sealed.exp };
 }
 
@@ -79,13 +84,18 @@ export async function openToken(
   if (!token.startsWith(PREFIX)) return undefined;
   const sealed = (await unseal(key, token.slice(PREFIX.length))) as Partial<Sealed> | undefined;
   if (sealed?.kind !== kind || typeof sealed.exp !== "number" || sealed.exp <= now || !sealed.grant) return undefined;
-  return { grant: sealed.grant, code: sealed.code };
+  return { grant: sealed.grant, code: sealed.code, client: sealed.client };
 }
 
-/** issueTokens answers a token request with a fresh access token and refresh token for `grant`. */
-export async function issueTokens(key: CryptoKey, grant: McpGrant, now: number): Promise<TokenResponse> {
-  const access = await mintToken(key, "access", grant, now);
-  const refresh = await mintToken(key, "refresh", grant, now);
+/** issueTokens answers a token request with a fresh access token, and a refresh token only `client` can spend. */
+export async function issueTokens(
+  key: CryptoKey,
+  grant: McpGrant,
+  client: string,
+  now: number,
+): Promise<TokenResponse> {
+  const access = await mintToken(key, "access", now, { grant });
+  const refresh = await mintToken(key, "refresh", now, { grant, client });
   const expiresIn = Math.max(1, Math.floor((access.exp - now) / 1000));
   return { access_token: access.token, token_type: "Bearer", expires_in: expiresIn, refresh_token: refresh.token };
 }
@@ -93,7 +103,7 @@ export async function issueTokens(key: CryptoKey, grant: McpGrant, now: number):
 /** mcpReturn mints an authorization code for `grant` and returns where to send the browser: the client's redirect URI. */
 export async function mcpReturn(issuer: string, request: McpRequest, grant: McpGrant, key: CryptoKey, now: number) {
   const { client, redirect, challenge } = request;
-  const { token } = await mintToken(key, "code", grant, now, { client, redirect, challenge });
+  const { token } = await mintToken(key, "code", now, { grant, code: { client, redirect, challenge } });
   const url = new URL(redirect);
   url.searchParams.set("code", token);
   if (request.state !== undefined) url.searchParams.set("state", request.state);
