@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="wboard-token" content="__WBOARD_TOKEN__" />
     <meta name="wboard-signout" content="__WBOARD_SIGNOUT__" />
+    <meta name="wboard-login" content="__WBOARD_LOGIN__" />
     <title>wboard</title>
     <!-- The shared Wazoo tokens (wazoo.dev DESIGN.md), served by wboard itself. Paths are relative so the page works
          at / locally and at /<org>/ when hosted. -->
@@ -51,10 +52,17 @@
         color: var(--wz-text-muted);
         font-size: var(--wz-text-caption);
       }
-      #settings-link {
+      header nav {
+        display: flex;
+        gap: var(--wz-space-3);
         margin-left: auto;
-        color: var(--wz-text-muted);
         font-size: var(--wz-text-caption);
+      }
+      header nav a {
+        color: var(--wz-text-muted);
+      }
+      header nav a:hover {
+        color: var(--wz-primary-text);
       }
       #status[data-status="error"] {
         color: var(--wz-status-error);
@@ -176,7 +184,13 @@
     <header>
       <h1>wboard</h1>
       <span id="status">Loading…</span>
-      <a id="settings-link" href="settings" hidden>Settings</a>
+      <nav>
+        <a href="https://github.com/wazootech/wboard#get-started" target="_blank" rel="noopener">Get started</a>
+        <a id="feedback" href="https://github.com/wazootech/wboard/issues/new" target="_blank" rel="noopener"
+          >Feedback</a
+        >
+        <a id="settings-link" href="settings" hidden>Settings</a>
+      </nav>
     </header>
     <main id="board"></main>
     <script>
@@ -219,6 +233,15 @@
       const signOut = document.querySelector('meta[name="wboard-signout"]').content;
       // Hosted only: there is an account to sign out of, so there are settings to manage.
       if (signOut) document.getElementById("settings-link").hidden = false;
+
+      // Feedback opens a new issue with the page's path and, hosted, the login filled in; nothing else about you.
+      const feedbackLogin = document.querySelector('meta[name="wboard-login"]').content;
+      document.getElementById("feedback").href =
+        "https://github.com/wazootech/wboard/issues/new?" +
+        new URLSearchParams({
+          title: "Feedback: ",
+          body: `Page: ${location.pathname}\n${feedbackLogin ? `Login: @${feedbackLogin}\n` : ""}\nWhat happened, and what did you expect?\n`,
+        });
 
       async function start(task, choice, button) {
         const [runner, harness] = choice.split("|");

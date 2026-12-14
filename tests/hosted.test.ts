@@ -155,6 +155,8 @@ test("a signed-in member reads the board, runners, and starts with their own tok
     );
   const html = await (await get("/")).text();
   expect(html).toContain('content="/auth/logout"');
+  // The Feedback link fills in the signed-in login.
+  expect(html).toContain('name="wboard-login" content="ada"');
   const csrf = /name="wboard-token" content="([^"]+)"/.exec(html)?.[1] ?? "";
   expect(csrf).toHaveLength(36);
   seen = [];
