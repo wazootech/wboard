@@ -126,8 +126,12 @@
       .meta {
         color: var(--wz-text-muted);
       }
-      .card .sessions a {
+      .card .sessions a,
+      .card .meta a {
         color: var(--wz-text-muted);
+      }
+      .card .meta a:hover {
+        color: var(--wz-primary-text);
       }
       .holder {
         color: var(--wz-text);
@@ -254,10 +258,28 @@
         return el("div", { className: "meta sessions" }, label, ...links);
       }
 
+      const out = (href, text) => el("a", { href, target: "_blank", rel: "noopener" }, text);
+      const GITHUB = "https://github.com/";
+      // The meta line links what has a page of its own: the repository and the issue or pull request. Priority and
+      // status come from a project the card doesn't name, so they stay text.
+      function metaLine(task) {
+        const parts = [
+          task.priority,
+          el("span", {}, out(GITHUB + task.repo, task.repo), out(task.url, `#${task.number}`)),
+          task.status,
+        ].filter(Boolean);
+        return el("div", { className: "meta" }, ...parts.flatMap((part, i) => (i ? [" · ", part] : [part])));
+      }
+      const people = (logins) =>
+        el(
+          "div",
+          { className: "meta" },
+          ...logins.flatMap((login, i) => [i ? " " : "", out(GITHUB + login, "@" + login)]),
+        );
+
       function card({ task, holder, stage }) {
-        const meta = [task.priority, task.id, task.status].filter(Boolean).join(" · ");
         const status = role(stage, holder);
-        const people = holder
+        const holding = holder
           ? el(
               "div",
               { className: "holder", title: holder.session ? `session ${holder.session}` : "" },
@@ -267,15 +289,15 @@
               ...(live(holder) ? [" · ", live(holder)] : []),
             )
           : task.assignees.length
-            ? el("div", { className: "meta" }, task.assignees.map((login) => "@" + login).join(" "))
+            ? people(task.assignees)
             : undefined;
         const row = el(
           "div",
           { className: "card" },
           mark(status),
           el("a", { href: task.url, target: "_blank", rel: "noopener" }, task.title),
-          el("div", { className: "meta" }, meta),
-          people,
+          metaLine(task),
+          holding,
           sessions(task),
           stage === "todo" && !holder ? startControl(task) : undefined,
         );
