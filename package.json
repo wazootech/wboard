@@ -37,11 +37,11 @@
     "check:package": "bun scripts/check_package.ts"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "5.20261207.1",
+    "@cloudflare/workers-types": "5.20261209.1",
     "@types/bun": "1.4.5",
-    "miniflare": "5.20261203.0-beta",
+    "miniflare": "5.20261208.1",
     "oxlint": "1.97.0",
-    "wrangler": "4.171.1"
+    "wrangler": "4.173.1"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.20.0",
