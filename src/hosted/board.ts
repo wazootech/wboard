@@ -1,6 +1,8 @@
 import type { BackendAdapter } from "@/backend/contract.ts";
 import { CLOUD_RUNNER, type CloudDeps, cloudRunner, cloudStart } from "@/hosted/cloud-start.ts";
 import type { ModelList } from "@/hosted/models.ts";
+import { CLOUD_PAYERS, paidStart, payerChoice } from "@/hosted/paid-start.ts";
+import type { PersonBindings } from "@/hosted/person-bindings.ts";
 import type { PresenceClient } from "@/presence/client.ts";
 import type { Actions, StartRequest } from "@/web/actions.ts";
 import { internalFor } from "@/worker/internal.ts";
@@ -36,6 +38,8 @@ export interface BoardDeps {
   fetch: Fetch;
   /** cloud is set when the Worker can start cloud sessions: Managed Agents is configured and the org key pays. */
   cloud?: CloudBackend;
+  /** bindings are the person's saved payer and the org's policy; undefined for a session without an account ID. */
+  bindings?: PersonBindings;
 }
 
 /** CloudBackend is the cloud backend and the models the org allows it to run. */
@@ -44,7 +48,10 @@ export interface CloudBackend {
   models: (config: Config) => Promise<ModelList>;
 }
 
-/** cloudActions adds the cloud to Start's runners, and sends a cloud Start to cloudStart instead of a runner. */
+/**
+ * cloudActions adds the cloud to Start's runners, and sends a cloud Start to cloudStart instead of a runner, once
+ * paidStart has settled who pays (#93).
+ */
 function cloudActions(deps: BoardDeps, presence: PresenceClient): Pick<Actions, "runners" | "start"> {
   const { cloud, session, org } = deps;
   const local = { runners: () => presence.runners(), start: (request: StartRequest) => presence.start(request) };
@@ -57,8 +64,11 @@ function cloudActions(deps: BoardDeps, presence: PresenceClient): Pick<Actions, 
       const [runners, own] = await Promise.all([local.runners(), cloudRunner(cloudDeps).catch(() => undefined)]);
       return own && own.harnesses.length > 0 ? [own, ...runners] : runners;
     },
-    start: (request) =>
-      request.runner === CLOUD_RUNNER ? cloudStart(cloudDeps, request.task, request.harness) : local.start(request),
+    start: async (request) => {
+      if (request.runner !== CLOUD_RUNNER) return local.start(request);
+      const choice = await payerChoice(deps.bindings, request.payer, CLOUD_PAYERS);
+      return paidStart(choice, () => cloudStart(cloudDeps, request.task, request.harness));
+    },
   };
 }
 

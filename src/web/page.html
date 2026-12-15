@@ -245,16 +245,25 @@
           body: `Page: ${location.pathname}\n${feedbackLogin ? `Login: @${feedbackLogin}\n` : ""}\nWhat happened, and what did you expect?\n`,
         });
 
-      async function start(task, choice, button) {
+      // A 409 with `confirm` means someone else would pay than expected; nothing starts until the person says yes,
+      // and their yes comes back as a one-run choice of that payer.
+      async function start(task, choice, button, payer) {
         const [runner, harness] = choice.split("|");
         button.disabled = true;
         button.textContent = "Starting…";
         const response = await fetch("api/start", {
           method: "POST",
           headers: { "content-type": "application/json", "x-wboard-token": token },
-          body: JSON.stringify({ runner, task, harness }),
+          body: JSON.stringify({ runner, task, harness, payer }),
         });
         const body = await response.json().catch(() => ({}));
+        if (response.status === 409 && body.confirm) {
+          if (window.confirm(`${body.confirm.reason}. Start anyway?`))
+            return start(task, choice, button, body.confirm.instead);
+          button.disabled = false;
+          button.textContent = "Start";
+          return;
+        }
         button.textContent = response.ok ? "Sent" : `Failed: ${body.error || response.status}`;
       }
 

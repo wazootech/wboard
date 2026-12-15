@@ -271,6 +271,12 @@ these tools, so it cannot acknowledge what it receives.
 - **The org's key.** Set `ANTHROPIC_API_KEY` as a Worker secret, and it pays for anyone who has not connected their own.
 - **Your choice.** With both, your own key pays unless you pick **the org's key** under **Pay with** in Settings. The
   choice is saved with your account, and your key stays saved for when you switch back.
+- **Who pays for a cloud Start** ([#93](https://github.com/wazootech/wboard/issues/93)). The order is a choice for this
+  one run, then your saved **Pay with**, then the org's default. An org that saved no policy offers both and defaults
+  to the org's key. Org owners change it with `PUT /<org>/api/org-policy` (`{"offers": ["org", "personal"],
+"default": "org"}`); it is stored as org bindings that point at `ANTHROPIC_API_KEY`, never a copy of it. If the
+  chosen payer cannot pay, Start asks before another one does. Cloud sessions run only on the org's key for now, so
+  choosing your own key asks whether the org should pay instead.
 
 The model picker lists the models the paying key can use, narrowed by `models` in `wboard.yml`:
 
