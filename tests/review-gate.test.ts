@@ -1,0 +1,134 @@
+import { describe, expect, test } from "bun:test";
+import { gate, type PullFacts } from "@/backend/review-policy/gate.ts";
+import { DEFAULT_REVIEW_POLICY, type ReviewPolicy } from "@/backend/review-policy/policy.ts";
+import type { Verdict } from "@/backend/review-policy/verdict.ts";
+
+const facts = (over: Partial<PullFacts> = {}): PullFacts => ({
+  ciGreen: true,
+  mergeable: true,
+  paths: ["src/core/board.ts"],
+  versionBump: false,
+  deploys: false,
+  round: 1,
+  ...over,
+});
+const policy = (over: Partial<ReviewPolicy> = {}): ReviewPolicy => ({ ...DEFAULT_REVIEW_POLICY, ...over });
+const open = policy({ autoMerge: true, deploys: true, publishes: true });
+const loose = (value: unknown) => value as never;
+
+describe("gate", () => {
+  test("merges a passed, green, mergeable pull request when the policy allows it", () => {
+    expect(gate("merge", facts(), open)).toEqual({
+      outcome: "merge",
+      reason: "the reviewer passed it, CI is green, and the policy allows the merge",
+    });
+    expect(gate("merge", facts({ deploys: true, versionBump: true }), open).outcome).toBe("merge");
+  });
+
+  test("an always-human path goes to a person, whatever the verdict", () => {
+    const touched = facts({ paths: ["src/core/board.ts", ".github/workflows/ci.yml"] });
+    for (const verdict of ["merge", "iterate", "human"] as const) {
+      expect(gate(verdict, touched, open)).toEqual({
+        outcome: "human",
+        reason: ".github/workflows/ci.yml always needs a person",
+      });
+    }
+  });
+
+  test("the default globs apply even when a policy leaves them out", () => {
+    const stripped = policy({ ...open, alwaysHuman: [] });
+    expect(gate("merge", facts({ paths: ["src/backend/review-policy/gate.ts"] }), stripped).outcome).toBe("human");
+    expect(gate("merge", facts({ paths: ["docs/x.md"] }), policy({ ...open, alwaysHuman: ["docs"] })).reason).toBe(
+      "docs/x.md always needs a person",
+    );
+  });
+
+  test("missing or odd paths go to a person", () => {
+    expect(gate("merge", facts({ paths: [] }), open).reason).toBe("the pull request lists no changed paths");
+    expect(gate("merge", facts({ paths: loose(undefined) }), open).reason).toBe(
+      "the pull request lists no changed paths",
+    );
+    for (const path of ["src/../.github/x", "./.github/x", "src\\auth.ts", "/etc/x", "a//b", ""])
+      expect(gate("merge", facts({ paths: [path] }), open).reason).toBe(`${path} is not a plain repository path`);
+  });
+
+  test("a HUMAN verdict goes to a person", () => {
+    expect(gate("human", facts(), open)).toEqual({ outcome: "human", reason: "the reviewer asked for a person" });
+  });
+
+  test("an unknown or missing verdict goes to a person", () => {
+    for (const verdict of [undefined, "bogus", "", "MERGE"])
+      expect(gate(verdict as Verdict, facts(), open)).toEqual({
+        outcome: "human",
+        reason: "the reviewer gave no verdict wboard can read",
+      });
+  });
+
+  test("a round that is not a positive integer goes to a person", () => {
+    for (const round of [0, -1, 1.5, Number.NaN, loose("1")])
+      expect(gate("iterate", facts({ round }), open).reason).toBe("the review round is not a positive integer");
+    expect(gate("iterate", facts(), policy({ maxRounds: 0 })).outcome).toBe("human");
+  });
+
+  test("CI that is still not green after the last round goes to a person", () => {
+    const red = facts({ ciGreen: false, round: 2 });
+    expect(gate("iterate", red, open)).toEqual({ outcome: "human", reason: "CI is still not green after round 2" });
+    expect(gate("merge", red, open).reason).toBe("CI is still not green after round 2");
+    expect(gate("iterate", facts({ ciGreen: loose(undefined), round: 3 }), open).outcome).toBe("human");
+  });
+
+  test("ITERATE iterates before the last round, then goes to a person", () => {
+    expect(gate("iterate", facts({ ciGreen: false }), open)).toEqual({
+      outcome: "iterate",
+      reason: "the reviewer asked for changes in round 1",
+    });
+    expect(gate("iterate", facts({ round: 2 }), open)).toEqual({
+      outcome: "human",
+      reason: "the reviewer still wants changes after 2 rounds",
+    });
+    expect(gate("iterate", facts({ round: 2 }), policy({ maxRounds: 3 })).outcome).toBe("iterate");
+  });
+
+  test("MERGE goes to a person, saying why, when a fact or permission is missing", () => {
+    const cases: [PullFacts, ReviewPolicy, string][] = [
+      [facts({ ciGreen: false }), open, "the reviewer passed it, but CI is not green"],
+      [facts({ ciGreen: loose("yes") }), open, "the reviewer passed it, but CI is not green"],
+      [facts({ mergeable: false }), open, "the reviewer passed it, but GitHub cannot merge it"],
+      [facts({ mergeable: loose(undefined) }), open, "the reviewer passed it, but GitHub cannot merge it"],
+      [facts(), policy(), "the reviewer passed it; auto-merge is off"],
+      [facts(), policy({ autoMerge: loose("true") }), "the reviewer passed it; auto-merge is off"],
+    ];
+    for (const [pull, rules, reason] of cases) expect(gate("merge", pull, rules)).toEqual({ outcome: "human", reason });
+  });
+
+  test("deploys and publishes each need their own permission, and a missing fact counts as yes", () => {
+    const deploying = "the reviewer passed it; merging deploys, and auto-merging deploys is off";
+    const publishing = "the reviewer passed it; it bumps a version, and auto-merging publishes is off";
+    const onlyPublishes = policy({ autoMerge: true, publishes: true });
+    const onlyDeploys = policy({ autoMerge: true, deploys: true });
+    expect(gate("merge", facts({ deploys: true }), onlyPublishes).reason).toBe(deploying);
+    expect(gate("merge", facts({ deploys: true }), onlyDeploys).outcome).toBe("merge");
+    expect(gate("merge", facts({ versionBump: true }), onlyDeploys).reason).toBe(publishing);
+    expect(gate("merge", facts({ versionBump: true }), onlyPublishes).outcome).toBe("merge");
+    expect(gate("merge", facts({ deploys: loose(undefined) }), onlyPublishes).reason).toBe(deploying);
+    expect(gate("merge", facts({ versionBump: loose(undefined) }), onlyDeploys).reason).toBe(publishing);
+  });
+});
+
+describe("gate refuses paths a glob could miss (round 2)", () => {
+  const facts = (paths: unknown[]): PullFacts =>
+    ({ ciGreen: true, mergeable: true, paths, versionBump: false, deploys: false, round: 1 }) as unknown as PullFacts;
+  const open: ReviewPolicy = { ...DEFAULT_REVIEW_POLICY, autoMerge: true, deploys: true, publishes: true };
+  test.each([
+    [[".github/workflows/evil\n.yml"]],
+    [[".github/workflows/ci.yml\n"]],
+    [["\n.github/workflows/ci.yml"]],
+    [["a b/package.json"]],
+    [[".github/workflows/deploy.yml\r", "package.json\r"]],
+    [[" src/app.ts"]],
+    [[undefined]],
+    [["src/app.ts", undefined]],
+  ])("%p goes to a person", (paths) => {
+    expect(gate("merge", facts(paths), open).outcome).toBe("human");
+  });
+});
