@@ -1,6 +1,8 @@
 import { cloudAdapter, createHosted, type HostedEnv } from "@/hosted/index.ts";
-import { syncOrg } from "@/worker/cloud-sync.ts";
+import type { DeliveryDeps } from "@/worker/cloud-delivery.ts";
+import { type SyncDeps, syncOrg } from "@/worker/cloud-sync.ts";
 import { internalFor } from "@/worker/internal.ts";
+import { messagesFor } from "@/worker/message-access.ts";
 import { parseOrgs, type PresenceStub, routeToOrg } from "@/worker/route.ts";
 
 export { BoardObject } from "@/worker/board-object.ts";
@@ -34,8 +36,16 @@ const worker = {
     const adapter = cloudAdapter(env);
     if (!adapter) return;
     const orgs = [...parseOrgs(env.ORGS)];
-    const sync = (org: string) =>
-      syncOrg({ adapter, internal: internalFor(org, env.PRESENCE.getByName(org)), now: Date.now });
+    const sync = (org: string) => {
+      const presence = env.PRESENCE.getByName(org);
+      const deps: SyncDeps & DeliveryDeps = {
+        adapter,
+        internal: internalFor(org, presence),
+        messages: messagesFor(org, presence),
+        now: Date.now,
+      };
+      return syncOrg(deps);
+    };
     ctx.waitUntil(Promise.allSettled(orgs.map(sync)));
   },
 };
