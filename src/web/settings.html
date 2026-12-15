@@ -198,6 +198,13 @@
         </fieldset>
       </section>
 
+      <section aria-labelledby="backends">
+        <h2 id="backends">Backends</h2>
+        <p class="muted">Where your cloud sessions can run, and who pays. Removing one also deletes its stored key.</p>
+        <table id="binding-list"></table>
+        <p id="binding-note" class="muted" role="status"></p>
+      </section>
+
       <section aria-labelledby="model-heading">
         <h2 id="model-heading">Default model</h2>
         <p class="muted">Cloud sessions you start use this model. It is saved with your account.</p>
@@ -285,9 +292,34 @@
         modelNote.textContent = list.models.length === 0 ? "Connect a key to see models." : "";
       }
 
+      const bindingList = document.getElementById("binding-list");
+      const bindingNote = document.getElementById("binding-note");
+      // Each binding names its key's vault entry; the key itself never comes back.
+      async function loadBindings() {
+        const { person } = await getJson("api/bindings");
+        delete bindingNote.dataset.status;
+        bindingNote.textContent = person.bindings.length === 0 ? "No backends yet." : "";
+        bindingList.replaceChildren(
+          ...person.bindings.map((binding) => {
+            const row = bindingList.insertRow();
+            const paid = binding.payer === "org" ? "the org pays" : "you pay";
+            const chosen = binding.id === person.default ? " · default" : "";
+            row.insertCell().textContent = `${binding.provider} via ${binding.adapter}: ${paid}${chosen}`;
+            const remove = document.createElement("button");
+            remove.textContent = "Remove";
+            remove.addEventListener("click", () =>
+              write(`api/bindings/${binding.id}`, "DELETE").then(loadAll).catch(showError(bindingNote)),
+            );
+            row.insertCell().append(remove);
+            return row;
+          }),
+        );
+      }
+
       const loadAll = () => {
         loadKey().catch(showError(keyNote));
         loadModels().catch(showError(modelNote));
+        loadBindings().catch(showError(bindingNote));
       };
       keyForm.addEventListener("submit", (event) => {
         event.preventDefault();
