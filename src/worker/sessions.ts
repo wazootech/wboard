@@ -100,14 +100,14 @@ export class SessionStore {
   }
 
   /**
-   * endForTask ends the live sessions on a task whose lease just ended. A release means the holder finished, so the
-   * session completed; a lapsed lease means nobody heard from it, so it is lost, never completed.
+   * endForTask ends the live sessions on a task whose lease just ended, except reviewers (#140). A release means the
+   * holder finished, so the session completed; a lapsed lease means nobody heard from it, so it is lost, never completed.
    */
   endForTask(task: string, endedBy: Extract<EndedBy, "release" | "lease-expiry">): SessionRecord[] {
     const state = endedBy === "release" ? "completed" : "lost";
     const reason = endedBy === "release" ? "the task was released" : "its lease lapsed without a heartbeat";
-    return this.rows(`task = ? AND ${LIVE}`, task).flatMap(
-      (record) => this.update(record.id, { move: { state, endedBy, reason } }) ?? [],
-    );
+    // A reviewer holds no lease, so a lease ending is not its end: cloud sync ends it with its verdict and stops it.
+    const holders = this.rows(`task = ? AND ${LIVE}`, task).filter((record) => !record.review);
+    return holders.flatMap((record) => this.update(record.id, { move: { state, endedBy, reason } }) ?? []);
   }
 }

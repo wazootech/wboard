@@ -1,9 +1,10 @@
 import type { BackendAdapter, StartSpec } from "@/backend/contract.ts";
 import { PAYER_LABEL } from "@/backend/payer.ts";
 import { newRecord, openingSpend } from "@/backend/records.ts";
-import { materialText, pullIn, readMaterial } from "@/backend/review-policy/material.ts";
+import { materialText, readMaterial } from "@/backend/review-policy/material.ts";
 import { reviewerFor } from "@/backend/review-policy/pairing.ts";
 import { DEFAULT_REVIEW_POLICY, type ReviewPolicy } from "@/backend/review-policy/policy.ts";
+import { pullIn, reviewKey } from "@/backend/review-policy/pull.ts";
 import type { ReviewRecord } from "@/backend/review-policy/record.ts";
 import { reviewGoalFor } from "@/backend/review-policy/verdict.ts";
 import { stateFromNative } from "@/core/lifecycle.ts";
@@ -50,7 +51,9 @@ function refusal(settings: ReviewSettings, writer: SessionRecord, model?: string
   if (writer.payer !== settings.payer) return `reviews cannot bill ${PAYER_LABEL[writer.payer]} yet`;
   if (!model) return `no reviewer model pairs with ${writer.model}`;
   if (pull === undefined) return "the pull request is not in the task's repository";
-  if (writer.budgetCents - (writer.usage?.cents ?? 0) < MIN_REVIEW_CENTS) return "too little budget is left to review";
+  // Without the writer's cost, what is left of the budget is unknown, so nothing is paid for.
+  if (writer.usage?.cents === undefined) return "writer cost unknown";
+  if (writer.budgetCents - writer.usage.cents < MIN_REVIEW_CENTS) return "too little budget is left to review";
   return undefined;
 }
 
@@ -60,7 +63,8 @@ const errorText = (error: unknown) => (error instanceof Error ? error.message : 
  * startReview starts one reviewer session for a pull request a cloud session reported done. It reserves the review by
  * pull request and round first, so a repeated or racing sync starts nothing new, and when it cannot start one it
  * leaves the reservation failed with the reason, so the card can say a person reviews. The reviewer bills the writer's
- * payer, gets what is left of the writer's budget, runs on the paired model, and has no GitHub credential.
+ * payer, gets what is left of the writer's budget, runs on the paired model, and has no GitHub credential. A failure
+ * after the paid session started stops that session, so nothing runs unrecorded.
  */
 export async function startReview(
   deps: ReviewDeps,
@@ -76,7 +80,7 @@ export async function startReview(
   const intent = { pilot, task: writer.task, model: model ?? "none", payer: writer.payer };
   const review: ReviewRecord = { pullRequest, round, writer: writer.id };
   const budgetCents = Math.max(0, writer.budgetCents - (writer.usage?.cents ?? 0));
-  const intentKey = `review|${pullRequest}|${round}`;
+  const intentKey = reviewKey(writer.task, pullRequest, round);
   const reservation = await internal.reserve({
     ...newRecord(intent, adapter, deps.now()),
     budgetCents,
@@ -91,22 +95,22 @@ export async function startReview(
   const pull = pullIn(writer.task, pullRequest);
   const refused = refusal(settings, writer, model, pull);
   if (refused || !model || pull === undefined) return fail(refused ?? "the review cannot start");
+  let nativeId: string | undefined;
   try {
-    const material = await readMaterial(writer.task, pull, settings.fetch, settings.token);
+    const material = await readMaterial(writer.task, pull, settings);
+    const bound = { ...review, head: material.headSha, truncated: material.issueCut || material.diffCut };
     const input = { task: writer.task, pullRequest, round, maxRounds: settings.policy.maxRounds };
     const goal = `${reviewGoalFor(input)}\n\n${materialText(writer.task, material)}`;
     const spec: StartSpec = { task: writer.task, goal, model, budgetCents, idempotencyKey: intentKey };
     const started = await adapter.start(spec);
+    nativeId = started.nativeId;
+    const { url, meta } = started;
     const move = { state: stateFromNative(started.status) };
-    const updated = await internal.update(record.id, {
-      nativeId: started.nativeId,
-      url: started.url,
-      meta: started.meta,
-      move,
-    });
-    await internal.recordSpend(openingSpend(record, started.nativeId));
+    const updated = await internal.update(record.id, { nativeId, url, meta, move, review: bound });
+    await internal.recordSpend(openingSpend(record, nativeId));
     return updated;
   } catch (error) {
+    if (nativeId) await adapter.stop(nativeId).catch(() => {});
     return fail(`the review did not start: ${errorText(error)}`);
   }
 }

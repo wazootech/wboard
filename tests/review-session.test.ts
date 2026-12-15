@@ -1,41 +1,29 @@
 import { describe, expect, test } from "bun:test";
 import type { NativeStatus } from "@/backend/contract.ts";
-import { DIFF_MAX, pullIn } from "@/backend/review-policy/material.ts";
+import { DIFF_MAX } from "@/backend/review-policy/material.ts";
+import { pullIn } from "@/backend/review-policy/pull.ts";
 import { DEFAULT_REVIEW_POLICY } from "@/backend/review-policy/policy.ts";
-import { MIN_REVIEW_CENTS, type ReviewSettings, reviewSettingsFor } from "@/backend/review-policy/reviewer.ts";
+import {
+  MIN_REVIEW_CENTS,
+  type ReviewSettings,
+  reviewSettingsFor,
+  startReview,
+} from "@/backend/review-policy/reviewer.ts";
 import { newRecord } from "@/backend/records.ts";
 import type { SessionRecord } from "@/core/session.ts";
 import type { SessionSpend } from "@/core/spend.ts";
 import type { Fetch } from "@/github/client.ts";
 import { type SyncDeps, syncOrg } from "@/worker/cloud-sync.ts";
+import { type HubHost, PresenceHub } from "@/worker/hub.ts";
 import type { Internal } from "@/worker/internal.ts";
 import { reserveStart } from "@/worker/reserve.ts";
 import { SessionStore } from "@/worker/sessions.ts";
 import { FakeAdapter } from "./fixtures/fake-adapter.ts";
+import { DIFF, fakeGitHub, HEAD_SHA } from "./fixtures/fake-github.ts";
 import { memorySql } from "./fixtures/memory-sql.ts";
 
 const TASK = "acme/app#7";
 const PR = "https://github.com/acme/app/pull/9";
-const DIFF = "diff --git a/src/x.ts b/src/x.ts\n+export const x = 1;\n";
-
-interface GitHubCall {
-  url: string;
-  method: string;
-  headers: Record<string, string>;
-}
-
-/** fakeGitHub answers the issue and the diff, and records every request. */
-function fakeGitHub(diff = DIFF, status = 200) {
-  const calls: GitHubCall[] = [];
-  const fetcher: Fetch = async (url, init) => {
-    calls.push({ url, method: init.method ?? "GET", headers: init.headers as Record<string, string> });
-    if (status !== 200) return new Response("no", { status });
-    if (url.endsWith("/issues/7")) return Response.json({ title: "Make x", body: "x should be 1" });
-    return new Response(diff);
-  };
-  return { calls, fetcher };
-}
-
 /** world is a registry with one writer session on TASK, a fake backend, and review on with the default policy. */
 function world(writer: Partial<SessionRecord> = {}, settings: Partial<ReviewSettings> = {}) {
   const now = { at: 1_000_000 };
@@ -79,16 +67,22 @@ describe("starting a reviewer", () => {
       payer: "org",
       budgetCents: 380,
       state: "running",
-      review: { pullRequest: PR, round: 1, writer: writer.id },
+      review: { pullRequest: PR, round: 1, writer: writer.id, head: HEAD_SHA, truncated: false },
     });
     const spec = adapter.sessions.get(reviewer!.nativeId)!.spec;
-    expect(spec).toMatchObject({ model: "claude-fable-5-2", budgetCents: 380, idempotencyKey: `review|${PR}|1` });
+    expect(spec).toMatchObject({
+      model: "claude-fable-5-2",
+      budgetCents: 380,
+      idempotencyKey: "review|acme/app/pull/9|1",
+    });
     expect(spec.github).toBeUndefined();
     expect(spec.tools).toBeUndefined();
     expect(spec.goal).toContain("WBOARD: REVIEW MERGE");
-    expect(spec.goal).toContain('<issue title="Make x">');
+    expect(spec.goal).toContain('title: "Make x"');
+    expect(spec.goal).toContain(HEAD_SHA);
     expect(spec.goal).toContain(DIFF);
-    expect(github.calls.map((call) => call.method)).toEqual(["GET", "GET"]);
+    expect(github.calls.map((call) => call.method)).toEqual(["GET", "GET", "GET"]);
+    expect(github.calls.every((call) => call.timed)).toBe(true);
     expect(github.calls.some((call) => "authorization" in call.headers)).toBe(false);
     expect(spend.at(-1)).toMatchObject({ session: reviewer!.nativeId, capCents: 380, model: "claude-fable-5-2" });
   });
@@ -130,8 +124,14 @@ describe("starting a reviewer", () => {
     const cases: [Partial<SessionRecord>, Partial<ReviewSettings>, string, string][] = [
       [{ budgetCents: 120 + MIN_REVIEW_CENTS - 1 }, {}, PR, "too little budget is left to review"],
       [{}, {}, "https://github.com/evil/app/pull/9", "the pull request is not in the task's repository"],
-      [{}, { fetch: fakeGitHub(DIFF, 404).fetcher }, PR, "the review did not start: GitHub returned HTTP 404"],
+      [{}, { fetch: fakeGitHub({ status: 404 }).fetcher }, PR, "the review did not start: GitHub returned HTTP 404"],
       [{ model: "gpt-9" }, {}, PR, "no reviewer model pairs with gpt-9"],
+      [
+        {},
+        { fetch: fakeGitHub({ pull: { state: "closed" } }).fetcher },
+        PR,
+        "the review did not start: the pull request is not open",
+      ],
     ];
     for (const [writer, settings, pr, reason] of cases) {
       const { deps, adapter, finish, reviewers } = world(writer, settings);
@@ -144,12 +144,82 @@ describe("starting a reviewer", () => {
   });
 
   test("a long diff is cut, and the reviewer is told to ask a person about what it cannot see", async () => {
-    const { deps, adapter, finish, reviewers } = world({}, { fetch: fakeGitHub("+".repeat(DIFF_MAX + 10)).fetcher });
+    const { deps, adapter, finish, reviewers } = world(
+      {},
+      { fetch: fakeGitHub({ diff: "+".repeat(DIFF_MAX + 10) }).fetcher },
+    );
     finish();
     await syncOrg(deps);
     const goal = adapter.sessions.get(reviewers()[0]!.nativeId)!.spec.goal;
     expect(goal).toContain(`cut at ${DIFF_MAX} characters`);
+    expect(reviewers()[0]?.review?.truncated).toBe(true);
     expect(goal).not.toContain("+".repeat(DIFF_MAX + 1));
+  });
+});
+
+describe("paid sessions never run unrecorded", () => {
+  test("a writer whose cost is unknown gets no reviewer, so the reviewer's cap is never a guess", async () => {
+    const { deps, adapter, finish, reviewers } = world();
+    delete adapter.sessions.get("w_1")!.usage.cents;
+    finish();
+    await syncOrg(deps);
+    expect(reviewers()).toMatchObject([{ state: "failed", reason: "writer cost unknown" }]);
+    expect(adapter.sessions.size).toBe(1);
+  });
+
+  test("a failure after the paid start stops that session", async () => {
+    const { deps, adapter, finish, reviewers } = world();
+    const update = deps.internal.update;
+    deps.internal.update = (id, change) =>
+      change.nativeId ? Promise.reject(new Error("registry down")) : update(id, change);
+    finish();
+    await syncOrg(deps);
+    expect(reviewers()[0]).toMatchObject({ state: "failed", reason: "the review did not start: registry down" });
+    expect(adapter.sessions.get("fake_2")!.status.state).toBe("ended");
+  });
+
+  test("spellings of one pull request link share one review", async () => {
+    const { deps, store, adapter, finish, reviewers, writer } = world();
+    finish();
+    await syncOrg(deps);
+    await startReview(deps, store.get(writer.id)!, "https://github.com/ACME/App/pull/9");
+    expect(reviewers()).toHaveLength(1);
+    expect(adapter.sessions.size).toBe(2);
+  });
+
+  test("releasing the task leaves a live reviewer to finish, be stopped, and have its spend closed", async () => {
+    const { deps, store, adapter, spend, finish, reviewers } = world();
+    finish();
+    await syncOrg(deps);
+    const reviewer = reviewers()[0]!;
+    // The person who held the task releases it through the presence API, as the board's Release does.
+    const host: HubHost = {
+      sockets: () => [],
+      accept: () => {
+        throw new Error("no sockets here");
+      },
+      load: () => [],
+      save: () => {},
+      wakeAt: () => {},
+      ended: (task, by) => void store.endForTask(task, by),
+    };
+    const hub = new PresenceHub(host, async () => "ada");
+    const lease = (method: string, body?: string) =>
+      hub.fetch(
+        new Request("https://p.test/v1/presence/acme/app/7", { method, body, headers: { authorization: "bearer t" } }),
+      );
+    expect((await lease("PUT", JSON.stringify({ session: "s1", harness: "codex", note: "x" }))).status).toBe(200);
+    expect((await lease("DELETE")).status).toBe(204);
+    expect(store.get(reviewer.id)?.state).toBe("running");
+    adapter.sessions.get(reviewer.nativeId)!.status = {
+      state: "idle",
+      reason: "end_turn",
+      review: { verdict: "human", summary: "touches auth" },
+    };
+    await syncOrg(deps);
+    expect(store.get(reviewer.id)).toMatchObject({ state: "completed", review: { verdict: "human" } });
+    expect(adapter.sessions.get(reviewer.nativeId)!.status.state).toBe("ended");
+    expect(spend.at(-1)).toMatchObject({ session: reviewer.nativeId, endedAt: expect.any(Number) });
   });
 });
 

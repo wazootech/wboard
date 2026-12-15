@@ -133,6 +133,18 @@ describe("the Managed Agents adapter", () => {
     expect(create.resources).toEqual([]);
   });
 
+  test("a session that fails to start deletes the vault made for it", async () => {
+    const { calls, fetcher } = fakeApi();
+    const failing: Fetch = (input, init) =>
+      new URL(String(input)).pathname === "/v1/sessions" && init?.method === "POST"
+        ? Promise.resolve(Response.json({ error: { type: "invalid_request_error" } }, { status: 400 }))
+        : fetcher(input, init);
+    await expect(adapter(failing).start(spec)).rejects.toThrow();
+    await Bun.sleep(0);
+    await Bun.sleep(0);
+    expect(calls.filter((call) => call.method === "DELETE").map((call) => call.path)).toEqual(["/v1/vaults/vlt_1"]);
+  });
+
   test("an ended turn reads a reviewer's verdict from its very last message only (#140)", async () => {
     const message = (text: string) => ({ type: "agent.message", id: text, content: [{ type: "text", text }] });
     const idle = { type: "session.status_idle", id: "e1", stop_reason: { type: "end_turn" } };

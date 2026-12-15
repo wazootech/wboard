@@ -1,0 +1,72 @@
+import { branchFor } from "@/backend/goal.ts";
+import { parseTask, type TaskRef } from "@/backend/managed-agents-map.ts";
+import type { Fetch } from "@/github/client.ts";
+
+/**
+ * Which pull request a review is bound to (#140). wboard reviews only the writer's own pull request: open, in the
+ * task's repository, from the writer's branch there, never a fork, and pinned to the head commit it read.
+ */
+
+/** GITHUB_TIMEOUT_MS bounds each GitHub request, so a slow GitHub cannot hold up the cron. */
+export const GITHUB_TIMEOUT_MS = 10_000;
+
+/** GitHubRead is how wboard reads GitHub for a review: GET only, with a read-only token or none. */
+export interface GitHubRead {
+  fetch: Fetch;
+  token?: string;
+}
+
+/** PullHead is the pull request a review is bound to: the base and head commits the diff runs between. */
+export interface PullHead {
+  baseSha: string;
+  headSha: string;
+}
+
+const PULL = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)$/;
+
+/** pullIn returns a pull request's number when its link is in the task's own repository, and undefined otherwise. */
+export function pullIn(task: string, pullRequest: string): number | undefined {
+  const ref = parseTask(task);
+  const match = PULL.exec(pullRequest);
+  if (!ref || !match) return undefined;
+  const same = match[1]?.toLowerCase() === ref.owner && match[2]?.toLowerCase() === ref.repo;
+  return same ? Number(match[3]) : undefined;
+}
+
+/** reviewKey is a review's intent key, the same for every spelling of one pull request's link. */
+export function reviewKey(task: string, pullRequest: string, round: number): string {
+  const pull = pullIn(task, pullRequest);
+  const target = pull === undefined ? pullRequest.toLowerCase() : `${task.split("#")[0]}/pull/${pull}`;
+  return `review|${target}|${round}`;
+}
+
+/** githubGet makes one GET request to a repository's API, and throws on any answer but 2xx. */
+export async function githubGet(read: GitHubRead, ref: TaskRef, path: string, accept: string): Promise<Response> {
+  const headers: Record<string, string> = { accept, "user-agent": "wboard" };
+  if (read.token) headers.authorization = `bearer ${read.token}`;
+  const url = `https://api.github.com/repos/${ref.owner}/${ref.repo}${path}`;
+  const response = await read.fetch(url, { method: "GET", headers, signal: AbortSignal.timeout(GITHUB_TIMEOUT_MS) });
+  if (!response.ok) throw new Error(`GitHub returned HTTP ${response.status} for ${path}`);
+  return response;
+}
+
+interface PullJson {
+  state?: unknown;
+  base?: { sha?: unknown; repo?: { full_name?: unknown } | null };
+  head?: { sha?: unknown; ref?: unknown; repo?: { full_name?: unknown } | null };
+}
+
+const lower = (value: unknown) => (typeof value === "string" ? value.toLowerCase() : undefined);
+
+/** readPull reads a pull request and checks it is the writer's own and still open, or throws why it is not. */
+export async function readPull(read: GitHubRead, ref: TaskRef, task: string, pull: number): Promise<PullHead> {
+  const json = (await (await githubGet(read, ref, `/pulls/${pull}`, "application/vnd.github+json")).json()) as PullJson;
+  const repo = `${ref.owner}/${ref.repo}`;
+  if (json.state !== "open") throw new Error("the pull request is not open");
+  if (lower(json.base?.repo?.full_name) !== repo) throw new Error("the pull request does not target the task's repo");
+  if (lower(json.head?.repo?.full_name) !== repo) throw new Error("the pull request comes from a fork");
+  if (json.head?.ref !== branchFor(task)) throw new Error(`the pull request is not from ${branchFor(task)}`);
+  const [baseSha, headSha] = [json.base?.sha, json.head?.sha];
+  if (typeof baseSha !== "string" || typeof headSha !== "string") throw new Error("the pull request has no commits");
+  return { baseSha, headSha };
+}

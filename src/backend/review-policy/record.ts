@@ -15,6 +15,10 @@ export interface ReviewRecord {
   round: number;
   /** writer is wboard's ID for the session that opened the pull request. */
   writer: string;
+  /** head is the commit the reviewer was given. A merge may take only this commit; a later push needs a new review. */
+  head?: string;
+  /** truncated says the reviewer saw only part of the issue or the diff, so a person should decide. */
+  truncated?: boolean;
   /** verdict is what the reviewer's last line decided. It is absent until then, and when the reviewer gave none. */
   verdict?: Verdict;
   /** summary is the verdict line's one-line summary of the findings. */

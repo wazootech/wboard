@@ -57,27 +57,34 @@ export class ManagedAgentsAdapter implements BackendAdapter {
     if (!ref) throw new Error(`not a task: ${spec.task}`);
     const beta = this.client.beta;
     const vault = { id: await createSessionVault(beta, spec) };
-    const session = await beta.sessions.create({
-      agent: { type: "agent_with_overrides", id: this.config.agentId, model: spec.model },
-      environment_id: this.config.environmentId,
-      title: `wboard ${spec.task}`,
-      metadata: { wboard_task: spec.task, wboard_intent: spec.idempotencyKey },
-      async_tools: { type: "enabled" },
-      budget: { type: "limit", max_list_cost: { amount: String(spec.budgetCents), currency: "USD" } },
-      vault_ids: [vault.id],
-      // A session without a GitHub credential, such as a reviewer (#140), gets no repository mount either.
-      resources: spec.github
-        ? [
-            {
-              type: "github_repository",
-              url: `https://github.com/${ref.owner}/${ref.repo}`,
-              mount_path: MOUNT,
-              authorization_token: spec.github.token,
-            },
-          ]
-        : [],
-      initial_events: [{ type: "user.message", content: [{ type: "text", text: spec.goal }] }],
-    });
+    let session: Awaited<ReturnType<typeof beta.sessions.create>>;
+    try {
+      session = await beta.sessions.create({
+        agent: { type: "agent_with_overrides", id: this.config.agentId, model: spec.model },
+        environment_id: this.config.environmentId,
+        title: `wboard ${spec.task}`,
+        metadata: { wboard_task: spec.task, wboard_intent: spec.idempotencyKey },
+        async_tools: { type: "enabled" },
+        budget: { type: "limit", max_list_cost: { amount: String(spec.budgetCents), currency: "USD" } },
+        vault_ids: [vault.id],
+        // A session without a GitHub credential, such as a reviewer (#140), gets no repository mount either.
+        resources: spec.github
+          ? [
+              {
+                type: "github_repository",
+                url: `https://github.com/${ref.owner}/${ref.repo}`,
+                mount_path: MOUNT,
+                authorization_token: spec.github.token,
+              },
+            ]
+          : [],
+        initial_events: [{ type: "user.message", content: [{ type: "text", text: spec.goal }] }],
+      });
+    } catch (error) {
+      // The vault was made for this session alone; without the session, nothing else would ever delete it.
+      await beta.vaults.delete(vault.id).catch(() => {});
+      throw error;
+    }
     const meta = { [this.id]: { vault: vault.id } };
     return { nativeId: session.id, url: sessionUrl(session.id), status: statusOf(session), meta };
   }

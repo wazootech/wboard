@@ -265,10 +265,12 @@ soon as the session ends or its task is released. Until the agent config carries
 these tools, so it cannot acknowledge what it receives.
 When a session reports `DONE`, the Worker starts one reviewer session for that pull request
 ([#140](https://github.com/wazootech/wboard/issues/140)): another model family, the same payer, and what is left of the
-writer's budget. The reviewer gets the issue and the diff in its goal, fetched with GET requests, and no GitHub
-credential at all, so it cannot push, comment, or merge. The Worker records its `WBOARD: REVIEW` verdict and summary on
-its session, and acts on nothing yet. Set the Worker variable `WBOARD_REVIEW` to `off` to stop reviews. Without the
-optional secret `GITHUB_REVIEW_TOKEN`, a read-only token, the Worker reads only public repositories, anonymously.
+writer's budget. Only the writer's own open pull request counts: in the task's repository, from its `wboard-<number>`
+branch, not a fork. The reviewer gets the issue and the diff at that pull request's head commit in its goal, fetched
+with GET requests, and no GitHub credential at all, so it cannot push, comment, or merge. The Worker records its `WBOARD: REVIEW` verdict and summary on
+its session, and acts on nothing yet. To stop reviews, set `WBOARD_REVIEW` to `off` under `vars` in `wrangler.jsonc` and
+merge it; a value set in the Cloudflare dashboard is reset by the next deploy. Without the optional secret
+`GITHUB_REVIEW_TOKEN`, a read-only token, the Worker reads only public repositories, anonymously.
 
 - **Your own key.** Open **Settings** and paste an Anthropic API key. wboard checks that it works,
   seals it with a key derived from `SESSION_SECRET`, and keeps it in the org's PresenceObject under your GitHub
