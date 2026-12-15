@@ -26,6 +26,8 @@ const session = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
+const MCP = "https://wboard.example/acme/mcp";
+
 /** fakeApi answers the Managed Agents routes the adapter calls and records every request. */
 function fakeApi(status = "running") {
   const calls: Call[] = [];
@@ -43,6 +45,14 @@ function fakeApi(status = "running") {
       return json({ data: [{ type: "span.model_request_end", id: "e2" }, idle], next_page: null });
     }
     if (call.path === "/v1/sessions/sesn_1") return json(session({ status }));
+    if (call.path === "/v1/vaults/vlt_1/credentials" && call.method === "GET") {
+      const github = { id: "cred_gh", auth: { type: "environment_variable", secret_name: "GH_TOKEN" } };
+      const wboard = { id: "cred_wb", auth: { type: "static_bearer", mcp_server_url: MCP } };
+      return json({ data: [github, wboard], next_page: null });
+    }
+    if (call.path === "/v1/sessions/sesn_1/resources" && call.method === "GET") {
+      return json({ data: [{ id: "res_1", type: "github_repository" }], next_page: null });
+    }
     return json({});
   };
   return { calls, fetcher };
@@ -87,6 +97,26 @@ describe("the Managed Agents adapter", () => {
     ]);
     const { resources: _resources, ...rest } = create;
     expect(JSON.stringify(rest)).not.toContain("test-gh-token");
+  });
+
+  test("with tools, the session's wboard token goes to the vault as a Bearer credential for the MCP server", async () => {
+    const { calls, fetcher } = fakeApi();
+    await adapter(fetcher).start({ ...spec, tools: { url: MCP, token: "wbs_test" } });
+    const credentials = calls.filter((call) => call.path.endsWith("/credentials") && call.method === "POST");
+    expect(credentials.map((call) => call.body?.auth)).toContainEqual({
+      type: "static_bearer",
+      token: "wbs_test",
+      mcp_server_url: MCP,
+    });
+    const create = calls.find((call) => call.path === "/v1/sessions" && call.method === "POST")?.body ?? {};
+    expect(JSON.stringify(create)).not.toContain("wbs_test");
+  });
+
+  test("rotating GitHub renews only the GitHub credential, never the wboard one", async () => {
+    const { calls, fetcher } = fakeApi();
+    await adapter(fetcher).rotateGitHub!("sesn_1", { token: "fresh" });
+    const updated = calls.filter((call) => call.method === "POST" && /\/credentials\/cred_/.test(call.path));
+    expect(updated.map((call) => call.path)).toEqual(["/v1/vaults/vlt_1/credentials/cred_gh"]);
   });
 
   test("an idle session's last stop reason says whether it waits or is blocked", async () => {

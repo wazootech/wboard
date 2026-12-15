@@ -1,5 +1,4 @@
 import { cloudAdapter, createHosted, type HostedEnv } from "@/hosted/index.ts";
-import type { DeliveryDeps } from "@/worker/cloud-delivery.ts";
 import { type SyncDeps, syncOrg } from "@/worker/cloud-sync.ts";
 import { internalFor } from "@/worker/internal.ts";
 import { messagesFor } from "@/worker/message-access.ts";
@@ -38,7 +37,7 @@ const worker = {
     const orgs = [...parseOrgs(env.ORGS)];
     const sync = (org: string) => {
       const presence = env.PRESENCE.getByName(org);
-      const deps: SyncDeps & DeliveryDeps = {
+      const deps: SyncDeps = {
         adapter,
         internal: internalFor(org, presence),
         messages: messagesFor(org, presence),
