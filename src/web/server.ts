@@ -31,7 +31,7 @@ export interface WebDeps {
   actions?: Actions;
   /** Where the page's Sign out link goes; absent when there is nothing to sign out of, as in wboard web. */
   signOut?: string;
-  /** The signed-in GitHub login, put in the page's Feedback link; absent in wboard web. */
+  /** The signed-in GitHub login, put in the page's Feedback link and used for the title's count; empty if wboard web could not look it up. */
   login?: string;
 }
 

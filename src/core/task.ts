@@ -15,6 +15,8 @@ export interface Pull {
   draft: boolean;
   checks?: Checks;
   review?: Review;
+  /** Logins asked to review it, lower case. */
+  reviewers?: string[];
 }
 
 /** Task is one GitHub issue or pull request on the board. */
