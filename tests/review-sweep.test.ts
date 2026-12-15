@@ -3,8 +3,8 @@ import { orgAllowlist } from "@/backend/review-policy/allowlist.ts";
 import { reviewSettingsFor } from "@/backend/review-policy/reviewer.ts";
 import type { Fetch } from "@/github/client.ts";
 import { syncOrg } from "@/worker/cloud-sync.ts";
-import { REVIEWER_MAX_MS } from "@/worker/review-sweep.ts";
-import { REVIEW_SWEEP_MS } from "@/worker/sessions.ts";
+import { REVIEWER_HARD_MS, REVIEWER_MAX_MS } from "@/worker/review-sweep.ts";
+import { REVIEW_SWEEP_MAX, REVIEW_SWEEP_MS } from "@/worker/sessions.ts";
 import { PR, world } from "./fixtures/review-world.ts";
 
 /** wboardYml answers `<org>/.github/wboard.yml` with this text, and anything else with 404. */
@@ -22,7 +22,7 @@ const SOURCES = "sources:\n  - search: org:acme is:open\n";
 
 describe("the reviewer model must be on the org's allowlist (#150)", () => {
   test("a model the org allows, or any model when it lists none, starts", async () => {
-    for (const allow of [[], ["claude-fable-5-2"]]) {
+    for (const allow of [[], ["claude-fable-5-2"], [" Claude-Fable-5-2 "]]) {
       const { deps, finish, reviewers } = world({}, { allowedModels: async () => allow });
       finish();
       await syncOrg(deps);
@@ -96,8 +96,8 @@ describe("stale reviewers are failed and stopped (#150)", () => {
     return { ...w, reviewer: w.reviewers()[0]! };
   }
 
-  test("a reviewer past REVIEWER_MAX_MS is stopped and failed; one just under is left running", async () => {
-    const { deps, store, adapter, reviewer, now } = await reviewing();
+  test("a reviewer past REVIEWER_MAX_MS is stopped, failed, and its spend closed; one just under is left running", async () => {
+    const { deps, store, adapter, spend, reviewer, now } = await reviewing();
     now.at = reviewer.startedAt + REVIEWER_MAX_MS;
     await syncOrg(deps);
     expect(store.get(reviewer.id)?.state).toBe("running");
@@ -105,18 +105,52 @@ describe("stale reviewers are failed and stopped (#150)", () => {
     await syncOrg(deps);
     expect(store.get(reviewer.id)).toMatchObject({ state: "failed", reason: "the review ran past 30 minutes" });
     expect(adapter.sessions.get(reviewer.nativeId)!.status.state).toBe("ended");
+    expect(spend.at(-1)).toMatchObject({ session: reviewer.nativeId, endedAt: now.at });
   });
 
-  test("a reviewer whose session cannot be read or stopped still fails, so it never holds the task", async () => {
+  test("a stop that fails is retried each sync, and the reviewer fails at REVIEWER_HARD_MS", async () => {
+    const { deps, store, adapter, spend, reviewer, now } = await reviewing();
+    const stop = adapter.stop.bind(adapter);
+    adapter.stop = () => Promise.reject(new Error("backend down"));
+    for (const at of [REVIEWER_MAX_MS + 1, REVIEWER_HARD_MS]) {
+      now.at = reviewer.startedAt + at;
+      await syncOrg(deps);
+      expect(store.get(reviewer.id)?.state).toBe("running");
+    }
+    now.at = reviewer.startedAt + REVIEWER_HARD_MS + 1;
+    await syncOrg(deps);
+    expect(store.get(reviewer.id)).toMatchObject({
+      state: "failed",
+      reason: "the review ran past 60 minutes, and stopping it failed",
+    });
+    expect(spend.at(-1)).toMatchObject({ session: reviewer.nativeId, endedAt: now.at });
+    adapter.stop = stop;
+  });
+
+  test("a retried stop that works fails the reviewer then", async () => {
     const { deps, store, adapter, reviewer, now } = await reviewing();
-    adapter.sessions.delete(reviewer.nativeId);
+    const stop = adapter.stop.bind(adapter);
+    adapter.stop = () => Promise.reject(new Error("backend down"));
+    now.at = reviewer.startedAt + REVIEWER_MAX_MS + 1;
+    await syncOrg(deps);
+    adapter.stop = stop;
+    now.at += 60_000;
+    await syncOrg(deps);
+    expect(store.get(reviewer.id)).toMatchObject({ state: "failed", reason: "the review ran past 30 minutes" });
+  });
+
+  test("a reviewer whose session reads 404 is failed at once, though it cannot be stopped", async () => {
+    const { deps, store, adapter, reviewer, now } = await reviewing();
+    const gone = Object.assign(new Error("not found"), { status: 404 });
+    adapter.status = () => Promise.reject(gone);
+    adapter.stop = () => Promise.reject(new Error("backend down"));
     await syncOrg(deps);
     expect(store.get(reviewer.id)?.state).toBe("running");
     now.at = reviewer.startedAt + REVIEWER_MAX_MS + 1;
     await syncOrg(deps);
     expect(store.get(reviewer.id)).toMatchObject({
       state: "failed",
-      reason: "the review ran past 30 minutes, and stopping it failed",
+      reason: "the review ran too long, and its session was lost",
     });
   });
 
@@ -156,12 +190,12 @@ describe("missed reviews are swept (#150)", () => {
 
   test("the next sync starts the missing review, once, however often it runs", async () => {
     const { deps, adapter, reviewers, store } = await missed();
-    expect(store.unreviewed()).toHaveLength(1);
+    expect(store.unreviewed("fake")).toHaveLength(1);
     await syncOrg(deps);
     await Promise.all([syncOrg(deps), syncOrg(deps)]);
     expect(reviewers()).toMatchObject([{ state: "running", review: { pullRequest: PR, round: 1 } }]);
     expect(adapter.sessions.size).toBe(2);
-    expect(store.unreviewed()).toEqual([]);
+    expect(store.unreviewed("fake")).toEqual([]);
   });
 
   test("a review that failed is not swept again", async () => {
@@ -171,7 +205,28 @@ describe("missed reviews are swept (#150)", () => {
     await syncOrg(deps);
     expect(reviewers()).toMatchObject([{ state: "failed" }]);
     expect(adapter.sessions.size).toBe(1);
-    expect(store.unreviewed()).toEqual([]);
+    expect(store.unreviewed("fake")).toEqual([]);
+  });
+
+  test("other adapters' writers never crowd out this adapter's, and a busy task waits quietly", async () => {
+    const { deps, store, writer, reviewers } = await missed();
+    const done = store.get(writer.id)!;
+    for (let i = 0; i < REVIEW_SWEEP_MAX + 2; i++)
+      store.add({ ...done, id: `other_${i}`, intentKey: `other_${i}`, adapter: "other", task: `acme/app#${100 + i}` });
+    expect(store.unreviewed("fake").map((record) => record.id)).toEqual([writer.id]);
+    // A live session on the task from another adapter, so this sync leaves it alone.
+    store.add({ ...done, id: "busy", intentKey: "busy", adapter: "elsewhere", state: "running", done: undefined });
+    const warn = console.warn;
+    const warned: unknown[] = [];
+    console.warn = (...args: unknown[]) => void warned.push(args);
+    try {
+      expect(store.unreviewed("fake")).toEqual([]);
+      await syncOrg(deps);
+    } finally {
+      console.warn = warn;
+    }
+    expect(warned).toEqual([]);
+    expect(reviewers()).toEqual([]);
   });
 
   test("writers older than REVIEW_SWEEP_MS, or with no done link, are left alone", async () => {

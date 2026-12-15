@@ -83,15 +83,21 @@ export class SessionStore {
   }
 
   /**
-   * unreviewed returns recent writers that completed with a done link but have no first-round review yet, as a sync
-   * that ended before starting one leaves them (#150). Starting a review reserves its key, so each comes back once.
+   * unreviewed returns an adapter's recent writers that completed with a done link but have no first-round review yet,
+   * as a sync that ended before starting one leaves them (#150). It skips a writer whose task has a live session,
+   * since its review could not start yet. Starting a review reserves its key, so each comes back at most until then.
    */
-  unreviewed(): SessionRecord[] {
+  unreviewed(adapter: string): SessionRecord[] {
     const since = this.now() - REVIEW_SWEEP_MS;
     const done = "state = 'completed' AND started_at >= ? AND json_extract(detail, '$.done') IS NOT NULL";
-    return this.rows(done, since)
-      .filter((record) => !record.review && record.done && !this.byIntent(reviewKey(record.task, record.done, 1)))
-      .slice(0, REVIEW_SWEEP_MAX);
+    const busy = new Set(this.live().map((record) => record.task));
+    const missed = (record: SessionRecord) =>
+      record.adapter === adapter &&
+      !record.review &&
+      record.done !== undefined &&
+      !busy.has(record.task) &&
+      !this.byIntent(reviewKey(record.task, record.done, 1));
+    return this.rows(done, since).filter(missed).slice(0, REVIEW_SWEEP_MAX);
   }
 
   /** add registers a new session. It throws if the ID or intent key is taken, and never replaces a session. */

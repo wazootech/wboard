@@ -14,7 +14,10 @@ export async function orgAllowlist(org: string, read: GitHubRead): Promise<reado
   return config.models?.allow ?? [];
 }
 
-/** modelRefusal says why a reviewer model may not run, or undefined when the org's allowlist allows it. */
+/**
+ * modelRefusal says why a reviewer model may not run, or undefined when the org's allowlist allows it. IDs match
+ * trimmed and in any case.
+ */
 export async function modelRefusal(
   model: string,
   allowedModels: () => Promise<readonly string[]>,
@@ -26,5 +29,7 @@ export async function modelRefusal(
     return `could not read the org's model allowlist: ${error instanceof Error ? error.message : String(error)}`;
   }
   if (!Array.isArray(allow)) return "the org's model allowlist is not a list";
-  return allow.length === 0 || allow.includes(model) ? undefined : `${model} is not in the org's model allowlist`;
+  const tidy = (id: unknown) => (typeof id === "string" ? id.trim().toLowerCase() : undefined);
+  const allowed = allow.length === 0 || allow.some((id) => tidy(id) === tidy(model));
+  return allowed ? undefined : `${model} is not in the org's model allowlist`;
 }

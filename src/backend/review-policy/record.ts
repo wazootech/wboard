@@ -45,7 +45,7 @@ export function readReviewer(review: ReviewRecord, status: NativeStatus): Review
     const reason = stopped ? `the review stopped: ${status.reason}` : "the review ended without a verdict line";
     return { move: { state: "failed", endedBy: "adapter", reason } };
   }
-  const reason = `${verdict.verdict}: ${verdict.summary}`.trim();
+  const reason = verdict.summary ? `${verdict.verdict}: ${verdict.summary}` : verdict.verdict;
   return {
     move: { state: "completed", endedBy: "adapter", reason },
     review: { ...review, verdict: verdict.verdict, summary: verdict.summary },

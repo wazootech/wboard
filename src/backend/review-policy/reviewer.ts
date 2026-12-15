@@ -122,18 +122,26 @@ export async function startReview(
     return updated;
   } catch (error) {
     const reason = `the review did not start: ${errorText(error)}`;
-    if (!nativeId || (await stopSession(adapter, nativeId))) return fail(reason);
+    if (!nativeId || !(await stopSession(adapter, nativeId))) return fail(reason);
     // The paid session may still run, so the record stays live with its ID: sync reads it, or stops it once stale.
     console.warn("wboard review:", record.id, reason, "and stopping it failed; sync will retry");
     return internal.update(record.id, { nativeId, review: bound }).catch(() => undefined);
   }
 }
 
-/** stopSession stops a backend session and says whether that worked, even when the adapter throws before it awaits. */
-export const stopSession = (adapter: BackendAdapter, nativeId: string): Promise<boolean> =>
+/** StopFailure is why stopping a backend session failed. */
+export interface StopFailure {
+  error: unknown;
+}
+
+/**
+ * stopSession stops a backend session and returns why it failed, or undefined once stopped, even when the adapter
+ * throws before it awaits.
+ */
+export const stopSession = (adapter: BackendAdapter, nativeId: string): Promise<StopFailure | undefined> =>
   Promise.resolve()
     .then(() => adapter.stop(nativeId))
     .then(
-      () => true,
-      () => false,
+      () => undefined,
+      (error: unknown) => ({ error }),
     );

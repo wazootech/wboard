@@ -1,13 +1,13 @@
-import type { BackendAdapter, Usage } from "@/backend/contract.ts";
-import { openingSpend } from "@/backend/records.ts";
+import type { BackendAdapter } from "@/backend/contract.ts";
 import { readReviewer } from "@/backend/review-policy/record.ts";
 import { type ReviewSettings, startReview } from "@/backend/review-policy/reviewer.ts";
 import { isFinal, transitionFor } from "@/core/lifecycle.ts";
 import type { SessionRecord } from "@/core/session.ts";
 import { deliverMessages } from "@/worker/cloud-delivery.ts";
-import { expireReviewer, sweepMissedReviews } from "@/worker/review-sweep.ts";
+import { expireReviewer, isNotFound, sweepMissedReviews } from "@/worker/review-sweep.ts";
 import type { Internal } from "@/worker/internal.ts";
 import type { MessageAccess } from "@/worker/message-access.ts";
+import { spendFrom } from "@/worker/spend-line.ts";
 
 /** NEVER_STARTED_MS is how long a reservation may wait for its paid session before wboard gives up on it. */
 export const NEVER_STARTED_MS = 10 * 60_000;
@@ -21,13 +21,6 @@ export interface SyncDeps {
   messages?: MessageAccess;
   /** review starts a reviewer when a session reports its pull request done (#140). Without it, review is off. */
   review?: ReviewSettings;
-}
-
-/** spendFrom is a session's spend line with its latest usage, ended when the session is. */
-function spendFrom(record: SessionRecord, usage: Usage, endedAt?: number) {
-  const { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, activeSeconds } = usage;
-  const counts = { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, activeSeconds };
-  return { ...openingSpend(record, record.nativeId), ...counts, cents: usage.cents ?? 0, ...(endedAt && { endedAt }) };
 }
 
 /**
@@ -75,17 +68,18 @@ export async function syncOrg(deps: SyncDeps): Promise<number> {
       continue;
     }
     // One session's error must not stop the rest; its next sync tries again, and its lease lapses if none succeeds.
-    const ended = await syncSession(deps, record).then(
-      (result) => {
+    const sync = await syncSession(deps, record).then(
+      (ended) => {
         synced++;
-        return result;
+        return { ended, lost: false };
       },
-      (error) => {
+      (error: unknown) => {
         console.error("wboard sync:", record.id, errorText(error));
-        return false;
+        return { ended: false, lost: isNotFound(error) };
       },
     );
-    if (!ended) await expireReviewer(deps, record).catch((error) => console.error("wboard expire:", errorText(error)));
+    if (!sync.ended)
+      await expireReviewer(deps, record, sync.lost).catch((error) => console.error("wboard expire:", errorText(error)));
   }
   await sweepMissedReviews(deps).catch((error) => console.error("wboard sweep:", errorText(error)));
   return synced;

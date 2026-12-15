@@ -268,7 +268,7 @@ When a session reports `DONE`, the Worker starts one reviewer session for that p
 writer's budget, on a model the org's `models.allow` permits. Only the writer's own open pull request counts: in the
 task's repository, from its `wboard-<number>` branch, not a fork, into the default branch. The reviewer gets the issue and the diff at that pull request's head commit in its goal, fetched
 with GET requests, and no GitHub credential at all, so it cannot push, comment, or merge. The Worker records its `WBOARD: REVIEW` verdict and summary on
-its session, and acts on nothing yet. A reviewer still live after 30 minutes is stopped and failed, and a review a
+its session, and acts on nothing yet. A reviewer still live after 30 minutes is stopped and failed; if the stop fails, sync retries it each run and fails the reviewer anyway once its session is gone or after 60 minutes. A review a
 sync missed starts at a later sync, once per pull request and round. To stop reviews, set `WBOARD_REVIEW` to `off` under `vars` in `wrangler.jsonc` and
 merge it; a value set in the Cloudflare dashboard is reset by the next deploy. Without the optional secret
 `GITHUB_REVIEW_TOKEN`, a read-only token, the Worker reads only public repositories, anonymously.
