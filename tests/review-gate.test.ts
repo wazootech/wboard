@@ -114,3 +114,21 @@ describe("gate", () => {
     expect(gate("merge", facts({ versionBump: loose(undefined) }), onlyDeploys).reason).toBe(publishing);
   });
 });
+
+describe("gate refuses paths a glob could miss (round 2)", () => {
+  const facts = (paths: unknown[]): PullFacts =>
+    ({ ciGreen: true, mergeable: true, paths, versionBump: false, deploys: false, round: 1 }) as unknown as PullFacts;
+  const open: ReviewPolicy = { ...DEFAULT_REVIEW_POLICY, autoMerge: true, deploys: true, publishes: true };
+  test.each([
+    [[".github/workflows/evil\n.yml"]],
+    [[".github/workflows/ci.yml\n"]],
+    [["\n.github/workflows/ci.yml"]],
+    [["a b/package.json"]],
+    [[".github/workflows/deploy.yml\r", "package.json\r"]],
+    [[" src/app.ts"]],
+    [[undefined]],
+    [["src/app.ts", undefined]],
+  ])("%p goes to a person", (paths) => {
+    expect(gate("merge", facts(paths), open).outcome).toBe("human");
+  });
+});

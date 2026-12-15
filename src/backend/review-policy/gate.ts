@@ -40,8 +40,8 @@ const human = (reason: string): GateResult => ({ outcome: "human", reason });
 
 function pathProblem(facts: PullFacts, policy: ReviewPolicy): string | undefined {
   if (!Array.isArray(facts.paths) || facts.paths.length === 0) return "the pull request lists no changed paths";
-  const odd = facts.paths.find(unsafePath);
-  if (odd !== undefined) return `${String(odd)} is not a plain repository path`;
+  const odd = facts.paths.findIndex(unsafePath);
+  if (odd !== -1) return `${String(facts.paths[odd])} is not a plain repository path`;
   const globs = [...DEFAULT_ALWAYS_HUMAN, ...(policy.alwaysHuman ?? [])];
   const path = facts.paths.find((file) => globs.some((glob) => matchesGlob(file, glob)));
   return path === undefined ? undefined : `${path} always needs a person`;

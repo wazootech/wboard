@@ -31,7 +31,7 @@ export function globToRegExp(glob: string): RegExp {
     else if (char === "?") pattern += "[^/]";
     else pattern += char.replace(/[.+^${}()|[\]\\]/g, "\\$&");
   }
-  return new RegExp(`^${pattern}(?:/.*)?$`, "i");
+  return new RegExp(`^${pattern}(?:/.*)?$`, "is");
 }
 
 /** matchesGlob says whether a repository path matches a glob. A glob that cannot be read matches every path. */
@@ -41,10 +41,12 @@ export function matchesGlob(path: string, glob: string): boolean {
 }
 
 /**
- * unsafePath is true for a path a glob might not see as written: empty, absolute, or holding `..`, `./`, `//` or a
- * backslash. The gate sends such a pull request to a person.
+ * unsafePath is true for a path a glob might not see as written: empty, absolute, padded with whitespace, or holding
+ * a control character, `..`, `./`, `//` or a backslash. The gate sends such a pull request to a person.
  */
 export function unsafePath(path: unknown): boolean {
-  if (typeof path !== "string" || path === "" || path.startsWith("/")) return true;
+  if (typeof path !== "string" || path === "" || path.startsWith("/") || path.trim() !== path) return true;
+  // oxlint-disable-next-line no-control-regex -- control characters are exactly what this refuses
+  if (/[\u0000-\u001f\u007f\u2028\u2029]/.test(path)) return true;
   return ["..", "./", "//", "\\"].some((part) => path.includes(part));
 }
