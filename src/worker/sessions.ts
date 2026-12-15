@@ -8,6 +8,9 @@ export interface SessionUpdate {
   move?: Transition;
   usage?: Usage;
   url?: string;
+  /** The backend's ID, once a reserved session has started there. Set once; later values are ignored. */
+  nativeId?: string;
+  meta?: SessionRecord["meta"];
 }
 
 const LIVE = "state NOT IN ('completed', 'failed', 'stopped', 'lost')";
@@ -82,6 +85,8 @@ export class SessionStore {
       ...record,
       ...(change.usage && !isFinal(record.state) && { usage: change.usage }),
       ...(change.url && { url: change.url }),
+      ...(change.nativeId && !record.nativeId && { nativeId: change.nativeId }),
+      ...(change.meta && { meta: change.meta }),
       ...moved,
       heartbeatAt: now,
       ...(moved && isFinal(moved.state) && { endedAt: now }),

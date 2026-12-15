@@ -1,0 +1,36 @@
+import type { SessionRecord } from "@/core/session.ts";
+import type { SessionStore } from "@/worker/sessions.ts";
+
+/**
+ * Reservation is what reserving a start found (#91):
+ *
+ * - `new`: no session held the intent or the task, so this one is now registered as `starting` and the caller may pay
+ *   for a backend session.
+ * - `existing`: the same intent was already started; here is that session, and nothing new may be paid for.
+ * - `conflict`: another intent's session is still live on the task.
+ */
+export type Reservation =
+  | { kind: "new"; session: SessionRecord }
+  | { kind: "existing"; session: SessionRecord }
+  | { kind: "conflict"; holder: SessionRecord };
+
+/**
+ * reserveStart registers a session for an intent unless one exists. It does no I/O between reading and writing, and a
+ * Durable Object runs one request at a time, so two racing Starts for one task always leave one session.
+ */
+export function reserveStart(store: SessionStore, wanted: SessionRecord): Reservation {
+  const same = store.byIntent(wanted.intentKey);
+  if (same) return { kind: "existing", session: same };
+  const holder = store.live().find((record) => record.task === wanted.task);
+  if (holder) return { kind: "conflict", holder };
+  const session: SessionRecord = { ...wanted, state: "starting" };
+  store.add(session);
+  return { kind: "new", session };
+}
+
+const STATUS: Record<Reservation["kind"], number> = { new: 201, existing: 200, conflict: 409 };
+
+/** reservationResponse answers a reserve request: 201 for a new session, 200 for the same intent, 409 for a conflict. */
+export function reservationResponse(reservation: Reservation): Response {
+  return Response.json(reservation, { status: STATUS[reservation.kind] });
+}

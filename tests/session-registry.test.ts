@@ -109,3 +109,48 @@ describe("the session registry", () => {
     expect((await at("nope")).status).toBe(404);
   });
 });
+
+describe("idempotent Start", () => {
+  const reserve = (store: SessionStore, record: SessionRecord) =>
+    handleSessions(
+      new Request(`https://presence.internal${SESSIONS_PATH}reserve`, {
+        method: "POST",
+        body: JSON.stringify(record),
+      }),
+      store,
+    );
+
+  test("repeating a Start returns the same session and pays for nothing new", async () => {
+    const store = new SessionStore(memorySql());
+    const first = await reserve(store, session({ nativeId: "" }));
+    expect(first.status).toBe(201);
+    expect(((await first.json()) as { session: SessionRecord }).session.state).toBe("starting");
+    const again = await reserve(store, session({ id: "ws_2", nativeId: "" }));
+    expect(again.status).toBe(200);
+    expect(((await again.json()) as { session: SessionRecord }).session.id).toBe("ws_1");
+    expect(store.forTask("acme/app#7")).toHaveLength(1);
+  });
+
+  test("racing Starts for one task leave one session and a clear conflict", async () => {
+    const store = new SessionStore(memorySql());
+    const responses = await Promise.all(
+      [1, 2, 3].map((n) => reserve(store, session({ id: `ws_${n}`, intentKey: `intent-${n}`, nativeId: "" }))),
+    );
+    expect(responses.map((response) => response.status).sort()).toEqual([201, 409, 409]);
+    expect(store.live()).toHaveLength(1);
+  });
+
+  test("a task is free again once its session ends", async () => {
+    const store = new SessionStore(memorySql());
+    await reserve(store, session({ nativeId: "" }));
+    store.endForTask("acme/app#7", "lease-expiry");
+    expect((await reserve(store, session({ id: "ws_2", intentKey: "intent-2" }))).status).toBe(201);
+  });
+
+  test("a reserved session learns its backend ID once", () => {
+    const store = new SessionStore(memorySql());
+    store.add(session({ nativeId: "" }));
+    expect(store.update("ws_1", { nativeId: "native_1" })?.nativeId).toBe("native_1");
+    expect(store.update("ws_1", { nativeId: "native_2" })?.nativeId).toBe("native_1");
+  });
+});

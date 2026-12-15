@@ -1,4 +1,5 @@
 import type { SessionRecord } from "@/core/session.ts";
+import { reservationResponse, reserveStart } from "@/worker/reserve.ts";
 import type { SessionStore, SessionUpdate } from "@/worker/sessions.ts";
 
 /** SESSIONS_PATH is where the Worker reads and writes an org's session registry. It is never routed from outside. */
@@ -23,7 +24,7 @@ const isRecord = (value: unknown): value is SessionRecord => {
  *
  * - `GET ?task=<task>` lists a task's sessions, and `GET ?live` the sessions that have not ended.
  * - `GET <id>` reads one session.
- * - `POST` registers a session.
+ * - `POST` registers a session, and `POST reserve` registers it only if its intent and task are free (#91).
  * - `PATCH <id>` applies a SessionUpdate and returns the session.
  */
 export async function handleSessions(request: Request, store: SessionStore): Promise<Response> {
@@ -38,9 +39,10 @@ export async function handleSessions(request: Request, store: SessionStore): Pro
     const record = store.get(id);
     return record ? json(200, record) : json(404, { error: "no such session" });
   }
-  if (request.method === "POST" && id === "") {
+  if (request.method === "POST" && (id === "" || id === "reserve")) {
     const record: unknown = await request.json().catch(() => null);
     if (!isRecord(record)) return json(400, { error: "bad session record" });
+    if (id === "reserve") return reservationResponse(reserveStart(store, record));
     store.add(record);
     return json(201, record);
   }
