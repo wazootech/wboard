@@ -38,6 +38,8 @@ export interface HubHost {
   save(records: PresenceRecord[]): void;
   /** wakeAt asks for `alarm` to run at a time, or cancels it when undefined. */
   wakeAt(time: number | undefined): void;
+  /** ended hears that a task's lease ended, and how, so the session registry can end its session too. */
+  ended?(task: string, by: "release" | "lease-expiry"): void;
 }
 
 /**
@@ -72,12 +74,11 @@ export class PresenceHub {
   async fetch(request: Request): Promise<Response> {
     const kind = SOCKET_PATHS[new URL(request.url).pathname];
     if (!kind) {
-      const deps: RouterDeps = {
-        store: this.store,
-        runners: this.runners,
-        verify: this.verify,
-        broadcast: this.broadcast,
+      const broadcast = (event: PresenceEvent) => {
+        this.broadcast(event);
+        if (event.type === "release") this.host.ended?.(event.task, "release");
       };
+      const deps: RouterDeps = { store: this.store, runners: this.runners, verify: this.verify, broadcast };
       const response = await handlePresence(request, deps);
       if (request.method === "PUT" || request.method === "DELETE") this.persist();
       return response;
@@ -111,7 +112,10 @@ export class PresenceHub {
 
   /** alarm drops lapsed leases, tells watchers, and asks to wake again for the next lease to lapse. */
   alarm(): void {
-    for (const task of this.store.expire()) this.broadcast({ type: "release", task });
+    for (const task of this.store.expire()) {
+      this.broadcast({ type: "release", task });
+      this.host.ended?.(task, "lease-expiry");
+    }
     this.persist();
   }
 

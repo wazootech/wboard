@@ -1,0 +1,53 @@
+import type { SessionRecord } from "@/core/session.ts";
+import type { SessionStore, SessionUpdate } from "@/worker/sessions.ts";
+
+/** SESSIONS_PATH is where the Worker reads and writes an org's session registry. It is never routed from outside. */
+export const SESSIONS_PATH = "/internal/sessions/";
+
+const json = (status: number, body: unknown) => Response.json(body, { status });
+
+const isRecord = (value: unknown): value is SessionRecord => {
+  const record = (value ?? {}) as Partial<SessionRecord>;
+  return (
+    typeof record.id === "string" &&
+    typeof record.task === "string" &&
+    typeof record.userId === "number" &&
+    typeof record.intentKey === "string" &&
+    typeof record.state === "string" &&
+    typeof record.startedAt === "number"
+  );
+};
+
+/**
+ * handleSessions answers `/internal/sessions/`:
+ *
+ * - `GET ?task=<task>` lists a task's sessions, and `GET ?live` the sessions that have not ended.
+ * - `GET <id>` reads one session.
+ * - `POST` registers a session.
+ * - `PATCH <id>` applies a SessionUpdate and returns the session.
+ */
+export async function handleSessions(request: Request, store: SessionStore): Promise<Response> {
+  const url = new URL(request.url);
+  const id = decodeURIComponent(url.pathname.slice(SESSIONS_PATH.length));
+  if (request.method === "GET" && id === "") {
+    const task = url.searchParams.get("task");
+    if (task) return json(200, store.forTask(task));
+    return url.searchParams.has("live") ? json(200, store.live()) : json(400, { error: "name a task or ask for live" });
+  }
+  if (request.method === "GET") {
+    const record = store.get(id);
+    return record ? json(200, record) : json(404, { error: "no such session" });
+  }
+  if (request.method === "POST" && id === "") {
+    const record: unknown = await request.json().catch(() => null);
+    if (!isRecord(record)) return json(400, { error: "bad session record" });
+    store.add(record);
+    return json(201, record);
+  }
+  if (request.method === "PATCH" && id !== "") {
+    const change = ((await request.json().catch(() => null)) ?? {}) as SessionUpdate;
+    const record = store.update(id, change);
+    return record ? json(200, record) : json(404, { error: "no such session" });
+  }
+  return json(405, { error: "method not allowed" });
+}

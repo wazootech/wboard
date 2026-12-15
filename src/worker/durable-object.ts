@@ -4,6 +4,8 @@ import type { PresenceRecord } from "@/presence/types.ts";
 import { type HubHost, type HubSocket, PresenceHub, type SocketTag } from "@/worker/hub.ts";
 import { CODES_PATH, CodeStore, handleCodes } from "@/worker/codes.ts";
 import { ORG_HEADER } from "@/worker/route.ts";
+import { SessionStore } from "@/worker/sessions.ts";
+import { handleSessions, SESSIONS_PATH } from "@/worker/sessions-route.ts";
 import { handleSpend, SPEND_PATH, SpendStore } from "@/worker/spend.ts";
 import { handleVault, VAULT_PATH } from "@/worker/vault.ts";
 
@@ -26,7 +28,7 @@ function hubSocket(ws: CfWebSocket): HubSocket {
   };
 }
 
-function stateHost(ctx: DurableObjectState): HubHost {
+function stateHost(ctx: DurableObjectState, sessions: () => SessionStore): HubHost {
   return {
     sockets: () => ctx.getWebSockets().map(hubSocket),
     accept(tag) {
@@ -40,6 +42,7 @@ function stateHost(ctx: DurableObjectState): HubHost {
     load: () => ctx.storage.kv.get<PresenceRecord[]>(RECORDS) ?? [],
     save: (records) => ctx.storage.kv.put(RECORDS, records),
     wakeAt: (time) => void (time === undefined ? ctx.storage.deleteAlarm() : ctx.storage.setAlarm(time)),
+    ended: (task, by) => void sessions().endForTask(task, by),
   };
 }
 
@@ -53,9 +56,15 @@ export class PresenceObject {
   private readonly hub: PresenceHub;
   private spendStore?: SpendStore;
   private codeStore?: CodeStore;
+  private sessionStore?: SessionStore;
 
   constructor(private readonly ctx: DurableObjectState) {
-    this.hub = new PresenceHub(stateHost(ctx), (token) => (this.verifier ??= githubVerifier(this.org))(token));
+    const host = stateHost(ctx, () => this.sessions());
+    this.hub = new PresenceHub(host, (token) => (this.verifier ??= githubVerifier(this.org))(token));
+  }
+
+  private sessions(): SessionStore {
+    return (this.sessionStore ??= new SessionStore(this.ctx.storage.sql));
   }
 
   /** fetch serves a request the Worker routed here, which names the org in a header. */
@@ -67,6 +76,7 @@ export class PresenceObject {
       this.codeStore ??= new CodeStore(this.ctx.storage.sql);
       return Promise.resolve(handleCodes(request, this.codeStore));
     }
+    if (path.startsWith(SESSIONS_PATH)) return handleSessions(request, this.sessions());
     if (path.startsWith(SPEND_PATH)) {
       this.spendStore ??= new SpendStore(this.ctx.storage.sql);
       return handleSpend(request, this.spendStore);
