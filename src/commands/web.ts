@@ -50,8 +50,21 @@ export async function web(options: WebCommandOptions): Promise<void> {
     await stream((view) => (last = view));
     return last?.columns ?? [];
   };
-  // The login only drives the page title's count, so a failed lookup shows no count rather than stopping the board.
-  const login = await viewerLogin(token).catch(() => "");
+  // The login only drives the page title's count, so a slow or failed lookup shows no count rather than stopping the board.
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const login = await Promise.race([
+    viewerLogin(token),
+    new Promise<string>((_, reject) => {
+      timer = setTimeout(() => reject(new Error("timed out")), 5000);
+    }),
+  ])
+    .catch((error) => {
+      warn(
+        `could not look up your GitHub login, so the page title shows no count: ${error instanceof Error ? error.message : error}`,
+      );
+      return "";
+    })
+    .finally(() => clearTimeout(timer));
   const { url } = serve(
     {
       board,

@@ -400,22 +400,25 @@
       function makeTitle(doc, base) {
         let needs = 0;
         let dot = false;
+        let failed = false;
         const show = () => {
-          doc.title = (dot ? "• " : "") + (needs > 0 ? `(${needs}) ` : "") + base;
+          doc.title = (dot ? "• " : "") + (!failed && needs > 0 ? `(${needs}) ` : "") + base;
         };
         return {
           // A finished load sets the count, and marks a rise while the tab is hidden.
           set(count) {
             if (doc.hidden && count > needs) dot = true;
             needs = count;
+            failed = false;
             show();
           },
-          // A failed load, or looking at the tab, leaves nothing to report.
+          // A failed load shows the plain name but keeps the last count, so the next good load marks only a real rise.
           reset() {
-            needs = 0;
+            failed = true;
             dot = false;
             show();
           },
+          // Looking at the tab clears the dot.
           seen() {
             if (!doc.hidden) dot = false;
             show();
