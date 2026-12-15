@@ -1,3 +1,6 @@
+import type { BackendAdapter } from "@/backend/contract.ts";
+import type { CloudBackend } from "@/hosted/board.ts";
+import { allowedModels, modelsFor } from "@/hosted/models.ts";
 import type { Fetch } from "@/github/client.ts";
 import { boardConfig, hostedBoard } from "@/hosted/board.ts";
 import { clearCookie, withCookies } from "@/hosted/cookies.ts";
@@ -23,6 +26,15 @@ export interface DashboardDeps {
   anthropicKey?: string;
   /** anthropic replaces the fetch the Anthropic SDK uses, for tests. */
   anthropic?: Fetch;
+  /** cloudAdapter starts cloud sessions, paid for by anthropicKey. Without both, Start offers only local runners. */
+  cloudAdapter?: BackendAdapter;
+}
+
+/** cloudFor is the cloud backend for the board, when the Worker has one and an org key to pay for it. */
+function cloudFor(deps: DashboardDeps): CloudBackend | undefined {
+  const { cloudAdapter: adapter, anthropicKey: key } = deps;
+  if (!adapter || !key) return undefined;
+  return { adapter, models: async (config) => allowedModels(await modelsFor(key, deps.anthropic), config.models) };
 }
 
 /** settingsFor is what the key and model routes need for one signed-in member. */
@@ -68,6 +80,14 @@ export async function dashboard(org: string, request: Request, path: string, dep
   const answer = await handleSettings(inner, path, settingsFor(org, current.session, deps, deps.app.vaultKey));
   if (answer) return withCookies(answer, [current.setCookie]);
   const board = deps.boards(org, current.session.login.toLowerCase());
-  const web = hostedBoard({ org, session: current.session, presence: deps.presence(org), board, fetch: deps.fetch });
+  const session = current.session;
+  const web = hostedBoard({
+    org,
+    session,
+    presence: deps.presence(org),
+    board,
+    fetch: deps.fetch,
+    cloud: cloudFor(deps),
+  });
   return withCookies(await handle(inner, web), [current.setCookie]);
 }

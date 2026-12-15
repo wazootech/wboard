@@ -27,4 +27,6 @@
     { "tag": "v2", "new_sqlite_classes": ["BoardObject"] },
   ],
   "observability": { "enabled": true },
+  // Every minute, read each live cloud session at Managed Agents and record its state, spend, and lease.
+  "triggers": { "crons": ["* * * * *"] },
 }

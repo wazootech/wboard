@@ -1,3 +1,9 @@
+import type { BackendAdapter } from "@/backend/contract.ts";
+import { CLOUD_RUNNER, type CloudDeps, cloudRunner, cloudStart } from "@/hosted/cloud-start.ts";
+import type { ModelList } from "@/hosted/models.ts";
+import type { PresenceClient } from "@/presence/client.ts";
+import type { Actions, StartRequest } from "@/web/actions.ts";
+import { internalFor } from "@/worker/internal.ts";
 import type { WebSocket as CfWebSocket } from "@cloudflare/workers-types";
 import type { Config } from "@/config/types.ts";
 import { buildBoard } from "@/core/board.ts";
@@ -28,6 +34,32 @@ export interface BoardDeps {
   /** board is this person's BoardObject, which caches their tasks. */
   board: PresenceStub;
   fetch: Fetch;
+  /** cloud is set when the Worker can start cloud sessions: Managed Agents is configured and the org key pays. */
+  cloud?: CloudBackend;
+}
+
+/** CloudBackend is the cloud backend and the models the org allows it to run. */
+export interface CloudBackend {
+  adapter: BackendAdapter;
+  models: (config: Config) => Promise<ModelList>;
+}
+
+/** cloudActions adds the cloud to Start's runners, and sends a cloud Start to cloudStart instead of a runner. */
+function cloudActions(deps: BoardDeps, presence: PresenceClient): Pick<Actions, "runners" | "start"> {
+  const { cloud, session, org } = deps;
+  const local = { runners: () => presence.runners(), start: (request: StartRequest) => presence.start(request) };
+  if (!cloud) return local;
+  const models = async () => cloud.models(await boardConfig(org, session.accessToken, deps.fetch));
+  const internal = internalFor(org, deps.presence);
+  const cloudDeps: CloudDeps = { session, adapter: cloud.adapter, internal, presence, models, now: Date.now };
+  return {
+    runners: async () => {
+      const [runners, own] = await Promise.all([local.runners(), cloudRunner(cloudDeps).catch(() => undefined)]);
+      return own && own.harnesses.length > 0 ? [own, ...runners] : runners;
+    },
+    start: (request) =>
+      request.runner === CLOUD_RUNNER ? cloudStart(cloudDeps, request.task, request.harness) : local.start(request),
+  };
 }
 
 /** toPresence sends a request to the org's PresenceObject as the signed-in person, so its own checks apply. */
@@ -93,7 +125,7 @@ export function hostedBoard(deps: BoardDeps): WebDeps {
     board,
     stream,
     subscribe: liveFeed(deps),
-    actions: { token: session.csrf, runners: () => presence.runners(), start: (request) => presence.start(request) },
+    actions: { token: session.csrf, ...cloudActions(deps, presence) },
     signOut: "/auth/logout",
     login: session.login,
   };

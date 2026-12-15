@@ -53,6 +53,17 @@ export interface Transition {
  */
 export function nextState(current: SessionState, move: Transition): Transition | undefined {
   if (isFinal(current) || current === move.state) return undefined;
-  if (!isFinal(move.state)) return { state: move.state };
+  if (!isFinal(move.state)) return move.reason ? { state: move.state, reason: move.reason } : { state: move.state };
   return { state: move.state, endedBy: move.endedBy ?? "adapter", reason: move.reason };
+}
+
+/**
+ * transitionFor reads a backend status as a move. A session's own report wins: done with a pull request completes it,
+ * and blocked keeps it open with the reason a person needs to read.
+ */
+export function transitionFor(status: NativeStatus): Transition {
+  if (status.report?.kind === "done") return { state: "completed", endedBy: "adapter", reason: status.report.detail };
+  if (status.report?.kind === "blocked") return { state: "blocked", reason: status.report.detail };
+  const state = stateFromNative(status);
+  return status.reason ? { state, reason: status.reason } : { state };
 }

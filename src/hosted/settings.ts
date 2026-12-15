@@ -1,12 +1,10 @@
 import type { Config } from "@/config/types.ts";
 import type { Fetch } from "@/github/client.ts";
-import { allowedModels, listModels, type ModelChoice } from "@/hosted/models.ts";
+import { allowedModels, listModels, modelsFor } from "@/hosted/models.ts";
 import { handlePreferences, readPayWith } from "@/hosted/preferences.ts";
 import type { Vault } from "@/hosted/vault.ts";
-import { digest } from "@/presence/auth.ts";
 import { allowed } from "@/web/actions.ts";
 import { SETTINGS } from "@/web/assets.ts";
-import { keyedCache } from "@/web/cache.ts";
 import { escapeHtml } from "@/web/html.ts";
 
 /** SettingsDeps is what one signed-in person's settings routes need. */
@@ -33,8 +31,6 @@ interface Paying {
 }
 
 const KIND = "anthropic";
-// What a key can use depends only on the key, so lists are shared by key, under a hash of it, across people and orgs.
-const lists = keyedCache<ModelChoice[]>(5 * 60_000);
 const json = (status: number, body: unknown) => Response.json(body, { status });
 
 /** payingKey picks the key that pays: the person's own, unless they chose the org's and it is set. */
@@ -51,7 +47,7 @@ async function models(deps: SettingsDeps): Promise<Response> {
   const config = await deps.config().catch(() => undefined);
   if (!config) return json(502, { error: "could not read the org's wboard.yml" });
   try {
-    const all = await lists(await digest(key), () => listModels(key, deps.anthropic));
+    const all = await modelsFor(key, deps.anthropic);
     return Response.json({ payer, ...allowedModels(all, config.models) });
   } catch {
     return json(502, { error: "Anthropic did not list models for this key" });

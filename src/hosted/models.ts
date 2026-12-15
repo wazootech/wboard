@@ -1,6 +1,8 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { ModelsConfig } from "@/config/types.ts";
 import type { Fetch } from "@/github/client.ts";
+import { digest } from "@/presence/auth.ts";
+import { keyedCache } from "@/web/cache.ts";
 
 /** ModelChoice is one model the picker offers. */
 export interface ModelChoice {
@@ -30,3 +32,10 @@ export function allowedModels(models: ModelChoice[], config: ModelsConfig | unde
   const wanted = config?.default;
   return { models: kept, default: kept.some((model) => model.id === wanted) ? wanted : kept[0]?.id };
 }
+
+// What a key can use depends only on the key, so lists are shared by key, under a hash of it, across people and orgs.
+const lists = keyedCache<ModelChoice[]>(5 * 60_000);
+
+/** modelsFor lists the models a key can use, cached for five minutes under a hash of the key. */
+export const modelsFor = async (apiKey: string, fetcher?: Fetch): Promise<ModelChoice[]> =>
+  lists(await digest(apiKey), () => listModels(apiKey, fetcher));

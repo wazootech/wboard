@@ -110,6 +110,29 @@ export class PresenceHub {
     if (tag?.kind === "runner" && tag.runner) this.runners.remove(tag.runner.id);
   }
 
+  /**
+   * renewHeld renews the lease a session holds on a task, for the Worker's own sync of cloud sessions, which has no
+   * person's token. It does nothing unless that session holds the task, so it can never take a task from anyone.
+   */
+  renewHeld(task: string, session: string): boolean {
+    const held = this.store.list().find((record) => record.task === task && record.session === session);
+    if (!held) return false;
+    const result = this.store.put(held.login, held);
+    if (result.ok) this.broadcast({ type: "put", record: result.record });
+    this.persist();
+    return result.ok;
+  }
+
+  /** releaseHeld lets go of a task a session holds, when its sync sees it end. Like renewHeld, it touches no one else's. */
+  releaseHeld(task: string, session: string): boolean {
+    const held = this.store.list().find((record) => record.task === task && record.session === session);
+    if (!held || this.store.release(held.login, task) !== "released") return false;
+    this.broadcast({ type: "release", task });
+    this.host.ended?.(task, "release");
+    this.persist();
+    return true;
+  }
+
   /** alarm drops lapsed leases, tells watchers, and asks to wake again for the next lease to lapse. */
   alarm(): void {
     for (const task of this.store.expire()) {

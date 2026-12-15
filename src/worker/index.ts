@@ -1,4 +1,6 @@
-import { createHosted, type HostedEnv } from "@/hosted/index.ts";
+import { cloudAdapter, createHosted, type HostedEnv } from "@/hosted/index.ts";
+import { syncOrg } from "@/worker/cloud-sync.ts";
+import { internalFor } from "@/worker/internal.ts";
 import { parseOrgs, type PresenceStub, routeToOrg } from "@/worker/route.ts";
 
 export { BoardObject } from "@/worker/board-object.ts";
@@ -25,6 +27,16 @@ const worker = {
     const boards = (org: string, login: string) => env.BOARDS.getByName(`${org}/${login}`);
     const hosted = await createHosted(env, orgs, presence, boards);
     return routeToOrg(request, orgs, (org, inner) => presence(org).fetch(inner), hosted);
+  },
+
+  /** scheduled syncs every org's cloud sessions, when cloud sessions are configured. */
+  async scheduled(_controller: unknown, env: Env, ctx: { waitUntil(promise: Promise<unknown>): void }): Promise<void> {
+    const adapter = cloudAdapter(env);
+    if (!adapter) return;
+    const orgs = [...parseOrgs(env.ORGS)];
+    const sync = (org: string) =>
+      syncOrg({ adapter, internal: internalFor(org, env.PRESENCE.getByName(org)), now: Date.now });
+    ctx.waitUntil(Promise.allSettled(orgs.map(sync)));
   },
 };
 

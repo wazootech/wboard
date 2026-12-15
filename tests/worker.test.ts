@@ -157,3 +157,15 @@ test("the Worker routes /<org>/... to that org's hub with the org in a trusted h
   expect(await (await routeToOrg(new Request("https://h/healthz"), orgs, forward)).text()).toBe("ok");
   expect(await (await routeToOrg(new Request("https://h/"), orgs, forward)).text()).toBe(ROOT_NOTE);
 });
+
+test("the Worker renews and releases only a lease its own session holds", async () => {
+  const host = new FakeHost();
+  const hub = new PresenceHub(host, verify, () => 1_000);
+  await hub.fetch(call("/v1/presence/acme/app/7", "t-ada", { method: "PUT", body: claim() }));
+  expect(hub.renewHeld("acme/app#7", "someone-else")).toBe(false);
+  expect(hub.releaseHeld("acme/app#7", "someone-else")).toBe(false);
+  expect(hub.renewHeld("acme/app#7", "s1")).toBe(true);
+  expect(hub.releaseHeld("acme/app#7", "s1")).toBe(true);
+  expect(host.endings).toEqual([["acme/app#7", "release"]]);
+  expect(hub.renewHeld("acme/app#7", "s1")).toBe(false);
+});

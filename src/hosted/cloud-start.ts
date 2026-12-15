@@ -1,0 +1,80 @@
+import type { BackendAdapter } from "@/backend/contract.ts";
+import { branchFor, goalFor } from "@/backend/goal.ts";
+import { parseTask } from "@/backend/managed-agents-map.ts";
+import { stateFromNative } from "@/core/lifecycle.ts";
+import type { SessionRecord } from "@/core/session.ts";
+import { CLOUD_HARNESS, newRecord, openingSpend } from "@/backend/records.ts";
+import type { ModelList } from "@/hosted/models.ts";
+import type { Session } from "@/hosted/session.ts";
+import type { PresenceClient } from "@/presence/client.ts";
+import type { RunnerInfo } from "@/presence/runners.ts";
+import type { PresenceInput } from "@/presence/types.ts";
+import type { Internal } from "@/worker/internal.ts";
+
+/** CLOUD_RUNNER is the runner ID Start uses for a cloud session. Its harnesses are the models the org allows. */
+export const CLOUD_RUNNER = "cloud";
+
+/** CloudDeps is what starting a cloud session for one signed-in person needs. */
+export interface CloudDeps {
+  session: Session;
+  adapter: BackendAdapter;
+  internal: Internal;
+  /** presence is the org's presence API as the signed-in person, so the lease is theirs. */
+  presence: PresenceClient;
+  /** models lists the models the org allows with the key that pays. */
+  models: () => Promise<ModelList>;
+  now: () => number;
+}
+
+/** cloudRunner is the cloud as a runner on the Start menu, offering each allowed model. */
+export async function cloudRunner(deps: CloudDeps): Promise<RunnerInfo> {
+  const { models } = await deps.models();
+  return { id: CLOUD_RUNNER, login: deps.session.login, machine: "cloud", harnesses: models.map((model) => model.id) };
+}
+
+const lease = (record: SessionRecord, url?: string): PresenceInput => ({
+  task: record.task,
+  session: record.id,
+  harness: CLOUD_HARNESS,
+  agent: "claude",
+  machine: "cloud",
+  phase: "coding",
+  note: `cloud · ${record.model}`,
+  ...(url && { url }),
+});
+
+/**
+ * cloudStart starts a cloud session on a task as the signed-in person. It re-checks the model against the org's
+ * allowlist, reserves the start so a repeat or a race pays for nothing (#91), claims the task as the person, and only
+ * then starts the paid session. Anything that fails after the reservation leaves the session failed and the task free.
+ */
+export async function cloudStart(deps: CloudDeps, task: string, model: string): Promise<void> {
+  const { session, adapter, internal } = deps;
+  if (session.userId === undefined) throw new Error("sign out and in again to start cloud sessions");
+  if (!parseTask(task)) throw new Error(`not a task: ${task}`);
+  if (!(await deps.models()).models.some((choice) => choice.id === model)) throw new Error(`${model} is not allowed`);
+  const wanted = newRecord({ userId: session.userId, login: session.login }, adapter, task, model, deps.now());
+  const reservation = await internal.reserve(wanted);
+  if (reservation.kind === "existing") return;
+  if (reservation.kind === "conflict")
+    throw new Error(`${task} already has a cloud session (${reservation.holder.state})`);
+  const record = reservation.session;
+  const fail = async (reason: string) => {
+    await internal.update(record.id, { move: { state: "failed", endedBy: "adapter", reason } });
+    await deps.presence.release(task).catch(() => {});
+  };
+  try {
+    await deps.presence.put(lease(record));
+    const github = { token: session.accessToken, expiresAt: session.expiresAt };
+    const goal = goalFor(task, branchFor(task));
+    const spec = { task, goal, model, budgetCents: record.budgetCents, github, idempotencyKey: record.intentKey };
+    const started = await adapter.start(spec);
+    const move = { state: stateFromNative(started.status) };
+    await internal.update(record.id, { nativeId: started.nativeId, url: started.url, meta: started.meta, move });
+    await deps.presence.put(lease(record, started.url));
+    await internal.recordSpend(openingSpend(record, started.nativeId));
+  } catch (error) {
+    await fail(error instanceof Error ? error.message.slice(0, 200) : "the session did not start");
+    throw error;
+  }
+}
