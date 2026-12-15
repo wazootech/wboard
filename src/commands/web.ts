@@ -1,6 +1,7 @@
 import { loadConfig } from "@/config/load.ts";
 import { buildBoard } from "@/core/board.ts";
 import { TaskCache } from "@/core/task-cache.ts";
+import { loginWithin } from "@/commands/login-within.ts";
 import { viewerLogin } from "@/commands/next.ts";
 import { githubToken } from "@/github/client.ts";
 import { configKey, taskReader } from "@/github/reader.ts";
@@ -50,8 +51,8 @@ export async function web(options: WebCommandOptions): Promise<void> {
     await stream((view) => (last = view));
     return last?.columns ?? [];
   };
-  // The login only drives the page title's count, so a failed lookup shows no count rather than stopping the board.
-  const login = await viewerLogin(token).catch(() => "");
+  // The login only drives the page title's count, so a slow or failed lookup shows no count rather than stopping the board.
+  const login = await loginWithin(() => viewerLogin(token), 5000, warn);
   const { url } = serve(
     {
       board,
