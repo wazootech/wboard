@@ -1,3 +1,5 @@
+import type { Confirmation } from "@/backend/payer.ts";
+import type { Payer } from "@/core/spend.ts";
 import type { RunnerInfo } from "@/presence/runners.ts";
 
 /** StartRequest is what the page sends to start a session. */
@@ -5,6 +7,8 @@ export interface StartRequest {
   runner: string;
   task: string;
   harness: string;
+  /** payer is who pays for this one run, overriding saved defaults; sending it is how a person confirms a switch. */
+  payer?: Payer;
 }
 
 /** Actions are what the web view can do beyond reading, when a presence server is configured. */
@@ -12,7 +16,8 @@ export interface Actions {
   /** token is a per-process secret the page must echo, so other sites and local programs cannot press Start. */
   token: string;
   runners(): Promise<RunnerInfo[]>;
-  start(request: StartRequest): Promise<void>;
+  /** start answers a Confirmation, and starts nothing, when someone other than the expected payer would pay. */
+  start(request: StartRequest): Promise<Confirmation | void>;
 }
 
 const json = (status: number, body: unknown) => Response.json(body, { status });
@@ -37,9 +42,11 @@ export async function handleAction(request: Request, actions: Actions | undefine
   if (!body || typeof body.runner !== "string" || typeof body.task !== "string" || typeof body.harness !== "string") {
     return json(400, { error: "send runner, task, and harness" });
   }
+  const { runner, task, harness, payer } = body;
+  if (payer !== undefined && payer !== "org" && payer !== "personal") return json(400, { error: "pick who pays" });
   try {
-    await actions.start({ runner: body.runner, task: body.task, harness: body.harness });
-    return json(202, { ok: true });
+    const confirm = await actions.start({ runner, task, harness, ...(payer && { payer }) });
+    return confirm ? json(409, { confirm }) : json(202, { ok: true });
   } catch (error) {
     return json(502, { error: error instanceof Error ? error.message : String(error) });
   }

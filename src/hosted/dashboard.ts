@@ -3,6 +3,8 @@ import type { CloudBackend } from "@/hosted/board.ts";
 import { allowedModels, modelsFor } from "@/hosted/models.ts";
 import type { Fetch } from "@/github/client.ts";
 import { boardConfig, hostedBoard } from "@/hosted/board.ts";
+import { bindingStore } from "@/hosted/bindings.ts";
+import { isOrgOwner } from "@/hosted/org-role.ts";
 import { clearCookie, withCookies } from "@/hosted/cookies.ts";
 import { notice, redirect } from "@/hosted/notice.ts";
 import type { OAuthApp } from "@/hosted/oauth.ts";
@@ -49,7 +51,13 @@ function settingsFor(org: string, session: Session, deps: DashboardDeps, key: Cr
       : new PersonBindings({ org, userId, presence, vault: vault(userId), now: deps.now });
   const config = () => boardConfig(org, session.accessToken, deps.fetch);
   const { csrf, login } = session;
-  return { bindings, orgKey: deps.anthropicKey, config, anthropic: deps.anthropic, csrf, login };
+  const policy = {
+    store: bindingStore(org, presence, "org"),
+    isOwner: () => isOrgOwner(org, session.accessToken, deps.fetch),
+    csrf,
+    now: deps.now,
+  };
+  return { bindings, policy, orgKey: deps.anthropicKey, config, anthropic: deps.anthropic, csrf, login };
 }
 
 // A 401 leaves the cookie alone: a parallel request may just have set a refreshed one, and clearing it here could
@@ -89,7 +97,8 @@ export async function dashboard(org: string, request: Request, path: string, dep
   if (!login || login.toLowerCase() !== current.session.login.toLowerCase()) {
     return refuse(request, path, 403, `Only members of the ${org} GitHub org can open this board.`, org);
   }
-  const answer = await handleSettings(inner, path, settingsFor(org, current.session, deps, deps.app.vaultKey));
+  const settings = settingsFor(org, current.session, deps, deps.app.vaultKey);
+  const answer = await handleSettings(inner, path, settings);
   if (answer) return withCookies(answer, [current.setCookie]);
   const board = deps.boards(org, current.session.login.toLowerCase());
   const session = current.session;
@@ -100,6 +109,7 @@ export async function dashboard(org: string, request: Request, path: string, dep
     board,
     fetch: deps.fetch,
     cloud: cloudFor(deps),
+    bindings: settings.bindings,
   });
   return withCookies(await handle(inner, web), [current.setCookie]);
 }
