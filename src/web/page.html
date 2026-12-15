@@ -6,6 +6,7 @@
     <meta name="wboard-token" content="__WBOARD_TOKEN__" />
     <meta name="wboard-signout" content="__WBOARD_SIGNOUT__" />
     <meta name="wboard-login" content="__WBOARD_LOGIN__" />
+    <meta name="wboard-teams" content="__WBOARD_TEAMS__" />
     <title>wboard</title>
     <!-- The shared Wazoo tokens (wazoo.dev DESIGN.md), served by wboard itself. Paths are relative so the page works
          at / locally and at /<org>/ when hosted. -->
@@ -230,10 +231,11 @@
       const mark = (status) => el("span", { className: "mark", ariaHidden: "true" }, MARKS[status]);
 
       // What needs you, as a count for the tab title: a task you hold that failed CI, got changes requested, or went
-      // stale; and an open pull request waiting on your review. Each pull request counts once.
+      // stale; and an open pull request waiting on your review or your team's. Each pull request counts once.
       // needsYouStart
-      function needsYou(columns, login) {
+      function needsYou(columns, login, teams = []) {
         const me = login.toLowerCase();
+        const asked = [me, ...teams.map((team) => team.toLowerCase())];
         const mine = new Set();
         for (const { stage, holder, task } of columns.flatMap((column) => column.cards)) {
           // The board hides done tasks, so a stale hold on one has nothing to show for it.
@@ -244,7 +246,7 @@
           const holding = holder && holder.login.toLowerCase() === me;
           const failing =
             holding && open && (pull.checks === "failure" || stage === "ci-failed" || pull.review === "changes");
-          const review = open && !pull.draft && (pull.reviewers || []).includes(me);
+          const review = open && !pull.draft && (pull.reviewers || []).some((who) => asked.includes(who));
           if ((holding && holder.stale) || failing || review) mine.add(key);
         }
         return mine.size;
@@ -260,6 +262,7 @@
 
       // Feedback opens a new issue with the page's path and, hosted, the login filled in; nothing else about you.
       const feedbackLogin = document.querySelector('meta[name="wboard-login"]').content;
+      const viewerTeams = document.querySelector('meta[name="wboard-teams"]').content.split(",").filter(Boolean);
       document.getElementById("feedback").href =
         "https://github.com/wazootech/wboard/issues/new?" +
         new URLSearchParams({
@@ -476,7 +479,7 @@
           let done = false;
           await readBoard((view) => {
             render(view.columns);
-            if (view.done) title.set(feedbackLogin ? needsYou(view.columns, feedbackLogin) : 0);
+            if (view.done) title.set(feedbackLogin ? needsYou(view.columns, feedbackLogin, viewerTeams) : 0);
             readAt = view.readAt;
             done = view.done;
             delete status.dataset.status;

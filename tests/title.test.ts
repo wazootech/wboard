@@ -8,6 +8,7 @@ const source = /\/\/ needsYouStart\n([\s\S]*?)\/\/ needsYouEnd/.exec(page)?.[1] 
 const needsYou = new Function(`${source}; return needsYou;`)() as (
   columns: { cards: Partial<Card>[] }[],
   login: string,
+  teams?: string[],
 ) => number;
 
 const titleSource = /\/\/ titleStart\n([\s\S]*?)\/\/ titleEnd/.exec(page)?.[1] ?? "";
@@ -26,7 +27,8 @@ const card = (over: Record<string, unknown> = {}) => ({
   stage: "review",
   ...over,
 });
-const count = (cards: unknown[], login = "Ada") => needsYou([{ cards: cards as Partial<Card>[] }], login);
+const count = (cards: unknown[], login = "Ada", teams: string[] = []) =>
+  needsYou([{ cards: cards as Partial<Card>[] }], login, teams);
 const holder = (over = {}) => ({ login: "ada", stale: false, ...over });
 
 describe("needsYou", () => {
@@ -52,6 +54,15 @@ describe("needsYou", () => {
     expect(count([card({ task: { id: "a/b#1", pull: pull({ reviewers: ["ada"], draft: true }) } })])).toBe(0);
     expect(count([card({ task: { id: "a/b#1", pull: pull({ reviewers: ["bob"] }) } })])).toBe(0);
   });
+});
+
+test("counts a pull request waiting on a team you belong to, once", () => {
+  const asked = { id: "a/b#1", pull: pull({ reviewers: ["acme/core", "bob"] }) };
+  expect(count([card({ task: asked })], "Ada", ["Acme/Core"])).toBe(1);
+  expect(count([card({ task: asked })], "Ada", ["acme/other"])).toBe(0);
+  expect(count([card({ task: asked })])).toBe(0);
+  const both = { id: "a/b#1", pull: pull({ reviewers: ["ada", "acme/core"] }) };
+  expect(count([card({ task: both })], "Ada", ["acme/core"])).toBe(1);
 });
 
 test("a done task is not counted, and a pull request is counted once", () => {
@@ -154,7 +165,13 @@ test("parses who was asked to review a pull request", () => {
     repository: { nameWithOwner: "acme/app" },
     state: "OPEN",
     isDraft: false,
-    reviewRequests: { nodes: [{ requestedReviewer: { login: "Ada" } }, { requestedReviewer: {} }] },
+    reviewRequests: {
+      nodes: [
+        { requestedReviewer: { login: "Ada" } },
+        { requestedReviewer: { combinedSlug: "Acme/Core" } },
+        { requestedReviewer: {} },
+      ],
+    },
   });
-  expect(task?.pull?.reviewers).toEqual(["ada"]);
+  expect(task?.pull?.reviewers).toEqual(["ada", "acme/core"]);
 });

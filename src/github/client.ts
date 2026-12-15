@@ -21,26 +21,33 @@ export interface GitHub {
   graphql(query: string, variables: Record<string, unknown>): Promise<unknown>;
 }
 
+/** TEAM_FRAGMENT is the query part that needs `read:org` on a classic token; without it GitHub rejects the query. */
+const TEAM_FRAGMENT = /\s*\.\.\. on Team \{ combinedSlug \}/;
+
 /** createGitHub returns a GraphQL client for api.github.com. */
 export function createGitHub(token: string, fetcher: Fetch = fetch): GitHub {
-  return {
-    async graphql(query, variables) {
-      const response = await fetcher("https://api.github.com/graphql", {
-        method: "POST",
-        headers: { authorization: `bearer ${token}`, "content-type": "application/json", "user-agent": "wboard" },
-        body: JSON.stringify({ query, variables }),
-      });
-      if (!response.ok) throw new GitHubError(`GitHub GraphQL returned HTTP ${response.status}`);
-      const body: unknown = await response.json();
-      if (typeof body !== "object" || body === null) throw new GitHubError("GitHub GraphQL returned no JSON object");
-      const { data, errors } = body as { data?: unknown; errors?: { message?: unknown; type?: unknown }[] };
-      // A GitHub App token cannot see items in repos the App is not installed on. GitHub still answers, with those
-      // items set to null and a FORBIDDEN error each; skip them so the board shows what the token can see.
-      const forbiddenOnly = data != null && errors?.every((error) => error.type === "FORBIDDEN");
-      if (Array.isArray(errors) && errors.length > 0 && !forbiddenOnly) {
-        throw new GitHubError(`GitHub GraphQL: ${errors.map((error) => String(error.message)).join("; ")}`);
-      }
-      return data;
-    },
+  const send = async (query: string, variables: Record<string, unknown>): Promise<unknown> => {
+    const response = await fetcher("https://api.github.com/graphql", {
+      method: "POST",
+      headers: { authorization: `bearer ${token}`, "content-type": "application/json", "user-agent": "wboard" },
+      body: JSON.stringify({ query, variables }),
+    });
+    if (!response.ok) throw new GitHubError(`GitHub GraphQL returned HTTP ${response.status}`);
+    const body: unknown = await response.json();
+    if (typeof body !== "object" || body === null) throw new GitHubError("GitHub GraphQL returned no JSON object");
+    const { data, errors } = body as { data?: unknown; errors?: { message?: unknown; type?: unknown }[] };
+    // A classic token without `read:org` makes GitHub reject team fields. Ask again without them, so team review
+    // requests are just not counted and the board still reads.
+    if (errors?.some((error) => error.type === "INSUFFICIENT_SCOPES") && TEAM_FRAGMENT.test(query)) {
+      return send(query.replace(TEAM_FRAGMENT, ""), variables);
+    }
+    // A GitHub App token cannot see items in repos the App is not installed on. GitHub still answers, with those
+    // items set to null and a FORBIDDEN error each; skip them so the board shows what the token can see.
+    const forbiddenOnly = data != null && errors?.every((error) => error.type === "FORBIDDEN");
+    if (Array.isArray(errors) && errors.length > 0 && !forbiddenOnly) {
+      throw new GitHubError(`GitHub GraphQL: ${errors.map((error) => String(error.message)).join("; ")}`);
+    }
+    return data;
   };
+  return { graphql: send };
 }
