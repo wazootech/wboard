@@ -78,6 +78,12 @@ export async function driveMcp(base: string): Promise<void> {
     { ...auth, "mcp-session-id": session },
   );
   expect(JSON.stringify(await claim.json()).includes("claimed acme/app#11"), "the claim did not take");
+  const inboxParams = { name: "wboard_inbox", arguments: {} };
+  const inbox = await rpc(
+    { jsonrpc: "2.0", id: 3, method: "tools/call", params: inboxParams },
+    { ...auth, "mcp-session-id": session },
+  );
+  expect(JSON.stringify(await inbox.json()).includes("no messages waiting"), "the hosted inbox did not answer");
   const records = await createPresenceClient(`${base}/acme`, "t-ada").list();
   const record = records.find((item) => item.task === "acme/app#11");
   expect(record?.login === "ada" && record.session === session, "the claim is not ada's");

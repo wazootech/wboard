@@ -117,6 +117,10 @@ test("an authorized member initializes, lists the shared tools, and claims as th
     "wboard_claim",
     "wboard_update",
     "wboard_release",
+    "wboard_sessions",
+    "wboard_send",
+    "wboard_inbox",
+    "wboard_ack",
   ]);
   // An extra login argument is ignored: presence records whoever GitHub says the token belongs to.
   expect(await text(await tool(token, "wboard_claim", { task: "mcpco/app#1", login: "bob" }, session))).toBe(

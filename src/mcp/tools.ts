@@ -1,8 +1,10 @@
 import type { Suggestion } from "@/core/next.ts";
 import { holdBody, type HoldFields } from "@/core/hold.ts";
+import { createMessageTools, waitingHint } from "@/mcp/message-tools.ts";
 import type { ClientInfo, Tool } from "@/mcp/protocol.ts";
 import { formatSuggestions } from "@/output/render.ts";
 import type { PresenceClient } from "@/presence/client.ts";
+import type { MessageClient } from "@/presence/messages.ts";
 
 /** Names are a harness and agent name. Either one, when set, wins over what the client's name suggests. */
 export interface Names {
@@ -24,6 +26,8 @@ export interface ToolDeps {
   names?: Names;
   /** machine is the computer the session runs on, when the server knows it. */
   machine?: string;
+  /** messages reaches the org's messages as this session. Without it, the messaging tools are left out. */
+  messages?: () => MessageClient;
 }
 
 /** identify maps the connecting client to a harness and agent name, unless `names` gives them. */
@@ -38,8 +42,13 @@ const TASK = { type: "string", description: "The task, as owner/repo#123" };
 const NOTE = { type: "string", description: "One line on what you are doing now" };
 const text = (value: unknown) => (typeof value === "string" ? value : undefined);
 
-/** createTools returns the four wboard tools: next, claim, update, release. */
+/**
+ * createTools returns the wboard tools: next, claim, update, release, and, with `messages`, sessions, send, inbox, and
+ * ack. Claim and update say when messages are waiting.
+ */
 export function createTools(deps: ToolDeps): Tool[] {
+  // A hint that cannot be read, such as from a server with no message API, never fails the claim.
+  const hint = async () => (deps.messages ? await Promise.try(deps.messages).then(waitingHint, () => "") : "");
   const hold = (args: Record<string, unknown>, phase: "claimed" | "coding") => {
     const who = identify(deps.client(), deps.names);
     const fields: HoldFields = { ...who, session: deps.session, machine: deps.machine, note: text(args.note) };
@@ -57,7 +66,7 @@ export function createTools(deps: ToolDeps): Tool[] {
       name: "wboard_claim",
       description: "Claim a task on the board before starting work on it, so nobody else takes it.",
       inputSchema: { type: "object", properties: { task: TASK, note: NOTE }, required: ["task"] },
-      run: async (args) => `claimed ${(await deps.presence().put(hold(args, "claimed"))).task}`,
+      run: async (args) => `claimed ${(await deps.presence().put(hold(args, "claimed"))).task}${await hint()}`,
     },
     {
       name: "wboard_update",
@@ -69,7 +78,7 @@ export function createTools(deps: ToolDeps): Tool[] {
       },
       run: async (args) => {
         const record = await deps.presence().put(hold(args, "coding"));
-        return `${record.task}: ${record.phase}${record.note ? ` - ${record.note}` : ""}`;
+        return `${record.task}: ${record.phase}${record.note ? ` - ${record.note}` : ""}${await hint()}`;
       },
     },
     {
@@ -78,5 +87,6 @@ export function createTools(deps: ToolDeps): Tool[] {
       inputSchema: { type: "object", properties: { task: TASK }, required: ["task"] },
       run: async (args) => (await deps.presence().release(text(args.task) ?? ""), `released ${text(args.task)}`),
     },
+    ...(deps.messages ? createMessageTools({ messages: deps.messages }) : []),
   ];
 }

@@ -6,6 +6,7 @@ import { CODES_PATH, CodeStore, handleCodes } from "@/worker/codes.ts";
 import { ORG_HEADER } from "@/worker/route.ts";
 import { handleLeases, LEASES_PATH } from "@/worker/leases.ts";
 import { MessageStore } from "@/worker/messages.ts";
+import { handleMessagesApi, isMessagesApi } from "@/worker/messages-api.ts";
 import { handleMessages, MESSAGES_PATH } from "@/worker/messages-route.ts";
 import { SessionStore } from "@/worker/sessions.ts";
 import { handleSessions, SESSIONS_PATH } from "@/worker/sessions-route.ts";
@@ -62,13 +63,19 @@ export class PresenceObject {
   private sessionStore?: SessionStore;
   private messageStore?: MessageStore;
 
+  private readonly verify: Verify = (token) => (this.verifier ??= githubVerifier(this.org))(token);
+
   constructor(private readonly ctx: DurableObjectState) {
     const host = stateHost(ctx, () => this.sessions());
-    this.hub = new PresenceHub(host, (token) => (this.verifier ??= githubVerifier(this.org))(token));
+    this.hub = new PresenceHub(host, this.verify);
   }
 
   private sessions(): SessionStore {
     return (this.sessionStore ??= new SessionStore(this.ctx.storage.sql));
+  }
+
+  private messages(): MessageStore {
+    return (this.messageStore ??= new MessageStore(this.ctx.storage.sql));
   }
 
   /** fetch serves a request the Worker routed here, which names the org in a header. */
@@ -81,9 +88,10 @@ export class PresenceObject {
       return Promise.resolve(handleCodes(request, this.codeStore));
     }
     if (path.startsWith(SESSIONS_PATH)) return handleSessions(request, this.sessions());
-    if (path.startsWith(MESSAGES_PATH)) {
-      this.messageStore ??= new MessageStore(this.ctx.storage.sql);
-      return handleMessages(request, this.messageStore);
+    if (path.startsWith(MESSAGES_PATH)) return handleMessages(request, this.messages());
+    if (isMessagesApi(path)) {
+      const registry = () => ({ held: this.hub.held(), live: this.sessions().live() });
+      return handleMessagesApi(request, { verify: this.verify, registry, store: () => this.messages() });
     }
     if (path.startsWith(LEASES_PATH)) return handleLeases(request, this.hub);
     if (path.startsWith(SPEND_PATH)) {

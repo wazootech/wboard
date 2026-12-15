@@ -6,6 +6,7 @@ import { lastSnapshot, requestTasks } from "@/hosted/tasks.ts";
 import type { Tool } from "@/mcp/protocol.ts";
 import { createTools, type Names } from "@/mcp/tools.ts";
 import { createPresenceClient } from "@/presence/client.ts";
+import { createMessageClient } from "@/presence/messages.ts";
 import { ORG_HEADER, type PresenceStub } from "@/worker/route.ts";
 
 /** ToolHost is where the hosted tools reach the org's presence and the person's task cache. */
@@ -57,6 +58,7 @@ export function hostedTools(grant: McpGrant, session: HttpSession, host: ToolHos
     return stub.fetch(request);
   };
   const presence = createPresenceClient("https://presence.internal", accessToken, toPresence);
+  const messages = createMessageClient("https://presence.internal", accessToken, session.id, toPresence);
   const next = async (limit: number) => {
     const config = await boardConfig(org, accessToken, host.fetch);
     const board = host.boards(org, grant.login.toLowerCase());
@@ -66,5 +68,13 @@ export function hostedTools(grant: McpGrant, session: HttpSession, host: ToolHos
     ]);
     return suggestNext(snapshot.tasks, new Set(records.map((record) => record.task)), grant.login, limit);
   };
-  return createTools({ presence: () => presence, next, client: () => ({}), session: session.id, names: session.names });
+  const { id, names } = session;
+  return createTools({
+    presence: () => presence,
+    messages: () => messages,
+    next,
+    client: () => ({}),
+    session: id,
+    names,
+  });
 }
