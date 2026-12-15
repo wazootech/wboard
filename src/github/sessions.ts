@@ -9,6 +9,15 @@ const TRAILER = new RegExp(String.raw`^Claude-Session:[ \t]*(${SESSION_URL})[ \t
 
 const WHOLE = new RegExp(`^${SESSION_URL}$`);
 
+// A Claude Console link to a Managed Agents session, as the cloud runner records it (#78).
+const CONSOLE_URL =
+  /^https:\/\/platform\.claude\.com\/workspaces\/[A-Za-z0-9_-]+\/agents\/sessions\/sesn_[A-Za-z0-9]+$/;
+
+/** isWatchUrl says whether `value` is a link a person can watch a session at: a claude.ai or Console session link. */
+export function isWatchUrl(value: unknown): value is string {
+  return isSessionUrl(value) || (typeof value === "string" && value.length <= 200 && CONSOLE_URL.test(value));
+}
+
 /** isSessionUrl says whether `value` is exactly one claude.ai session link, the same shape as a commit trailer's. */
 export function isSessionUrl(value: unknown): value is string {
   return typeof value === "string" && value.length <= 200 && WHOLE.test(value);
