@@ -1,3 +1,6 @@
+import { bearer } from "@/presence/auth.ts";
+import { isSessionToken } from "@/worker/session-token.ts";
+
 /** ORG_HEADER carries the org a request was routed to, from the Worker to that org's Durable Object. */
 export const ORG_HEADER = "x-wboard-org";
 
@@ -19,6 +22,8 @@ export interface Hosted {
   mcp(org: string, request: Request): Promise<Response>;
   /** wellKnown answers `/.well-known/...`: the OAuth metadata MCP clients discover sign-in from. */
   wellKnown(request: Request): Response;
+  /** asSession answers a request under `/<org>` that carries a cloud session's token (#131); `path` is below `/<org>`. */
+  asSession?(org: string, request: Request, path: string): Promise<Response>;
 }
 
 /** ROOT_NOTE is what the Worker says at `/`, so a browser visit explains what this is instead of a bare 404. */
@@ -69,6 +74,10 @@ export function routeToOrg(
     return new Response(null, { status: 302, headers: { location: `/${org}/${url.search}` } });
   }
   if (hosted && rest === "/mcp") return hosted.mcp(org, request);
+  // A session token is never shown to the dashboard or the hub, whose GitHub check would send it to GitHub.
+  if (isSessionToken(bearer(request) ?? "")) {
+    return hosted?.asSession?.(org, request, rest) ?? Response.json({ error: "not set up" }, { status: 503 });
+  }
   if (hosted && DASHBOARD_PATH.test(rest)) return hosted.dashboard(org, request, rest);
   // Only the Worker itself reaches the PresenceObject's internal paths, such as the credential vault.
   if (rest.startsWith("/internal/")) return Response.json({ error: "not found" }, { status: 404 });

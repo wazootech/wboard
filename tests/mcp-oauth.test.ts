@@ -50,6 +50,7 @@ const app: OAuthApp = {
   key: (await importKey(secret))!,
   vaultKey: (await deriveKey(secret, "wboard credentials"))!,
   mcpKey: (await deriveKey(secret, "wboard mcp"))!,
+  sessionKey: (await deriveKey(secret, "wboard session token"))!,
 };
 const verifier = () => githubVerifier("acme", fakeGitHub, () => now);
 const db = new Database(":memory:");

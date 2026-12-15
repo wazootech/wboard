@@ -17,6 +17,7 @@ import { connectRunner } from "@/runner/connect.ts";
 import { driveHosted, fakeOAuth, HOSTED_BINDINGS } from "./smoke_hosted.ts";
 import { driveMcp } from "./smoke_mcp.ts";
 import { driveMessageApi, driveMessages } from "./smoke_messages.ts";
+import { driveSessionToken } from "./smoke_session_token.ts";
 
 const LOGINS: Record<string, string> = { "t-ada": "ada", "t-bob": "bob" };
 
@@ -137,10 +138,11 @@ try {
   await driveSpend(mf);
   await driveMessages(mf, url.origin);
   await driveMessageApi(new URL("acme", url).toString());
+  await driveSessionToken(mf, url.origin, HOSTED_BINDINGS.SESSION_SECRET);
   const outside = await fetch(new URL("other/v1/presence", url));
   if (outside.status !== 404) throw new Error(`an unlisted org got HTTP ${outside.status}`);
   console.log(
-    "OK: the Worker served claims, events, a runner start, spend, messages, the message API, the signed-in dashboard, and MCP in Miniflare",
+    "OK: the Worker served claims, events, a runner start, spend, messages, the message API, a session token, the signed-in dashboard, and MCP in Miniflare",
   );
 } catch (caught) {
   console.error(caught);

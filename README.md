@@ -257,8 +257,12 @@ Every minute the Worker reads each live session: it records state and spend, ren
 session ends, releases the claim and deletes the session's vault.
 The same pass pushes queued messages to the session or its task into the session, one message each, marked as
 information rather than an instruction. The backend accepting one makes it `pushed`; a refused push is retried up to
-three times, then fails. Once the session ends, messages still waiting for it fail. A cloud session cannot reach
-wboard's MCP tools yet, so it cannot acknowledge what it receives.
+three times, then fails. Once the session ends, messages still waiting for it fail.
+For wboard's own tools, the Worker can issue each session a token ([#131](https://github.com/wazootech/wboard/issues/131))
+bound to the org, the session, its task, and its pilot. It reaches only the message API and `/<org>/mcp`, where it
+gets the four messaging tools plus claim and update for its own task. It lasts at most 8 hours, and stops working as
+soon as the session ends or its task is released. Until the agent config carries it, a cloud session cannot reach
+these tools, so it cannot acknowledge what it receives.
 
 - **Your own key.** Open **Settings** and paste an Anthropic API key. wboard checks that it works,
   seals it with a key derived from `SESSION_SECRET`, and keeps it in the org's PresenceObject under your GitHub
