@@ -245,8 +245,16 @@ model. Local `wboard web` has no settings.
 
 #### Cloud sessions: who pays, and which model
 
-Cloud sessions ([#39](https://github.com/wazootech/wboard/issues/39)) will run on Claude, so someone's Anthropic key
-pays. Starting them is not built yet; for now the board stores the key and lists the models it can use.
+Cloud sessions ([#39](https://github.com/wazootech/wboard/issues/39)) run on Claude Managed Agents. They turn on when
+the Worker has three settings: `ANTHROPIC_API_KEY` (a secret), and `MANAGED_AGENT_ID` and `MANAGED_ENVIRONMENT_ID` (the
+agent and the cloud environment, which needs `github.com` and `api.github.com`). Start then lists **cloud** with each
+model the org allows. For now, the org's key pays for every cloud session, and each one is capped at $5.
+
+A cloud session works as the person who pressed Start. It gets their short-lived GitHub token through Managed Agents'
+git proxy and a vault credential, so the token never enters the sandbox. Its goal is a pull request that closes the
+issue with CI green, and it ends its last message with `WBOARD: DONE <pull request>` or `WBOARD: BLOCKED <reason>`.
+Every minute the Worker reads each live session: it records state and spend, renews the task's claim, and once the
+session ends, releases the claim and deletes the session's vault.
 
 - **Your own key.** Open **Settings** and paste an Anthropic API key. wboard checks that it works,
   seals it with a key derived from `SESSION_SECRET`, and keeps it in the org's PresenceObject under your GitHub

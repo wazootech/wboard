@@ -1,0 +1,49 @@
+import type { SessionRecord } from "@/core/session.ts";
+import type { SessionSpend } from "@/core/spend.ts";
+import { LEASES_PATH, type LeaseRequest } from "@/worker/leases.ts";
+import type { Reservation } from "@/worker/reserve.ts";
+import { ORG_HEADER, type PresenceStub } from "@/worker/route.ts";
+import type { SessionUpdate } from "@/worker/sessions.ts";
+import { SESSIONS_PATH } from "@/worker/sessions-route.ts";
+import { SPEND_PATH } from "@/worker/spend.ts";
+
+const BASE = "https://presence.internal";
+
+/** Internal is the Worker's typed access to one org's session registry, leases, and spend. */
+export interface Internal {
+  reserve(record: SessionRecord): Promise<Reservation>;
+  update(id: string, change: SessionUpdate): Promise<SessionRecord | undefined>;
+  live(): Promise<SessionRecord[]>;
+  /** lease renews or releases a lease a session holds, and says whether it held it. */
+  lease(action: "renew" | "release", request: LeaseRequest): Promise<boolean>;
+  recordSpend(spend: SessionSpend): Promise<void>;
+}
+
+/** internalFor returns the Worker's access to one org's PresenceObject, which only the Worker can reach. */
+export function internalFor(org: string, presence: PresenceStub): Internal {
+  const call = async (method: string, path: string, body?: unknown) => {
+    const request = new Request(`${BASE}${path}`, { method, body: body === undefined ? null : JSON.stringify(body) });
+    request.headers.set(ORG_HEADER, org);
+    const response = await presence.fetch(request);
+    if (response.status >= 500) throw new Error(`${method} ${path}: HTTP ${response.status}`);
+    return response;
+  };
+  return {
+    async reserve(record) {
+      const response = await call("POST", `${SESSIONS_PATH}reserve`, record);
+      if (response.status === 400) throw new Error("the session record was refused");
+      return (await response.json()) as Reservation;
+    },
+    async update(id, change) {
+      const response = await call("PATCH", `${SESSIONS_PATH}${encodeURIComponent(id)}`, change);
+      return response.ok ? ((await response.json()) as SessionRecord) : undefined;
+    },
+    live: async () => (await (await call("GET", `${SESSIONS_PATH}?live`)).json()) as SessionRecord[],
+    async lease(action, request) {
+      return ((await (await call("POST", `${LEASES_PATH}${action}`, request)).json()) as { held: boolean }).held;
+    },
+    async recordSpend(spend) {
+      await call("PUT", `${SPEND_PATH}sessions`, spend);
+    },
+  };
+}

@@ -1,22 +1,10 @@
-import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { nextState, stateFromNative } from "@/core/lifecycle.ts";
 import type { SessionRecord } from "@/core/session.ts";
 import { SessionStore } from "@/worker/sessions.ts";
 import { handleSessions, SESSIONS_PATH } from "@/worker/sessions-route.ts";
-import type { SpendSql } from "@/worker/spend.ts";
 import { FakeAdapter } from "./fixtures/fake-adapter.ts";
-
-/** memorySql runs a store on an in-memory SQLite database, as a Durable Object's SQL storage would. */
-function memorySql(): SpendSql {
-  const db = new Database(":memory:");
-  return {
-    exec: (query, ...bindings) => {
-      const rows = db.query(query).all(...bindings) as Record<string, unknown>[];
-      return { toArray: () => rows };
-    },
-  };
-}
+import { memorySql } from "./fixtures/memory-sql.ts";
 
 const session = (over: Partial<SessionRecord> = {}): SessionRecord => ({
   id: "ws_1",

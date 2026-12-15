@@ -1,3 +1,4 @@
+import { ManagedAgentsAdapter } from "@/backend/managed-agents.ts";
 import { handleAuth } from "@/hosted/auth-routes.ts";
 import { codeSpender } from "@/hosted/codes.ts";
 import { deriveKey, importKey } from "@/hosted/crypto.ts";
@@ -20,6 +21,16 @@ export interface HostedEnv {
   SESSION_SECRET?: string;
   /** An Anthropic API key that pays for cloud sessions of people who have not connected their own. Optional. */
   ANTHROPIC_API_KEY?: string;
+  /** The Managed Agents agent (`agent_…`) cloud sessions run as. With MANAGED_ENVIRONMENT_ID, turns on cloud Start. */
+  MANAGED_AGENT_ID?: string;
+  /** The Managed Agents environment (`env_…`) cloud sessions run in. */
+  MANAGED_ENVIRONMENT_ID?: string;
+}
+
+/** cloudAdapter is the Managed Agents backend, when the org key, agent, and environment are all set. */
+export function cloudAdapter(env: HostedEnv): ManagedAgentsAdapter | undefined {
+  const { ANTHROPIC_API_KEY: apiKey, MANAGED_AGENT_ID: agentId, MANAGED_ENVIRONMENT_ID: environmentId } = env;
+  return apiKey && agentId && environmentId ? new ManagedAgentsAdapter({ apiKey, agentId, environmentId }) : undefined;
 }
 
 const keys = new Map<string, Promise<CryptoKey | undefined>>();
@@ -81,6 +92,7 @@ export async function createHosted(
         fetch: fetcher,
         now,
         anthropicKey: env.ANTHROPIC_API_KEY,
+        cloudAdapter: cloudAdapter(env),
       }),
     mcp: (org, request) => serveMcp(org, request, { app, verifier, presence, boards, fetch: fetcher, now }),
     wellKnown: (request) => wellKnown(request, orgs),

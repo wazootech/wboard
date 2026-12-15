@@ -1,3 +1,5 @@
+import type { SessionReport } from "@/backend/goal.ts";
+
 /**
  * The backend adapter contract (#88). A backend runs coding sessions somewhere other than a person's machine. wboard
  * speaks only this contract, so the board, presence, spend, and messaging never depend on one harness. Anything a
@@ -56,6 +58,8 @@ export interface NativeStatus {
   reason?: string;
   /** True when the backend reports an error rather than a normal stop. */
   failed?: boolean;
+  /** What the session's last line reported, when it ended its turn with one. */
+  report?: SessionReport;
 }
 
 /** Usage is what a session has used so far. It holds counts only, never text. */

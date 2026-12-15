@@ -8,6 +8,7 @@ import type {
   StartSpec,
   Usage,
 } from "@/backend/contract.ts";
+import { readReport, type SessionReport } from "@/backend/goal.ts";
 import { parseTask, sessionUrl, statusOf, usageOf } from "@/backend/managed-agents-map.ts";
 import type { Fetch } from "@/github/client.ts";
 
@@ -91,13 +92,21 @@ export class ManagedAgentsAdapter implements BackendAdapter {
     return { nativeId: session.id, url: sessionUrl(session.id), status: statusOf(session), meta };
   }
 
+  /** status reads the session, and once a turn has ended, the report line of the agent's last message. */
   async status(nativeId: string): Promise<NativeStatus> {
     const session = await this.client.beta.sessions.retrieve(nativeId);
     if (session.status !== "idle") return statusOf(session);
+    let reason: string | undefined;
+    let report: SessionReport | undefined;
     for await (const event of this.client.beta.sessions.events.list(nativeId, { order: "desc", limit: 50 })) {
-      if (event.type === "session.status_idle") return statusOf(session, event.stop_reason.type);
+      if (event.type === "agent.message" && !report) {
+        report = readReport(event.content.map((block) => (block.type === "text" ? block.text : "")).join("\n"));
+      }
+      if (event.type === "session.status_idle") reason ??= event.stop_reason.type;
+      if (reason && (report || event.type === "agent.message")) break;
     }
-    return statusOf(session);
+    const status = statusOf(session, reason);
+    return report && reason === "end_turn" ? { ...status, report } : status;
   }
 
   async send(nativeId: string, text: string): Promise<void> {
