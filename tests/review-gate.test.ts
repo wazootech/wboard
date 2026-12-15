@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { gate, MAX_PATHS, type PullFacts } from "@/backend/review-policy/gate.ts";
+import { GATE_WORK_BUDGET, gate, MAX_PATHS, type PullFacts } from "@/backend/review-policy/gate.ts";
+import { BudgetSpent, compileGlob, splitPath } from "@/backend/review-policy/glob.ts";
 import { MAX_PATH_DEPTH, MAX_PATH_LENGTH } from "@/backend/review-policy/path.ts";
-import { DEFAULT_REVIEW_POLICY, type ReviewPolicy } from "@/backend/review-policy/policy.ts";
+import { DEFAULT_REVIEW_POLICY, MAX_ORG_GLOBS, type ReviewPolicy } from "@/backend/review-policy/policy.ts";
 import type { Verdict } from "@/backend/review-policy/verdict.ts";
 
 const facts = (over: Partial<PullFacts> = {}): PullFacts => ({
@@ -11,11 +12,15 @@ const facts = (over: Partial<PullFacts> = {}): PullFacts => ({
   versionBump: false,
   deploys: false,
   round: 1,
+  head: HEAD,
+  truncated: false,
   ...over,
 });
 const policy = (over: Partial<ReviewPolicy> = {}): ReviewPolicy => ({ ...DEFAULT_REVIEW_POLICY, ...over });
 const open = policy({ autoMerge: true, deploys: true, publishes: true });
 const loose = (value: unknown) => value as never;
+const HEAD = "a".repeat(40);
+const plainFacts = () => facts();
 
 describe("gate", () => {
   test("merges a passed, green, mergeable pull request when the policy allows it", () => {
@@ -117,8 +122,7 @@ describe("gate", () => {
 });
 
 describe("gate refuses paths a glob could miss (round 2)", () => {
-  const facts = (paths: unknown[]): PullFacts =>
-    ({ ciGreen: true, mergeable: true, paths, versionBump: false, deploys: false, round: 1 }) as unknown as PullFacts;
+  const facts = (paths: unknown[]): PullFacts => ({ ...plainFacts(), paths }) as unknown as PullFacts;
   const open: ReviewPolicy = { ...DEFAULT_REVIEW_POLICY, autoMerge: true, deploys: true, publishes: true };
   test.each([
     [[".github/workflows/evil\n.yml"]],
@@ -214,13 +218,82 @@ describe("gate bounds its work (#148)", () => {
     expect(gate("merge", facts({ paths: many.slice(1) }), allow).outcome).toBe("merge");
   });
 
-  test("the worst case finishes in well under a second", () => {
-    const deep = (i: number) => `${"a/".repeat(MAX_PATH_DEPTH - 1)}x${i}`.padEnd(MAX_PATH_LENGTH, "b");
-    const wide = (i: number) => `${i}${"a".repeat(MAX_PATH_LENGTH - 4)}`;
-    const paths = Array.from({ length: MAX_PATHS }, (_, i) => (i % 2 ? deep(i) : wide(i)));
-    const alwaysHuman = ["**/*a*a*a*a*a*c", "**/a/**/a/**/c", "*a*a*a*a*a*a*a*c", "a/**/*a*/**/c"];
-    const start = performance.now();
-    expect(gate("merge", facts({ paths }), policy({ ...allow, alwaysHuman })).outcome).toBe("merge");
-    expect(performance.now() - start).toBeLessThan(5000);
+  const deep = (i: number) => `${"a/".repeat(MAX_PATH_DEPTH - 1)}x${i}`.padEnd(MAX_PATH_LENGTH, "b");
+  const wide = (i: number) => `${i}${"a".repeat(MAX_PATH_LENGTH - 4)}`;
+  const longPaths = Array.from({ length: MAX_PATHS }, (_, i) => (i % 2 ? deep(i) : wide(i)));
+  const slow = ["**/*a*a*a*a*a*c", "**/a/**/a/**/c", "*a*a*a*a*a*a*a*c", "a/**/*a*/**/c"];
+  const slowGlobs = Array.from({ length: MAX_ORG_GLOBS }, (_, i) => slow[i % slow.length] + "x".repeat(i % 50));
+
+  test("slow org globs against long paths stop at the work budget and go to a person", () => {
+    expect(gate("merge", facts({ paths: longPaths }), policy({ ...allow, alwaysHuman: slowGlobs }))).toEqual({
+      outcome: "human",
+      reason: "matching the changed paths took too long",
+    });
+  });
+
+  test("the budget counts steps: slow globs stop at exactly the budget, and plain ones spend little", () => {
+    const budget = { left: GATE_WORK_BUDGET };
+    const matchers = slowGlobs.map((glob) => compileGlob(glob, budget));
+    const run = () => longPaths.map(splitPath).forEach((path) => matchers.forEach((matches) => matches(path)));
+    expect(run).toThrow(BudgetSpent);
+    expect(budget.left).toBe(-1);
+    const plain = { left: GATE_WORK_BUDGET };
+    const globs = Array.from({ length: MAX_ORG_GLOBS }, (_, i) => compileGlob(`docs/part-${i}/**/*.md`, plain));
+    const ordinary = Array.from({ length: MAX_PATHS }, (_, i) => splitPath(`src/backend/review-policy/file-${i}.ts`));
+    for (const path of ordinary) for (const matches of globs) matches(path);
+    expect(GATE_WORK_BUDGET - plain.left).toBeLessThan(GATE_WORK_BUDGET / 10);
+  });
+
+  test("more than MAX_ORG_GLOBS org globs go to a person", () => {
+    const alwaysHuman = Array.from({ length: MAX_ORG_GLOBS + 1 }, (_, i) => `docs/${i}`);
+    expect(gate("merge", facts(), policy({ ...allow, alwaysHuman })).reason).toBe(
+      `the policy adds more than ${MAX_ORG_GLOBS} always-human globs`,
+    );
+    expect(gate("merge", facts(), policy({ ...allow, alwaysHuman: alwaysHuman.slice(1) })).outcome).toBe("merge");
+  });
+});
+
+describe("gate fails closed on malformed input (#150)", () => {
+  const allow = policy({ autoMerge: true, deploys: true, publishes: true });
+
+  test("null or missing facts or policy go to a person instead of throwing", () => {
+    for (const bad of [null, undefined, "facts", 3])
+      expect(gate("merge", loose(bad), allow)).toEqual({
+        outcome: "human",
+        reason: "the pull request's facts are missing",
+      });
+    for (const bad of [null, undefined, "policy"])
+      expect(gate("merge", facts(), loose(bad))).toEqual({ outcome: "human", reason: "the review policy is missing" });
+  });
+
+  test("an unknown head, or a review that saw only part of the pull request, goes to a person", () => {
+    for (const head of [loose(undefined), "", "abc", "A".repeat(40), "a".repeat(41), loose(1)])
+      expect(gate("merge", facts({ head }), allow).reason).toBe("the reviewed head commit is unknown");
+    expect(gate("merge", facts({ head: "0".repeat(64) }), allow).outcome).toBe("merge");
+    for (const truncated of [true, loose(undefined), loose("false"), loose(0)])
+      expect(gate("merge", facts({ truncated }), allow).reason).toBe(
+        "the reviewer saw only part of the issue or the diff",
+      );
+  });
+
+  test("a fact or policy field that throws when read goes to a person", () => {
+    const trap = Object.defineProperty(facts(), "ciGreen", {
+      get: () => {
+        throw new Error("boom");
+      },
+    });
+    expect(gate("merge", trap, allow)).toEqual({
+      outcome: "human",
+      reason: "the gate could not read the pull request's facts or the policy",
+    });
+    const hostile = policy({
+      ...allow,
+      alwaysHuman: new Proxy([], {
+        get: () => {
+          throw new Error("boom");
+        },
+      }),
+    });
+    expect(gate("merge", facts(), hostile).outcome).toBe("human");
   });
 });

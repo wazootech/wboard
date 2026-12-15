@@ -4,7 +4,8 @@ import type { Fetch } from "@/github/client.ts";
 
 /**
  * Which pull request a review is bound to (#140). wboard reviews only the writer's own pull request: open, in the
- * task's repository, from the writer's branch there, never a fork, and pinned to the head commit it read.
+ * task's repository, from the writer's branch there, never a fork, into the default branch (#150), and pinned to the
+ * head commit it read.
  */
 
 /** GITHUB_TIMEOUT_MS bounds each GitHub request, so a slow GitHub cannot hold up the cron. */
@@ -52,18 +53,24 @@ export async function githubGet(read: GitHubRead, ref: TaskRef, path: string, ac
 
 interface PullJson {
   state?: unknown;
-  base?: { sha?: unknown; repo?: { full_name?: unknown } | null };
+  base?: { sha?: unknown; ref?: unknown; repo?: { full_name?: unknown; default_branch?: unknown } | null };
   head?: { sha?: unknown; ref?: unknown; repo?: { full_name?: unknown } | null };
 }
 
 const lower = (value: unknown) => (typeof value === "string" ? value.toLowerCase() : undefined);
 
-/** readPull reads a pull request and checks it is the writer's own and still open, or throws why it is not. */
+/**
+ * readPull reads a pull request and checks it is the writer's own, still open, and aimed at the repository's default
+ * branch, or throws why it is not.
+ */
 export async function readPull(read: GitHubRead, ref: TaskRef, task: string, pull: number): Promise<PullHead> {
   const json = (await (await githubGet(read, ref, `/pulls/${pull}`, "application/vnd.github+json")).json()) as PullJson;
   const repo = `${ref.owner}/${ref.repo}`;
   if (json.state !== "open") throw new Error("the pull request is not open");
   if (lower(json.base?.repo?.full_name) !== repo) throw new Error("the pull request does not target the task's repo");
+  const defaultBranch = json.base?.repo?.default_branch;
+  if (typeof defaultBranch !== "string" || defaultBranch === "" || json.base?.ref !== defaultBranch)
+    throw new Error("the pull request does not target the default branch");
   if (lower(json.head?.repo?.full_name) !== repo) throw new Error("the pull request comes from a fork");
   if (json.head?.ref !== branchFor(task)) throw new Error(`the pull request is not from ${branchFor(task)}`);
   const [baseSha, headSha] = [json.base?.sha, json.head?.sha];

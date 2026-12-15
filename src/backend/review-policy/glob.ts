@@ -43,10 +43,32 @@ function fold(text: string): string[] {
   return Array.from(text, (char) => char.toUpperCase().toLowerCase());
 }
 
+/**
+ * WorkBudget is how many matching steps are left. Each character compared and each `**` step spends one, so a few
+ * slow globs against many long paths stop at a known cost instead of running on (#150).
+ */
+export interface WorkBudget {
+  left: number;
+}
+
+/** BudgetSpent is thrown when matching runs out of its WorkBudget; the gate sends the pull request to a person. */
+export class BudgetSpent extends Error {
+  constructor() {
+    super("matching the changed paths took too long");
+  }
+}
+
+const UNLIMITED = (): WorkBudget => ({ left: Number.POSITIVE_INFINITY });
+
+function spend(budget: WorkBudget): void {
+  if (--budget.left < 0) throw new BudgetSpent();
+}
+
 /** segmentMatches matches one path segment against one glob segment, without `**`, in O(pattern × text) steps. */
-function segmentMatches(pattern: string[], text: string[]): boolean {
+function segmentMatches(pattern: string[], text: string[], budget: WorkBudget): boolean {
   let [p, t, star, mark] = [0, 0, -1, 0];
   while (t < text.length) {
+    spend(budget);
     if (pattern[p] === "*") [star, mark] = [p++, t];
     else if (p < pattern.length && (pattern[p] === "?" || pattern[p] === text[t])) {
       p++;
@@ -58,18 +80,19 @@ function segmentMatches(pattern: string[], text: string[]): boolean {
   return p === pattern.length;
 }
 
-function matchSegments(glob: Segment[], path: string[][]): boolean {
+function matchSegments(glob: Segment[], path: string[][], budget: WorkBudget): boolean {
   const failed = new Uint8Array((glob.length + 1) * (path.length + 1));
   const go = (g: number, p: number): boolean => {
     if (g === glob.length) return true;
     if (p === path.length) return false;
     const key = g * (path.length + 1) + p;
     if (failed[key] === 1) return false;
+    spend(budget);
     const segment = glob[g] as Segment;
     const ok =
       segment === "**"
         ? go(g + 1, p) || go(g, p + 1)
-        : segmentMatches(segment, path[p] as string[]) && go(g + 1, p + 1);
+        : segmentMatches(segment, path[p] as string[], budget) && go(g + 1, p + 1);
     if (!ok) failed[key] = 1;
     return ok;
   };
@@ -84,13 +107,16 @@ export function splitPath(path: string): PathSegments {
   return path.split("/").map(fold);
 }
 
-/** compileGlob reads a glob once into a test of a split path. A glob that cannot be read matches every path. */
-export function compileGlob(glob: unknown): (path: PathSegments) => boolean {
+/**
+ * compileGlob reads a glob once into a test of a split path. A glob that cannot be read matches every path. Each test
+ * spends from the budget, and throws BudgetSpent once it runs out.
+ */
+export function compileGlob(glob: unknown, budget: WorkBudget = UNLIMITED()): (path: PathSegments) => boolean {
   const tidy = normaliseGlob(glob);
   if (tidy === undefined) return () => true;
   const segments: Segment[] = tidy.split("/").map((part) => (part === "**" ? "**" : fold(part)));
   while (segments.at(-1) === "**") segments.pop();
-  return (path) => matchSegments(segments, path);
+  return (path) => matchSegments(segments, path, budget);
 }
 
 /** matchesGlob says whether a repository path matches a glob. A glob that cannot be read matches every path. */

@@ -18,8 +18,9 @@ describe("binding a review to the writer's pull request", () => {
     ]);
   });
 
-  test("refuses a pull request that is closed, from a fork, from another branch, or into another repo", async () => {
+  test("refuses a pull request that is closed, from a fork or another branch, or into another repo or branch", async () => {
     const head = { sha: HEAD_SHA, ref: "wboard-7", repo: { full_name: "acme/app" } };
+    const base = { sha: "b".repeat(40), ref: "main", repo: { full_name: "acme/app", default_branch: "main" } };
     const cases: [Record<string, unknown>, string][] = [
       [{ state: "closed" }, "the pull request is not open"],
       [{ head: { ...head, repo: { full_name: "mallory/app" } } }, "the pull request comes from a fork"],
@@ -27,6 +28,13 @@ describe("binding a review to the writer's pull request", () => {
       [{ head: { ...head, ref: "main" } }, "the pull request is not from wboard-7"],
       [{ base: { sha: "b".repeat(40), repo: { full_name: "acme/other" } } }, "does not target the task's repo"],
       [{ head: { ...head, sha: undefined } }, "the pull request has no commits"],
+      [{ base: { ...base, ref: "release" } }, "the pull request does not target the default branch"],
+      [{ base: { ...base, repo: { full_name: "acme/app" } } }, "the pull request does not target the default branch"],
+      [{ base: { ...base, ref: undefined } }, "the pull request does not target the default branch"],
+      [
+        { base: { ...base, ref: "", repo: { ...base.repo, default_branch: "" } } },
+        "does not target the default branch",
+      ],
     ];
     for (const [pull, reason] of cases) {
       const { fetcher } = fakeGitHub({ pull });

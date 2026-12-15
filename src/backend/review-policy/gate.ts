@@ -1,7 +1,7 @@
 import { DEFAULT_ALWAYS_HUMAN } from "@/backend/review-policy/defaults.ts";
-import { compileGlob, splitPath } from "@/backend/review-policy/glob.ts";
+import { BudgetSpent, compileGlob, splitPath, type WorkBudget } from "@/backend/review-policy/glob.ts";
 import { unsafePath } from "@/backend/review-policy/path.ts";
-import { MAX_ROUNDS, type ReviewPolicy } from "@/backend/review-policy/policy.ts";
+import { MAX_ORG_GLOBS, MAX_ROUNDS, type ReviewPolicy } from "@/backend/review-policy/policy.ts";
 import type { Verdict } from "@/backend/review-policy/verdict.ts";
 
 /**
@@ -26,6 +26,10 @@ export interface PullFacts {
   deploys: boolean;
   /** round is the review round, a positive integer, 1 for the first. */
   round: number;
+  /** head is the commit the reviewer was given, a full SHA. A merge may take only this commit. */
+  head: string;
+  /** truncated is true when the reviewer saw only part of the issue or the diff. Only false means it saw all of it. */
+  truncated: boolean;
 }
 
 /** GateOutcome is what to do next: merge, send the findings back to the writer, or ask a person. */
@@ -40,15 +44,38 @@ export interface GateResult {
 /** MAX_PATHS caps the paths the gate matches, so a large pull request goes to a person instead of stalling it. */
 export const MAX_PATHS = 300;
 
-const human = (reason: string): GateResult => ({ outcome: "human", reason });
+/**
+ * GATE_WORK_BUDGET caps the matching steps an org's own globs may spend in one gate call (#150). A hundred plain org
+ * globs against MAX_PATHS ordinary paths spend a fraction of it; slow globs against long paths run out and go to a
+ * person, in tens of milliseconds instead of tens of seconds.
+ */
+export const GATE_WORK_BUDGET = 2_000_000;
 
-function pathProblem(facts: PullFacts, policy: ReviewPolicy): string | undefined {
+const SHA = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
+const human = (reason: string): GateResult => ({ outcome: "human", reason });
+const isObject = (value: unknown): value is object => typeof value === "object" && value !== null;
+
+function inputProblem(facts: PullFacts, policy: ReviewPolicy): string | undefined {
+  if (!isObject(facts)) return "the pull request's facts are missing";
+  if (!isObject(policy)) return "the review policy is missing";
+  if (typeof facts.head !== "string" || !SHA.test(facts.head)) return "the reviewed head commit is unknown";
+  if (facts.truncated !== false) return "the reviewer saw only part of the issue or the diff";
+  return undefined;
+}
+
+function pathProblem(facts: PullFacts, policy: ReviewPolicy, budget: WorkBudget): string | undefined {
   if (!Array.isArray(facts.paths) || facts.paths.length === 0) return "the pull request lists no changed paths";
   if (facts.paths.length > MAX_PATHS) return `the pull request changes more than ${MAX_PATHS} paths`;
   const odd = facts.paths.findIndex(unsafePath);
   if (odd !== -1) return `${String(facts.paths[odd])} is not a plain repository path`;
   if (!Array.isArray(policy.alwaysHuman)) return "the policy's always-human globs are not a list";
-  const matchers = [...DEFAULT_ALWAYS_HUMAN, ...policy.alwaysHuman].map(compileGlob);
+  // The defaults' cost is known and bounded; only the org's own globs spend from the budget.
+  const own = policy.alwaysHuman.filter((glob) => !DEFAULT_ALWAYS_HUMAN.includes(glob));
+  if (own.length > MAX_ORG_GLOBS) return `the policy adds more than ${MAX_ORG_GLOBS} always-human globs`;
+  const matchers = [
+    ...DEFAULT_ALWAYS_HUMAN.map((glob) => compileGlob(glob)),
+    ...own.map((g) => compileGlob(g, budget)),
+  ];
   const split = (facts.paths as string[]).map(splitPath);
   const index = split.findIndex((segments) => matchers.some((matches) => matches(segments)));
   return index === -1 ? undefined : `${String(facts.paths[index])} always needs a person`;
@@ -67,10 +94,20 @@ function mergeBlocker(facts: PullFacts, policy: ReviewPolicy): string | undefine
 
 /**
  * gate decides what happens to a reviewed pull request. It merges only when every fact and permission allows it, and
- * it does not trust the policy was parsed: it caps maxRounds at MAX_ROUNDS and checks alwaysHuman is a list.
+ * it trusts none of its input: missing or malformed facts or policy, an unknown head, a cut review, matching that runs
+ * past GATE_WORK_BUDGET, or anything that throws goes to a person. It caps maxRounds at MAX_ROUNDS.
  */
 export function gate(verdict: Verdict | undefined, facts: PullFacts, policy: ReviewPolicy): GateResult {
-  const problem = pathProblem(facts, policy);
+  try {
+    return decide(verdict, facts, policy);
+  } catch (error) {
+    if (error instanceof BudgetSpent) return human(error.message);
+    return human("the gate could not read the pull request's facts or the policy");
+  }
+}
+
+function decide(verdict: Verdict | undefined, facts: PullFacts, policy: ReviewPolicy): GateResult {
+  const problem = inputProblem(facts, policy) ?? pathProblem(facts, policy, { left: GATE_WORK_BUDGET });
   if (problem) return human(problem);
   if (verdict === "human") return human("the reviewer asked for a person");
   const { round } = facts;

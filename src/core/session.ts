@@ -44,4 +44,6 @@ export interface SessionRecord {
   meta?: AdapterMeta;
   /** review marks a reviewer session (#140): the pull request it reviews, the round, and its verdict once given. */
   review?: ReviewRecord;
+  /** done is the pull request link a writer reported done with, so a review missed at its end can start later (#150). */
+  done?: string;
 }

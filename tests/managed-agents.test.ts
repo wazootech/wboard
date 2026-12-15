@@ -148,9 +148,9 @@ describe("the Managed Agents adapter", () => {
   test("an ended turn reads a reviewer's verdict from its very last message only (#140)", async () => {
     const message = (text: string) => ({ type: "agent.message", id: text, content: [{ type: "text", text }] });
     const idle = { type: "session.status_idle", id: "e1", stop_reason: { type: "end_turn" } };
-    const verdict = "Findings: none.\nWBOARD: REVIEW MERGE ready";
+    const verdict = "Findings: none.\nBLOCKERS: 0\nWBOARD: REVIEW MERGE";
     const { fetcher } = fakeApi("idle", [idle, message(verdict)]);
-    expect((await adapter(fetcher).status("sesn_1")).review).toEqual({ verdict: "merge", summary: "ready" });
+    expect((await adapter(fetcher).status("sesn_1")).review).toEqual({ verdict: "merge", summary: "" });
     const older = fakeApi("idle", [idle, message("still thinking"), message(verdict)]);
     expect((await adapter(older.fetcher).status("sesn_1")).review).toBeUndefined();
   });

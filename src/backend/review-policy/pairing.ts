@@ -13,31 +13,37 @@ const isText = (value: unknown): value is string => typeof value === "string" &&
 const isObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
-/** VENDOR_PREFIX is a router's vendor prefix, such as `openai/` or `anthropic/`, which sameFamily ignores. */
-const VENDOR_PREFIX = /^[a-z0-9_.-]+\//;
+/** ROUTER_PREFIX is every router or vendor prefix, such as `azure/openai/` or `anthropic/`, which sameFamily ignores. */
+const ROUTER_PREFIX = /^(?:[a-z0-9_.-]+\/)+/;
+
+/** GPT is an OpenAI model by any of its names: `gpt-*`, `chatgpt-*`, `openai-*`, or a bare `4o` or `o3`. */
+const GPT = /^(?:chat)?gpt|^openai|^\d*o\d*(?![a-z])/;
 
 const familyOf = (id: string): string | undefined => FAMILIES.find((family) => id.includes(family));
 
 /**
- * vendor is who makes a model: `claude` for a Claude family or a `claude-` ID, `gpt` for `gpt-*` and the `o1`, `o3` and
- * `o4` reasoning models, and otherwise the ID's leading word, such as `gemini`.
+ * vendor is who makes a model: `claude` for a Claude family or a `claude-` ID, `gpt` for every OpenAI name, and
+ * otherwise the ID's leading word, such as `gemini`. An ID that starts with no word, such as `4.1`, has no vendor.
  */
 function vendor(id: string): string | undefined {
   if (id.startsWith("claude") || familyOf(id)) return "claude";
-  if (/^o\d/.test(id)) return "gpt";
+  if (GPT.test(id)) return "gpt";
   return /^[a-z]+/.exec(id)?.[0];
 }
 
 /**
  * sameFamily is true when one model would review its own family's work, or its own vendor's outside Claude. Two Claude
- * models count as different only when both name a known family and the families differ; when unsure, they match.
+ * models count as different only when both name a known family and the families differ, and two models count as
+ * different vendors only when both vendors are known; when unsure, they match.
  */
 export function sameFamily(writer: string, reviewer: string): boolean {
-  const [w, r] = [writer, reviewer].map((id) => id.trim().toLowerCase().replace(VENDOR_PREFIX, "")) as [string, string];
+  const [w, r] = [writer, reviewer].map((id) => id.trim().toLowerCase().replace(ROUTER_PREFIX, "")) as [string, string];
   if (r.includes(w) || w.includes(r)) return true;
   if (FAMILIES.some((family) => w.includes(family) && r.includes(family))) return true;
   const writerVendor = vendor(w);
-  if (writerVendor !== vendor(r)) return false;
+  const reviewerVendor = vendor(r);
+  if (writerVendor === undefined || reviewerVendor === undefined) return true;
+  if (writerVendor !== reviewerVendor) return false;
   if (writerVendor !== "claude") return true;
   const [writerFamily, reviewerFamily] = [familyOf(w), familyOf(r)];
   return writerFamily === undefined || reviewerFamily === undefined || writerFamily === reviewerFamily;

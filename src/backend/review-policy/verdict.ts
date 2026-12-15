@@ -1,6 +1,6 @@
 /**
- * The reviewer's contract (#140): the goal a reviewer session gets, and the one line it ends with. Like goal.ts, wboard
- * reads only that last line and its one-line summary, never the findings above it.
+ * The reviewer's contract (#140): the goal a reviewer session gets, and the lines it ends with. Like goal.ts, wboard
+ * keeps only the verdict line and its one-line summary; for MERGE it also reads the findings, only to refuse (#150).
  */
 
 /** Verdict is what a reviewer decided: merge the pull request, send it back to the writer, or hand it to a person. */
@@ -14,6 +14,15 @@ export interface ReviewReport {
 
 /** SUMMARY_MAX caps what wboard keeps from a review, so it stays one line on a card. */
 export const SUMMARY_MAX = 200;
+
+/** MERGE_LINE is the whole last line of a review that passes: a MERGE carries no summary, so it cannot hedge. */
+export const MERGE_LINE = "WBOARD: REVIEW MERGE";
+
+/** BLOCKERS_ZERO is the line a MERGE must sit right under: the reviewer's own count of blocking findings. */
+export const BLOCKERS_ZERO = "BLOCKERS: 0";
+
+/** BLOCKING_MARKER starts each finding that must be fixed before a merge. */
+export const BLOCKING_MARKER = "BLOCKING:";
 
 /** ReviewInput is what a reviewer is given: the task, its pull request, and the round. Never the writer's transcript. */
 export interface ReviewInput {
@@ -30,25 +39,30 @@ export interface ReviewInput {
  * rule; only the exact form on the last line is read.
  */
 const ANY_MARKER = /wboard[\W_]*review/gi;
-const VERDICT_LINE = /^WBOARD:[ \t]+REVIEW[ \t]+(MERGE|ITERATE|HUMAN)(?:[ \t]+(.*?))?[ \t]*$/;
+const VERDICT_LINE = /^WBOARD:[ \t]+REVIEW[ \t]+(ITERATE|HUMAN)(?:[ \t]+(.*?))?[ \t]*$/;
+const MERGE = /^WBOARD: REVIEW MERGE[ \t]*$/;
+const ZERO = /^BLOCKERS: 0[ \t]*$/;
+/**
+ * SEVERE is any severity word, in any case and inside any markup, as in `(blocker)`, `| major |`, `Severity: major`
+ * or `<b>BLOCKING:</b>`. Any such word in a MERGE review's findings refuses the MERGE, even `blocker: none`.
+ */
+const SEVERE = /block(?:er|ing)|critical|sever(?:e|ity)|major|must[\W_]*fix|do(?:[\W_]*not|n['’]?t)[\W_]*merge/i;
 
 /** STEMS catches each verdict word in a summary, with its endings: merged, iterating, humans. */
 const STEMS: Readonly<Record<Verdict, string>> = { merge: "merg", iterate: "iterat", human: "human" };
-/** HEDGE is how a MERGE summary that takes the verdict back starts, as in `MERGE once CI passes`. */
-const HEDGE = /^(?:not|never|or|nor|but|yet|unless|until|once|only|if|after|when|pending|later|maybe)\b/i;
-/** DOUBT is a negation or doubt anywhere in a MERGE summary, as in `MERGE - not yet` or `MERGE blocked`. */
-const DOUBT = /n['’]t|(?<![a-z])(?:(?:not|no|never|but|unless|until|however)(?![a-z])|cannot|block|reject|fail|wait)/i;
 /** LINE_MAX caps the verdict line wboard matches, so a huge line cannot slow it down. */
 const LINE_MAX = 2000;
 
-/**
- * contradicts is true when a summary names another verdict, even inside a word like `ok_human`, or a MERGE summary
- * hedges or doubts, so the verdict is unclear. It refuses some clear summaries, such as `MERGE no blockers`, on purpose.
- */
+/** contradicts is true when a summary names another verdict, even inside a word like `ok_human`. */
 function contradicts(verdict: Verdict, summary: string): boolean {
-  const others = Object.entries(STEMS).filter(([word]) => word !== verdict);
-  if (new RegExp(`(?<![a-z])(?:${others.map(([, stem]) => stem).join("|")})`, "i").test(summary)) return true;
-  return verdict === "merge" && (HEDGE.test(summary) || DOUBT.test(summary));
+  const others = Object.entries(STEMS).filter(([name]) => name !== verdict);
+  return new RegExp(`(?<![a-z])(?:${others.map(([, stem]) => stem).join("|")})`, "i").test(summary);
+}
+
+/** passes is true when a review ends in the fixed MERGE form: no blockers counted, and no severity word above. */
+function passes(lines: string[]): boolean {
+  const [count, findings] = [lines.at(-2), lines.slice(0, -2)];
+  return count !== undefined && ZERO.test(count) && !findings.some((line) => SEVERE.test(line));
 }
 
 /** reviewGoalFor is the goal for a reviewer session: an adversarial, read-only review that ends with a verdict line. */
@@ -62,33 +76,33 @@ export function reviewGoalFor(input: ReviewInput): string {
     "unsafe changes, missing tests, and broken repository rules.",
     "You are read-only. Do not push, comment, approve, or merge; your final message is your whole review.",
     "",
-    "List each finding with a severity, the file and line, and a concrete fix:",
-    "- blocker: wrong, unsafe, or breaks something; it must not merge.",
-    "- major: a real problem the writer should fix before it merges.",
-    "- minor: worth fixing, but it can merge without it.",
-    "- nit: style or taste.",
+    "List each finding on its own line with the file and line, the problem, and a concrete fix:",
+    `- Start a finding that must be fixed before it merges with ${BLOCKING_MARKER}`,
+    "- Start any other finding with `minor:` or `nit:`.",
+    "- Never write the words blocker, blocking, critical, severe, severity, major, `must fix` or `do not merge`",
+    `  except in a ${BLOCKING_MARKER} finding, not even to say there are none.`,
     "",
     "Never write the verdict marker anywhere except your last line, not even quoted from the diff.",
-    "End your final message with exactly one of these lines:",
-    "WBOARD: REVIEW MERGE <one line: why it is ready>",
+    "End your final message with two lines: first `BLOCKERS: <n>`, the number of BLOCKING findings, then one of:",
+    MERGE_LINE,
     "WBOARD: REVIEW ITERATE <one line: what the writer must fix>",
     "WBOARD: REVIEW HUMAN <one line: what a person must decide>",
-    "Choose MERGE only with no blocker or major finding. Choose HUMAN when the change needs a judgment you cannot make.",
+    `Choose MERGE only with ${BLOCKERS_ZERO}, and write it exactly as shown, with nothing after it; put your reasons in the findings above. Choose HUMAN when the change needs a judgment you cannot make.`,
   ].join("\n");
 }
 
 /**
- * readVerdict reads the verdict from a reviewer's message. The marker must be the last non-blank line and appear
- * nowhere else, so a marker quoted from the diff can never stand in for the reviewer's own, and its summary must not
- * name another verdict or, for MERGE, hedge; otherwise it is undefined.
+ * readVerdict reads the verdict from a reviewer's message. The marker must be on the last non-blank line and appear
+ * nowhere else, so a marker quoted from the diff can never stand in for the reviewer's own. MERGE counts only in its
+ * fixed form: the last line exactly MERGE_LINE, right under BLOCKERS_ZERO, with no severity word anywhere above.
+ * ITERATE and HUMAN carry a summary that must not name another verdict. Anything else is undefined.
  */
 export function readVerdict(text: string): ReviewReport | undefined {
   if ((text.match(ANY_MARKER) ?? []).length !== 1) return undefined;
-  const last = text
-    .split(/\r?\n/)
-    .filter((line) => line.trim() !== "")
-    .at(-1);
+  const lines = text.split(/\r?\n/).filter((line) => line.trim() !== "");
+  const last = lines.at(-1);
   if (last === undefined || last.length > LINE_MAX) return undefined;
+  if (MERGE.test(last)) return passes(lines) ? { verdict: "merge", summary: "" } : undefined;
   const match = last.match(VERDICT_LINE);
   if (!match) return undefined;
   const verdict = (match[1] as string).toLowerCase() as Verdict;
