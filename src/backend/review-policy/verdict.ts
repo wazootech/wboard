@@ -25,7 +25,9 @@ export interface ReviewInput {
   maxRounds: number;
 }
 
-const MARKER = /^WBOARD:\s*REVIEW\s+(MERGE|ITERATE|HUMAN)\b[ \t]*(.*)$/gm;
+/** A marker anywhere, even quoted, counts toward the one-marker rule; only the exact form on the last line is read. */
+const ANY_MARKER = /WBOARD:[ \t]*REVIEW/g;
+const VERDICT_LINE = /^WBOARD:[ \t]+REVIEW[ \t]+(MERGE|ITERATE|HUMAN)(?:[ \t]+(.*?))?[ \t]*$/;
 
 /** reviewGoalFor is the goal for a reviewer session: an adversarial, read-only review that ends with a verdict line. */
 export function reviewGoalFor(input: ReviewInput): string {
@@ -44,6 +46,7 @@ export function reviewGoalFor(input: ReviewInput): string {
     "- minor: worth fixing, but it can merge without it.",
     "- nit: style or taste.",
     "",
+    "Never write the verdict marker anywhere except your last line, not even quoted from the diff.",
     "End your final message with exactly one of these lines:",
     "WBOARD: REVIEW MERGE <one line: why it is ready>",
     "WBOARD: REVIEW ITERATE <one line: what the writer must fix>",
@@ -52,10 +55,18 @@ export function reviewGoalFor(input: ReviewInput): string {
   ].join("\n");
 }
 
-/** readVerdict finds the last verdict line in a reviewer's message, or undefined when it gave none. */
+/**
+ * readVerdict reads the verdict from a reviewer's message. The marker must be the last non-blank line and appear
+ * nowhere else, so a marker quoted from the diff can never stand in for the reviewer's own; otherwise it is undefined.
+ */
 export function readVerdict(text: string): ReviewReport | undefined {
-  const last = [...text.matchAll(MARKER)].at(-1);
-  if (!last) return undefined;
-  const verdict = (last[1] ?? "").toLowerCase() as Verdict;
-  return { verdict, summary: (last[2] ?? "").trim().slice(0, SUMMARY_MAX) };
+  if ((text.match(ANY_MARKER) ?? []).length !== 1) return undefined;
+  const last = text
+    .split(/\r?\n/)
+    .filter((line) => line.trim() !== "")
+    .at(-1);
+  const match = last?.match(VERDICT_LINE);
+  if (!match) return undefined;
+  const verdict = (match[1] as string).toLowerCase() as Verdict;
+  return { verdict, summary: (match[2] ?? "").slice(0, SUMMARY_MAX) };
 }
