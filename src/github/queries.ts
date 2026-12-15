@@ -1,8 +1,9 @@
+import { TEAM_FRAGMENT } from "@/github/client.ts";
 import { SESSION_COMMITS } from "@/github/sessions.ts";
 
 const PULL = `
   number url state isDraft reviewDecision
-  reviewRequests(first: 20) { nodes { requestedReviewer { ... on User { login } ... on Team { combinedSlug } } } }
+  reviewRequests(first: 20) { nodes { requestedReviewer { ... on User { login } ${TEAM_FRAGMENT} } } }
   commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
   history: commits(last: ${SESSION_COMMITS}) { nodes { commit { message } } }`;
 
