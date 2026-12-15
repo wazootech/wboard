@@ -2,6 +2,7 @@ import type { BackendAdapter, Usage } from "@/backend/contract.ts";
 import { openingSpend } from "@/backend/records.ts";
 import { isFinal, transitionFor } from "@/core/lifecycle.ts";
 import type { SessionRecord } from "@/core/session.ts";
+import { deliverMessages } from "@/worker/cloud-delivery.ts";
 import type { Internal } from "@/worker/internal.ts";
 
 /** NEVER_STARTED_MS is how long a reservation may wait for its paid session before wboard gives up on it. */
@@ -29,6 +30,7 @@ export async function syncSession(deps: SyncDeps, record: SessionRecord): Promis
   const { adapter, internal } = deps;
   const lease = { task: record.task, session: record.id };
   const [status, usage] = await Promise.all([adapter.status(record.nativeId), adapter.usage?.(record.nativeId)]);
+  await deliverMessages(deps, record, status);
   const updated = await internal.update(record.id, { move: transitionFor(status), ...(usage && { usage }) });
   const ended = updated !== undefined && isFinal(updated.state);
   if (usage) await internal.recordSpend(spendFrom(record, usage, ended ? deps.now() : undefined));

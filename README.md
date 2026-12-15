@@ -255,6 +255,10 @@ git proxy and a vault credential, so the token never enters the sandbox. Its goa
 issue with CI green, and it ends its last message with `WBOARD: DONE <pull request>` or `WBOARD: BLOCKED <reason>`.
 Every minute the Worker reads each live session: it records state and spend, renews the task's claim, and once the
 session ends, releases the claim and deletes the session's vault.
+The same pass pushes queued messages to the session or its task into the session, one message each, marked as
+information rather than an instruction. The backend accepting one makes it `pushed`; a refused push is retried up to
+three times, then fails. Once the session ends, messages still waiting for it fail. A cloud session cannot reach
+wboard's MCP tools yet, so it cannot acknowledge what it receives.
 
 - **Your own key.** Open **Settings** and paste an Anthropic API key. wboard checks that it works,
   seals it with a key derived from `SESSION_SECRET`, and keeps it in the org's PresenceObject under your GitHub
