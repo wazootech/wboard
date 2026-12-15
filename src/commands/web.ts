@@ -1,6 +1,7 @@
 import { loadConfig } from "@/config/load.ts";
 import { buildBoard } from "@/core/board.ts";
 import { TaskCache } from "@/core/task-cache.ts";
+import { viewerLogin } from "@/commands/next.ts";
 import { githubToken } from "@/github/client.ts";
 import { configKey, taskReader } from "@/github/reader.ts";
 import { createPresenceClient } from "@/presence/client.ts";
@@ -19,7 +20,7 @@ export interface WebCommandOptions {
  * memory, refreshed as the hosted board's are; a cold read streams to the page a band at a time. With a presence
  * server configured, holders update live and the page is told to redraw.
  */
-export function web(options: WebCommandOptions): void {
+export async function web(options: WebCommandOptions): Promise<void> {
   const { config } = loadConfig(options.config);
   const token = githubToken();
   const warn = (error: unknown) =>
@@ -49,12 +50,15 @@ export function web(options: WebCommandOptions): void {
     await stream((view) => (last = view));
     return last?.columns ?? [];
   };
+  // The login only drives the page title's count, so a failed lookup shows no count rather than stopping the board.
+  const login = await viewerLogin(token).catch(() => "");
   const { url } = serve(
     {
       board,
       stream,
       subscribe: (listener) => (listeners.add(listener), () => listeners.delete(listener)),
       actions,
+      login,
     },
     options.port,
   );

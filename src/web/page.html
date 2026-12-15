@@ -236,13 +236,16 @@
         const me = login.toLowerCase();
         const mine = new Set();
         for (const { stage, holder, task } of columns.flatMap((column) => column.cards)) {
+          // The board hides done tasks, so a stale hold on one has nothing to show for it.
+          if (stage === "done") continue;
           const pull = task.pull;
+          const key = pull ? pull.url : task.id;
           const open = pull && pull.state === "open";
           const holding = holder && holder.login.toLowerCase() === me;
-          const failing = holding && open && (stage === "ci-failed" || pull.review === "changes");
+          const failing =
+            holding && open && (pull.checks === "failure" || stage === "ci-failed" || pull.review === "changes");
           const review = open && !pull.draft && (pull.reviewers || []).includes(me);
-          if (holding && holder.stale) mine.add(task.id);
-          else if (failing || review) mine.add(pull.url);
+          if ((holding && holder.stale) || failing || review) mine.add(key);
         }
         return mine.size;
       }
@@ -393,21 +396,37 @@
       // a count that went up; looking at the tab clears it.
       const org = signOut ? location.pathname.split("/")[1] : "";
       const baseTitle = org ? `wboard · ${org}` : "wboard";
-      let needs = 0;
-      let dot = false;
-      function showTitle() {
-        document.title = (dot ? "• " : "") + (needs > 0 ? `(${needs}) ` : "") + baseTitle;
+      // titleStart
+      function makeTitle(doc, base) {
+        let needs = 0;
+        let dot = false;
+        const show = () => {
+          doc.title = (dot ? "• " : "") + (needs > 0 ? `(${needs}) ` : "") + base;
+        };
+        return {
+          // A finished load sets the count, and marks a rise while the tab is hidden.
+          set(count) {
+            if (doc.hidden && count > needs) dot = true;
+            needs = count;
+            show();
+          },
+          // A failed load, or looking at the tab, leaves nothing to report.
+          reset() {
+            needs = 0;
+            dot = false;
+            show();
+          },
+          seen() {
+            if (!doc.hidden) dot = false;
+            show();
+          },
+        };
       }
-      document.addEventListener("visibilitychange", () => {
-        if (!document.hidden) dot = false;
-        showTitle();
-      });
+      // titleEnd
+      const title = makeTitle(document, baseTitle);
+      document.addEventListener("visibilitychange", () => title.seen());
 
       function render(columns) {
-        const count = feedbackLogin ? needsYou(columns, feedbackLogin) : 0;
-        if (document.hidden && count > needs) dot = true;
-        needs = count;
-        showTitle();
         const shown = columns.filter((column) => column.cards.length > 0 && column.stage !== "done");
         document.getElementById("board").replaceChildren(...shown.map(column));
         showSpend(columns);
@@ -455,6 +474,7 @@
           let done = false;
           await readBoard((view) => {
             render(view.columns);
+            if (view.done) title.set(feedbackLogin ? needsYou(view.columns, feedbackLogin) : 0);
             readAt = view.readAt;
             done = view.done;
             delete status.dataset.status;
@@ -464,6 +484,7 @@
           });
           if (!done) throw new Error("the board stopped loading");
         } catch (error) {
+          title.reset();
           status.textContent = `Could not load the board: ${error.message}`;
           status.dataset.status = "error";
         }

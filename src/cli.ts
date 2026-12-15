@@ -43,7 +43,7 @@ async function run(command: string, args: string[], values: Values, rest?: strin
     (await import("@/commands/watch.ts")).watch({ config, json: values.json });
     return -1;
   } else if (command === "web") {
-    (await import("@/commands/web.ts")).web({ config, port: port(values.port, 4800) });
+    await (await import("@/commands/web.ts")).web({ config, port: port(values.port, 4800) });
     return -1;
   } else if (command === "serve") {
     (await import("@/commands/serve.ts")).serveCommand({
