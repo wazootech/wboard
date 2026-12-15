@@ -46,7 +46,8 @@ export async function driveMessageApi(base: string): Promise<void> {
   const sent = await bob.send({ to, kind: "question", body: "smoke?", idempotencyKey: "api-1" });
   const again = await bob.send({ to, kind: "question", body: "smoke?", idempotencyKey: "api-1" });
   if (!sent.created || again.created || sent.message.from.id !== "bob") throw new Error("the send was not bob's, once");
-  if ((await ada.waiting()) !== 1) throw new Error("ada's session did not see one waiting message");
+  const waiting = await ada.waiting();
+  if (waiting.count !== 1 || waiting.unseen !== 1) throw new Error("ada's session did not see one unread message");
   const [read] = await ada.inbox();
   if (read?.state !== "seen") throw new Error("reading the inbox did not mark the message seen");
   if ((await ada.ack(read.id)).state !== "acknowledged") throw new Error("the acknowledgement did not take");

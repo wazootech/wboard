@@ -1,6 +1,7 @@
+import { DELIVERY_LATENCY } from "@/core/delivery.ts";
 import { addressKey, type MessageRecord, parseAddress } from "@/core/message.ts";
 import type { Tool } from "@/mcp/protocol.ts";
-import type { LiveSession, MessageClient } from "@/presence/messages.ts";
+import type { LiveSession, MessageClient, Waiting } from "@/presence/messages.ts";
 
 /** MessageDeps is what the message tools reach: this session's message client, and a way to make idempotency keys. */
 export interface MessageDeps {
@@ -15,7 +16,8 @@ const text = (value: unknown) => (typeof value === "string" && value !== "" ? va
 
 const sessionLine = (session: LiveSession) => {
   const who = [session.harness, session.agent, session.adapter].filter(Boolean).join("/");
-  return `session:${session.id} ${session.login} ${who}${session.task ? ` on ${session.task}` : ""}`;
+  const reach = session.delivery ? ` [${session.delivery}: ${DELIVERY_LATENCY[session.delivery]}]` : "";
+  return `session:${session.id} ${session.login} ${who}${session.task ? ` on ${session.task}` : ""}${reach}`;
 };
 
 const messageLine = (message: MessageRecord) => {
@@ -24,9 +26,12 @@ const messageLine = (message: MessageRecord) => {
   return `${head}, ${message.priority}, thread ${message.thread}${reply}):\n${message.body}`;
 };
 
+const countLine = ({ count, unseen }: Waiting) =>
+  count === 0 ? "no messages waiting" : `${count} message${count === 1 ? "" : "s"} waiting, ${unseen} unread`;
+
 /** waitingHint is the line claim and update add when messages are waiting, or "" when none are or the count failed. */
 export async function waitingHint(messages: MessageClient): Promise<string> {
-  const count = await messages.waiting().catch(() => 0);
+  const { count } = await messages.waiting().catch(() => ({ count: 0 }));
   if (count === 0) return "";
   return `\n${count} message${count === 1 ? "" : "s"} waiting: call wboard_inbox to read ${count === 1 ? "it" : "them"}.`;
 }
@@ -40,7 +45,9 @@ export function createMessageTools(deps: MessageDeps): Tool[] {
   return [
     {
       name: "wboard_sessions",
-      description: "List the live sessions in the org, with who runs them and the task each holds.",
+      description:
+        "List the live sessions in the org: who runs them, the task each holds, and how soon a message reaches each " +
+        "(push, hook, or poll).",
       inputSchema: { type: "object", properties: {} },
       run: async () => (await deps.messages().sessions()).map(sessionLine).join("\n") || "no live sessions",
     },
@@ -76,9 +83,15 @@ export function createMessageTools(deps: MessageDeps): Tool[] {
     },
     {
       name: "wboard_inbox",
-      description: "Read the messages waiting for this session and its task. Reading marks them seen.",
-      inputSchema: { type: "object", properties: {} },
-      async run() {
+      description:
+        "Read the messages waiting for this session and its task. Reading marks them seen; count_only counts them " +
+        "without reading or marking anything.",
+      inputSchema: {
+        type: "object",
+        properties: { count_only: { type: "boolean", description: "Only count waiting messages; mark none seen" } },
+      },
+      async run(args) {
+        if (args.count_only === true) return countLine(await deps.messages().waiting());
         const messages = await deps.messages().inbox();
         if (messages.length === 0) return "no messages waiting";
         return [DATA_NOTE, ...messages.map(messageLine)].join("\n\n");

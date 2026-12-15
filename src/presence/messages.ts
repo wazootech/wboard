@@ -1,3 +1,4 @@
+import type { Delivery } from "@/core/delivery.ts";
 import type { Address, MessageRecord, Priority } from "@/core/message.ts";
 import type { Fetch } from "@/github/client.ts";
 import { PresenceError } from "@/presence/client.ts";
@@ -19,6 +20,18 @@ export interface LiveSession {
   task?: string;
   /** The adapter that runs a registered cloud session, such as `managed-agents`. */
   adapter?: string;
+  /** How a message reaches the session, and so how soon. */
+  delivery?: Delivery;
+}
+
+/** Waiting counts a caller's open messages, read or not, without marking any of them seen. */
+export interface Waiting {
+  /** Open messages: queued, pushed, or seen but not yet acknowledged. */
+  count: number;
+  /** Open messages the caller has not read yet: queued or pushed. */
+  unseen: number;
+  /** When the newest unread message was sent, in epoch ms, or 0. With `unseen`, it names one batch of news. */
+  newest: number;
 }
 
 /** Outgoing is what a session asks to send. The server fills in the sender from the caller's registration. */
@@ -44,8 +57,8 @@ export interface MessageClient {
   send(outgoing: Outgoing): Promise<SendResult>;
   /** inbox returns the caller's open messages and marks the undelivered ones seen. */
   inbox(): Promise<MessageRecord[]>;
-  /** waiting counts the caller's open messages without marking any of them seen. */
-  waiting(): Promise<number>;
+  /** waiting counts the caller's open and unread messages without marking any of them seen. */
+  waiting(): Promise<Waiting>;
   ack(id: string): Promise<MessageRecord>;
 }
 
@@ -76,7 +89,10 @@ export function createMessageClient(
       return { created: status === 201, message: data };
     },
     inbox: async () => (await call<MessageRecord[]>("POST", "/v1/messages/read")).data,
-    waiting: async () => (await call<{ count: number }>("GET", "/v1/messages/waiting")).data.count,
+    async waiting() {
+      const { count = 0, unseen = 0, newest = 0 } = (await call<Partial<Waiting>>("GET", "/v1/messages/waiting")).data;
+      return { count, unseen, newest };
+    },
     ack: async (id) => (await call<MessageRecord>("POST", `/v1/messages/${encodeURIComponent(id)}/ack`)).data,
   };
 }
