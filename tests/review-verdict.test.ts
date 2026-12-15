@@ -89,6 +89,7 @@ describe("readVerdict hardening (#145)", () => {
       "MERGE cannot, tests fail",
       "MERGE should wait for a person",
       "MERGE don't, it rejects valid input",
+      "MERGE isn’t safe",
       "MERGE looks fine, however the docs lag",
       "MERGE no blockers",
       "ITERATE ok_merge",

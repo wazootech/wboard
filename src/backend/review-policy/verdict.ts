@@ -37,7 +37,7 @@ const STEMS: Readonly<Record<Verdict, string>> = { merge: "merg", iterate: "iter
 /** HEDGE is how a MERGE summary that takes the verdict back starts, as in `MERGE once CI passes`. */
 const HEDGE = /^(?:not|never|or|nor|but|yet|unless|until|once|only|if|after|when|pending|later|maybe)\b/i;
 /** DOUBT is a negation or doubt anywhere in a MERGE summary, as in `MERGE - not yet` or `MERGE blocked`. */
-const DOUBT = /n't|(?<![a-z])(?:(?:not|no|never|but|unless|until|however)(?![a-z])|cannot|block|reject|fail|wait)/i;
+const DOUBT = /n['’]t|(?<![a-z])(?:(?:not|no|never|but|unless|until|however)(?![a-z])|cannot|block|reject|fail|wait)/i;
 /** LINE_MAX caps the verdict line wboard matches, so a huge line cannot slow it down. */
 const LINE_MAX = 2000;
 
