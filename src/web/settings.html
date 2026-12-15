@@ -305,12 +305,15 @@
             const paid = binding.payer === "org" ? "the org pays" : "you pay";
             const chosen = binding.id === person.default ? " · default" : "";
             row.insertCell().textContent = `${binding.provider} via ${binding.adapter}: ${paid}${chosen}`;
+            const cell = row.insertCell();
+            // The org's backend always stays; only removable bindings get a button.
+            if (!binding.removable) return row;
             const remove = document.createElement("button");
             remove.textContent = "Remove";
             remove.addEventListener("click", () =>
               write(`api/bindings/${binding.id}`, "DELETE").then(loadAll).catch(showError(bindingNote)),
             );
-            row.insertCell().append(remove);
+            cell.append(remove);
             return row;
           }),
         );

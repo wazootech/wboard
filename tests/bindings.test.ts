@@ -81,6 +81,10 @@ test("someone with nothing saved gets one org-paid binding, and the list follows
     state: "verified",
     at: 5,
   });
+  // Until #130, the old vault entries keep the latest choices too, so a revert loses nothing.
+  await bob.bindings.setPayWith("org");
+  expect(await bob.vault.get("model")).toBe("claude-sonnet-5-5");
+  expect(await bob.vault.get("payer")).toBe("org");
 });
 
 test("removing a binding deletes its vault secret, from this page only", async () => {
@@ -95,9 +99,20 @@ test("removing a binding deletes its vault secret, from this page only", async (
   expect((await ada.bindings.list()).default).toBeNull();
   expect((await call(ada, "/api/bindings/anthropic", "DELETE")).status).toBe(404);
   expect((await call(ada, "/api/bindings/..%2Fx", "DELETE")).status).toBe(404);
-  // Removing the org-paid binding has no secret to delete.
-  expect((await call(ada, "/api/bindings/org", "DELETE")).status).toBe(200);
-  expect(ids(await ada.bindings.list())).toEqual([]);
+});
+
+test("the org-paid binding cannot be removed, and the page is told so", async () => {
+  const ada = await person(107);
+  await ada.bindings.connect(KEY);
+  const refused = await call(ada, "/api/bindings/org", "DELETE");
+  expect(refused.status).toBe(400);
+  expect(((await refused.json()) as { error: string }).error).toContain("cannot be removed");
+  expect(ids(await ada.bindings.list())).toEqual(["anthropic", "org"]);
+  const listed = (await (await call(ada, "/api/bindings")).json()) as { person: { bindings: Binding[] } };
+  const removable = Object.fromEntries(
+    listed.person.bindings.map((binding) => [binding.id, (binding as Binding & { removable: boolean }).removable]),
+  );
+  expect(removable).toEqual({ anthropic: true, org: false });
 });
 
 test("a person's bindings are theirs alone, and the org's bindings live apart from everyone's", async () => {

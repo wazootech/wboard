@@ -86,16 +86,20 @@ export class PersonBindings {
     doc.bindings = [...doc.bindings.filter((other) => other.id !== binding.id), binding];
   }
 
-  /** setModel saves the preferred model on each of the person's bindings. */
-  setModel(model: string): Promise<void> {
+  /** setModel saves the preferred model on each of the person's bindings, and in the old vault entry. */
+  async setModel(model: string): Promise<void> {
+    // Dual write, so a revert of #92 keeps the latest choice. Remove it once bindings are proven (#130).
+    await this.deps.vault.put(MODEL, model);
     return this.update((doc) => {
       if (doc.bindings.length === 0) doc.bindings.push(orgPaidBinding(this.deps.userId, model, this.deps.now()));
       for (const binding of doc.bindings) binding.model = model;
     });
   }
 
-  /** setPayWith makes the org's binding or the person's key binding their default. */
-  setPayWith(payer: Payer): Promise<void> {
+  /** setPayWith makes the org's binding or the person's key binding their default, and saves the old vault entry. */
+  async setPayWith(payer: Payer): Promise<void> {
+    // Dual write, so a revert of #92 keeps the latest choice. Remove it once bindings are proven (#130).
+    await this.deps.vault.put(PAYER, payer);
     return this.update((doc, model) => {
       const has = (id: string) => doc.bindings.some((binding) => binding.id === id);
       if (payer === "org" && !has(ORG_BINDING)) this.put(doc, orgPaidBinding(this.deps.userId, model, this.deps.now()));
