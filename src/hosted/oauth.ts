@@ -10,6 +10,8 @@ export interface OAuthApp {
   vaultKey: CryptoKey;
   /** mcpKey seals the hosted connector's codes and tokens. It is derived from the same secret, for that use only. */
   mcpKey: CryptoKey;
+  /** sessionKey seals cloud sessions' wboard tokens (#131). It is derived from the same secret, for that use only. */
+  sessionKey: CryptoKey;
 }
 
 /** Grant is a GitHub App user token and, when tokens expire, how to renew it. Times are ms since the epoch. */

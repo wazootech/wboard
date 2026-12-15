@@ -1,9 +1,11 @@
 import type { OAuthApp } from "@/hosted/oauth.ts";
-import { hostedTools, newSessionId, readSession, type ToolHost } from "@/hosted/mcp-tools.ts";
+import { sessionTools } from "@/hosted/mcp-session.ts";
+import { type HttpSession, hostedTools, newSessionId, readSession, type ToolHost } from "@/hosted/mcp-tools.ts";
 import { openToken } from "@/hosted/mcp-tokens.ts";
-import { type ClientInfo, McpHandler, type RpcMessage, VERSION } from "@/mcp/protocol.ts";
+import { type ClientInfo, McpHandler, type RpcMessage, type Tool, VERSION } from "@/mcp/protocol.ts";
 import { identify } from "@/mcp/tools.ts";
 import { bearer, type Verify } from "@/presence/auth.ts";
+import { isSessionToken } from "@/worker/session-token.ts";
 
 /** McpDeps is what the hosted connector needs. `app` is a string saying what is missing when sign-in is not set up. */
 export interface McpDeps extends ToolHost {
@@ -44,18 +46,30 @@ const clientOf = (message: RpcMessage): ClientInfo => (message.params?.clientInf
 /**
  * serveMcp answers `/<org>/mcp` over MCP's streamable HTTP transport, one JSON answer per POST and no SSE stream. Every
  * request needs an access token this Worker issued for this org, and its GitHub account must still be a member: the
- * check runs on each request (cached five minutes), so leaving the org cuts access.
+ * check runs on each request (cached five minutes), so leaving the org cuts access. A cloud session's token from
+ * `issueSessionToken` gets only its own tools instead, as that session.
  */
 export async function serveMcp(org: string, request: Request, deps: McpDeps): Promise<Response> {
   const { origin } = new URL(request.url);
   if (typeof deps.app === "string") return Response.json({ error: `not set up: ${deps.app}` }, { status: 503 });
   const token = bearer(request);
+  if (token && isSessionToken(token)) {
+    // A cloud session's token (#131): its own tools only, and the registry is checked on every request.
+    const tools = await sessionTools(org, token, deps.app, deps);
+    if (tools === undefined) return challenge(origin, org, true);
+    return tools instanceof Response ? tools : answer(request, () => tools);
+  }
   const opened = token ? await openToken(deps.app.mcpKey, "access", token, deps.now()) : undefined;
   if (!opened || opened.grant.org !== org) return challenge(origin, org, token !== undefined);
   const login = await deps.verifier(org)(opened.grant.accessToken);
   if (!login || login.toLowerCase() !== opened.grant.login.toLowerCase()) {
     return Response.json({ error: `only members of the ${org} GitHub org can use this board` }, { status: 403 });
   }
+  return answer(request, (session) => hostedTools(opened.grant, session, deps));
+}
+
+/** answer handles one JSON-RPC message with the tools `make` returns for the request's MCP session. */
+async function answer(request: Request, make: (session: HttpSession) => Tool[]): Promise<Response> {
   if (request.method !== "POST") return new Response(null, { status: 405, headers: { allow: "POST" } });
   const message = (await request.json().catch(() => undefined)) as unknown;
   if (typeof message !== "object" || message === null || Array.isArray(message)) {
@@ -64,7 +78,7 @@ export async function serveMcp(org: string, request: Request, deps: McpDeps): Pr
   const rpc = message as RpcMessage;
   const fresh = rpc.method === "initialize" ? newSessionId(identify(clientOf(rpc))) : undefined;
   const session = readSession(fresh ?? request.headers.get("mcp-session-id"));
-  const answer = await new McpHandler(hostedTools(opened.grant, session, deps), VERSION).handle(rpc);
-  if (!answer) return new Response(null, { status: 202 });
-  return Response.json(answer, { headers: fresh ? { "mcp-session-id": fresh } : {} });
+  const reply = await new McpHandler(make(session), VERSION).handle(rpc);
+  if (!reply) return new Response(null, { status: 202 });
+  return Response.json(reply, { headers: fresh ? { "mcp-session-id": fresh } : {} });
 }

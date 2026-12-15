@@ -73,16 +73,7 @@ export class PresenceHub {
   /** fetch answers one HTTP request, or upgrades it to a watcher or runner socket. */
   async fetch(request: Request): Promise<Response> {
     const kind = SOCKET_PATHS[new URL(request.url).pathname];
-    if (!kind) {
-      const broadcast = (event: PresenceEvent) => {
-        this.broadcast(event);
-        if (event.type === "release") this.host.ended?.(event.task, "release");
-      };
-      const deps: RouterDeps = { store: this.store, runners: this.runners, verify: this.verify, broadcast };
-      const response = await handlePresence(request, deps);
-      if (request.method === "PUT" || request.method === "DELETE") this.persist();
-      return response;
-    }
+    if (!kind) return this.serve(request, this.verify);
     const login = await authenticate(request, this.verify);
     if (login instanceof Response) return login;
     if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") {
@@ -90,6 +81,25 @@ export class PresenceHub {
     }
     const { socket, response } = this.host.accept(kind === "watch" ? { kind } : { kind, login });
     if (kind === "watch") socket.send(snapshotText(this.store));
+    return response;
+  }
+
+  /**
+   * fetchAs answers a presence request as `login`, which the Worker already verified, such as a cloud session's pilot
+   * behind a session token. The caller decides which requests it may make; this checks no token.
+   */
+  fetchAs(request: Request, login: string): Promise<Response> {
+    return this.serve(request, async () => login);
+  }
+
+  private async serve(request: Request, verify: Verify): Promise<Response> {
+    const broadcast = (event: PresenceEvent) => {
+      this.broadcast(event);
+      if (event.type === "release") this.host.ended?.(event.task, "release");
+    };
+    const deps: RouterDeps = { store: this.store, runners: this.runners, verify, broadcast };
+    const response = await handlePresence(request, deps);
+    if (request.method === "PUT" || request.method === "DELETE") this.persist();
     return response;
   }
 

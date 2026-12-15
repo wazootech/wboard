@@ -8,6 +8,7 @@ import { handleLeases, LEASES_PATH } from "@/worker/leases.ts";
 import { MessageStore } from "@/worker/messages.ts";
 import { handleMessagesApi, isMessagesApi } from "@/worker/messages-api.ts";
 import { handleMessages, MESSAGES_PATH } from "@/worker/messages-route.ts";
+import { AS_SESSION_PATH, handleSessionAccess } from "@/worker/session-access.ts";
 import { SessionStore } from "@/worker/sessions.ts";
 import { handleSessions, SESSIONS_PATH } from "@/worker/sessions-route.ts";
 import { handleSpend, SPEND_PATH, SpendStore } from "@/worker/spend.ts";
@@ -89,10 +90,16 @@ export class PresenceObject {
     }
     if (path.startsWith(SESSIONS_PATH)) return handleSessions(request, this.sessions());
     if (path.startsWith(MESSAGES_PATH)) return handleMessages(request, this.messages());
-    if (isMessagesApi(path)) {
-      const registry = () => ({ held: this.hub.held(), live: this.sessions().live() });
-      return handleMessagesApi(request, { verify: this.verify, registry, store: () => this.messages() });
+    const registry = () => ({ held: this.hub.held(), live: this.sessions().live() });
+    const store = () => this.messages();
+    if (path.startsWith(AS_SESSION_PATH)) {
+      return handleSessionAccess(request, {
+        session: (id) => this.sessions().get(id),
+        messagesApi: (inner, login) => handleMessagesApi(inner, { verify: async () => login, registry, store }),
+        presence: (inner, login) => this.hub.fetchAs(inner, login),
+      });
     }
+    if (isMessagesApi(path)) return handleMessagesApi(request, { verify: this.verify, registry, store });
     if (path.startsWith(LEASES_PATH)) return handleLeases(request, this.hub);
     if (path.startsWith(SPEND_PATH)) {
       this.spendStore ??= new SpendStore(this.ctx.storage.sql);

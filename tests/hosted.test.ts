@@ -65,6 +65,7 @@ const app: OAuthApp = {
   key: (await importKey("ab".repeat(32)))!,
   vaultKey: (await deriveKey("ab".repeat(32), "wboard credentials"))!,
   mcpKey: (await deriveKey("ab".repeat(32), "wboard mcp"))!,
+  sessionKey: (await deriveKey("ab".repeat(32), "wboard session token"))!,
 };
 const verifier = () => githubVerifier("acme", fakeGitHub, () => now);
 const authDeps: AuthDeps = {

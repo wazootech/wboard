@@ -4,6 +4,7 @@ import { codeSpender } from "@/hosted/codes.ts";
 import { deriveKey, importKey } from "@/hosted/crypto.ts";
 import { dashboard } from "@/hosted/dashboard.ts";
 import { serveMcp } from "@/hosted/mcp.ts";
+import { serveSessionApi } from "@/hosted/session-api.ts";
 import { handleMcpAuth } from "@/hosted/mcp-authorize.ts";
 import { notice, redirect } from "@/hosted/notice.ts";
 import type { OAuthApp } from "@/hosted/oauth.ts";
@@ -11,6 +12,7 @@ import { wellKnown } from "@/hosted/well-known.ts";
 import type { Fetch } from "@/github/client.ts";
 import { githubVerifier, type Verify } from "@/presence/auth.ts";
 import { type Hosted, type PresenceStub, rootNote } from "@/worker/route.ts";
+import { sessionTokenKey } from "@/worker/session-token.ts";
 
 /** HostedEnv is the Worker secrets the hosted dashboard reads. Without all three, only the presence API is served. */
 export interface HostedEnv {
@@ -36,6 +38,7 @@ export function cloudAdapter(env: HostedEnv): ManagedAgentsAdapter | undefined {
 const keys = new Map<string, Promise<CryptoKey | undefined>>();
 const vaultKeys = new Map<string, Promise<CryptoKey | undefined>>();
 const mcpKeys = new Map<string, Promise<CryptoKey | undefined>>();
+const sessionKeys = new Map<string, Promise<CryptoKey | undefined>>();
 const verifiers = new Map<string, Verify>();
 const fetcher: Fetch = (input, init) => fetch(input, init);
 
@@ -45,9 +48,13 @@ async function oauthApp(env: HostedEnv): Promise<OAuthApp | string> {
   if (!keys.has(secret)) keys.set(secret, importKey(secret));
   if (!vaultKeys.has(secret)) vaultKeys.set(secret, deriveKey(secret, "wboard credentials"));
   if (!mcpKeys.has(secret)) mcpKeys.set(secret, deriveKey(secret, "wboard mcp"));
-  const [key, vaultKey, mcpKey] = await Promise.all([keys.get(secret), vaultKeys.get(secret), mcpKeys.get(secret)]);
-  if (!key || !vaultKey || !mcpKey) return "SESSION_SECRET must be 32 bytes, as 64 hex digits or base64.";
-  return { clientId, clientSecret, key, vaultKey, mcpKey };
+  if (!sessionKeys.has(secret)) sessionKeys.set(secret, sessionTokenKey(secret));
+  const [key, vaultKey, mcpKey, sessionKey] = await Promise.all(
+    [keys, vaultKeys, mcpKeys, sessionKeys].map((cache) => cache.get(secret)),
+  );
+  if (!key || !vaultKey || !mcpKey || !sessionKey)
+    return "SESSION_SECRET must be 32 bytes, as 64 hex digits or base64.";
+  return { clientId, clientSecret, key, vaultKey, mcpKey, sessionKey };
 }
 
 const verifier = (org: string): Verify => {
@@ -95,6 +102,7 @@ export async function createHosted(
         cloudAdapter: cloudAdapter(env),
       }),
     mcp: (org, request) => serveMcp(org, request, { app, verifier, presence, boards, fetch: fetcher, now }),
+    asSession: (org, request, path) => serveSessionApi(org, request, path, { app, presence, now }),
     wellKnown: (request) => wellKnown(request, orgs),
   };
 }
