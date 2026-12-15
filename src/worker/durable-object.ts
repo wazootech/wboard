@@ -5,6 +5,8 @@ import { type HubHost, type HubSocket, PresenceHub, type SocketTag } from "@/wor
 import { CODES_PATH, CodeStore, handleCodes } from "@/worker/codes.ts";
 import { ORG_HEADER } from "@/worker/route.ts";
 import { handleLeases, LEASES_PATH } from "@/worker/leases.ts";
+import { MessageStore } from "@/worker/messages.ts";
+import { handleMessages, MESSAGES_PATH } from "@/worker/messages-route.ts";
 import { SessionStore } from "@/worker/sessions.ts";
 import { handleSessions, SESSIONS_PATH } from "@/worker/sessions-route.ts";
 import { handleSpend, SPEND_PATH, SpendStore } from "@/worker/spend.ts";
@@ -58,6 +60,7 @@ export class PresenceObject {
   private spendStore?: SpendStore;
   private codeStore?: CodeStore;
   private sessionStore?: SessionStore;
+  private messageStore?: MessageStore;
 
   constructor(private readonly ctx: DurableObjectState) {
     const host = stateHost(ctx, () => this.sessions());
@@ -78,6 +81,10 @@ export class PresenceObject {
       return Promise.resolve(handleCodes(request, this.codeStore));
     }
     if (path.startsWith(SESSIONS_PATH)) return handleSessions(request, this.sessions());
+    if (path.startsWith(MESSAGES_PATH)) {
+      this.messageStore ??= new MessageStore(this.ctx.storage.sql);
+      return handleMessages(request, this.messageStore);
+    }
     if (path.startsWith(LEASES_PATH)) return handleLeases(request, this.hub);
     if (path.startsWith(SPEND_PATH)) {
       this.spendStore ??= new SpendStore(this.ctx.storage.sql);
