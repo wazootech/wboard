@@ -22,11 +22,16 @@ export interface GitHub {
 }
 
 /** TEAM_FRAGMENT is the query part that needs `read:org` on a classic token; without it GitHub rejects the query. */
-const TEAM_FRAGMENT = /\s*\.\.\. on Team \{ combinedSlug \}/;
+export const TEAM_FRAGMENT = "... on Team { combinedSlug }";
+
+const withoutTeams = (query: string): string => query.replaceAll(` ${TEAM_FRAGMENT}`, "").replaceAll(TEAM_FRAGMENT, "");
 
 /** createGitHub returns a GraphQL client for api.github.com. */
 export function createGitHub(token: string, fetcher: Fetch = fetch): GitHub {
+  // Once a query has been rejected for team fields, every later query is sent without them.
+  let teamsDenied = false;
   const send = async (query: string, variables: Record<string, unknown>): Promise<unknown> => {
+    if (teamsDenied) query = withoutTeams(query);
     const response = await fetcher("https://api.github.com/graphql", {
       method: "POST",
       headers: { authorization: `bearer ${token}`, "content-type": "application/json", "user-agent": "wboard" },
@@ -38,8 +43,9 @@ export function createGitHub(token: string, fetcher: Fetch = fetch): GitHub {
     const { data, errors } = body as { data?: unknown; errors?: { message?: unknown; type?: unknown }[] };
     // A classic token without `read:org` makes GitHub reject team fields. Ask again without them, so team review
     // requests are just not counted and the board still reads.
-    if (errors?.some((error) => error.type === "INSUFFICIENT_SCOPES") && TEAM_FRAGMENT.test(query)) {
-      return send(query.replace(TEAM_FRAGMENT, ""), variables);
+    if (errors?.some((error) => error.type === "INSUFFICIENT_SCOPES") && query.includes(TEAM_FRAGMENT)) {
+      teamsDenied = true;
+      return send(query, variables);
     }
     // A GitHub App token cannot see items in repos the App is not installed on. GitHub still answers, with those
     // items set to null and a FORBIDDEN error each; skip them so the board shows what the token can see.
