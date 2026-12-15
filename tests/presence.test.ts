@@ -1,3 +1,4 @@
+import { sessionUrl } from "@/backend/managed-agents-map.ts";
 import { describe, expect, test } from "bun:test";
 import { githubVerifier } from "@/presence/auth.ts";
 import { PresenceMirror } from "@/presence/holders.ts";
@@ -57,6 +58,11 @@ describe("parseInput", () => {
     expect(parsed).toMatchObject({ machine: "box", url });
     expect(parseInput("acme/app#1", { session: "s", harness: "h", url: "" }).url).toBeUndefined();
   });
+  test("keeps a Console link to a cloud session", () => {
+    // The link the cloud runner records must pass, or every cloud Start fails after the session is created.
+    const url = sessionUrl("sesn_01MaGxwsWsYmFcZGotn4MnuR");
+    expect(parseInput("acme/app#1", { session: "s", harness: "h", url }).url).toBe(url);
+  });
   test.each([
     [{ harness: "h" }, "session"],
     [{ session: "s", harness: "h", phase: "done" }, "phase"],
@@ -65,6 +71,14 @@ describe("parseInput", () => {
     [{ session: "s", harness: "h", url: "https://example.com/code/session_01Abc" }, "url"],
     [{ session: "s", harness: "h", url: "https://claude.ai/code/session_01Abc?x=1" }, "url"],
     [{ session: "s", harness: "h", url: "javascript:alert(1)" }, "url"],
+    [
+      { session: "s", harness: "h", url: "https://platform.claude.com.evil/workspaces/d/agents/sessions/sesn_01A" },
+      "url",
+    ],
+    [
+      { session: "s", harness: "h", url: "https://platform.claude.com/workspaces/d/agents/sessions/sesn_01A?x=1" },
+      "url",
+    ],
     [{ session: "s", harness: "h", url: 7 }, "url"],
   ])("refuses %p", (body, message) => {
     expect(() => parseInput("acme/app#1", body)).toThrow(InputError);

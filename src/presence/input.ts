@@ -1,5 +1,5 @@
 import { parseTaskId } from "@/core/task.ts";
-import { isSessionUrl } from "@/github/sessions.ts";
+import { isWatchUrl } from "@/github/sessions.ts";
 import { NOTE_MAX, type PresenceInput } from "@/presence/types.ts";
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/;
@@ -12,7 +12,7 @@ const optionalName = (value: unknown, field: string): string | undefined => {
 
 const optionalUrl = (value: unknown): string | undefined => {
   if (value === undefined || value === null || value === "") return undefined;
-  if (!isSessionUrl(value)) throw new InputError("url must be a https://claude.ai/code/session_… link");
+  if (!isWatchUrl(value)) throw new InputError("url must be a claude.ai/code or Claude Console session link");
   return value;
 };
 
