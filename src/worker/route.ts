@@ -73,7 +73,13 @@ export function routeToOrg(
   // Only the Worker itself reaches the PresenceObject's internal paths, such as the credential vault.
   if (rest.startsWith("/internal/")) return Response.json({ error: "not found" }, { status: 404 });
   url.pathname = rest;
-  const inner = new Request(url.toString(), request);
+  // bun-types no longer accepts a Request as the init, so copy the parts a re-routed request keeps.
+  const inner = new Request(url.toString(), {
+    method: request.method,
+    headers: request.headers,
+    body: request.body,
+    redirect: request.redirect,
+  });
   inner.headers.set(ORG_HEADER, org);
   return forward(org, inner);
 }
