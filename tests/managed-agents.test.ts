@@ -1,0 +1,129 @@
+import { describe, expect, test } from "bun:test";
+import { adapterProblems } from "@/backend/check.ts";
+import { ManagedAgentsAdapter } from "@/backend/managed-agents.ts";
+import { parseTask, statusOf, usageOf } from "@/backend/managed-agents-map.ts";
+import type { Fetch } from "@/github/client.ts";
+
+interface Call {
+  method: string;
+  path: string;
+  body?: Record<string, unknown>;
+}
+
+const session = (over: Record<string, unknown> = {}) => ({
+  id: "sesn_1",
+  type: "session",
+  status: "running",
+  vault_ids: ["vlt_1"],
+  usage: {
+    input_tokens: 10,
+    output_tokens: 20,
+    cache_read_input_tokens: 30,
+    cache_creation: { ephemeral_5m_input_tokens: 4, ephemeral_1h_input_tokens: 5 },
+    active_seconds: 6.4,
+    list_cost: { amount: "37", currency: "USD" },
+  },
+  ...over,
+});
+
+/** fakeApi answers the Managed Agents routes the adapter calls and records every request. */
+function fakeApi(status = "running") {
+  const calls: Call[] = [];
+  const fetcher: Fetch = async (input, init) => {
+    const url = new URL(String(input));
+    const text = typeof init?.body === "string" ? init.body : undefined;
+    const call: Call = { method: init?.method ?? "GET", path: url.pathname, body: text ? JSON.parse(text) : undefined };
+    calls.push(call);
+    const json = (body: unknown) => Response.json(body);
+    if (call.path === "/v1/vaults" && call.method === "POST") return json({ id: "vlt_1", type: "vault" });
+    if (call.path.endsWith("/credentials") && call.method === "POST") return json({ id: "cred_1" });
+    if (call.path === "/v1/sessions" && call.method === "POST") return json(session({ status }));
+    if (call.path === "/v1/sessions/sesn_1/events" && call.method === "GET") {
+      const idle = { type: "session.status_idle", id: "e1", stop_reason: { type: "budget_reached" } };
+      return json({ data: [{ type: "span.model_request_end", id: "e2" }, idle], next_page: null });
+    }
+    if (call.path === "/v1/sessions/sesn_1") return json(session({ status }));
+    return json({});
+  };
+  return { calls, fetcher };
+}
+
+const adapter = (fetcher: Fetch) =>
+  new ManagedAgentsAdapter({ apiKey: "test-key", agentId: "agent_1", environmentId: "env_1", fetch: fetcher });
+
+const spec = {
+  task: "acme/app#7",
+  goal: "Close acme/app#7 with a pull request whose CI is green.",
+  model: "claude-sonnet-5-5",
+  budgetCents: 500,
+  github: { token: "test-gh-token" },
+  idempotencyKey: "intent-1",
+};
+
+describe("the Managed Agents adapter", () => {
+  test("its shape matches its capabilities", () => {
+    expect(adapterProblems(adapter(fakeApi().fetcher))).toEqual([]);
+  });
+
+  test("start caps spend, picks the model, and hands the token only to the vault and the repository", async () => {
+    const { calls, fetcher } = fakeApi();
+    const started = await adapter(fetcher).start(spec);
+    expect(started).toMatchObject({ nativeId: "sesn_1", status: { state: "running" } });
+    expect(started.meta).toEqual({ "managed-agents": { vault: "vlt_1" } });
+    const credential = calls.find((call) => call.path.endsWith("/credentials"))?.body?.auth;
+    expect(credential).toMatchObject({ secret_name: "GH_TOKEN", networking: { allowed_hosts: ["api.github.com"] } });
+    const create = calls.find((call) => call.path === "/v1/sessions" && call.method === "POST")?.body ?? {};
+    expect(create.budget).toEqual({ type: "limit", max_list_cost: { amount: "500", currency: "USD" } });
+    expect(create.agent).toEqual({ type: "agent_with_overrides", id: "agent_1", model: "claude-sonnet-5-5" });
+    expect(create.vault_ids).toEqual(["vlt_1"]);
+    expect(create.async_tools).toEqual({ type: "enabled" });
+    expect(create.resources).toEqual([
+      {
+        type: "github_repository",
+        url: "https://github.com/acme/app",
+        mount_path: "/workspace/repo",
+        authorization_token: "test-gh-token",
+      },
+    ]);
+    const { resources: _resources, ...rest } = create;
+    expect(JSON.stringify(rest)).not.toContain("test-gh-token");
+  });
+
+  test("an idle session's last stop reason says whether it waits or is blocked", async () => {
+    const { fetcher } = fakeApi("idle");
+    expect(await adapter(fetcher).status("sesn_1")).toEqual({ state: "idle", reason: "budget_reached" });
+  });
+
+  test("stop interrupts, archives, and removes the session's vault", async () => {
+    const { calls, fetcher } = fakeApi("running");
+    await adapter(fetcher).stop("sesn_1");
+    const writes = calls.filter((call) => call.method !== "GET").map((call) => `${call.method} ${call.path}`);
+    expect(writes).toEqual([
+      "POST /v1/sessions/sesn_1/events",
+      "POST /v1/sessions/sesn_1/archive",
+      "DELETE /v1/vaults/vlt_1",
+    ]);
+  });
+});
+
+describe("Managed Agents mapping", () => {
+  test("tasks split into owner, repo, and number", () => {
+    expect(parseTask("acme/app#7")).toEqual({ owner: "acme", repo: "app", number: 7 });
+    expect(parseTask("acme/app")).toBeUndefined();
+    expect(parseTask("../etc#1")).toBeUndefined();
+  });
+
+  test("statuses and usage map to the contract", () => {
+    expect(statusOf({ status: "rescheduling" })).toEqual({ state: "starting", reason: "rescheduling" });
+    expect(statusOf({ status: "terminated" })).toEqual({ state: "ended" });
+    expect(statusOf({ status: "idle" }, "refusal")).toEqual({ state: "idle", reason: "refusal", failed: true });
+    expect(usageOf(session() as never)).toEqual({
+      inputTokens: 10,
+      outputTokens: 20,
+      cacheReadTokens: 30,
+      cacheWriteTokens: 9,
+      activeSeconds: 6,
+      cents: 37,
+    });
+  });
+});
