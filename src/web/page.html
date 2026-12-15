@@ -402,7 +402,7 @@
         let dot = false;
         let failed = false;
         const show = () => {
-          doc.title = (dot ? "• " : "") + (!failed && needs > 0 ? `(${needs}) ` : "") + base;
+          doc.title = (!failed && dot ? "• " : "") + (!failed && needs > 0 ? `(${needs}) ` : "") + base;
         };
         return {
           // A finished load sets the count, and marks a rise while the tab is hidden.
@@ -412,10 +412,9 @@
             failed = false;
             show();
           },
-          // A failed load shows the plain name but keeps the last count, so the next good load marks only a real rise.
+          // A failed load shows the plain name but keeps the last count and dot, so the next good load marks only a real rise.
           reset() {
             failed = true;
-            dot = false;
             show();
           },
           // Looking at the tab clears the dot.

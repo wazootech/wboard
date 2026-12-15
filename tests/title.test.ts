@@ -127,6 +127,16 @@ describe("the tab title", () => {
     title.set(2);
     expect(doc.title).toBe("• (2) wboard · acme");
   });
+  test("a failed load hides a real dot, and the dot returns when the next load has the same count", () => {
+    const { doc, title } = start(true);
+    title.set(1);
+    title.set(2);
+    expect(doc.title).toBe("• (2) wboard · acme");
+    title.reset();
+    expect(doc.title).toBe("wboard · acme");
+    title.set(2);
+    expect(doc.title).toBe("• (2) wboard · acme");
+  });
   test("the page starts from the bare name, and updates the title only when a load is done", () => {
     expect(page).toContain("<title>wboard</title>");
     expect(page).toContain("if (view.done) title.set(");
