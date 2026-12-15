@@ -1,5 +1,7 @@
 import type { BackendAdapter, Usage } from "@/backend/contract.ts";
 import { openingSpend } from "@/backend/records.ts";
+import { readReviewer } from "@/backend/review-policy/record.ts";
+import { type ReviewSettings, startReview } from "@/backend/review-policy/reviewer.ts";
 import { isFinal, transitionFor } from "@/core/lifecycle.ts";
 import type { SessionRecord } from "@/core/session.ts";
 import { deliverMessages } from "@/worker/cloud-delivery.ts";
@@ -16,6 +18,8 @@ export interface SyncDeps {
   now: () => number;
   /** messages is the org's message store; with it, sync delivers queued messages to live sessions (#105). */
   messages?: MessageAccess;
+  /** review starts a reviewer when a session reports its pull request done (#140). Without it, review is off. */
+  review?: ReviewSettings;
 }
 
 /** spendFrom is a session's spend line with its latest usage, ended when the session is. */
@@ -28,18 +32,24 @@ function spendFrom(record: SessionRecord, usage: Usage, endedAt?: number) {
 /**
  * syncSession reads one session at its backend and records what it found: its state, its usage and spend, and its
  * lease, renewed while it lives and released once it ends. An ended session is also stopped, which removes its vault.
+ * A session that ends with a done report gets a reviewer; a reviewer ends with its turn, and its verdict is recorded.
  */
 export async function syncSession(deps: SyncDeps, record: SessionRecord): Promise<void> {
   const { adapter, internal } = deps;
   const lease = { task: record.task, session: record.id };
   const [status, usage] = await Promise.all([adapter.status(record.nativeId), adapter.usage?.(record.nativeId)]);
-  await deliverMessages(deps, record, status);
-  const updated = await internal.update(record.id, { move: transitionFor(status), ...(usage && { usage }) });
+  // A reviewer works for nobody on the task, so messages to the task never reach it.
+  if (!record.review) await deliverMessages(deps, record, status);
+  const reading = record.review ? readReviewer(record.review, status) : { move: transitionFor(status) };
+  const updated = await internal.update(record.id, { ...reading, ...(usage && { usage }) });
   const ended = updated !== undefined && isFinal(updated.state);
   if (usage) await internal.recordSpend(spendFrom(record, usage, ended ? deps.now() : undefined));
   if (!ended) return void (await internal.lease("renew", lease));
   await internal.lease("release", lease);
   await adapter.stop(record.nativeId).catch(() => {});
+  if (status.report?.kind === "done" && !record.review && updated.state === "completed") {
+    await startReview(deps, updated, status.report.detail);
+  }
 }
 
 /** syncOrg syncs every live session of this backend in one org, and fails reservations that never started. */

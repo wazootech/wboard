@@ -1,3 +1,4 @@
+import { type ReviewEnv, reviewSettingsFor } from "@/backend/review-policy/reviewer.ts";
 import { cloudAdapter, createHosted, type HostedEnv } from "@/hosted/index.ts";
 import { type SyncDeps, syncOrg } from "@/worker/cloud-sync.ts";
 import { internalFor } from "@/worker/internal.ts";
@@ -8,7 +9,7 @@ export { BoardObject } from "@/worker/board-object.ts";
 export { PresenceObject } from "@/worker/durable-object.ts";
 
 /** Env is the Worker's bindings and secrets, as `wrangler.jsonc` and README.md describe them. */
-export interface Env extends HostedEnv {
+export interface Env extends HostedEnv, ReviewEnv {
   /** One PresenceObject per org, named by the org. */
   PRESENCE: { getByName(name: string): PresenceStub };
   /** One BoardObject per person and org, named `<org>/<login>`, caching their tasks. */
@@ -35,6 +36,7 @@ const worker = {
     const adapter = cloudAdapter(env);
     if (!adapter) return;
     const orgs = [...parseOrgs(env.ORGS)];
+    const review = reviewSettingsFor(env, (input, init) => fetch(input, init));
     const sync = (org: string) => {
       const presence = env.PRESENCE.getByName(org);
       const deps: SyncDeps = {
@@ -42,6 +44,7 @@ const worker = {
         internal: internalFor(org, presence),
         messages: messagesFor(org, presence),
         now: Date.now,
+        review,
       };
       return syncOrg(deps);
     };

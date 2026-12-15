@@ -1,4 +1,5 @@
 import type { SessionReport } from "@/backend/goal.ts";
+import type { ReviewReport } from "@/backend/review-policy/verdict.ts";
 
 /**
  * The backend adapter contract (#88). A backend runs coding sessions somewhere other than a person's machine. wboard
@@ -50,7 +51,8 @@ export interface StartSpec {
   model: string;
   /** The hard spend cap for this session, in cents. */
   budgetCents: number;
-  github: GitHubAccess;
+  /** github is the session's GitHub credential. Without it the session gets none: no repository mount, no `gh` token. */
+  github?: GitHubAccess;
   /** Lets an adapter refuse a duplicate start of the same intent. */
   idempotencyKey: string;
   /** tools gives the session the wboard tools; without it, the session can only report through its last line. */
@@ -69,6 +71,8 @@ export interface NativeStatus {
   failed?: boolean;
   /** What the session's last line reported, when it ended its turn with one. */
   report?: SessionReport;
+  /** What a reviewer's last line decided (#140), when it ended its turn with a verdict. */
+  review?: ReviewReport;
 }
 
 /** Usage is what a session has used so far. It holds counts only, never text. */

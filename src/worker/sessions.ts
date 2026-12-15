@@ -1,5 +1,6 @@
 import type { Usage } from "@/backend/contract.ts";
 import { type EndedBy, isFinal, nextState, type Transition } from "@/core/lifecycle.ts";
+import type { ReviewRecord } from "@/backend/review-policy/record.ts";
 import type { SessionRecord } from "@/core/session.ts";
 import type { SpendSql } from "@/worker/spend.ts";
 
@@ -11,6 +12,8 @@ export interface SessionUpdate {
   /** The backend's ID, once a reserved session has started there. Set once; later values are ignored. */
   nativeId?: string;
   meta?: SessionRecord["meta"];
+  /** A reviewer's record with its verdict, once it gives one (#140). Ignored for a session that has ended. */
+  review?: ReviewRecord;
 }
 
 const LIVE = "state NOT IN ('completed', 'failed', 'stopped', 'lost')";
@@ -87,6 +90,7 @@ export class SessionStore {
       ...(change.url && { url: change.url }),
       ...(change.nativeId && !record.nativeId && { nativeId: change.nativeId }),
       ...(change.meta && { meta: change.meta }),
+      ...(change.review && !isFinal(record.state) && { review: change.review }),
       ...moved,
       heartbeatAt: now,
       ...(moved && isFinal(moved.state) && { endedAt: now }),

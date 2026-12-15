@@ -13,7 +13,7 @@ export interface FakeSession {
   spec: StartSpec;
   status: NativeStatus;
   inbox: string[];
-  github: GitHubAccess;
+  github?: GitHubAccess;
   usage: Usage;
 }
 

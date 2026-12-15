@@ -86,6 +86,6 @@ describe("adapterProblems", () => {
     const adapter = new FakeAdapter();
     const { nativeId } = await adapter.start(spec());
     await adapter.rotateGitHub(nativeId, { token: "test-token-2" });
-    expect(adapter.sessions.get(nativeId)?.github.token).toBe("test-token-2");
+    expect(adapter.sessions.get(nativeId)?.github?.token).toBe("test-token-2");
   });
 });

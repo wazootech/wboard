@@ -11,6 +11,7 @@ import type {
 import { readReport, type SessionReport } from "@/backend/goal.ts";
 import { parseTask, sessionUrl, statusOf, usageOf } from "@/backend/managed-agents-map.ts";
 import { createSessionVault, rotateVaultGitHub } from "@/backend/managed-agents-vault.ts";
+import { readVerdict } from "@/backend/review-policy/verdict.ts";
 import type { Fetch } from "@/github/client.ts";
 
 /** ManagedAgentsConfig is the paying account's key and the agent and environment it runs sessions in. */
@@ -64,35 +65,46 @@ export class ManagedAgentsAdapter implements BackendAdapter {
       async_tools: { type: "enabled" },
       budget: { type: "limit", max_list_cost: { amount: String(spec.budgetCents), currency: "USD" } },
       vault_ids: [vault.id],
-      resources: [
-        {
-          type: "github_repository",
-          url: `https://github.com/${ref.owner}/${ref.repo}`,
-          mount_path: MOUNT,
-          authorization_token: spec.github.token,
-        },
-      ],
+      // A session without a GitHub credential, such as a reviewer (#140), gets no repository mount either.
+      resources: spec.github
+        ? [
+            {
+              type: "github_repository",
+              url: `https://github.com/${ref.owner}/${ref.repo}`,
+              mount_path: MOUNT,
+              authorization_token: spec.github.token,
+            },
+          ]
+        : [],
       initial_events: [{ type: "user.message", content: [{ type: "text", text: spec.goal }] }],
     });
     const meta = { [this.id]: { vault: vault.id } };
     return { nativeId: session.id, url: sessionUrl(session.id), status: statusOf(session), meta };
   }
 
-  /** status reads the session, and once a turn has ended, the report line of the agent's last message. */
+  /**
+   * status reads the session, and once a turn has ended, the report line of the agent's last message and, for a
+   * reviewer, the verdict line of its very last one. The message text itself is never kept.
+   */
   async status(nativeId: string): Promise<NativeStatus> {
     const session = await this.client.beta.sessions.retrieve(nativeId);
     if (session.status !== "idle") return statusOf(session);
     let reason: string | undefined;
     let report: SessionReport | undefined;
+    let last: string | undefined;
     for await (const event of this.client.beta.sessions.events.list(nativeId, { order: "desc", limit: 50 })) {
       if (event.type === "agent.message" && !report) {
-        report = readReport(event.content.map((block) => (block.type === "text" ? block.text : "")).join("\n"));
+        const text = event.content.map((block) => (block.type === "text" ? block.text : "")).join("\n");
+        last ??= text;
+        report = readReport(text);
       }
       if (event.type === "session.status_idle") reason ??= event.stop_reason.type;
       if (reason && (report || event.type === "agent.message")) break;
     }
     const status = statusOf(session, reason);
-    return report && reason === "end_turn" ? { ...status, report } : status;
+    if (reason !== "end_turn") return status;
+    const review = last === undefined ? undefined : readVerdict(last);
+    return { ...status, ...(report && { report }), ...(review && { review }) };
   }
 
   async send(nativeId: string, text: string): Promise<void> {
