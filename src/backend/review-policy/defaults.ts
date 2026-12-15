@@ -13,7 +13,7 @@ export const DEFAULT_PAIRING: Readonly<Record<string, string>> = Object.freeze({
 
 /**
  * SENSITIVE_WORDS marks a file or folder as always needing a person when its name contains one, at any depth and with
- * any extension. `auth` also covers `oauth`.
+ * any extension. `auth` also covers `oauth`, and `access` covers `message-access`.
  */
 export const SENSITIVE_WORDS: readonly string[] = Object.freeze([
   "auth",
@@ -28,14 +28,27 @@ export const SENSITIVE_WORDS: readonly string[] = Object.freeze([
   "spend",
   "credential",
   "key",
+  "role",
+  "access",
+  "paid",
 ]);
 
 /**
- * DEFAULT_ALWAYS_HUMAN is the code a person always reviews: CI and repository settings, what builds, deploys and
- * publishes, the instructions agents and reviewers read, and anything named after auth, secrets or money.
+ * DEFAULT_ALWAYS_HUMAN is the code a person always reviews: CI, hooks and repository settings, what builds, lints,
+ * deploys and publishes, the instructions agents and reviewers read, the review gate's own tests and the code that
+ * runs it, and anything named after auth, access, secrets or money.
  */
 export const DEFAULT_ALWAYS_HUMAN: readonly string[] = Object.freeze([
   ".github/**",
+  ".claude/**",
+  ".agents/**",
+  ".husky/**",
+  ".vscode/**",
+  ".devcontainer/**",
+  ".cursor/**",
+  ".codex/**",
+  "scripts/**",
+  "tests/review-*",
   "**/package.json",
   "**/*.lock",
   "**/package-lock.json",
@@ -43,10 +56,36 @@ export const DEFAULT_ALWAYS_HUMAN: readonly string[] = Object.freeze([
   "**/pnpm-lock.yaml",
   "**/wrangler.*",
   "**/deno.json*",
-  "scripts/**",
+  "**/tsconfig*.json",
+  "**/.oxlintrc*",
+  "**/bunfig.toml",
+  "**/.npmrc",
+  "**/.node-version",
+  "**/.tool-versions",
+  "**/Dockerfile*",
+  "**/.gitattributes",
+  "**/.gitmodules",
   "**/AGENTS.md",
   "**/CLAUDE.md",
-  "renovate.json",
-  ".gitleaksignore",
+  "**/README.md",
+  "**/renovate.json*",
+  "**/.renovaterc*",
+  "**/.gitleaks*",
+  "**/CODEOWNERS",
+  "**/.mcp.json",
+  "**/GEMINI.md",
+  "**/Makefile",
+  "**/justfile",
+  "**/docker-compose*",
+  "**/npm-shrinkwrap.json",
+  "**/pnpm-workspace.yaml",
+  "**/jsr.json",
+  "**/.nvmrc",
+  "**/.gitignore",
+  "**/cloud-start.*",
+  "src/worker/index.ts",
+  "src/github/client.ts",
+  "**/cloud-sync.*",
+  "**/managed-agents*",
   ...SENSITIVE_WORDS.map((word) => `**/*${word}*`),
 ]);

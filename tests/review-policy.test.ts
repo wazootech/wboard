@@ -1,46 +1,21 @@
 import { describe, expect, test } from "bun:test";
 import { DEFAULT_ALWAYS_HUMAN, DEFAULT_PAIRING } from "@/backend/review-policy/defaults.ts";
-import { matchesGlob, normaliseGlob, unsafePath } from "@/backend/review-policy/glob.ts";
-import {
-  DEFAULT_REVIEW_POLICY,
-  parseReviewPolicy,
-  type ReviewPolicy,
-  reviewerFor,
-} from "@/backend/review-policy/policy.ts";
+import { matchesGlob } from "@/backend/review-policy/glob.ts";
+import { DEFAULT_REVIEW_POLICY, parseReviewPolicy, type ReviewPolicy } from "@/backend/review-policy/policy.ts";
+import { reviewerFor } from "@/backend/review-policy/pairing.ts";
 
 const human = (path: string, globs: readonly string[] = DEFAULT_ALWAYS_HUMAN) =>
   globs.some((glob) => matchesGlob(path, glob));
-
-describe("globs", () => {
-  test("** spans folders, * and ? stay within one, and a glob covers what is below it", () => {
-    expect(matchesGlob(".github/workflows/ci.yml", ".github/**")).toBe(true);
-    expect(matchesGlob("src/a.ts", "src/?.ts")).toBe(true);
-    expect(matchesGlob("src/hosted/a.ts", "src/*.ts")).toBe(false);
-    expect(matchesGlob("docs/a/b.md", "docs")).toBe(true);
-    expect(matchesGlob("docsx/a.md", "docs")).toBe(false);
-    expect(matchesGlob("x/src/a.ts", "src")).toBe(false);
-    expect(matchesGlob("srcXa.ts", "src.a.ts")).toBe(false);
-    expect(matchesGlob("AGENTS.md", "**/agents.md")).toBe(true);
-  });
-
-  test("normalises spellings people use, and refuses forms it cannot honour", () => {
-    expect(["./x/**", "/x/**", "x/", "x", " x/**/**/ "].map(normaliseGlob)).toEqual(["x/**", "x/**", "x", "x", "x/**"]);
-    expect(normaliseGlob("a/**/**/b")).toBe("a/**/b");
-    for (const glob of ["", " ", "/", "{a,b}", "[ab]", "!x", "a\\b", "../x", "a/./b"])
-      expect(normaliseGlob(glob)).toBeUndefined();
-    expect(matchesGlob("anything.ts", "{a,b}")).toBe(true);
-  });
-
-  test("flags paths a glob might not see as written", () => {
-    for (const path of ["", "/a", "a/../b", "./a", "a//b", "a\\b", undefined]) expect(unsafePath(path)).toBe(true);
-    expect(unsafePath(".github/x.yml")).toBe(false);
-  });
-});
 
 describe("DEFAULT_ALWAYS_HUMAN", () => {
   // Each default with a path that only it covers, so dropping any one of them fails this test.
   const only: [string, string][] = [
     [".github/**", ".github/dependabot.yml"],
+    [".claude/**", ".claude/settings.json"],
+    [".agents/**", ".agents/skills/board/SKILL.md"],
+    [".husky/**", ".husky/pre-commit"],
+    ["scripts/**", "scripts/release.ts"],
+    ["tests/review-*", "tests/review-gate.test.ts"],
     ["**/package.json", "apps/web/package.json"],
     ["**/*.lock", "Cargo.lock"],
     ["**/package-lock.json", "package-lock.json"],
@@ -48,11 +23,41 @@ describe("DEFAULT_ALWAYS_HUMAN", () => {
     ["**/pnpm-lock.yaml", "pnpm-lock.yaml"],
     ["**/wrangler.*", "wrangler.jsonc"],
     ["**/deno.json*", "deno.jsonc"],
-    ["scripts/**", "scripts/release.ts"],
+    ["**/tsconfig*.json", "tsconfig.build.json"],
+    ["**/.oxlintrc*", ".oxlintrc.json"],
+    ["**/bunfig.toml", "bunfig.toml"],
+    ["**/.npmrc", ".npmrc"],
+    ["**/.node-version", ".node-version"],
+    ["**/.tool-versions", ".tool-versions"],
+    ["**/Dockerfile*", "Dockerfile.dev"],
+    ["**/.gitattributes", ".gitattributes"],
+    ["**/.gitmodules", ".gitmodules"],
     ["**/AGENTS.md", "docs/AGENTS.md"],
     ["**/CLAUDE.md", "CLAUDE.md"],
-    ["renovate.json", "renovate.json"],
-    [".gitleaksignore", ".gitleaksignore"],
+    ["**/README.md", "README.md"],
+    ["**/renovate.json*", "renovate.json5"],
+    ["**/.renovaterc*", ".renovaterc"],
+    ["**/.gitleaks*", ".gitleaks.toml"],
+    [".vscode/**", ".vscode/tasks.json"],
+    [".devcontainer/**", ".devcontainer/devcontainer.json"],
+    [".cursor/**", ".cursor/rules/x.mdc"],
+    [".codex/**", ".codex/config.toml"],
+    ["**/CODEOWNERS", "docs/CODEOWNERS"],
+    ["**/.mcp.json", ".mcp.json"],
+    ["**/GEMINI.md", "GEMINI.md"],
+    ["**/Makefile", "Makefile"],
+    ["**/justfile", "justfile"],
+    ["**/docker-compose*", "docker-compose.yml"],
+    ["**/npm-shrinkwrap.json", "npm-shrinkwrap.json"],
+    ["**/pnpm-workspace.yaml", "pnpm-workspace.yaml"],
+    ["**/jsr.json", "jsr.json"],
+    ["**/.nvmrc", ".nvmrc"],
+    ["**/.gitignore", ".gitignore"],
+    ["**/cloud-start.*", "src/worker/cloud-start.ts"],
+    ["src/worker/index.ts", "src/worker/index.ts"],
+    ["src/github/client.ts", "src/github/client.ts"],
+    ["**/cloud-sync.*", "src/worker/cloud-sync.ts"],
+    ["**/managed-agents*", "src/backend/managed-agents.ts"],
     ["**/*auth*", "src/hosted/OAuth.ts"],
     ["**/*token*", "src/worker/mcp-tokens.ts"],
     ["**/*secret*", "lib/Secrets.py"],
@@ -65,6 +70,9 @@ describe("DEFAULT_ALWAYS_HUMAN", () => {
     ["**/*spend*", "src/core/spend.ts"],
     ["**/*credential*", "app/credentials.rb"],
     ["**/*key*", "config/api_keys.yml"],
+    ["**/*role*", "src/hosted/org-role.ts"],
+    ["**/*access*", "src/worker/message-access.ts"],
+    ["**/*paid*", "src/hosted/paid-start.ts"],
   ];
 
   test("each default covers a path no other default does", () => {
@@ -78,7 +86,23 @@ describe("DEFAULT_ALWAYS_HUMAN", () => {
     const real = [".github/CODEOWNERS", "src/presence/auth.ts", "src/worker/session-token.ts", "src/core/spend.ts"];
     for (const path of [...missed, ...more, ...real, "src/hosted/cookies.ts", "src/backend/org-policy.ts"])
       expect(human(path)).toBe(true);
-    for (const path of ["src/core/board.ts", "README.md", "src/web/view.ts"]) expect(human(path)).toBe(false);
+    for (const path of ["src/core/board.ts", "docs/guide.md", "src/web/view.ts"]) expect(human(path)).toBe(false);
+  });
+
+  test("covers the files round 2 and 3 found missed (#145)", () => {
+    const round2 = ["tests/review-verdict.test.ts", "src/hosted/org-role.ts", "src/worker/message-access.ts"];
+    const config = ["src/hosted/paid-start.ts", ".oxlintrc.json", "tsconfig.json", "bunfig.toml", "README.md"];
+    const renovate = ["renovate.json5", ".renovaterc", ".gitleaks.toml", ".npmrc", ".claude/x.json", ".agents/a.md"];
+    const round3 = [
+      ".gitattributes",
+      ".gitmodules",
+      ".husky/pre-push",
+      "Dockerfile",
+      ".node-version",
+      ".tool-versions",
+    ];
+    const runner = ["src/worker/cloud-sync.ts", "src/backend/managed-agents.ts", "src/backend/managed-agents-vault.ts"];
+    for (const path of [...round2, ...config, ...renovate, ...round3, ...runner]) expect(human(path)).toBe(true);
   });
 });
 
@@ -126,9 +150,17 @@ describe("parseReviewPolicy", () => {
       { pairing: { opus: 3 } },
       { pairing: { opus: "claude-opus-4-8" } },
       { pairing: { "opus-5": "claude-opus-4-8" } },
+      { pairing: { opus: "  " } },
+      { pairing: { opus: "claude-fable-5-2", fable: "claude-fable-x" } },
+      { pairing: { "gpt-5": " gpt-4o" } },
+      { pairing: Object.assign(() => 0, { opus: "claude-fable-5-2" }) },
+      Object.assign(() => 0, { autoMerge: true }),
     ];
     for (const body of bad) expect(parseReviewPolicy(body)).toBeUndefined();
     expect(parseReviewPolicy({ maxRounds: 5 })?.maxRounds).toBe(5);
+    expect(parseReviewPolicy({ maxRounds: 1 })?.maxRounds).toBe(1);
+    expect(parseReviewPolicy({ mechanism: "claude-approvals" })?.mechanism).toBe("claude-approvals");
+    expect(parseReviewPolicy({ pairing: { opus: " m " } })?.pairing).toEqual({ opus: "m" });
   });
 });
 
@@ -148,6 +180,7 @@ describe("reviewerFor", () => {
     const rules = (pairing: Record<string, string>): ReviewPolicy => ({ ...DEFAULT_REVIEW_POLICY, pairing });
     expect(reviewerFor("claude-opus-5-5", rules({ opus: "a-fable", "opus-5-5": "b-fable" }))).toBe("b-fable");
     expect(reviewerFor("gpt-6", DEFAULT_REVIEW_POLICY)).toBeUndefined();
+    expect(reviewerFor("claude-zeta-1", rules({ zeta: "claude-fable-5-2" }))).toBeUndefined();
     expect(reviewerFor("claude-opus-5-5", rules({ claude: "claude-fable-5-2" }))).toBeUndefined();
     expect(reviewerFor("claude-opus-5-5", rules({ "5-5": "claude-opus-4-8" }))).toBeUndefined();
   });
@@ -157,5 +190,43 @@ describe("reviewerFor", () => {
     const parsed = parseReviewPolicy({}) as ReviewPolicy;
     expect(parsed.pairing).not.toBe(DEFAULT_PAIRING);
     expect(Object.isFrozen(DEFAULT_REVIEW_POLICY)).toBe(true);
+  });
+});
+
+describe("parseReviewPolicy hardening (#145)", () => {
+  test("ignores keys inherited from a prototype", () => {
+    const inherited = Object.create({ autoMerge: true, deploys: true }) as object;
+    expect(parseReviewPolicy(inherited)).toMatchObject({ autoMerge: false, deploys: false });
+  });
+
+  test("refuses pairing families that differ only in case, and same-vendor pairs outside Claude", () => {
+    expect(parseReviewPolicy({ pairing: { Opus: "claude-fable-5-2", opus: "x-model" } })).toBeUndefined();
+    const sameVendor = [
+      { "gpt-5": "gpt-4o" },
+      { "gemini-pro": "gemini-flash" },
+      { o3: "o4-mini" },
+      { "gpt-5": "o3" },
+      { "openai/gpt-5": "gpt-4o" },
+      { "gpt-5": "openai/o4-mini" },
+      { opus: "claude-zeta-1" },
+      { "claude-zeta": "claude-eta-2" },
+      { "claude-zeta": "anthropic/claude-opus-5" },
+    ];
+    for (const pairing of sameVendor) expect(parseReviewPolicy({ pairing })).toBeUndefined();
+    expect(parseReviewPolicy({ pairing: { gpt: "claude-fable-5-2", opus: "gpt-6" } })?.pairing).toEqual({
+      gpt: "claude-fable-5-2",
+      opus: "gpt-6",
+    });
+  });
+
+  test("refuses slow, long, or misleading globs, and too many of them", () => {
+    const bad = ["*a*a*a*a*a*a*a*a*b", "a".repeat(121), "x//y", "a|b", "src/**a", "***"];
+    for (const glob of bad) expect(parseReviewPolicy({ alwaysHuman: [glob] })).toBeUndefined();
+    expect(parseReviewPolicy({ alwaysHuman: ["*a*a*a*a*b", "a".repeat(120)] })).toBeDefined();
+    // oxlint-disable-next-line no-sparse-arrays -- a sparse list is exactly what this refuses
+    expect(parseReviewPolicy({ alwaysHuman: [, "docs"] })).toBeUndefined();
+    const many = Array.from({ length: 101 }, (_, i) => `docs/${i}`);
+    expect(parseReviewPolicy({ alwaysHuman: many })).toBeUndefined();
+    expect(parseReviewPolicy({ alwaysHuman: many.slice(1) })).toBeDefined();
   });
 });

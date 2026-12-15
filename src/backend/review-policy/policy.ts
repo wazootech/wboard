@@ -1,5 +1,6 @@
 import { DEFAULT_ALWAYS_HUMAN, DEFAULT_PAIRING } from "@/backend/review-policy/defaults.ts";
 import { normaliseGlob } from "@/backend/review-policy/glob.ts";
+import { parsePairing } from "@/backend/review-policy/pairing.ts";
 
 /**
  * How an org reviews the pull requests its cloud sessions open (#140): who reviews, how many rounds, and what may merge
@@ -44,29 +45,20 @@ export const DEFAULT_REVIEW_POLICY: Readonly<ReviewPolicy> = Object.freeze({
 });
 
 const KEYS: readonly string[] = Object.keys(DEFAULT_REVIEW_POLICY);
-const isText = (value: unknown): value is string => typeof value === "string" && value.trim() !== "";
+/** MAX_ORG_GLOBS caps how many globs an org may add. */
+export const MAX_ORG_GLOBS = 100;
+
 const isObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
-const or = (value: unknown, fallback: unknown): unknown => (value === undefined ? fallback : value);
-
-/** FAMILIES lists the model families a pairing may never review with themselves. */
-const FAMILIES: readonly string[] = ["opus", "sonnet", "fable", "haiku", "mythos"];
-
-function sameFamily(writer: string, reviewer: string): boolean {
-  const [w, r] = [writer.toLowerCase(), reviewer.toLowerCase()];
-  return r.includes(w) || w.includes(r) || FAMILIES.some((family) => w.includes(family) && r.includes(family));
-}
-
-function parsePairing(value: unknown): Record<string, string> | undefined {
-  if (value === undefined) return { ...DEFAULT_PAIRING };
-  if (!isObject(value) || Object.keys(value).length === 0) return undefined;
-  const pairs = Object.entries(value).map(([family, model]) => [family.trim().toLowerCase(), model] as const);
-  const valid = pairs.every(([family, model]) => isText(family) && isText(model) && !sameFamily(family, model));
-  return valid ? Object.fromEntries(pairs.map(([family, model]) => [family, String(model).trim()])) : undefined;
-}
+/** own reads a key the body itself holds, so a key inherited from a prototype never counts. */
+const own = (body: Record<string, unknown>, key: string, fallback: unknown): unknown => {
+  const value = Object.hasOwn(body, key) ? body[key] : undefined;
+  return value === undefined ? fallback : value;
+};
 
 function parseGlobs(value: unknown): string[] | undefined {
-  if (!Array.isArray(value) || !value.every(isText)) return undefined;
+  if (!Array.isArray(value) || value.length > MAX_ORG_GLOBS || Object.keys(value).length !== value.length)
+    return undefined;
   const globs = value.map(normaliseGlob);
   if (globs.some((glob) => glob === undefined)) return undefined;
   return [...new Set([...DEFAULT_ALWAYS_HUMAN, ...(globs as string[])])];
@@ -79,31 +71,17 @@ function parseGlobs(value: unknown): string[] | undefined {
 export function parseReviewPolicy(body: unknown): ReviewPolicy | undefined {
   if (!isObject(body) || Object.keys(body).some((key) => !KEYS.includes(key))) return undefined;
   const base = DEFAULT_REVIEW_POLICY;
-  const mechanism = or(body.mechanism, base.mechanism) as ReviewMechanism;
-  const maxRounds = or(body.maxRounds, base.maxRounds) as number;
+  const mechanism = own(body, "mechanism", base.mechanism) as ReviewMechanism;
+  const maxRounds = own(body, "maxRounds", base.maxRounds) as number;
   const [autoMerge, deploys, publishes] = (["autoMerge", "deploys", "publishes"] as const).map((key) =>
-    or(body[key], base[key]),
+    own(body, key, base[key]),
   );
-  const pairing = parsePairing(body.pairing);
-  const alwaysHuman = parseGlobs(or(body.alwaysHuman, []));
+  const pairing = parsePairing(own(body, "pairing", undefined));
+  const alwaysHuman = parseGlobs(own(body, "alwaysHuman", []));
   if (!MECHANISMS.includes(mechanism) || !Number.isInteger(maxRounds) || maxRounds < 1 || maxRounds > MAX_ROUNDS)
     return undefined;
   if (![autoMerge, deploys, publishes].every((flag) => typeof flag === "boolean")) return undefined;
   if (!pairing || !alwaysHuman) return undefined;
   const flags = { autoMerge: autoMerge as boolean, deploys: deploys as boolean, publishes: publishes as boolean };
   return { mechanism, pairing, maxRounds, ...flags, alwaysHuman };
-}
-
-/**
- * reviewerFor picks the model that reviews a writer's work, matching the pairing's families as substrings of the
- * writer's model ID, longest family first. It returns undefined when no family matches or the reviewer would be the
- * writer's own family, so the caller asks a person.
- */
-export function reviewerFor(writerModel: string, policy: ReviewPolicy): string | undefined {
-  const model = writerModel.toLowerCase();
-  const families = Object.keys(policy.pairing).sort((a, b) => b.length - a.length);
-  const family = families.find((name) => model.includes(name));
-  const reviewer = family ? policy.pairing[family] : undefined;
-  if (!family || !reviewer || sameFamily(family, reviewer) || sameFamily(writerModel, reviewer)) return undefined;
-  return reviewer;
 }
