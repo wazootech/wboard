@@ -262,7 +262,7 @@
 
       // Feedback opens a new issue with the page's path and, hosted, the login filled in; nothing else about you.
       const feedbackLogin = document.querySelector('meta[name="wboard-login"]').content;
-      const feedbackTeams = document.querySelector('meta[name="wboard-teams"]').content.split(",").filter(Boolean);
+      const viewerTeams = document.querySelector('meta[name="wboard-teams"]').content.split(",").filter(Boolean);
       document.getElementById("feedback").href =
         "https://github.com/wazootech/wboard/issues/new?" +
         new URLSearchParams({
@@ -479,7 +479,7 @@
           let done = false;
           await readBoard((view) => {
             render(view.columns);
-            if (view.done) title.set(feedbackLogin ? needsYou(view.columns, feedbackLogin, feedbackTeams) : 0);
+            if (view.done) title.set(feedbackLogin ? needsYou(view.columns, feedbackLogin, viewerTeams) : 0);
             readAt = view.readAt;
             done = view.done;
             delete status.dataset.status;

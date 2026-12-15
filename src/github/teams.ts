@@ -4,6 +4,7 @@ import type { Fetch } from "@/github/client.ts";
 export async function viewerTeams(token: string, fetcher: Fetch = fetch): Promise<string[]> {
   try {
     const response = await fetcher("https://api.github.com/user/teams?per_page=100", {
+      signal: AbortSignal.timeout(2000),
       headers: { authorization: `bearer ${token}`, accept: "application/vnd.github+json", "user-agent": "wboard" },
     });
     if (!response.ok) return [];
