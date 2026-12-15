@@ -1,5 +1,6 @@
 import type { Usage } from "@/backend/contract.ts";
 import { type EndedBy, isFinal, nextState, type Transition } from "@/core/lifecycle.ts";
+import type { ReviewRecord } from "@/backend/review-policy/record.ts";
 import type { SessionRecord } from "@/core/session.ts";
 import type { SpendSql } from "@/worker/spend.ts";
 
@@ -11,6 +12,8 @@ export interface SessionUpdate {
   /** The backend's ID, once a reserved session has started there. Set once; later values are ignored. */
   nativeId?: string;
   meta?: SessionRecord["meta"];
+  /** A reviewer's record with its verdict, once it gives one (#140). Ignored for a session that has ended. */
+  review?: ReviewRecord;
 }
 
 const LIVE = "state NOT IN ('completed', 'failed', 'stopped', 'lost')";
@@ -87,6 +90,7 @@ export class SessionStore {
       ...(change.url && { url: change.url }),
       ...(change.nativeId && !record.nativeId && { nativeId: change.nativeId }),
       ...(change.meta && { meta: change.meta }),
+      ...(change.review && !isFinal(record.state) && { review: change.review }),
       ...moved,
       heartbeatAt: now,
       ...(moved && isFinal(moved.state) && { endedAt: now }),
@@ -96,14 +100,14 @@ export class SessionStore {
   }
 
   /**
-   * endForTask ends the live sessions on a task whose lease just ended. A release means the holder finished, so the
-   * session completed; a lapsed lease means nobody heard from it, so it is lost, never completed.
+   * endForTask ends the live sessions on a task whose lease just ended, except reviewers (#140). A release means the
+   * holder finished, so the session completed; a lapsed lease means nobody heard from it, so it is lost, never completed.
    */
   endForTask(task: string, endedBy: Extract<EndedBy, "release" | "lease-expiry">): SessionRecord[] {
     const state = endedBy === "release" ? "completed" : "lost";
     const reason = endedBy === "release" ? "the task was released" : "its lease lapsed without a heartbeat";
-    return this.rows(`task = ? AND ${LIVE}`, task).flatMap(
-      (record) => this.update(record.id, { move: { state, endedBy, reason } }) ?? [],
-    );
+    // A reviewer holds no lease, so a lease ending is not its end: cloud sync ends it with its verdict and stops it.
+    const holders = this.rows(`task = ? AND ${LIVE}`, task).filter((record) => !record.review);
+    return holders.flatMap((record) => this.update(record.id, { move: { state, endedBy, reason } }) ?? []);
   }
 }

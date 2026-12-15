@@ -29,7 +29,7 @@ const session = (over: Record<string, unknown> = {}) => ({
 const MCP = "https://wboard.example/acme/mcp";
 
 /** fakeApi answers the Managed Agents routes the adapter calls and records every request. */
-function fakeApi(status = "running") {
+function fakeApi(status = "running", events?: unknown[]) {
   const calls: Call[] = [];
   const fetcher: Fetch = async (input, init) => {
     const url = new URL(String(input));
@@ -42,7 +42,7 @@ function fakeApi(status = "running") {
     if (call.path === "/v1/sessions" && call.method === "POST") return json(session({ status }));
     if (call.path === "/v1/sessions/sesn_1/events" && call.method === "GET") {
       const idle = { type: "session.status_idle", id: "e1", stop_reason: { type: "budget_reached" } };
-      return json({ data: [{ type: "span.model_request_end", id: "e2" }, idle], next_page: null });
+      return json({ data: events ?? [{ type: "span.model_request_end", id: "e2" }, idle], next_page: null });
     }
     if (call.path === "/v1/sessions/sesn_1") return json(session({ status }));
     if (call.path === "/v1/vaults/vlt_1/credentials" && call.method === "GET") {
@@ -122,6 +122,37 @@ describe("the Managed Agents adapter", () => {
   test("an idle session's last stop reason says whether it waits or is blocked", async () => {
     const { fetcher } = fakeApi("idle");
     expect(await adapter(fetcher).status("sesn_1")).toEqual({ state: "idle", reason: "budget_reached" });
+  });
+
+  test("a session started without GitHub access gets no repository and no gh token (#140)", async () => {
+    const { calls, fetcher } = fakeApi();
+    const { github: _github, ...reviewer } = spec;
+    await adapter(fetcher).start(reviewer);
+    expect(calls.filter((call) => call.path.endsWith("/credentials") && call.method === "POST")).toEqual([]);
+    const create = calls.find((call) => call.path === "/v1/sessions" && call.method === "POST")?.body ?? {};
+    expect(create.resources).toEqual([]);
+  });
+
+  test("a session that fails to start deletes the vault made for it", async () => {
+    const { calls, fetcher } = fakeApi();
+    const failing: Fetch = (input, init) =>
+      new URL(String(input)).pathname === "/v1/sessions" && init?.method === "POST"
+        ? Promise.resolve(Response.json({ error: { type: "invalid_request_error" } }, { status: 400 }))
+        : fetcher(input, init);
+    await expect(adapter(failing).start(spec)).rejects.toThrow();
+    await Bun.sleep(0);
+    await Bun.sleep(0);
+    expect(calls.filter((call) => call.method === "DELETE").map((call) => call.path)).toEqual(["/v1/vaults/vlt_1"]);
+  });
+
+  test("an ended turn reads a reviewer's verdict from its very last message only (#140)", async () => {
+    const message = (text: string) => ({ type: "agent.message", id: text, content: [{ type: "text", text }] });
+    const idle = { type: "session.status_idle", id: "e1", stop_reason: { type: "end_turn" } };
+    const verdict = "Findings: none.\nWBOARD: REVIEW MERGE ready";
+    const { fetcher } = fakeApi("idle", [idle, message(verdict)]);
+    expect((await adapter(fetcher).status("sesn_1")).review).toEqual({ verdict: "merge", summary: "ready" });
+    const older = fakeApi("idle", [idle, message("still thinking"), message(verdict)]);
+    expect((await adapter(older.fetcher).status("sesn_1")).review).toBeUndefined();
   });
 
   test("stop interrupts, archives, and removes the session's vault", async () => {

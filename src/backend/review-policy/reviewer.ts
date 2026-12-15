@@ -1,0 +1,116 @@
+import type { BackendAdapter, StartSpec } from "@/backend/contract.ts";
+import { PAYER_LABEL } from "@/backend/payer.ts";
+import { newRecord, openingSpend } from "@/backend/records.ts";
+import { materialText, readMaterial } from "@/backend/review-policy/material.ts";
+import { reviewerFor } from "@/backend/review-policy/pairing.ts";
+import { DEFAULT_REVIEW_POLICY, type ReviewPolicy } from "@/backend/review-policy/policy.ts";
+import { pullIn, reviewKey } from "@/backend/review-policy/pull.ts";
+import type { ReviewRecord } from "@/backend/review-policy/record.ts";
+import { reviewGoalFor } from "@/backend/review-policy/verdict.ts";
+import { stateFromNative } from "@/core/lifecycle.ts";
+import type { SessionRecord } from "@/core/session.ts";
+import type { Payer } from "@/core/spend.ts";
+import type { Fetch } from "@/github/client.ts";
+import type { Internal } from "@/worker/internal.ts";
+
+/** ReviewSettings is how a Worker reviews its orgs' cloud pull requests (#140). Without it, review is off. */
+export interface ReviewSettings {
+  policy: ReviewPolicy;
+  /** payer is who the adapter's key bills. A writer billed to anyone else gets no reviewer from that adapter. */
+  payer: Payer;
+  fetch: Fetch;
+  /** token reads GitHub, and should be read-only. Without one, wboard reads public repositories anonymously. */
+  token?: string;
+}
+
+/** ReviewDeps is what starting a reviewer session needs. */
+export interface ReviewDeps {
+  adapter: BackendAdapter;
+  internal: Internal;
+  now: () => number;
+  review?: ReviewSettings;
+}
+
+/** ReviewEnv is the Worker's review switch, `WBOARD_REVIEW=off`, and its optional read-only GitHub token. */
+export interface ReviewEnv {
+  WBOARD_REVIEW?: string;
+  GITHUB_REVIEW_TOKEN?: string;
+}
+
+/** MIN_REVIEW_CENTS is the least budget a review starts with. A writer that left less gets none, and a person reviews. */
+export const MIN_REVIEW_CENTS = 50;
+
+/** reviewSettingsFor reads the Worker's review settings: review is on, with the default policy, unless switched off. */
+export function reviewSettingsFor(env: ReviewEnv, fetcher: Fetch): ReviewSettings | undefined {
+  if (env.WBOARD_REVIEW?.trim().toLowerCase() === "off") return undefined;
+  const token = env.GITHUB_REVIEW_TOKEN?.trim();
+  return { policy: DEFAULT_REVIEW_POLICY, payer: "org", fetch: fetcher, ...(token && { token }) };
+}
+
+function refusal(settings: ReviewSettings, writer: SessionRecord, model?: string, pull?: number): string | undefined {
+  if (writer.payer !== settings.payer) return `reviews cannot bill ${PAYER_LABEL[writer.payer]} yet`;
+  if (!model) return `no reviewer model pairs with ${writer.model}`;
+  if (pull === undefined) return "the pull request is not in the task's repository";
+  // Without the writer's cost, what is left of the budget is unknown, so nothing is paid for.
+  if (writer.usage?.cents === undefined) return "writer cost unknown";
+  if (writer.budgetCents - writer.usage.cents < MIN_REVIEW_CENTS) return "too little budget is left to review";
+  return undefined;
+}
+
+const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/**
+ * startReview starts one reviewer session for a pull request a cloud session reported done. It reserves the review by
+ * pull request and round first, so a repeated or racing sync starts nothing new, and when it cannot start one it
+ * leaves the reservation failed with the reason, so the card can say a person reviews. The reviewer bills the writer's
+ * payer, gets what is left of the writer's budget, runs on the paired model, and has no GitHub credential. A failure
+ * after the paid session started stops that session, so nothing runs unrecorded.
+ */
+export async function startReview(
+  deps: ReviewDeps,
+  writer: SessionRecord,
+  pullRequest: string,
+  round = 1,
+): Promise<SessionRecord | undefined> {
+  const settings = deps.review;
+  if (!settings || settings.policy.mechanism !== "wboard") return undefined;
+  const { adapter, internal } = deps;
+  const model = reviewerFor(writer.model, settings.policy);
+  const pilot = { userId: writer.userId, login: writer.pilot };
+  const intent = { pilot, task: writer.task, model: model ?? "none", payer: writer.payer };
+  const review: ReviewRecord = { pullRequest, round, writer: writer.id };
+  const budgetCents = Math.max(0, writer.budgetCents - (writer.usage?.cents ?? 0));
+  const intentKey = reviewKey(writer.task, pullRequest, round);
+  const reservation = await internal.reserve({
+    ...newRecord(intent, adapter, deps.now()),
+    budgetCents,
+    intentKey,
+    review,
+  });
+  if (reservation.kind === "existing") return reservation.session;
+  if (reservation.kind === "conflict") return void console.warn("wboard review:", writer.task, "has a live session");
+  const record = reservation.session;
+  const fail = (reason: string) =>
+    internal.update(record.id, { move: { state: "failed", endedBy: "adapter", reason: reason.slice(0, 200) } });
+  const pull = pullIn(writer.task, pullRequest);
+  const refused = refusal(settings, writer, model, pull);
+  if (refused || !model || pull === undefined) return fail(refused ?? "the review cannot start");
+  let nativeId: string | undefined;
+  try {
+    const material = await readMaterial(writer.task, pull, settings);
+    const bound = { ...review, head: material.headSha, truncated: material.issueCut || material.diffCut };
+    const input = { task: writer.task, pullRequest, round, maxRounds: settings.policy.maxRounds };
+    const goal = `${reviewGoalFor(input)}\n\n${materialText(writer.task, material)}`;
+    const spec: StartSpec = { task: writer.task, goal, model, budgetCents, idempotencyKey: intentKey };
+    const started = await adapter.start(spec);
+    nativeId = started.nativeId;
+    const { url, meta } = started;
+    const move = { state: stateFromNative(started.status) };
+    const updated = await internal.update(record.id, { nativeId, url, meta, move, review: bound });
+    await internal.recordSpend(openingSpend(record, nativeId));
+    return updated;
+  } catch (error) {
+    if (nativeId) await adapter.stop(nativeId).catch(() => {});
+    return fail(`the review did not start: ${errorText(error)}`);
+  }
+}

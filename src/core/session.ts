@@ -1,4 +1,5 @@
 import type { AdapterMeta, Capabilities, Usage } from "@/backend/contract.ts";
+import type { ReviewRecord } from "@/backend/review-policy/record.ts";
 import type { EndedBy, SessionState } from "@/core/lifecycle.ts";
 import type { Payer } from "@/core/spend.ts";
 
@@ -41,4 +42,6 @@ export interface SessionRecord {
   heartbeatAt: number;
   endedAt?: number;
   meta?: AdapterMeta;
+  /** review marks a reviewer session (#140): the pull request it reviews, the round, and its verdict once given. */
+  review?: ReviewRecord;
 }
