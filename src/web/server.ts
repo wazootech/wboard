@@ -33,6 +33,8 @@ export interface WebDeps {
   signOut?: string;
   /** The signed-in GitHub login, put in the page's Feedback link and used for the title's count; empty if wboard web could not look it up. */
   login?: string;
+  /** The teams the signed-in person belongs to, as "org/slug", for the title's count; [] when it cannot tell. */
+  teams?: () => Promise<string[]>;
 }
 
 /** events streams a `change` server-sent event each time the board changes, and a comment every 25s to stay open. */
@@ -61,9 +63,11 @@ export async function handle(request: Request, deps: WebDeps): Promise<Response>
   if (request.method !== "GET") return new Response("Method not allowed", { status: 405 });
   if (url.pathname === "/") {
     // The token goes in the page, so only this page (same Origin) can read it and press Start.
+    const teams = (await deps.teams?.().catch(() => [])) ?? [];
     const html = PAGE.replace("__WBOARD_TOKEN__", escapeHtml(deps.actions?.token ?? ""))
       .replace("__WBOARD_SIGNOUT__", escapeHtml(deps.signOut ?? ""))
-      .replace("__WBOARD_LOGIN__", escapeHtml(deps.login ?? ""));
+      .replace("__WBOARD_LOGIN__", escapeHtml(deps.login ?? ""))
+      .replace("__WBOARD_TEAMS__", escapeHtml(teams.join(",")));
     return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
   }
   if (url.pathname === "/favicon.svg") {

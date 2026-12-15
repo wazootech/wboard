@@ -15,7 +15,7 @@ export interface Pull {
   draft: boolean;
   checks?: Checks;
   review?: Review;
-  /** Logins asked to review it, lower case. */
+  /** Logins, and teams as "org/slug", asked to review it, lower case. */
   reviewers?: string[];
 }
 

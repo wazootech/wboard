@@ -8,6 +8,7 @@ import type { Actions, StartRequest } from "@/web/actions.ts";
 import { internalFor } from "@/worker/internal.ts";
 import type { WebSocket as CfWebSocket } from "@cloudflare/workers-types";
 import type { Config } from "@/config/types.ts";
+import { viewerTeams } from "@/github/teams.ts";
 import { buildBoard } from "@/core/board.ts";
 import type { Fetch } from "@/github/client.ts";
 import { fetchBoardConfig } from "@/hosted/board-config.ts";
@@ -141,5 +142,6 @@ export function hostedBoard(deps: BoardDeps): WebDeps {
     actions: { token: session.csrf, ...cloudActions(deps, presence) },
     signOut: "/auth/logout",
     login: session.login,
+    teams: () => viewerTeams(session.accessToken, deps.fetch),
   };
 }

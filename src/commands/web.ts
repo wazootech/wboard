@@ -3,6 +3,7 @@ import { buildBoard } from "@/core/board.ts";
 import { TaskCache } from "@/core/task-cache.ts";
 import { loginWithin } from "@/commands/login-within.ts";
 import { viewerLogin } from "@/commands/next.ts";
+import { viewerTeams } from "@/github/teams.ts";
 import { githubToken } from "@/github/client.ts";
 import { configKey, taskReader } from "@/github/reader.ts";
 import { createPresenceClient } from "@/presence/client.ts";
@@ -60,6 +61,7 @@ export async function web(options: WebCommandOptions): Promise<void> {
       subscribe: (listener) => (listeners.add(listener), () => listeners.delete(listener)),
       actions,
       login,
+      teams: () => viewerTeams(token),
     },
     options.port,
   );

@@ -41,9 +41,10 @@ function pull(value: Node): Pull | undefined {
     draft: value.isDraft === true,
     checks: CHECKS[str(rollup?.state) ?? ""],
     review: REVIEWS[str(value.reviewDecision) ?? ""],
-    reviewers: nodes(value.reviewRequests).flatMap(
-      (request) => str(node(request.requestedReviewer)?.login)?.toLowerCase() ?? [],
-    ),
+    reviewers: nodes(value.reviewRequests).flatMap((request) => {
+      const reviewer = node(request.requestedReviewer);
+      return (str(reviewer?.login) ?? str(reviewer?.combinedSlug))?.toLowerCase() ?? [];
+    }),
   };
 }
 
