@@ -74,6 +74,8 @@ export async function driveHosted(base: string, within: <T>(promise: Promise<T>,
   expect(Array.isArray(await (await get("/api/board")).json()), "the board is not a list");
   expect(Array.isArray(await (await get("/api/board")).json()), "the cached board is not a list");
   expect(Array.isArray(await (await get("/api/runners")).json()), "runners are not a list");
+  const backends = (await (await get("/api/bindings")).json()) as { person?: { bindings?: unknown } };
+  expect(Array.isArray(backends.person?.bindings), "no backend bindings through the Durable Object");
   const events = await get("/api/events");
   expect(events.ok && events.body !== null, "no event stream");
   const ada = createPresenceClient(`${base}/acme`, "t-ada");

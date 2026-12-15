@@ -8,6 +8,8 @@ import type { Fetch } from "@/github/client.ts";
 import { TaskCache } from "@/core/task-cache.ts";
 import { answerTasks } from "@/worker/board-object.ts";
 import { ORG_HEADER, routeToOrg, type Hosted, type PresenceStub } from "@/worker/route.ts";
+import { BINDINGS_PATH, handleBindings } from "@/worker/bindings.ts";
+import { memoryKv } from "./fixtures/memory-kv.ts";
 
 const LOGINS: Record<string, string> = { "t-ada": "ada", "t-ada2": "ada", "t-eve": "eve", "t-anon": "ada" };
 const GRANTS: Record<string, [string, string]> = {
@@ -43,6 +45,8 @@ const fakeGitHub: Fetch = async (input, init) => {
   return new Response("unexpected", { status: 500 });
 };
 
+const kv = memoryKv();
+
 /** presence stands in for acme's PresenceObject and records what reached it. */
 const presence = {
   calls: [] as string[],
@@ -55,6 +59,7 @@ const presence = {
     if (url.pathname === "/v1/runners")
       return Response.json([{ id: "r-1", login: "ada", machine: "m", harnesses: ["codex"] }]);
     if (url.pathname === "/v1/start") return new Response(null, { status: 202 });
+    if (url.pathname.startsWith(BINDINGS_PATH)) return handleBindings(request, kv);
     return new Response(null, { status: 404 });
   },
 };
@@ -241,10 +246,10 @@ test("the dashboard serves key settings only to a signed-in member, keyed by the
   expect(await response.json()).toEqual({
     anthropic: { connected: false, canConnect: true, orgKey: false, payer: null },
   });
-  expect(presence.calls).toEqual([
-    "GET /internal/vault/anthropic/42 acme null",
-    "GET /internal/vault/payer/42 acme null",
-  ]);
+  // The first read migrates the person's old vault entries into bindings, all under their account ID.
+  expect(presence.calls).toContain("GET /internal/bindings/42 acme null");
+  expect(presence.calls).toContain("GET /internal/vault/payer/42 acme null");
+  expect(presence.calls.every((call) => call.endsWith("/42 acme null"))).toBe(true);
 });
 
 test("hosted routing keeps /<org>/v1 for the hub and sends the rest to the dashboard", async () => {

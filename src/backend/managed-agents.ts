@@ -23,7 +23,7 @@ export interface ManagedAgentsConfig {
 }
 
 /** CAPABILITIES are what the #99 spike measured. Completion is wboard's to decide: a session idles, never finishes. */
-const CAPABILITIES: Capabilities = {
+export const CAPABILITIES: Capabilities = {
   canPushMessage: true,
   canPollInbox: true,
   canInterrupt: true,

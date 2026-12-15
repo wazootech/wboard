@@ -7,6 +7,7 @@ import { clearCookie, withCookies } from "@/hosted/cookies.ts";
 import { notice, redirect } from "@/hosted/notice.ts";
 import type { OAuthApp } from "@/hosted/oauth.ts";
 import { currentSession, type Session, SESSION_COOKIE } from "@/hosted/session.ts";
+import { PersonBindings } from "@/hosted/person-bindings.ts";
 import { handleSettings, type SettingsDeps } from "@/hosted/settings.ts";
 import { personVault } from "@/hosted/vault.ts";
 import type { Verify } from "@/presence/auth.ts";
@@ -40,10 +41,15 @@ function cloudFor(deps: DashboardDeps): CloudBackend | undefined {
 /** settingsFor is what the key and model routes need for one signed-in member. */
 function settingsFor(org: string, session: Session, deps: DashboardDeps, key: CryptoKey): SettingsDeps {
   const { userId } = session;
-  const vault = userId === undefined ? undefined : personVault({ org, userId, presence: deps.presence(org), key });
+  const presence = deps.presence(org);
+  const vault = (id: number) => personVault({ org, userId: id, presence, key });
+  const bindings =
+    userId === undefined
+      ? undefined
+      : new PersonBindings({ org, userId, presence, vault: vault(userId), now: deps.now });
   const config = () => boardConfig(org, session.accessToken, deps.fetch);
   const { csrf, login } = session;
-  return { vault, orgKey: deps.anthropicKey, config, anthropic: deps.anthropic, csrf, login };
+  return { bindings, orgKey: deps.anthropicKey, config, anthropic: deps.anthropic, csrf, login };
 }
 
 // A 401 leaves the cookie alone: a parallel request may just have set a refreshed one, and clearing it here could

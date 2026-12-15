@@ -3,26 +3,17 @@ import { ConfigError, parseConfig } from "@/config/parse.ts";
 import type { Fetch } from "@/github/client.ts";
 import { deriveKey, importKey, seal, unseal } from "@/hosted/crypto.ts";
 import { handleSettings, type SettingsDeps } from "@/hosted/settings.ts";
-import { personVault } from "@/hosted/vault.ts";
+import { PersonBindings } from "@/hosted/person-bindings.ts";
+import { personVault, type Vault } from "@/hosted/vault.ts";
 import { routeToOrg } from "@/worker/route.ts";
-import { handleVault, VAULT_PATH, type VaultStorage } from "@/worker/vault.ts";
+import { handleVault, VAULT_PATH } from "@/worker/vault.ts";
+import { kvPresence, memoryKv as memory } from "./fixtures/memory-kv.ts";
 
 const SECRET = "cd".repeat(32);
 const H = "https://board.test";
 const GOOD = "sk-ant-good-0123456789abcdef";
 const OTHER = "sk-ant-other-0123456789abcdef";
 const BASE = { org: "acme", sources: [{ search: "org:acme" }] };
-
-/** memory is a Durable Object's key-value storage, kept in a Map. */
-function memory(): VaultStorage & { map: Map<string, unknown> } {
-  const map = new Map<string, unknown>();
-  return {
-    map,
-    get: <T>(key: string) => map.get(key) as T | undefined,
-    put: (key, value) => void map.set(key, value),
-    delete: (key) => map.delete(key),
-  };
-}
 
 const model = (id: string, name: string) => ({
   type: "model",
@@ -106,14 +97,15 @@ test("the internal vault path is never routed from outside, however it is spelle
 
 let nextId = 1000;
 
-async function settingsDeps(extra: Partial<SettingsDeps> = {}): Promise<SettingsDeps> {
-  const storage = memory();
-  const presence = { fetch: (request: Request) => handleVault(request, storage) };
+async function settingsDeps(extra: Partial<SettingsDeps> = {}, vaultFor?: Vault): Promise<SettingsDeps> {
+  const presence = kvPresence(memory());
   const key = (await deriveKey(SECRET, "wboard credentials"))!;
   const models = { allow: ["claude-sonnet-5-5", "claude-opus-5-5"], default: "claude-sonnet-5-5" };
   const config = async () => parseConfig({ ...BASE, models });
-  const vault = personVault({ org: "acme", userId: nextId++, presence, key });
-  return { vault, config, anthropic, csrf: "t0k", login: "ada", ...extra };
+  const userId = nextId++;
+  const vault = vaultFor ?? personVault({ org: "acme", userId, presence, key });
+  const bindings = new PersonBindings({ org: "acme", userId, presence, vault, now: () => 1 });
+  return { bindings, config, anthropic, csrf: "t0k", login: "ada", ...extra };
 }
 
 /** ModelsBody is what `/api/models` answers. */
@@ -161,7 +153,7 @@ test("a personal key pays before the org key, and without either nothing does", 
   expect((await read<ModelsBody>(call(both, "/api/models"))).payer).toBe("org");
   await call(both, "/api/credentials/anthropic", "PUT", { key: GOOD });
   expect((await read<ModelsBody>(call(both, "/api/models"))).payer).toBe("personal");
-  const none = await settingsDeps({ vault: undefined });
+  const none = await settingsDeps({ bindings: undefined });
   expect(await read<ModelsBody>(call(none, "/api/models"))).toEqual({ payer: null, models: [] });
   expect((await read<CredentialsBody>(call(none, "/api/credentials"))).anthropic.canConnect).toBe(false);
   expect((await call(none, "/api/credentials/anthropic", "PUT", { key: GOOD })).status).toBe(409);
@@ -221,7 +213,7 @@ test("writes need this page's origin and token; failures say what failed", async
   expect(broken.status).toBe(502);
   expect(await broken.text()).toContain("wboard.yml");
   const down = { get: () => Promise.reject(new Error("down")), put: async () => {}, remove: async () => {} };
-  const outage = await call(await settingsDeps({ vault: down }), "/api/credentials");
+  const outage = await call(await settingsDeps({}, down), "/api/credentials");
   expect(outage.status).toBe(503);
 });
 
@@ -241,9 +233,9 @@ test("the default model is saved with the account, from this page only", async (
   expect((await call(deps, "/api/preferences", "PUT", { model: "no spaces allowed" })).status).toBe(400);
   expect((await call(deps, "/api/preferences", "PUT", { model: "claude-opus-5-5" })).status).toBe(200);
   expect(await read(call(deps, "/api/preferences"))).toEqual({ model: "claude-opus-5-5", payWith: "personal" });
-  // Another browser is just another request with the same account: the vault, not the browser, keeps the choice.
-  expect(await deps.vault?.get("model")).toBe("claude-opus-5-5");
-  const old = await settingsDeps({ vault: undefined });
+  // Another browser is just another request with the same account: the bindings, not the browser, keep the choice.
+  expect((await deps.bindings?.list())?.bindings.map((binding) => binding.model)).toEqual(["claude-opus-5-5"]);
+  const old = await settingsDeps({ bindings: undefined });
   expect((await call(old, "/api/preferences", "PUT", { model: "claude-opus-5-5" })).status).toBe(409);
   expect((await call(deps, "/api/preferences", "DELETE")).status).toBe(405);
 });

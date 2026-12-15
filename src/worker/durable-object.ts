@@ -12,6 +12,7 @@ import { SessionStore } from "@/worker/sessions.ts";
 import { handleSessions, SESSIONS_PATH } from "@/worker/sessions-route.ts";
 import { handleSpend, SPEND_PATH, SpendStore } from "@/worker/spend.ts";
 import { handleVault, VAULT_PATH } from "@/worker/vault.ts";
+import { BINDINGS_PATH, handleBindings } from "@/worker/bindings.ts";
 
 const RECORDS = "records";
 
@@ -83,6 +84,7 @@ export class PresenceObject {
     this.org = request.headers.get(ORG_HEADER) ?? this.org;
     const path = new URL(request.url).pathname;
     if (path.startsWith(VAULT_PATH)) return handleVault(request, this.ctx.storage.kv);
+    if (path.startsWith(BINDINGS_PATH)) return handleBindings(request, this.ctx.storage.kv);
     if (path.startsWith(CODES_PATH)) {
       this.codeStore ??= new CodeStore(this.ctx.storage.sql);
       return Promise.resolve(handleCodes(request, this.codeStore));

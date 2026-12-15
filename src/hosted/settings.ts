@@ -1,16 +1,18 @@
+import { KEY_BINDING } from "@/backend/binding.ts";
 import type { Config } from "@/config/types.ts";
 import type { Fetch } from "@/github/client.ts";
 import { allowedModels, listModels, modelsFor } from "@/hosted/models.ts";
 import { handlePreferences, readPayWith } from "@/hosted/preferences.ts";
-import type { Vault } from "@/hosted/vault.ts";
+import { bindingsRoute } from "@/hosted/bindings-route.ts";
+import type { PersonBindings } from "@/hosted/person-bindings.ts";
 import { allowed } from "@/web/actions.ts";
 import { SETTINGS } from "@/web/assets.ts";
 import { escapeHtml } from "@/web/html.ts";
 
 /** SettingsDeps is what one signed-in person's settings routes need. */
 export interface SettingsDeps {
-  /** vault is undefined for a session from before account IDs were kept; signing in again gives one. */
-  vault?: Vault;
+  /** bindings is undefined for a session from before account IDs were kept; signing in again gives one. */
+  bindings?: PersonBindings;
   /** orgKey is the Worker's ANTHROPIC_API_KEY, which pays for anyone who has not connected a key. */
   orgKey?: string;
   config: () => Promise<Config>;
@@ -30,12 +32,11 @@ interface Paying {
   connected: boolean;
 }
 
-const KIND = "anthropic";
 const json = (status: number, body: unknown) => Response.json(body, { status });
 
 /** payingKey picks the key that pays: the person's own, unless they chose the org's and it is set. */
 async function payingKey(deps: SettingsDeps): Promise<Paying> {
-  const [own, payWith] = await Promise.all([deps.vault?.get(KIND), readPayWith(deps.vault)]);
+  const [own, payWith] = await Promise.all([deps.bindings?.ownKey(), readPayWith(deps.bindings)]);
   const connected = Boolean(own);
   if (own && !(payWith === "org" && deps.orgKey)) return { payer: "personal", key: own, connected };
   return deps.orgKey ? { payer: "org", key: deps.orgKey, connected } : { payer: null, connected };
@@ -54,7 +55,7 @@ async function models(deps: SettingsDeps): Promise<Response> {
   }
 }
 
-async function connect(request: Request, deps: SettingsDeps, vault: Vault): Promise<Response> {
+async function connect(request: Request, deps: SettingsDeps, bindings: PersonBindings): Promise<Response> {
   const body = (await request.json().catch(() => null)) as { key?: unknown } | null;
   const key = typeof body?.key === "string" ? body.key.trim() : "";
   if (key.length < 20 || key.length > 400 || /\s/.test(key)) return json(400, { error: "paste an Anthropic API key" });
@@ -64,7 +65,7 @@ async function connect(request: Request, deps: SettingsDeps, vault: Vault): Prom
     () => false,
   );
   if (!usable) return json(400, { error: "Anthropic did not accept that key" });
-  await vault.put(KIND, key);
+  await bindings.connect(key);
   return json(200, { connected: true });
 }
 
@@ -81,22 +82,23 @@ async function route(request: Request, path: string, deps: SettingsDeps): Promis
   if (path === "/settings" && request.method === "GET") return settingsPage(deps);
   if (path === "/api/preferences") return handlePreferences(request, deps);
   if (path === "/api/models" && request.method === "GET") return models(deps);
+  if (path === "/api/bindings" || path.startsWith("/api/bindings/")) return bindingsRoute(request, path, deps);
   if (path === "/api/credentials" && request.method === "GET") {
     const { connected, payer } = await payingKey(deps);
-    const anthropic = { connected, canConnect: Boolean(deps.vault), orgKey: Boolean(deps.orgKey), payer };
+    const anthropic = { connected, canConnect: Boolean(deps.bindings), orgKey: Boolean(deps.orgKey), payer };
     return Response.json({ anthropic });
   }
   if (path !== "/api/credentials/anthropic") return undefined;
   if (!allowed(request, deps.csrf)) return json(403, { error: "refused: not from this page" });
-  if (!deps.vault) return json(409, { error: "sign out and in again to connect a key" });
-  if (request.method === "PUT") return connect(request, deps, deps.vault);
-  if (request.method === "DELETE") return (await deps.vault.remove(KIND), json(200, { connected: false }));
+  if (!deps.bindings) return json(409, { error: "sign out and in again to connect a key" });
+  if (request.method === "PUT") return connect(request, deps, deps.bindings);
+  if (request.method === "DELETE") return (await deps.bindings.remove(KEY_BINDING), json(200, { connected: false }));
   return json(405, { error: "method not allowed" });
 }
 
 /**
- * handleSettings answers the settings page and `/api/credentials`, `/api/credentials/anthropic`, `/api/models`, and
- * `/api/preferences`, or returns undefined.
+ * handleSettings answers the settings page and `/api/credentials`, `/api/credentials/anthropic`, `/api/models`,
+ * `/api/preferences`, and `/api/bindings`, or returns undefined.
  * A stored key never leaves the Worker: the page only learns whether one is connected.
  */
 export async function handleSettings(request: Request, path: string, deps: SettingsDeps) {
