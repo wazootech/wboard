@@ -3,8 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { attachedTask, hookSession } from "@/commands/attach.ts";
 import { holdInput, presenceFor } from "@/commands/claim.ts";
+import { inboxOutput } from "@/commands/hook-inbox.ts";
 import { isSessionUrl } from "@/github/sessions.ts";
 import type { PresenceClient } from "@/presence/client.ts";
+import { createMessageClient, type Waiting } from "@/presence/messages.ts";
 
 /** HookAction is what one hook event does to the task's presence. */
 export type HookAction = "start" | "beat" | "end" | "none";
@@ -117,14 +119,29 @@ async function readPayload(arg: string | undefined): Promise<HookPayload> {
   }
 }
 
-/** hook runs `wboard hook`. It always exits 0 and gives up after 5 seconds, so it can never block the harness. */
+/** waitingFor counts the messages for the session a hook speaks for, the one its heartbeats hold a task as. */
+async function waitingFor(payload: HookPayload, config: string | undefined): Promise<Waiting> {
+  const { server, token } = presenceFor(config);
+  const session = process.env.WBOARD_SESSION ?? hookSession(hookSessionId(payload));
+  return createMessageClient(server, token, session).waiting();
+}
+
+/**
+ * hook runs `wboard hook`: heartbeats, then, for Claude Code, unread messages as hook output. It always exits 0 and
+ * gives up after 5 seconds, so it can never block the harness or fail a tool call.
+ */
 export async function hook(options: { config?: string; payload?: string }): Promise<void> {
   const timeout = setTimeout(() => process.exit(0), 5_000);
   try {
     const payload = await readPayload(options.payload);
-    await runHook(payload, { presence: () => presenceFor(options.config).client, now: Date.now });
-  } catch (error) {
-    process.stderr.write(`wboard hook: ${error instanceof Error ? error.message : String(error)}\n`);
+    await runHook(payload, { presence: () => presenceFor(options.config).client, now: Date.now }).catch(
+      (error: unknown) =>
+        process.stderr.write(`wboard hook: ${error instanceof Error ? error.message : String(error)}\n`),
+    );
+    const output = await inboxOutput(payload, { waiting: () => waitingFor(payload, options.config), now: Date.now });
+    if (output) process.stdout.write(`${JSON.stringify(output)}\n`);
+  } catch {
+    // Reading the payload or the inbox cache failed: stay quiet, as a hook that cannot help must.
   } finally {
     clearTimeout(timeout);
   }

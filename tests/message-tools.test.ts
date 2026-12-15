@@ -120,13 +120,30 @@ describe("the messaging tools", () => {
     expect(await bob("wboard_update", { task: "acme/app#8", note: "coding" })).toContain("1 message waiting");
   });
 
-  test("sessions lists cloud sessions and lease holders once each", async () => {
+  test("sessions lists cloud sessions and lease holders once each, with how soon a message reaches each", async () => {
     const { client, registry } = org();
-    registry.held.push(lease("Bob", "ws_2", "acme/app#8"));
+    registry.held.push(lease("Bob", "ws_2", "acme/app#8"), lease("ada", "hook-abc", "acme/app#9"));
+    const ws2 = registry.live[0] as SessionRecord;
+    ws2.capabilities = { ...ws2.capabilities, canPushMessage: true };
     const ada = connect(client("t-ada", "s1"), "s1");
     expect((await ada("wboard_sessions")).split("\n")).toEqual([
-      "session:ws_2 Bob claude/managed-agents on acme/app#8",
-      "session:s1 ada codex on acme/app#7",
+      "session:ws_2 Bob claude/managed-agents on acme/app#8 [push: within about a minute]",
+      "session:s1 ada codex on acme/app#7 [poll: when it next calls a wboard tool]",
+      "session:hook-abc ada codex on acme/app#9 [hook: within about 30 seconds while it works, and before it stops]",
     ]);
+  });
+
+  test("a count-only inbox check leaves messages unseen", async () => {
+    const { client, store } = org();
+    const ada = connect(client("t-ada", "s1"), "s1");
+    const bob = connect(client("t-bob", "ws_2"), "ws_2");
+    expect(await bob("wboard_inbox", { count_only: true })).toBe("no messages waiting");
+    await ada("wboard_send", { to: "session:ws_2", body: "ping" });
+    expect(await bob("wboard_inbox", { count_only: true })).toBe("1 message waiting, 1 unread");
+    expect(await client("t-bob", "ws_2").waiting()).toEqual({ count: 1, unseen: 1, newest: 1_000 });
+    expect(store.get("msg_1")?.state).toBe("queued");
+    await bob("wboard_inbox");
+    expect(await bob("wboard_inbox", { count_only: true })).toBe("1 message waiting, 0 unread");
+    expect(await client("t-bob", "ws_2").waiting()).toEqual({ count: 1, unseen: 0, newest: 0 });
   });
 });

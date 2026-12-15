@@ -1,3 +1,4 @@
+import { cloudDelivery, leaseDelivery } from "@/core/delivery.ts";
 import type { Address } from "@/core/message.ts";
 import type { SessionRecord } from "@/core/session.ts";
 import type { LiveSession } from "@/presence/messages.ts";
@@ -48,13 +49,14 @@ export function liveSessions(registry: Registry): LiveSession[] {
     harness: record.harness,
     task: record.task,
     adapter: record.adapter,
+    delivery: cloudDelivery(record.capabilities),
   }));
   const ids = new Set(listed.map((session) => session.id));
   for (const record of registry.held) {
     if (ids.has(record.session)) continue;
     ids.add(record.session);
     const { session: id, login, harness, agent, task } = record;
-    listed.push({ id, login, harness, task, ...(agent && { agent }) });
+    listed.push({ id, login, harness, task, ...(agent && { agent }), delivery: leaseDelivery(id) });
   }
   return listed;
 }

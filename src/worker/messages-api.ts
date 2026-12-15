@@ -2,7 +2,7 @@ import { type Address, isAddress } from "@/core/message.ts";
 import { parseTaskId } from "@/core/task.ts";
 import { authenticate } from "@/presence/router.ts";
 import type { Verify } from "@/presence/auth.ts";
-import { BODY_MAX, type Outgoing, SESSION_HEADER } from "@/presence/messages.ts";
+import { BODY_MAX, type Outgoing, SESSION_HEADER, type Waiting } from "@/presence/messages.ts";
 import { type Caller, identifyCaller, liveSessions, reaches, type Registry } from "@/worker/mailbox.ts";
 import type { MessageStore } from "@/worker/messages.ts";
 
@@ -56,6 +56,14 @@ async function send(request: Request, caller: Caller, store: MessageStore): Prom
   return json(sent.created ? 201 : 200, sent.message);
 }
 
+/** waiting counts the caller's open and unread messages, and dates the newest unread one, marking nothing seen. */
+function waiting(caller: Caller, store: MessageStore): Waiting {
+  const open = store.inbox(caller.inbox);
+  const unread = open.filter((message) => message.state === "queued" || message.state === "pushed");
+  const newest = Math.max(0, ...unread.map((message) => message.createdAt));
+  return { count: open.length, unseen: unread.length, newest };
+}
+
 /** read returns the caller's open messages and marks the undelivered ones seen, as reading them is. */
 function read(caller: Caller, store: MessageStore): Response {
   const messages = store.inbox(caller.inbox).map((message) => {
@@ -78,7 +86,8 @@ function ack(id: string, caller: Caller, store: MessageStore): Response {
  *
  * - `GET sessions` lists the org's live sessions.
  * - `POST messages` sends as the caller: 201 for a new message, 200 when its idempotency key already sent one.
- * - `GET messages/waiting` counts the caller's open messages; `POST messages/read` returns them and marks them seen.
+ * - `GET messages/waiting` counts the caller's open and unread messages without marking them seen.
+ * - `POST messages/read` returns the open messages and marks them seen.
  * - `POST messages/<id>/ack` acknowledges one of the caller's messages.
  *
  * The caller names its session in SESSION_HEADER; identifyCaller decides what that lets it send as and read.
@@ -94,9 +103,7 @@ export async function handleMessagesApi(request: Request, deps: MessagesApiDeps)
   const store = deps.store();
   store.sweep();
   if (path === "/v1/messages" && request.method === "POST") return send(request, caller, store);
-  if (path === "/v1/messages/waiting" && request.method === "GET") {
-    return json(200, { count: store.inbox(caller.inbox).length });
-  }
+  if (path === "/v1/messages/waiting" && request.method === "GET") return json(200, waiting(caller, store));
   if (path === "/v1/messages/read" && request.method === "POST") return read(caller, store);
   const id = ACK_PATH.exec(path)?.[1];
   if (id && request.method === "POST") return ack(decodeURIComponent(id), caller, store);
