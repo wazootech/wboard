@@ -132,3 +132,67 @@ describe("gate refuses paths a glob could miss (round 2)", () => {
     expect(gate("merge", facts(paths), open).outcome).toBe("human");
   });
 });
+
+describe("gate does not trust an unparsed policy (#145)", () => {
+  const allow = policy({ autoMerge: true, deploys: true, publishes: true });
+
+  test("caps maxRounds at MAX_ROUNDS", () => {
+    const endless = policy({ ...allow, maxRounds: 99 });
+    expect(gate("iterate", facts({ round: 4 }), endless).outcome).toBe("iterate");
+    expect(gate("iterate", facts({ round: 5 }), endless).reason).toBe(
+      "the reviewer still wants changes after 5 rounds",
+    );
+    expect(gate("merge", facts({ round: 6 }), endless).reason).toBe("round 6 is past the last round, 5");
+  });
+
+  test("a round past the last one goes to a person, even with MERGE", () => {
+    expect(gate("merge", facts({ round: 3 }), allow)).toEqual({
+      outcome: "human",
+      reason: "round 3 is past the last round, 2",
+    });
+    expect(gate("merge", facts({ round: 2 }), allow).outcome).toBe("merge");
+  });
+
+  test("a maxRounds that is not a positive integer goes to a person", () => {
+    for (const maxRounds of [Number.NaN, 1.5, 0, loose("2"), loose(undefined)])
+      expect(gate("iterate", facts(), policy({ ...allow, maxRounds })).reason).toBe(
+        "the review round is not a positive integer",
+      );
+  });
+
+  test("an alwaysHuman that is not a list goes to a person", () => {
+    for (const alwaysHuman of [loose(undefined), loose("docs/**"), loose({ 0: "docs" })])
+      expect(gate("merge", facts(), policy({ ...allow, alwaysHuman })).reason).toBe(
+        "the policy's always-human globs are not a list",
+      );
+  });
+
+  test("an alwaysHuman glob that cannot be read covers every path", () => {
+    for (const glob of [loose(3), "a|b", "x//y"])
+      expect(gate("merge", facts(), policy({ ...allow, alwaysHuman: [glob] })).outcome).toBe("human");
+  });
+
+  test("deploys and publishes count only when exactly true", () => {
+    for (const flag of [loose(undefined), loose("true"), loose(1)]) {
+      expect(gate("merge", facts({ deploys: true }), policy({ ...allow, deploys: flag })).outcome).toBe("human");
+      expect(gate("merge", facts({ versionBump: true }), policy({ ...allow, publishes: flag })).outcome).toBe("human");
+    }
+  });
+});
+
+describe("gate refuses paths a checkout could alias (#145)", () => {
+  const allow = policy({ autoMerge: true, deploys: true, publishes: true });
+  test.each([
+    ["package.json."],
+    ["scripts /x.ts"],
+    ["package.json::$DATA"],
+    ["package.json\u200b"],
+    ["\u0085package.json"],
+    ["package.jso\u006e\u0301"],
+    [".github"],
+    ["scripts"],
+    ["ſcripts/x.ts"],
+  ])("%p goes to a person", (path) => {
+    expect(gate("merge", facts({ paths: [path] }), allow).outcome).toBe("human");
+  });
+});

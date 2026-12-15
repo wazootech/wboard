@@ -1,6 +1,6 @@
 import { DEFAULT_ALWAYS_HUMAN } from "@/backend/review-policy/defaults.ts";
-import { matchesGlob, unsafePath } from "@/backend/review-policy/glob.ts";
-import type { ReviewPolicy } from "@/backend/review-policy/policy.ts";
+import { compileGlob, unsafePath } from "@/backend/review-policy/glob.ts";
+import { MAX_ROUNDS, type ReviewPolicy } from "@/backend/review-policy/policy.ts";
 import type { Verdict } from "@/backend/review-policy/verdict.ts";
 
 /**
@@ -42,8 +42,9 @@ function pathProblem(facts: PullFacts, policy: ReviewPolicy): string | undefined
   if (!Array.isArray(facts.paths) || facts.paths.length === 0) return "the pull request lists no changed paths";
   const odd = facts.paths.findIndex(unsafePath);
   if (odd !== -1) return `${String(facts.paths[odd])} is not a plain repository path`;
-  const globs = [...DEFAULT_ALWAYS_HUMAN, ...(policy.alwaysHuman ?? [])];
-  const path = facts.paths.find((file) => globs.some((glob) => matchesGlob(file, glob)));
+  if (!Array.isArray(policy.alwaysHuman)) return "the policy's always-human globs are not a list";
+  const matchers = [...DEFAULT_ALWAYS_HUMAN, ...policy.alwaysHuman].map(compileGlob);
+  const path = facts.paths.find((file) => matchers.some((matches) => matches(file)));
   return path === undefined ? undefined : `${path} always needs a person`;
 }
 
@@ -58,7 +59,10 @@ function mergeBlocker(facts: PullFacts, policy: ReviewPolicy): string | undefine
   return undefined;
 }
 
-/** gate decides what happens to a reviewed pull request. It merges only when every fact and permission allows it. */
+/**
+ * gate decides what happens to a reviewed pull request. It merges only when every fact and permission allows it, and
+ * it does not trust the policy was parsed: it caps maxRounds at MAX_ROUNDS and checks alwaysHuman is a list.
+ */
 export function gate(verdict: Verdict | undefined, facts: PullFacts, policy: ReviewPolicy): GateResult {
   const problem = pathProblem(facts, policy);
   if (problem) return human(problem);
@@ -66,11 +70,13 @@ export function gate(verdict: Verdict | undefined, facts: PullFacts, policy: Rev
   const { round } = facts;
   const valid = (n: number) => Number.isInteger(n) && n >= 1;
   if (!valid(round) || !valid(policy.maxRounds)) return human("the review round is not a positive integer");
-  const lastRound = round >= policy.maxRounds;
+  const maxRounds = Math.min(policy.maxRounds, MAX_ROUNDS);
+  if (round > maxRounds) return human(`round ${round} is past the last round, ${maxRounds}`);
+  const lastRound = round === maxRounds;
   if (lastRound && facts.ciGreen !== true) return human(`CI is still not green after round ${round}`);
   if (verdict === "iterate") {
     if (!lastRound) return { outcome: "iterate", reason: `the reviewer asked for changes in round ${round}` };
-    return human(`the reviewer still wants changes after ${policy.maxRounds} rounds`);
+    return human(`the reviewer still wants changes after ${maxRounds} rounds`);
   }
   if (verdict !== "merge") return human("the reviewer gave no verdict wboard can read");
   const blocker = mergeBlocker(facts, policy);
