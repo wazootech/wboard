@@ -1,6 +1,8 @@
 import type { BackendAdapter } from "@/backend/contract.ts";
 import type { CloudBackend } from "@/hosted/board.ts";
 import { allowedModels, modelsFor } from "@/hosted/models.ts";
+import type { Config } from "@/config/types.ts";
+import { sessionTokenIssuer } from "@/worker/session-token.ts";
 import type { Fetch } from "@/github/client.ts";
 import { boardConfig, hostedBoard } from "@/hosted/board.ts";
 import { bindingStore } from "@/hosted/bindings.ts";
@@ -33,11 +35,15 @@ export interface DashboardDeps {
   cloudAdapter?: BackendAdapter;
 }
 
-/** cloudFor is the cloud backend for the board, when the Worker has one and an org key to pay for it. */
-function cloudFor(deps: DashboardDeps): CloudBackend | undefined {
+/**
+ * cloudFor is the cloud backend for the board, when the Worker has one and an org key to pay for it. Its sessions get
+ * this org's MCP server on this host, with tokens sealed by the session key (#131).
+ */
+function cloudFor(deps: DashboardDeps, org: string, origin: string, sessionKey: CryptoKey): CloudBackend | undefined {
   const { cloudAdapter: adapter, anthropicKey: key } = deps;
   if (!adapter || !key) return undefined;
-  return { adapter, models: async (config) => allowedModels(await modelsFor(key, deps.anthropic), config.models) };
+  const models = async (config: Config) => allowedModels(await modelsFor(key, deps.anthropic), config.models);
+  return { adapter, models, tools: { url: `${origin}/${org}/mcp`, issue: sessionTokenIssuer(sessionKey, org) } };
 }
 
 /** settingsFor is what the key and model routes need for one signed-in member. */
@@ -108,7 +114,7 @@ export async function dashboard(org: string, request: Request, path: string, dep
     presence: deps.presence(org),
     board,
     fetch: deps.fetch,
-    cloud: cloudFor(deps),
+    cloud: cloudFor(deps, org, url.origin, deps.app.sessionKey),
     bindings: settings.bindings,
   });
   return withCookies(await handle(inner, web), [current.setCookie]);

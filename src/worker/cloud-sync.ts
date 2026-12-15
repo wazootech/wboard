@@ -4,6 +4,7 @@ import { isFinal, transitionFor } from "@/core/lifecycle.ts";
 import type { SessionRecord } from "@/core/session.ts";
 import { deliverMessages } from "@/worker/cloud-delivery.ts";
 import type { Internal } from "@/worker/internal.ts";
+import type { MessageAccess } from "@/worker/message-access.ts";
 
 /** NEVER_STARTED_MS is how long a reservation may wait for its paid session before wboard gives up on it. */
 export const NEVER_STARTED_MS = 10 * 60_000;
@@ -13,6 +14,8 @@ export interface SyncDeps {
   adapter: BackendAdapter;
   internal: Internal;
   now: () => number;
+  /** messages is the org's message store; with it, sync delivers queued messages to live sessions (#105). */
+  messages?: MessageAccess;
 }
 
 /** spendFrom is a session's spend line with its latest usage, ended when the session is. */

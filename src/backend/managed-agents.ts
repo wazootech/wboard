@@ -10,6 +10,7 @@ import type {
 } from "@/backend/contract.ts";
 import { readReport, type SessionReport } from "@/backend/goal.ts";
 import { parseTask, sessionUrl, statusOf, usageOf } from "@/backend/managed-agents-map.ts";
+import { createSessionVault, rotateVaultGitHub } from "@/backend/managed-agents-vault.ts";
 import type { Fetch } from "@/github/client.ts";
 
 /** ManagedAgentsConfig is the paying account's key and the agent and environment it runs sessions in. */
@@ -33,8 +34,6 @@ export const CAPABILITIES: Capabilities = {
   deliveryLatencyMs: 1_000,
 };
 
-/** GH_TOKEN is the variable `gh` reads. The sandbox sees a placeholder; the token is added at egress (#101). */
-const GH_TOKEN = "GH_TOKEN";
 const MOUNT = "/workspace/repo";
 
 /**
@@ -56,20 +55,7 @@ export class ManagedAgentsAdapter implements BackendAdapter {
     const ref = parseTask(spec.task);
     if (!ref) throw new Error(`not a task: ${spec.task}`);
     const beta = this.client.beta;
-    const vault = await beta.vaults.create({
-      display_name: `wboard ${spec.task}`,
-      metadata: { wboard_task: spec.task },
-    });
-    await beta.vaults.credentials.create(vault.id, {
-      display_name: "GitHub token for gh",
-      auth: {
-        type: "environment_variable",
-        secret_name: GH_TOKEN,
-        secret_value: spec.github.token,
-        networking: { type: "limited", allowed_hosts: ["api.github.com"] },
-        injection_location: { header: true },
-      },
-    });
+    const vault = { id: await createSessionVault(beta, spec) };
     const session = await beta.sessions.create({
       agent: { type: "agent_with_overrides", id: this.config.agentId, model: spec.model },
       environment_id: this.config.environmentId,
@@ -139,11 +125,6 @@ export class ManagedAgentsAdapter implements BackendAdapter {
       await beta.sessions.resources.update(resource.id, { session_id: nativeId, authorization_token: access.token });
     }
     const session = await beta.sessions.retrieve(nativeId);
-    for (const vault of session.vault_ids) {
-      for await (const credential of beta.vaults.credentials.list(vault)) {
-        const auth = { type: "environment_variable" as const, secret_value: access.token };
-        await beta.vaults.credentials.update(credential.id, { vault_id: vault, auth });
-      }
-    }
+    await rotateVaultGitHub(beta, session.vault_ids, access.token);
   }
 }

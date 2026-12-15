@@ -46,6 +46,8 @@ export interface BoardDeps {
 export interface CloudBackend {
   adapter: BackendAdapter;
   models: (config: Config) => Promise<ModelList>;
+  /** tools gives sessions the wboard MCP server, with a session-scoped token each (#131). */
+  tools?: CloudDeps["tools"];
 }
 
 /**
@@ -58,7 +60,8 @@ function cloudActions(deps: BoardDeps, presence: PresenceClient): Pick<Actions, 
   if (!cloud) return local;
   const models = async () => cloud.models(await boardConfig(org, session.accessToken, deps.fetch));
   const internal = internalFor(org, deps.presence);
-  const cloudDeps: CloudDeps = { session, adapter: cloud.adapter, internal, presence, models, now: Date.now };
+  const { adapter, tools } = cloud;
+  const cloudDeps: CloudDeps = { session, adapter, internal, presence, models, now: Date.now, tools };
   return {
     runners: async () => {
       const [runners, own] = await Promise.all([local.runners(), cloudRunner(cloudDeps).catch(() => undefined)]);
@@ -67,7 +70,7 @@ function cloudActions(deps: BoardDeps, presence: PresenceClient): Pick<Actions, 
     start: async (request) => {
       if (request.runner !== CLOUD_RUNNER) return local.start(request);
       const choice = await payerChoice(deps.bindings, request.payer, CLOUD_PAYERS);
-      return paidStart(choice, () => cloudStart(cloudDeps, request.task, request.harness));
+      return paidStart(choice, (payer) => cloudStart(cloudDeps, request.task, request.harness, payer));
     },
   };
 }

@@ -57,6 +57,24 @@ describe("cloud Start", () => {
     expect(spend).toMatchObject([{ session: "fake_1", cents: 0, capCents: 500 }]);
   });
 
+  test("issues the session a wboard token and puts the payer in the intent", async () => {
+    const { deps, adapter, store } = world();
+    const issued: string[] = [];
+    deps.tools = {
+      url: "https://wboard.example/acme/mcp",
+      issue: async (record) => (issued.push(record.id), { token: "wbs_x", expiresAt: 1 }),
+    };
+    await cloudStart(deps, "acme/app#7", "claude-sonnet-5-5", "personal");
+    const [record] = store.live();
+    expect(issued).toEqual([record!.id]);
+    expect(record).toMatchObject({ payer: "personal" });
+    expect(record!.intentKey).toContain("|personal|");
+    expect(adapter.sessions.get("fake_1")!.spec.tools).toEqual({
+      url: "https://wboard.example/acme/mcp",
+      token: "wbs_x",
+    });
+  });
+
   test("refuses a model the org does not allow, before anything is paid for", async () => {
     const { deps, adapter, store } = world();
     expect(cloudStart(deps, "acme/app#7", "claude-fable-5-2")).rejects.toThrow("not allowed");

@@ -15,6 +15,10 @@
   "vars": {
     // The orgs this Worker serves, comma-separated. A client's `server:` is https://<host>/<org>.
     "ORGS": "wazootech",
+    // Cloud sessions run as this Managed Agents agent, in this environment. Both live in the Console org whose key is
+    // ANTHROPIC_API_KEY. The agent carries the wboard MCP server at https://wboard.wazoo.dev/wazootech/mcp.
+    "MANAGED_AGENT_ID": "agent_01SDVHvgRj5EXm3L2U1MY1nL",
+    "MANAGED_ENVIRONMENT_ID": "env_01R8PaCQkyW4wuU6yf5xqnAp",
   },
   "durable_objects": {
     "bindings": [

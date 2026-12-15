@@ -9,7 +9,9 @@ import type { Session } from "@/hosted/session.ts";
 import type { PresenceClient } from "@/presence/client.ts";
 import type { RunnerInfo } from "@/presence/runners.ts";
 import type { PresenceInput } from "@/presence/types.ts";
+import type { Payer } from "@/core/spend.ts";
 import type { Internal } from "@/worker/internal.ts";
+import type { IssueSessionToken } from "@/worker/session-token.ts";
 
 /** CLOUD_RUNNER is the runner ID Start uses for a cloud session. Its harnesses are the models the org allows. */
 export const CLOUD_RUNNER = "cloud";
@@ -24,6 +26,8 @@ export interface CloudDeps {
   /** models lists the models the org allows with the key that pays. */
   models: () => Promise<ModelList>;
   now: () => number;
+  /** tools gives sessions the wboard MCP server at `url`, with a token issued for each session (#131). */
+  tools?: { url: string; issue: IssueSessionToken };
 }
 
 /** cloudRunner is the cloud as a runner on the Start menu, offering each allowed model. */
@@ -48,12 +52,13 @@ const lease = (record: SessionRecord, url?: string): PresenceInput => ({
  * allowlist, reserves the start so a repeat or a race pays for nothing (#91), claims the task as the person, and only
  * then starts the paid session. Anything that fails after the reservation leaves the session failed and the task free.
  */
-export async function cloudStart(deps: CloudDeps, task: string, model: string): Promise<void> {
+export async function cloudStart(deps: CloudDeps, task: string, model: string, payer: Payer = "org"): Promise<void> {
   const { session, adapter, internal } = deps;
   if (session.userId === undefined) throw new Error("sign out and in again to start cloud sessions");
   if (!parseTask(task)) throw new Error(`not a task: ${task}`);
   if (!(await deps.models()).models.some((choice) => choice.id === model)) throw new Error(`${model} is not allowed`);
-  const wanted = newRecord({ userId: session.userId, login: session.login }, adapter, task, model, deps.now());
+  const pilot = { userId: session.userId, login: session.login };
+  const wanted = newRecord({ pilot, task, model, payer }, adapter, deps.now());
   const reservation = await internal.reserve(wanted);
   if (reservation.kind === "existing") return;
   if (reservation.kind === "conflict")
@@ -67,7 +72,16 @@ export async function cloudStart(deps: CloudDeps, task: string, model: string): 
     await deps.presence.put(lease(record));
     const github = { token: session.accessToken, expiresAt: session.expiresAt };
     const goal = goalFor(task, branchFor(task));
-    const spec = { task, goal, model, budgetCents: record.budgetCents, github, idempotencyKey: record.intentKey };
+    const tools = deps.tools && { url: deps.tools.url, token: (await deps.tools.issue(record)).token };
+    const spec = {
+      task,
+      goal,
+      model,
+      budgetCents: record.budgetCents,
+      github,
+      idempotencyKey: record.intentKey,
+      tools,
+    };
     const started = await adapter.start(spec);
     const move = { state: stateFromNative(started.status) };
     await internal.update(record.id, { nativeId: started.nativeId, url: started.url, meta: started.meta, move });

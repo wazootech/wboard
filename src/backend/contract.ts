@@ -34,6 +34,13 @@ export interface GitHubAccess {
   expiresAt?: number;
 }
 
+/** SessionTools is the wboard MCP server a session reports through, and the session's own token for it (#131). */
+export interface SessionTools {
+  url: string;
+  /** A session-scoped `wbs_` token. A secret: it goes only into the session's vault. */
+  token: string;
+}
+
 /** StartSpec is everything an adapter needs to start one session on one task. */
 export interface StartSpec {
   /** Lower-case `owner/repo#123`. */
@@ -46,6 +53,8 @@ export interface StartSpec {
   github: GitHubAccess;
   /** Lets an adapter refuse a duplicate start of the same intent. */
   idempotencyKey: string;
+  /** tools gives the session the wboard tools; without it, the session can only report through its last line. */
+  tools?: SessionTools;
 }
 
 /** NativeState is where a session is, in terms every backend can report. Lifecycle states are derived from it. */
