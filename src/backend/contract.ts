@@ -1,0 +1,101 @@
+/**
+ * The backend adapter contract (#88). A backend runs coding sessions somewhere other than a person's machine. wboard
+ * speaks only this contract, so the board, presence, spend, and messaging never depend on one harness. Anything a
+ * single backend needs lives in `meta`, under that adapter's ID.
+ */
+
+/** Capabilities says what an adapter can do, so wboard offers only what works and never fakes the rest. */
+export interface Capabilities {
+  /** Messages can be pushed into a running session. */
+  canPushMessage: boolean;
+  /** A session can poll wboard for messages, such as through its MCP tools. */
+  canPollInbox: boolean;
+  /** A running turn can be interrupted without ending the session. */
+  canInterrupt: boolean;
+  /** An idle or paused session can take new work with its history kept. */
+  canResume: boolean;
+  /** The adapter reports token counts and active time. */
+  reportsUsage: boolean;
+  /** The adapter reports a cost. When false, wboard computes cost from usage. */
+  reportsCost: boolean;
+  /** About how long a pushed message takes to reach the session, in ms. */
+  deliveryLatencyMs: number;
+}
+
+/** AdapterMeta holds fields only one adapter understands, keyed by its adapter ID, so canonical records stay neutral. */
+export type AdapterMeta = Record<string, Record<string, string>>;
+
+/** GitHubAccess is the short-lived credential a session uses. The refresh token that renews it never leaves wboard. */
+export interface GitHubAccess {
+  token: string;
+  /** When the token stops working, in ms since the epoch. */
+  expiresAt?: number;
+}
+
+/** StartSpec is everything an adapter needs to start one session on one task. */
+export interface StartSpec {
+  /** Lower-case `owner/repo#123`. */
+  task: string;
+  /** The goal the session works toward, with its "done when". Never step-by-step instructions. */
+  goal: string;
+  model: string;
+  /** The hard spend cap for this session, in cents. */
+  budgetCents: number;
+  /** The API key that pays. It is passed through to the backend and never stored with the session. */
+  payerKey: string;
+  github: GitHubAccess;
+  /** Lets an adapter refuse a duplicate start of the same intent. */
+  idempotencyKey: string;
+}
+
+/** NativeState is where a session is, in terms every backend can report. Lifecycle states are derived from it. */
+export type NativeState = "starting" | "running" | "idle" | "paused" | "ended";
+
+/** NativeStatus is one reading of a session's state at its backend. */
+export interface NativeStatus {
+  state: NativeState;
+  /** Why the session is idle, paused, or ended, in the backend's words, such as `end_turn` or `budget_reached`. */
+  reason?: string;
+  /** True when the backend reports an error rather than a normal stop. */
+  failed?: boolean;
+}
+
+/** Usage is what a session has used so far. It holds counts only, never text. */
+export interface Usage {
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  activeSeconds: number;
+  /** The cost at list price in cents, when the adapter reports one. */
+  cents?: number;
+}
+
+/** StartedSession is the backend's handle on a new session. */
+export interface StartedSession {
+  /** The session's ID at its backend. */
+  nativeId: string;
+  /** A link a person can open to watch the session, when the backend has one. */
+  url?: string;
+  status: NativeStatus;
+  meta?: AdapterMeta;
+}
+
+/** BackendAdapter is one backend. An operation the capabilities rule out may be absent. */
+export interface BackendAdapter {
+  /** A stable ID such as `managed-agents`, also the key of this adapter's `meta`. */
+  readonly id: string;
+  readonly capabilities: Capabilities;
+  start(spec: StartSpec): Promise<StartedSession>;
+  status(nativeId: string): Promise<NativeStatus>;
+  /** Pushes a message into the session. Present when `canPushMessage`. */
+  send?(nativeId: string, text: string): Promise<void>;
+  /** Interrupts the running turn. Present when `canInterrupt`. */
+  interrupt?(nativeId: string): Promise<void>;
+  /** Ends the session for good. Every adapter can stop a session. */
+  stop(nativeId: string): Promise<void>;
+  /** Reports usage so far. Present when `reportsUsage`. */
+  usage?(nativeId: string): Promise<Usage>;
+  /** Replaces the session's GitHub credential without restarting it, when the backend allows. */
+  rotateGitHub?(nativeId: string, access: GitHubAccess): Promise<void>;
+}
