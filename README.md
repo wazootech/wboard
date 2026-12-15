@@ -288,7 +288,10 @@ are the only source so far; sessions on your own machine are not recorded yet.
 ### Agents
 
 Add wboard as an MCP server. It gives the agent `wboard_next`, `wboard_claim`, `wboard_update` and `wboard_release`, and
-tells Claude Code and Codex apart by the client name.
+tells Claude Code and Codex apart by the client name. With a hosted `server:`, it also gives `wboard_sessions`,
+`wboard_send`, `wboard_inbox` and `wboard_ack` for messages between sessions. A session sends as the session it holds a
+task with, or as its person until it claims one; the sender is never an argument. Claim and update say when messages
+are waiting. The hosted connector serves the same tools.
 
 ```sh
 claude mcp add wboard -- wboard mcp

@@ -1,10 +1,13 @@
 /**
  * smoke_messages.ts drives the org message store (#102) inside the Miniflare run of worker_smoke.ts: a send, its
- * retry, an inbox read, a delivery move, and a refused move, all through the real PresenceObject and its SQLite.
+ * retry, an inbox read, a delivery move, and a refused move, all through the real PresenceObject and its SQLite. It
+ * then drives the message API the tools use (#103) through the Worker, with GitHub tokens, as two people.
  */
 
 import type { Miniflare } from "miniflare";
 import type { MessageRecord } from "@/core/message.ts";
+import { createPresenceClient } from "@/presence/client.ts";
+import { createMessageClient } from "@/presence/messages.ts";
 
 /** driveMessages sends and moves a message in the acme PresenceObject, and checks the Worker hides the route. */
 export async function driveMessages(mf: Miniflare, origin: string): Promise<void> {
@@ -30,4 +33,31 @@ export async function driveMessages(mf: Miniflare, origin: string): Promise<void
   if ((await move("queued")).status !== 409) throw new Error("an acknowledged message was requeued");
   const outside = await fetch(new URL("acme/internal/messages/", origin));
   if (outside.status !== 404) throw new Error(`the internal messages route answered outside with ${outside.status}`);
+}
+
+/** driveMessageApi has bob message ada's session through its task, and ada read, acknowledge, and reply. */
+export async function driveMessageApi(base: string): Promise<void> {
+  const presence = createPresenceClient(base, "t-ada");
+  await presence.put({ task: "acme/app#9", session: "sm1", harness: "codex", phase: "coding" });
+  const ada = createMessageClient(base, "t-ada", "sm1");
+  const bob = createMessageClient(base, "t-bob", "bob-cli");
+  if (!(await bob.sessions()).some((session) => session.id === "sm1")) throw new Error("sessions did not list sm1");
+  const to = { kind: "task" as const, id: "acme/app#9" };
+  const sent = await bob.send({ to, kind: "question", body: "smoke?", idempotencyKey: "api-1" });
+  const again = await bob.send({ to, kind: "question", body: "smoke?", idempotencyKey: "api-1" });
+  if (!sent.created || again.created || sent.message.from.id !== "bob") throw new Error("the send was not bob's, once");
+  if ((await ada.waiting()) !== 1) throw new Error("ada's session did not see one waiting message");
+  const [read] = await ada.inbox();
+  if (read?.state !== "seen") throw new Error("reading the inbox did not mark the message seen");
+  if ((await ada.ack(read.id)).state !== "acknowledged") throw new Error("the acknowledgement did not take");
+  const reply = await ada.send({
+    to: sent.message.from,
+    kind: "note",
+    body: "yes",
+    idempotencyKey: "api-2",
+    replyTo: read.id,
+  });
+  if (reply.message.from.id !== "sm1" || reply.message.thread !== read.id) throw new Error("the reply was misfiled");
+  if ((await bob.inbox()).length !== 1) throw new Error("bob did not get the reply");
+  await presence.release("acme/app#9");
 }

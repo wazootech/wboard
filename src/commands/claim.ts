@@ -26,12 +26,12 @@ export const machineName = (): string =>
     .replace(/[^A-Za-z0-9._-]/g, "-")
     .slice(0, 60) || "machine";
 
-/** presenceFor returns a client for the configured server, and the token it uses. */
-export function presenceFor(configPath?: string): { client: PresenceClient; token: string } {
+/** presenceFor returns a client for the configured server, the server, and the token it uses. */
+export function presenceFor(configPath?: string): { client: PresenceClient; server: string; token: string } {
   const { config } = loadConfig(configPath);
   if (!config.server) throw new ConfigError("wboard.yml has no server; presence needs one");
   const token = githubToken();
-  return { client: createPresenceClient(config.server, token), token };
+  return { client: createPresenceClient(config.server, token), server: config.server, token };
 }
 
 /** holdInput builds a claim body from flags and the environment (WBOARD_SESSION, WBOARD_HARNESS, WBOARD_AGENT). */

@@ -93,6 +93,11 @@ export class PresenceHub {
     return response;
   }
 
+  /** held returns the leases held now, for the message API to tell who a session belongs to. */
+  held(): PresenceRecord[] {
+    return this.store.list();
+  }
+
   /** message handles text from a socket. Only a runner's first message, its hello, means anything. */
   message(socket: HubSocket, text: string): void {
     const tag = socket.tag();
