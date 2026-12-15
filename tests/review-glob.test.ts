@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { DEFAULT_ALWAYS_HUMAN } from "@/backend/review-policy/defaults.ts";
-import { compileGlob, MAX_PATH_LENGTH, matchesGlob, normaliseGlob, unsafePath } from "@/backend/review-policy/glob.ts";
+import { compileGlob, matchesGlob, normaliseGlob, splitPath } from "@/backend/review-policy/glob.ts";
 
 describe("globs", () => {
   test("** spans folders, * and ? stay within one, and a glob covers what is below it", () => {
@@ -41,7 +41,7 @@ describe("globs", () => {
     for (const glob of ["", " ", "/", "{a,b}", "[ab]", "!x", "a\\b", "../x", "a/./b", 3, undefined])
       expect(normaliseGlob(glob)).toBeUndefined();
     expect(matchesGlob("anything.ts", "{a,b}")).toBe(true);
-    expect(compileGlob(null)("anything.ts")).toBe(true);
+    expect(compileGlob(null)(splitPath("anything.ts"))).toBe(true);
   });
 });
 
@@ -73,35 +73,5 @@ describe("globs (#145)", () => {
     expect(matchesGlob("\u212Aey.ts", "**/*key*")).toBe(true);
     expect(matchesGlob("CAFÉ/x", "café")).toBe(true);
     expect(matchesGlob("caf\u00e9", "cafe\u0301")).toBe(true);
-  });
-});
-
-describe("unsafePath", () => {
-  test("flags paths a glob might not see as written", () => {
-    for (const path of ["", "/a", "a/../b", "./a", "a//b", "a\\b", undefined, "a/", "a/..", "..", "a/."])
-      expect(unsafePath(path)).toBe(true);
-    expect(unsafePath(".github/x.yml")).toBe(false);
-    expect(unsafePath("a..b/c")).toBe(false);
-  });
-
-  test("flags paths a Windows or macOS checkout could fold onto another file (#145)", () => {
-    const aliases = [
-      "package.json.",
-      "scripts /x.ts",
-      "package.json::$DATA",
-      "a:b",
-      "package.json\u200b",
-      "a\u00adb",
-      "\u0085package.json",
-      "a\u0005b",
-      "a\u009fb",
-      "a\u007fb",
-      "cafe\u0301.ts",
-      "a\u2028b",
-      "x".repeat(MAX_PATH_LENGTH + 1),
-    ];
-    for (const path of aliases) expect(unsafePath(path)).toBe(true);
-    expect(unsafePath("caf\u00e9.ts")).toBe(false);
-    expect(unsafePath("x".repeat(MAX_PATH_LENGTH))).toBe(false);
   });
 });

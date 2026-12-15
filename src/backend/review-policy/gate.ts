@@ -1,5 +1,6 @@
 import { DEFAULT_ALWAYS_HUMAN } from "@/backend/review-policy/defaults.ts";
-import { compileGlob, unsafePath } from "@/backend/review-policy/glob.ts";
+import { compileGlob, splitPath } from "@/backend/review-policy/glob.ts";
+import { unsafePath } from "@/backend/review-policy/path.ts";
 import { MAX_ROUNDS, type ReviewPolicy } from "@/backend/review-policy/policy.ts";
 import type { Verdict } from "@/backend/review-policy/verdict.ts";
 
@@ -36,16 +37,21 @@ export interface GateResult {
   reason: string;
 }
 
+/** MAX_PATHS caps the paths the gate matches, so a large pull request goes to a person instead of stalling it. */
+export const MAX_PATHS = 300;
+
 const human = (reason: string): GateResult => ({ outcome: "human", reason });
 
 function pathProblem(facts: PullFacts, policy: ReviewPolicy): string | undefined {
   if (!Array.isArray(facts.paths) || facts.paths.length === 0) return "the pull request lists no changed paths";
+  if (facts.paths.length > MAX_PATHS) return `the pull request changes more than ${MAX_PATHS} paths`;
   const odd = facts.paths.findIndex(unsafePath);
   if (odd !== -1) return `${String(facts.paths[odd])} is not a plain repository path`;
   if (!Array.isArray(policy.alwaysHuman)) return "the policy's always-human globs are not a list";
   const matchers = [...DEFAULT_ALWAYS_HUMAN, ...policy.alwaysHuman].map(compileGlob);
-  const path = facts.paths.find((file) => matchers.some((matches) => matches(file)));
-  return path === undefined ? undefined : `${path} always needs a person`;
+  const split = (facts.paths as string[]).map(splitPath);
+  const index = split.findIndex((segments) => matchers.some((matches) => matches(segments)));
+  return index === -1 ? undefined : `${String(facts.paths[index])} always needs a person`;
 }
 
 function mergeBlocker(facts: PullFacts, policy: ReviewPolicy): string | undefined {

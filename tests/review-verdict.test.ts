@@ -61,6 +61,14 @@ describe("readVerdict hardening (#145)", () => {
     expect(readVerdict("WBOARD: REVIEW MERGE ok\tthen")).toEqual({ verdict: "merge", summary: "ok\tthen" });
   });
 
+  test("a verdict line over 2,000 characters reads as none, quickly", () => {
+    const start = performance.now();
+    expect(readVerdict(`WBOARD: REVIEW MERGE ${"x ".repeat(1000)}`)).toBeUndefined();
+    expect(readVerdict(`WBOARD: REVIEW MERGE ${" ".repeat(100_000)}x`)).toBeUndefined();
+    expect(performance.now() - start).toBeLessThan(200);
+    expect(readVerdict(`WBOARD: REVIEW MERGE ${"x".repeat(1970)}`)?.summary).toHaveLength(SUMMARY_MAX);
+  });
+
   test("a summary that names another verdict, or a MERGE summary that hedges, reads as none", () => {
     const bad = [
       "MERGE ITERATE",
@@ -73,12 +81,23 @@ describe("readVerdict hardening (#145)", () => {
       "ITERATE or ask a human",
       "HUMAN or merge",
       "HUMAN merged too early",
+      "MERGE - not yet",
+      "MERGE (not yet)",
+      "MERGE do not merge this",
+      "MERGE ok_human",
+      "MERGE blocked",
+      "MERGE cannot, tests fail",
+      "MERGE should wait for a person",
+      "MERGE don't, it rejects valid input",
+      "MERGE looks fine, however the docs lag",
+      "MERGE no blockers",
+      "ITERATE ok_merge",
     ];
     for (const line of bad) expect(readVerdict(`WBOARD: REVIEW ${line}`)).toBeUndefined();
     const fine = [
       "MERGE ready to merge",
-      "MERGE no blockers",
       "MERGE tests pass when run",
+      "MERGE nothing left to fix",
       "ITERATE not covered by tests",
       "HUMAN not sure",
     ];

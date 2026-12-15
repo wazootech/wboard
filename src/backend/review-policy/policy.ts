@@ -57,7 +57,8 @@ const own = (body: Record<string, unknown>, key: string, fallback: unknown): unk
 };
 
 function parseGlobs(value: unknown): string[] | undefined {
-  if (!Array.isArray(value) || value.length > MAX_ORG_GLOBS) return undefined;
+  if (!Array.isArray(value) || value.length > MAX_ORG_GLOBS || Object.keys(value).length !== value.length)
+    return undefined;
   const globs = value.map(normaliseGlob);
   if (globs.some((glob) => glob === undefined)) return undefined;
   return [...new Set([...DEFAULT_ALWAYS_HUMAN, ...(globs as string[])])];

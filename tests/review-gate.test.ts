@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { gate, type PullFacts } from "@/backend/review-policy/gate.ts";
+import { gate, MAX_PATHS, type PullFacts } from "@/backend/review-policy/gate.ts";
+import { MAX_PATH_DEPTH, MAX_PATH_LENGTH } from "@/backend/review-policy/path.ts";
 import { DEFAULT_REVIEW_POLICY, type ReviewPolicy } from "@/backend/review-policy/policy.ts";
 import type { Verdict } from "@/backend/review-policy/verdict.ts";
 
@@ -192,7 +193,34 @@ describe("gate refuses paths a checkout could alias (#145)", () => {
     [".github"],
     ["scripts"],
     ["ſcripts/x.ts"],
+    ["packag~1.jso"],
+    ["GITHUB~1/workflows/evil.yml"],
+    ["te\ufb06s/review-gate.test.ts"],
+    ["Docker\ufb01le"],
+    ["se\u00dfion.ts"],
+    ["src/acce\u00df.ts"],
+    ["src/a\ufe0f.ts"],
   ])("%p goes to a person", (path) => {
     expect(gate("merge", facts({ paths: [path] }), allow).outcome).toBe("human");
+  });
+});
+
+describe("gate bounds its work (#148)", () => {
+  const allow = policy({ autoMerge: true, deploys: true, publishes: true });
+
+  test("more than MAX_PATHS paths go to a person before any matching", () => {
+    const many = Array.from({ length: MAX_PATHS + 1 }, (_, i) => `src/a${i}.ts`);
+    expect(gate("merge", facts({ paths: many }), allow).reason).toBe("the pull request changes more than 300 paths");
+    expect(gate("merge", facts({ paths: many.slice(1) }), allow).outcome).toBe("merge");
+  });
+
+  test("the worst case finishes in well under a second", () => {
+    const deep = (i: number) => `${"a/".repeat(MAX_PATH_DEPTH - 1)}x${i}`.padEnd(MAX_PATH_LENGTH, "b");
+    const wide = (i: number) => `${i}${"a".repeat(MAX_PATH_LENGTH - 4)}`;
+    const paths = Array.from({ length: MAX_PATHS }, (_, i) => (i % 2 ? deep(i) : wide(i)));
+    const alwaysHuman = ["**/*a*a*a*a*a*c", "**/a/**/a/**/c", "*a*a*a*a*a*a*a*c", "a/**/*a*/**/c"];
+    const start = performance.now();
+    expect(gate("merge", facts({ paths }), policy({ ...allow, alwaysHuman })).outcome).toBe("merge");
+    expect(performance.now() - start).toBeLessThan(200);
   });
 });

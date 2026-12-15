@@ -38,6 +38,24 @@ describe("DEFAULT_ALWAYS_HUMAN", () => {
     ["**/renovate.json*", "renovate.json5"],
     ["**/.renovaterc*", ".renovaterc"],
     ["**/.gitleaks*", ".gitleaks.toml"],
+    [".vscode/**", ".vscode/tasks.json"],
+    [".devcontainer/**", ".devcontainer/devcontainer.json"],
+    [".cursor/**", ".cursor/rules/x.mdc"],
+    [".codex/**", ".codex/config.toml"],
+    ["**/CODEOWNERS", "docs/CODEOWNERS"],
+    ["**/.mcp.json", ".mcp.json"],
+    ["**/GEMINI.md", "GEMINI.md"],
+    ["**/Makefile", "Makefile"],
+    ["**/justfile", "justfile"],
+    ["**/docker-compose*", "docker-compose.yml"],
+    ["**/npm-shrinkwrap.json", "npm-shrinkwrap.json"],
+    ["**/pnpm-workspace.yaml", "pnpm-workspace.yaml"],
+    ["**/jsr.json", "jsr.json"],
+    ["**/.nvmrc", ".nvmrc"],
+    ["**/.gitignore", ".gitignore"],
+    ["**/cloud-start.*", "src/worker/cloud-start.ts"],
+    ["src/worker/index.ts", "src/worker/index.ts"],
+    ["src/github/client.ts", "src/github/client.ts"],
     ["**/cloud-sync.*", "src/worker/cloud-sync.ts"],
     ["**/managed-agents*", "src/backend/managed-agents.ts"],
     ["**/*auth*", "src/hosted/OAuth.ts"],
@@ -162,6 +180,7 @@ describe("reviewerFor", () => {
     const rules = (pairing: Record<string, string>): ReviewPolicy => ({ ...DEFAULT_REVIEW_POLICY, pairing });
     expect(reviewerFor("claude-opus-5-5", rules({ opus: "a-fable", "opus-5-5": "b-fable" }))).toBe("b-fable");
     expect(reviewerFor("gpt-6", DEFAULT_REVIEW_POLICY)).toBeUndefined();
+    expect(reviewerFor("claude-zeta-1", rules({ zeta: "claude-fable-5-2" }))).toBeUndefined();
     expect(reviewerFor("claude-opus-5-5", rules({ claude: "claude-fable-5-2" }))).toBeUndefined();
     expect(reviewerFor("claude-opus-5-5", rules({ "5-5": "claude-opus-4-8" }))).toBeUndefined();
   });
@@ -182,8 +201,18 @@ describe("parseReviewPolicy hardening (#145)", () => {
 
   test("refuses pairing families that differ only in case, and same-vendor pairs outside Claude", () => {
     expect(parseReviewPolicy({ pairing: { Opus: "claude-fable-5-2", opus: "x-model" } })).toBeUndefined();
-    for (const pairing of [{ "gpt-5": "gpt-4o" }, { "gemini-pro": "gemini-flash" }, { o3: "o4-mini" }])
-      expect(parseReviewPolicy({ pairing })).toBeUndefined();
+    const sameVendor = [
+      { "gpt-5": "gpt-4o" },
+      { "gemini-pro": "gemini-flash" },
+      { o3: "o4-mini" },
+      { "gpt-5": "o3" },
+      { "openai/gpt-5": "gpt-4o" },
+      { "gpt-5": "openai/o4-mini" },
+      { opus: "claude-zeta-1" },
+      { "claude-zeta": "claude-eta-2" },
+      { "claude-zeta": "anthropic/claude-opus-5" },
+    ];
+    for (const pairing of sameVendor) expect(parseReviewPolicy({ pairing })).toBeUndefined();
     expect(parseReviewPolicy({ pairing: { gpt: "claude-fable-5-2", opus: "gpt-6" } })?.pairing).toEqual({
       gpt: "claude-fable-5-2",
       opus: "gpt-6",
@@ -194,6 +223,8 @@ describe("parseReviewPolicy hardening (#145)", () => {
     const bad = ["*a*a*a*a*a*a*a*a*b", "a".repeat(121), "x//y", "a|b", "src/**a", "***"];
     for (const glob of bad) expect(parseReviewPolicy({ alwaysHuman: [glob] })).toBeUndefined();
     expect(parseReviewPolicy({ alwaysHuman: ["*a*a*a*a*b", "a".repeat(120)] })).toBeDefined();
+    // oxlint-disable-next-line no-sparse-arrays -- a sparse list is exactly what this refuses
+    expect(parseReviewPolicy({ alwaysHuman: [, "docs"] })).toBeUndefined();
     const many = Array.from({ length: 101 }, (_, i) => `docs/${i}`);
     expect(parseReviewPolicy({ alwaysHuman: many })).toBeUndefined();
     expect(parseReviewPolicy({ alwaysHuman: many.slice(1) })).toBeDefined();
