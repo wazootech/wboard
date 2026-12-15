@@ -1,4 +1,5 @@
 import { type ReviewEnv, reviewSettingsFor } from "@/backend/review-policy/reviewer.ts";
+import type { Fetch } from "@/github/client.ts";
 import { cloudAdapter, createHosted, type HostedEnv } from "@/hosted/index.ts";
 import { type SyncDeps, syncOrg } from "@/worker/cloud-sync.ts";
 import { internalFor } from "@/worker/internal.ts";
@@ -36,7 +37,7 @@ const worker = {
     const adapter = cloudAdapter(env);
     if (!adapter) return;
     const orgs = [...parseOrgs(env.ORGS)];
-    const review = reviewSettingsFor(env, (input, init) => fetch(input, init));
+    const github: Fetch = (input, init) => fetch(input, init);
     const sync = (org: string) => {
       const presence = env.PRESENCE.getByName(org);
       const deps: SyncDeps = {
@@ -44,7 +45,7 @@ const worker = {
         internal: internalFor(org, presence),
         messages: messagesFor(org, presence),
         now: Date.now,
-        review,
+        review: reviewSettingsFor(env, github, org),
       };
       return syncOrg(deps);
     };

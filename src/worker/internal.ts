@@ -14,6 +14,8 @@ export interface Internal {
   reserve(record: SessionRecord): Promise<Reservation>;
   update(id: string, change: SessionUpdate): Promise<SessionRecord | undefined>;
   live(): Promise<SessionRecord[]>;
+  /** unreviewed lists recent writers that reported a pull request done but whose review never started (#150). */
+  unreviewed(): Promise<SessionRecord[]>;
   /** lease renews or releases a lease a session holds, and says whether it held it. */
   lease(action: "renew" | "release", request: LeaseRequest): Promise<boolean>;
   recordSpend(spend: SessionSpend): Promise<void>;
@@ -39,6 +41,7 @@ export function internalFor(org: string, presence: PresenceStub): Internal {
       return response.ok ? ((await response.json()) as SessionRecord) : undefined;
     },
     live: async () => (await (await call("GET", `${SESSIONS_PATH}?live`)).json()) as SessionRecord[],
+    unreviewed: async () => (await (await call("GET", `${SESSIONS_PATH}?unreviewed`)).json()) as SessionRecord[],
     async lease(action, request) {
       return ((await (await call("POST", `${LEASES_PATH}${action}`, request)).json()) as { held: boolean }).held;
     },

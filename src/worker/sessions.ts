@@ -1,5 +1,6 @@
 import type { Usage } from "@/backend/contract.ts";
 import { type EndedBy, isFinal, nextState, type Transition } from "@/core/lifecycle.ts";
+import { reviewKey } from "@/backend/review-policy/pull.ts";
 import type { ReviewRecord } from "@/backend/review-policy/record.ts";
 import type { SessionRecord } from "@/core/session.ts";
 import type { SpendSql } from "@/worker/spend.ts";
@@ -14,7 +15,15 @@ export interface SessionUpdate {
   meta?: SessionRecord["meta"];
   /** A reviewer's record with its verdict, once it gives one (#140). Ignored for a session that has ended. */
   review?: ReviewRecord;
+  /** The pull request link a writer reported done with (#150). Set once, while the session is live. */
+  done?: string;
 }
+
+/** REVIEW_SWEEP_MS is how far back the sweep for missed reviews looks: writers that started within it. */
+export const REVIEW_SWEEP_MS = 24 * 60 * 60_000;
+
+/** REVIEW_SWEEP_MAX caps the writers one sweep returns, so a backlog costs a few reviews a run, never a burst. */
+export const REVIEW_SWEEP_MAX = 10;
 
 const LIVE = "state NOT IN ('completed', 'failed', 'stopped', 'lost')";
 
@@ -73,6 +82,18 @@ export class SessionStore {
     return this.rows(LIVE);
   }
 
+  /**
+   * unreviewed returns recent writers that completed with a done link but have no first-round review yet, as a sync
+   * that ended before starting one leaves them (#150). Starting a review reserves its key, so each comes back once.
+   */
+  unreviewed(): SessionRecord[] {
+    const since = this.now() - REVIEW_SWEEP_MS;
+    const done = "state = 'completed' AND started_at >= ? AND json_extract(detail, '$.done') IS NOT NULL";
+    return this.rows(done, since)
+      .filter((record) => !record.review && record.done && !this.byIntent(reviewKey(record.task, record.done, 1)))
+      .slice(0, REVIEW_SWEEP_MAX);
+  }
+
   /** add registers a new session. It throws if the ID or intent key is taken, and never replaces a session. */
   add(record: SessionRecord): void {
     this.save(record, "INSERT");
@@ -91,6 +112,7 @@ export class SessionStore {
       ...(change.nativeId && !record.nativeId && { nativeId: change.nativeId }),
       ...(change.meta && { meta: change.meta }),
       ...(change.review && !isFinal(record.state) && { review: change.review }),
+      ...(change.done && !record.done && !isFinal(record.state) && { done: change.done }),
       ...moved,
       heartbeatAt: now,
       ...(moved && isFinal(moved.state) && { endedAt: now }),

@@ -25,6 +25,7 @@ function world(now = { at: 1_000_000 }) {
     reserve: async (record) => reserveStart(store, record),
     update: async (id, change) => store.update(id, change),
     live: async () => store.live(),
+    unreviewed: async () => store.unreviewed(),
     lease: async (action, request) => (leases.push(`${action} ${request.task}`), true),
     recordSpend: async (line) => void spend.push(line),
   };

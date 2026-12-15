@@ -1,6 +1,7 @@
 import type { BackendAdapter, StartSpec } from "@/backend/contract.ts";
 import { PAYER_LABEL } from "@/backend/payer.ts";
 import { newRecord, openingSpend } from "@/backend/records.ts";
+import { modelRefusal, orgAllowlist } from "@/backend/review-policy/allowlist.ts";
 import { materialText, readMaterial } from "@/backend/review-policy/material.ts";
 import { reviewerFor } from "@/backend/review-policy/pairing.ts";
 import { DEFAULT_REVIEW_POLICY, type ReviewPolicy } from "@/backend/review-policy/policy.ts";
@@ -21,6 +22,8 @@ export interface ReviewSettings {
   fetch: Fetch;
   /** token reads GitHub, and should be read-only. Without one, wboard reads public repositories anonymously. */
   token?: string;
+  /** allowedModels lists the models the org allows; empty allows any. A reviewer on any other model fails (#150). */
+  allowedModels: () => Promise<readonly string[]>;
 }
 
 /** ReviewDeps is what starting a reviewer session needs. */
@@ -40,11 +43,15 @@ export interface ReviewEnv {
 /** MIN_REVIEW_CENTS is the least budget a review starts with. A writer that left less gets none, and a person reviews. */
 export const MIN_REVIEW_CENTS = 50;
 
-/** reviewSettingsFor reads the Worker's review settings: review is on, with the default policy, unless switched off. */
-export function reviewSettingsFor(env: ReviewEnv, fetcher: Fetch): ReviewSettings | undefined {
+/**
+ * reviewSettingsFor reads the Worker's review settings for one org: review is on, with the default policy and the
+ * org's model allowlist, unless switched off.
+ */
+export function reviewSettingsFor(env: ReviewEnv, fetcher: Fetch, org: string): ReviewSettings | undefined {
   if (env.WBOARD_REVIEW?.trim().toLowerCase() === "off") return undefined;
-  const token = env.GITHUB_REVIEW_TOKEN?.trim();
-  return { policy: DEFAULT_REVIEW_POLICY, payer: "org", fetch: fetcher, ...(token && { token }) };
+  const token = env.GITHUB_REVIEW_TOKEN?.trim() || undefined;
+  const allowedModels = () => orgAllowlist(org, { fetch: fetcher, token });
+  return { policy: DEFAULT_REVIEW_POLICY, payer: "org", fetch: fetcher, ...(token && { token }), allowedModels };
 }
 
 function refusal(settings: ReviewSettings, writer: SessionRecord, model?: string, pull?: number): string | undefined {
@@ -63,8 +70,9 @@ const errorText = (error: unknown) => (error instanceof Error ? error.message : 
  * startReview starts one reviewer session for a pull request a cloud session reported done. It reserves the review by
  * pull request and round first, so a repeated or racing sync starts nothing new, and when it cannot start one it
  * leaves the reservation failed with the reason, so the card can say a person reviews. The reviewer bills the writer's
- * payer, gets what is left of the writer's budget, runs on the paired model, and has no GitHub credential. A failure
- * after the paid session started stops that session, so nothing runs unrecorded.
+ * payer, gets what is left of the writer's budget, runs on the paired model if the org allows it, and has no GitHub
+ * credential. A failure after the paid session started stops that session; if the stop fails too, the record stays
+ * live with the session's ID, so nothing runs unrecorded.
  */
 export async function startReview(
   deps: ReviewDeps,
@@ -95,10 +103,13 @@ export async function startReview(
   const pull = pullIn(writer.task, pullRequest);
   const refused = refusal(settings, writer, model, pull);
   if (refused || !model || pull === undefined) return fail(refused ?? "the review cannot start");
+  const disallowed = await modelRefusal(model, settings.allowedModels);
+  if (disallowed) return fail(disallowed);
   let nativeId: string | undefined;
+  let bound: ReviewRecord = review;
   try {
     const material = await readMaterial(writer.task, pull, settings);
-    const bound = { ...review, head: material.headSha, truncated: material.issueCut || material.diffCut };
+    bound = { ...review, head: material.headSha, truncated: material.issueCut || material.diffCut };
     const input = { task: writer.task, pullRequest, round, maxRounds: settings.policy.maxRounds };
     const goal = `${reviewGoalFor(input)}\n\n${materialText(writer.task, material)}`;
     const spec: StartSpec = { task: writer.task, goal, model, budgetCents, idempotencyKey: intentKey };
@@ -110,7 +121,19 @@ export async function startReview(
     await internal.recordSpend(openingSpend(record, nativeId));
     return updated;
   } catch (error) {
-    if (nativeId) await adapter.stop(nativeId).catch(() => {});
-    return fail(`the review did not start: ${errorText(error)}`);
+    const reason = `the review did not start: ${errorText(error)}`;
+    if (!nativeId || (await stopSession(adapter, nativeId))) return fail(reason);
+    // The paid session may still run, so the record stays live with its ID: sync reads it, or stops it once stale.
+    console.warn("wboard review:", record.id, reason, "and stopping it failed; sync will retry");
+    return internal.update(record.id, { nativeId, review: bound }).catch(() => undefined);
   }
 }
+
+/** stopSession stops a backend session and says whether that worked, even when the adapter throws before it awaits. */
+export const stopSession = (adapter: BackendAdapter, nativeId: string): Promise<boolean> =>
+  Promise.resolve()
+    .then(() => adapter.stop(nativeId))
+    .then(
+      () => true,
+      () => false,
+    );

@@ -30,7 +30,7 @@ export function fakeGitHub(options: FakeGitHubOptions = {}) {
   const calls: GitHubCall[] = [];
   const pull = {
     state: "open",
-    base: { sha: "b".repeat(40), repo: { full_name: "acme/app" } },
+    base: { sha: "b".repeat(40), ref: "main", repo: { full_name: "acme/app", default_branch: "main" } },
     head: { sha: HEAD_SHA, ref: "wboard-7", repo: { full_name: "acme/app" } },
     ...options.pull,
   };

@@ -22,7 +22,8 @@ const isRecord = (value: unknown): value is SessionRecord => {
 /**
  * handleSessions answers `/internal/sessions/`:
  *
- * - `GET ?task=<task>` lists a task's sessions, and `GET ?live` the sessions that have not ended.
+ * - `GET ?task=<task>` lists a task's sessions, `GET ?live` the sessions that have not ended, and `GET ?unreviewed`
+ *   the recent writers whose review never started (#150).
  * - `GET <id>` reads one session.
  * - `POST` registers a session, and `POST reserve` registers it only if its intent and task are free (#91).
  * - `PATCH <id>` applies a SessionUpdate and returns the session.
@@ -33,6 +34,7 @@ export async function handleSessions(request: Request, store: SessionStore): Pro
   if (request.method === "GET" && id === "") {
     const task = url.searchParams.get("task");
     if (task) return json(200, store.forTask(task));
+    if (url.searchParams.has("unreviewed")) return json(200, store.unreviewed());
     return url.searchParams.has("live") ? json(200, store.live()) : json(400, { error: "name a task or ask for live" });
   }
   if (request.method === "GET") {

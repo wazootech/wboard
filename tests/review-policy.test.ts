@@ -40,7 +40,19 @@ describe("DEFAULT_ALWAYS_HUMAN", () => {
     ["**/.gitleaks*", ".gitleaks.toml"],
     [".vscode/**", ".vscode/tasks.json"],
     [".devcontainer/**", ".devcontainer/devcontainer.json"],
-    [".cursor/**", ".cursor/rules/x.mdc"],
+    ["**/.cursor/**", "apps/web/.cursor/rules/x.mdc"],
+    ["**/.cursorrules", ".cursorrules"],
+    ["**/.windsurfrules", "apps/web/.windsurfrules"],
+    ["**/compose.*", "compose.yaml"],
+    ["**/GNUmakefile", "GNUmakefile"],
+    ["**/.env*", ".env.local"],
+    ["**/.dev.vars*", ".dev.vars"],
+    ["**/.prettierignore", ".prettierignore"],
+    ["**/stryker.config.*", "stryker.config.json"],
+    ["**/.bun-version", ".bun-version"],
+    ["**/.yarnrc*", ".yarnrc.yml"],
+    ["**/SECURITY.md", "SECURITY.md"],
+    ["**/LICENSE*", "LICENSE"],
     [".codex/**", ".codex/config.toml"],
     ["**/CODEOWNERS", "docs/CODEOWNERS"],
     ["**/.mcp.json", ".mcp.json"],
@@ -211,8 +223,20 @@ describe("parseReviewPolicy hardening (#145)", () => {
       { opus: "claude-zeta-1" },
       { "claude-zeta": "claude-eta-2" },
       { "claude-zeta": "anthropic/claude-opus-5" },
+      // #150: other names for one vendor, nested router prefixes, and IDs with no vendor word.
+      { "gpt-5": "chatgpt-4o" },
+      { "gpt-5": "azure/openai/gpt-4o" },
+      { "4o": "gpt-4.1" },
+      { "gpt-5": "openai-o3" },
+      { "openrouter/openai/gpt-5": "azure/o4-mini" },
+      { "gemini-pro": "vertex/google/gemini-flash" },
+      { "4.1": "o3" },
+      { "5-5": "claude-opus-4-8" },
     ];
     for (const pairing of sameVendor) expect(parseReviewPolicy({ pairing })).toBeUndefined();
+    expect(
+      parseReviewPolicy({ pairing: { "azure/openai/gpt-5": "claude-fable-5-2", "4o": "gemini-2" } }),
+    ).toBeDefined();
     expect(parseReviewPolicy({ pairing: { gpt: "claude-fable-5-2", opus: "gpt-6" } })?.pairing).toEqual({
       gpt: "claude-fable-5-2",
       opus: "gpt-6",

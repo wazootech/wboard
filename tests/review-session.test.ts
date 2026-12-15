@@ -9,52 +9,12 @@ import {
   reviewSettingsFor,
   startReview,
 } from "@/backend/review-policy/reviewer.ts";
-import { newRecord } from "@/backend/records.ts";
 import type { SessionRecord } from "@/core/session.ts";
-import type { SessionSpend } from "@/core/spend.ts";
 import type { Fetch } from "@/github/client.ts";
-import { type SyncDeps, syncOrg } from "@/worker/cloud-sync.ts";
+import { syncOrg } from "@/worker/cloud-sync.ts";
 import { type HubHost, PresenceHub } from "@/worker/hub.ts";
-import type { Internal } from "@/worker/internal.ts";
-import { reserveStart } from "@/worker/reserve.ts";
-import { SessionStore } from "@/worker/sessions.ts";
-import { FakeAdapter } from "./fixtures/fake-adapter.ts";
 import { DIFF, fakeGitHub, HEAD_SHA } from "./fixtures/fake-github.ts";
-import { memorySql } from "./fixtures/memory-sql.ts";
-
-const TASK = "acme/app#7";
-const PR = "https://github.com/acme/app/pull/9";
-/** world is a registry with one writer session on TASK, a fake backend, and review on with the default policy. */
-function world(writer: Partial<SessionRecord> = {}, settings: Partial<ReviewSettings> = {}) {
-  const now = { at: 1_000_000 };
-  const store = new SessionStore(memorySql(), () => now.at);
-  const adapter = new FakeAdapter();
-  const spend: SessionSpend[] = [];
-  const internal: Internal = {
-    reserve: async (record) => reserveStart(store, record),
-    update: async (id, change) => store.update(id, change),
-    live: async () => store.live(),
-    lease: async () => true,
-    recordSpend: async (line) => void spend.push(line),
-  };
-  const github = fakeGitHub();
-  const review: ReviewSettings = { policy: DEFAULT_REVIEW_POLICY, payer: "org", fetch: github.fetcher, ...settings };
-  const deps: SyncDeps = { adapter, internal, now: () => now.at, review };
-  const pilot = { userId: 42, login: "ada" };
-  const base = newRecord({ pilot, task: TASK, model: "claude-sonnet-5-5", payer: "org" }, adapter, now.at);
-  const record = { ...base, nativeId: "w_1", state: "running" as const, ...writer };
-  store.add(record);
-  adapter.sessions.set("w_1", {
-    spec: { task: TASK, goal: "write", model: record.model, budgetCents: 500, idempotencyKey: record.intentKey },
-    status: { state: "running" },
-    inbox: [],
-    usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, activeSeconds: 0, cents: 120 },
-  });
-  const finish = (status: NativeStatus = { state: "idle", reason: "end_turn", report: { kind: "done", detail: PR } }) =>
-    void (adapter.sessions.get("w_1")!.status = status);
-  const reviewers = () => store.forTask(TASK).filter((session) => session.review);
-  return { store, adapter, spend, deps, github, finish, reviewers, writer: record };
-}
+import { PR, TASK, world } from "./fixtures/review-world.ts";
 
 describe("starting a reviewer", () => {
   test("a done report starts one reviewer on the paired model, the writer's payer and the rest of its budget", async () => {
@@ -238,9 +198,9 @@ describe("review switched off", () => {
 
   test("WBOARD_REVIEW=off switches review off; otherwise it is on with the default policy", () => {
     const fetcher: Fetch = async () => new Response();
-    expect(reviewSettingsFor({ WBOARD_REVIEW: "Off" }, fetcher)).toBeUndefined();
-    expect(reviewSettingsFor({}, fetcher)).toMatchObject({ policy: DEFAULT_REVIEW_POLICY, payer: "org" });
-    expect(reviewSettingsFor({ GITHUB_REVIEW_TOKEN: " t " }, fetcher)?.token).toBe("t");
+    expect(reviewSettingsFor({ WBOARD_REVIEW: "Off" }, fetcher, "acme")).toBeUndefined();
+    expect(reviewSettingsFor({}, fetcher, "acme")).toMatchObject({ policy: DEFAULT_REVIEW_POLICY, payer: "org" });
+    expect(reviewSettingsFor({ GITHUB_REVIEW_TOKEN: " t " }, fetcher, "acme")?.token).toBe("t");
   });
 
   test("a blocked report starts no reviewer", async () => {

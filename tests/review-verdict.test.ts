@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { readVerdict, reviewGoalFor, SUMMARY_MAX } from "@/backend/review-policy/verdict.ts";
+import {
+  BLOCKING_MARKER,
+  MERGE_SUMMARY_MAX,
+  readVerdict,
+  reviewGoalFor,
+  SUMMARY_MAX,
+} from "@/backend/review-policy/verdict.ts";
 
 describe("readVerdict", () => {
   test("reads the verdict on the last non-blank line, with its summary", () => {
@@ -66,7 +72,7 @@ describe("readVerdict hardening (#145)", () => {
     expect(readVerdict(`WBOARD: REVIEW MERGE ${"x ".repeat(1000)}`)).toBeUndefined();
     expect(readVerdict(`WBOARD: REVIEW MERGE ${" ".repeat(100_000)}x`)).toBeUndefined();
     expect(performance.now() - start).toBeLessThan(200);
-    expect(readVerdict(`WBOARD: REVIEW MERGE ${"x".repeat(1970)}`)?.summary).toHaveLength(SUMMARY_MAX);
+    expect(readVerdict(`WBOARD: REVIEW ITERATE ${"x".repeat(1970)}`)?.summary).toHaveLength(SUMMARY_MAX);
   });
 
   test("a summary that names another verdict, or a MERGE summary that hedges, reads as none", () => {
@@ -93,16 +99,80 @@ describe("readVerdict hardening (#145)", () => {
       "MERGE looks fine, however the docs lag",
       "MERGE no blockers",
       "ITERATE ok_merge",
+      "MERGE tests pass when run",
+      "MERGE nothing left to fix",
     ];
     for (const line of bad) expect(readVerdict(`WBOARD: REVIEW ${line}`)).toBeUndefined();
     const fine = [
       "MERGE ready to merge",
-      "MERGE tests pass when run",
-      "MERGE nothing left to fix",
+      "MERGE the tests cover the change",
       "ITERATE not covered by tests",
       "HUMAN not sure",
     ];
     for (const line of fine) expect(readVerdict(`WBOARD: REVIEW ${line}`)).toBeDefined();
+  });
+});
+
+describe("the MERGE contract (#150)", () => {
+  const merge = (summary: string, findings = "Findings:\n- minor: src/x.ts:3 rename y") =>
+    readVerdict(`${findings}\nWBOARD: REVIEW MERGE ${summary}`);
+
+  test("refuses the doubt the old word list missed", () => {
+    for (const summary of [
+      "denied",
+      "refused by CI",
+      "unsafe",
+      "hold off",
+      "nope",
+      "needs a maintainer",
+      "changes requested",
+      "iff CI passes",
+      "unmerged work",
+      "good?",
+      "ship it!",
+      "fine, pending review",
+      "should be fine",
+      "could break auth",
+      "mostly fine, minor risk",
+      "lgtm, still a caveat",
+    ])
+      expect(merge(summary)).toBeUndefined();
+  });
+
+  test("a MERGE summary over MERGE_SUMMARY_MAX characters reads as none", () => {
+    expect(merge("a".repeat(MERGE_SUMMARY_MAX))).toEqual({ verdict: "merge", summary: "a".repeat(MERGE_SUMMARY_MAX) });
+    expect(merge("a".repeat(MERGE_SUMMARY_MAX + 1))).toBeUndefined();
+  });
+
+  test("a blocking finding above the line rules MERGE out, in any list or emphasis form", () => {
+    for (const line of [
+      `${BLOCKING_MARKER} src/x.ts:3 drops the check`,
+      "- BLOCKING: src/x.ts:3 drops the check",
+      "1. **Blocking:** it drops the check",
+      "> blocking - it drops the check",
+      "- blocker: it drops the check",
+      "  * Major: no test",
+      "## BLOCKING",
+    ])
+      expect(merge("the change is correct", `Findings:\n${line}\n- nit: spacing`)).toBeUndefined();
+    expect(merge("the change is correct", "- minor: a non-blocking nit\n- nit: a major-ish word mid-line")).toEqual({
+      verdict: "merge",
+      summary: "the change is correct",
+    });
+  });
+
+  test("ITERATE and HUMAN are not held to the MERGE contract", () => {
+    const blocked = `${BLOCKING_MARKER} src/x.ts:3 drops the check\n`;
+    expect(readVerdict(`${blocked}WBOARD: REVIEW ITERATE restore the check, it should not fail`)?.verdict).toBe(
+      "iterate",
+    );
+    expect(readVerdict(`${blocked}WBOARD: REVIEW HUMAN unsure whether ${"x".repeat(150)}`)?.verdict).toBe("human");
+  });
+
+  test("the goal defines the blocking marker and the MERGE limits", () => {
+    const goal = reviewGoalFor({ task: "o/r#1", pullRequest: "o/r#2", round: 1, maxRounds: 2 });
+    expect(goal).toContain(`Start the line with ${BLOCKING_MARKER}`);
+    expect(goal).toContain(`at most ${MERGE_SUMMARY_MAX} characters`);
   });
 });
 
