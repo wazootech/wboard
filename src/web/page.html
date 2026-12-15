@@ -229,6 +229,25 @@
         ROLES[stage] !== "error" && holder && holder.stale ? "attention" : ROLES[stage] || "muted";
       const mark = (status) => el("span", { className: "mark", ariaHidden: "true" }, MARKS[status]);
 
+      // What needs you, as a count for the tab title: a task you hold that failed CI, got changes requested, or went
+      // stale; and an open pull request waiting on your review. Each pull request counts once.
+      // needsYouStart
+      function needsYou(columns, login) {
+        const me = login.toLowerCase();
+        const mine = new Set();
+        for (const { stage, holder, task } of columns.flatMap((column) => column.cards)) {
+          const pull = task.pull;
+          const open = pull && pull.state === "open";
+          const holding = holder && holder.login.toLowerCase() === me;
+          const failing = holding && open && (stage === "ci-failed" || pull.review === "changes");
+          const review = open && !pull.draft && (pull.reviewers || []).includes(me);
+          if (holding && holder.stale) mine.add(task.id);
+          else if (failing || review) mine.add(pull.url);
+        }
+        return mine.size;
+      }
+      // needsYouEnd
+
       const token = document.querySelector('meta[name="wboard-token"]').content;
       let runners = [];
       // Hosted, the server names a sign-out address; locally there is nothing to sign out of.
@@ -370,7 +389,25 @@
         return el("section", {}, heading, ...cards.map(card));
       }
 
+      // The tab title leads with the count, so a narrow background tab shows it. While the tab is hidden, a dot marks
+      // a count that went up; looking at the tab clears it.
+      const org = signOut ? location.pathname.split("/")[1] : "";
+      const baseTitle = org ? `wboard · ${org}` : "wboard";
+      let needs = 0;
+      let dot = false;
+      function showTitle() {
+        document.title = (dot ? "• " : "") + (needs > 0 ? `(${needs}) ` : "") + baseTitle;
+      }
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden) dot = false;
+        showTitle();
+      });
+
       function render(columns) {
+        const count = feedbackLogin ? needsYou(columns, feedbackLogin) : 0;
+        if (document.hidden && count > needs) dot = true;
+        needs = count;
+        showTitle();
         const shown = columns.filter((column) => column.cards.length > 0 && column.stage !== "done");
         document.getElementById("board").replaceChildren(...shown.map(column));
         showSpend(columns);

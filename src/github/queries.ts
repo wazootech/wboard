@@ -2,6 +2,7 @@ import { SESSION_COMMITS } from "@/github/sessions.ts";
 
 const PULL = `
   number url state isDraft reviewDecision
+  reviewRequests(first: 20) { nodes { requestedReviewer { ... on User { login } } } }
   commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
   history: commits(last: ${SESSION_COMMITS}) { nodes { commit { message } } }`;
 
