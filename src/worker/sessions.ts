@@ -1,0 +1,104 @@
+import type { Usage } from "@/backend/contract.ts";
+import { type EndedBy, isFinal, nextState, type Transition } from "@/core/lifecycle.ts";
+import type { SessionRecord } from "@/core/session.ts";
+import type { SpendSql } from "@/worker/spend.ts";
+
+/** SessionUpdate is what a reading of a session can change: its state, usage, and when it was last heard from. */
+export interface SessionUpdate {
+  move?: Transition;
+  usage?: Usage;
+  url?: string;
+}
+
+const LIVE = "state NOT IN ('completed', 'failed', 'stopped', 'lost')";
+
+/**
+ * SessionStore is the org's session registry in its PresenceObject. Columns hold what queries filter on; `detail`
+ * holds the whole record. A session's intent key is unique, so one intent can never pay for two sessions.
+ */
+export class SessionStore {
+  constructor(
+    private readonly sql: SpendSql,
+    private readonly now: () => number = Date.now,
+  ) {
+    sql.exec(`CREATE TABLE IF NOT EXISTS sessions (
+      id TEXT PRIMARY KEY, task TEXT NOT NULL, user_id INTEGER NOT NULL, state TEXT NOT NULL,
+      intent_key TEXT NOT NULL UNIQUE, started_at INTEGER NOT NULL, detail TEXT NOT NULL)`);
+    sql.exec("CREATE INDEX IF NOT EXISTS sessions_task ON sessions (task, state)");
+  }
+
+  private rows(where: string, ...bindings: (string | number)[]): SessionRecord[] {
+    const rows = this.sql.exec(`SELECT detail FROM sessions WHERE ${where} ORDER BY started_at`, ...bindings);
+    return rows.toArray().map((row) => JSON.parse(String(row.detail)) as SessionRecord);
+  }
+
+  private save(record: SessionRecord, verb = "INSERT OR REPLACE"): void {
+    const { id, task, userId, state, intentKey, startedAt } = record;
+    this.sql.exec(
+      `${verb} INTO sessions (id, task, user_id, state, intent_key, started_at, detail)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      id,
+      task,
+      userId,
+      state,
+      intentKey,
+      startedAt,
+      JSON.stringify(record),
+    );
+  }
+
+  /** get returns one session by wboard's ID. */
+  get(id: string): SessionRecord | undefined {
+    return this.rows("id = ?", id)[0];
+  }
+
+  /** byIntent returns the session started for an intent key, if one was. */
+  byIntent(intentKey: string): SessionRecord | undefined {
+    return this.rows("intent_key = ?", intentKey)[0];
+  }
+
+  /** forTask returns every session that worked on a task, oldest first, ended ones included. */
+  forTask(task: string): SessionRecord[] {
+    return this.rows("task = ?", task);
+  }
+
+  /** live returns the sessions that have not ended. */
+  live(): SessionRecord[] {
+    return this.rows(LIVE);
+  }
+
+  /** add registers a new session. It throws if the ID or intent key is taken, and never replaces a session. */
+  add(record: SessionRecord): void {
+    this.save(record, "INSERT");
+  }
+
+  /** update applies one reading to a session and returns it, or undefined if there is no such session. */
+  update(id: string, change: SessionUpdate): SessionRecord | undefined {
+    const record = this.get(id);
+    if (!record) return undefined;
+    const now = this.now();
+    const moved = change.move ? nextState(record.state, change.move) : undefined;
+    const next: SessionRecord = {
+      ...record,
+      ...(change.usage && !isFinal(record.state) && { usage: change.usage }),
+      ...(change.url && { url: change.url }),
+      ...moved,
+      heartbeatAt: now,
+      ...(moved && isFinal(moved.state) && { endedAt: now }),
+    };
+    this.save(next);
+    return next;
+  }
+
+  /**
+   * endForTask ends the live sessions on a task whose lease just ended. A release means the holder finished, so the
+   * session completed; a lapsed lease means nobody heard from it, so it is lost, never completed.
+   */
+  endForTask(task: string, endedBy: Extract<EndedBy, "release" | "lease-expiry">): SessionRecord[] {
+    const state = endedBy === "release" ? "completed" : "lost";
+    const reason = endedBy === "release" ? "the task was released" : "its lease lapsed without a heartbeat";
+    return this.rows(`task = ? AND ${LIVE}`, task).flatMap(
+      (record) => this.update(record.id, { move: { state, endedBy, reason } }) ?? [],
+    );
+  }
+}

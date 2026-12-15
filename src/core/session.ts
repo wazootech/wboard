@@ -1,0 +1,44 @@
+import type { AdapterMeta, Capabilities, Usage } from "@/backend/contract.ts";
+import type { EndedBy, SessionState } from "@/core/lifecycle.ts";
+import type { Payer } from "@/core/spend.ts";
+
+/**
+ * SessionRecord is one session in the org's registry (#89). Unlike a lease, it outlives its task: releasing the task,
+ * failing, or being replaced leaves the record and its provenance in place. It holds names and counts, never text.
+ */
+export interface SessionRecord {
+  /** wboard's ID for the session. A lease held by the session carries it as its `session`. */
+  id: string;
+  /** The task it works on, lower-case `owner/repo#123`. */
+  task: string;
+  /** The GitHub account ID of the pilot, the person the session acts for. */
+  userId: number;
+  pilot: string;
+  /** The adapter that runs it, such as `managed-agents`. */
+  adapter: string;
+  /** The harness inside the backend, such as `claude`. */
+  harness: string;
+  model: string;
+  payer: Payer;
+  /** The session's ID at its backend. */
+  nativeId: string;
+  /** A link to watch it, when the backend has one. */
+  url?: string;
+  /** Who GitHub shows as acting for it: the pilot by default (#100). */
+  githubActor: string;
+  state: SessionState;
+  endedBy?: EndedBy;
+  /** Why it ended or is blocked, in the backend's or wboard's words. */
+  reason?: string;
+  capabilities: Capabilities;
+  usage?: Usage;
+  /** The hard cap, in cents. */
+  budgetCents: number;
+  /** Repeating a start with this key returns this session instead of paying for another (#91). */
+  intentKey: string;
+  startedAt: number;
+  /** The last time wboard heard from the session or its backend. */
+  heartbeatAt: number;
+  endedAt?: number;
+  meta?: AdapterMeta;
+}

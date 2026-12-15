@@ -1,0 +1,111 @@
+import { Database } from "bun:sqlite";
+import { describe, expect, test } from "bun:test";
+import { nextState, stateFromNative } from "@/core/lifecycle.ts";
+import type { SessionRecord } from "@/core/session.ts";
+import { SessionStore } from "@/worker/sessions.ts";
+import { handleSessions, SESSIONS_PATH } from "@/worker/sessions-route.ts";
+import type { SpendSql } from "@/worker/spend.ts";
+import { FakeAdapter } from "./fixtures/fake-adapter.ts";
+
+/** memorySql runs a store on an in-memory SQLite database, as a Durable Object's SQL storage would. */
+function memorySql(): SpendSql {
+  const db = new Database(":memory:");
+  return {
+    exec: (query, ...bindings) => {
+      const rows = db.query(query).all(...bindings) as Record<string, unknown>[];
+      return { toArray: () => rows };
+    },
+  };
+}
+
+const session = (over: Partial<SessionRecord> = {}): SessionRecord => ({
+  id: "ws_1",
+  task: "acme/app#7",
+  userId: 42,
+  pilot: "ada",
+  adapter: "fake",
+  harness: "claude",
+  model: "model-a",
+  payer: "org",
+  nativeId: "fake_1",
+  githubActor: "ada",
+  state: "running",
+  capabilities: new FakeAdapter().capabilities,
+  budgetCents: 500,
+  intentKey: "intent-1",
+  startedAt: 1_000,
+  heartbeatAt: 1_000,
+  ...over,
+});
+
+describe("lifecycle", () => {
+  test("backend readings map to lifecycle states", () => {
+    expect(stateFromNative({ state: "starting" })).toBe("starting");
+    expect(stateFromNative({ state: "running" })).toBe("running");
+    expect(stateFromNative({ state: "idle", reason: "end_turn" })).toBe("waiting");
+    expect(stateFromNative({ state: "idle", reason: "requires_action" })).toBe("blocked");
+    expect(stateFromNative({ state: "idle", reason: "budget_reached" })).toBe("blocked");
+    expect(stateFromNative({ state: "idle", reason: "retries_exhausted" })).toBe("failed");
+    expect(stateFromNative({ state: "idle", reason: "end_turn" }, true)).toBe("stopped");
+    expect(stateFromNative({ state: "ended" })).toBe("completed");
+    expect(stateFromNative({ state: "ended", failed: true })).toBe("failed");
+  });
+
+  test("a final state never changes, and a final move records what ended it", () => {
+    expect(nextState("lost", { state: "running" })).toBeUndefined();
+    expect(nextState("running", { state: "running" })).toBeUndefined();
+    expect(nextState("running", { state: "waiting" })).toEqual({ state: "waiting" });
+    expect(nextState("running", { state: "completed" })).toEqual({ state: "completed", endedBy: "adapter" });
+  });
+});
+
+describe("the session registry", () => {
+  test("a released task completes its session, and the record outlives the lease", () => {
+    const store = new SessionStore(memorySql(), () => 5_000);
+    store.add(session());
+    const [ended] = store.endForTask("acme/app#7", "release");
+    expect(ended).toMatchObject({ state: "completed", endedBy: "release", endedAt: 5_000 });
+    expect(store.get("ws_1")?.state).toBe("completed");
+    expect(store.live()).toEqual([]);
+  });
+
+  test("a lapsed lease marks a silent session lost, never completed", () => {
+    const store = new SessionStore(memorySql());
+    store.add(session());
+    store.add(session({ id: "ws_0", intentKey: "intent-0", state: "failed", startedAt: 500 }));
+    const ended = store.endForTask("acme/app#7", "lease-expiry");
+    expect(ended.map((record) => [record.id, record.state, record.endedBy])).toEqual([
+      ["ws_1", "lost", "lease-expiry"],
+    ]);
+    expect(store.forTask("acme/app#7").map((record) => record.state)).toEqual(["failed", "lost"]);
+  });
+
+  test("a late reading cannot revive an ended session", () => {
+    const store = new SessionStore(memorySql());
+    store.add(session({ state: "stopped", endedBy: "stop" }));
+    expect(store.update("ws_1", { move: { state: "running" } })).toMatchObject({ state: "stopped", endedBy: "stop" });
+  });
+
+  test("one intent key names one session", () => {
+    const store = new SessionStore(memorySql());
+    store.add(session());
+    expect(store.byIntent("intent-1")?.id).toBe("ws_1");
+    expect(() => store.add(session({ id: "ws_2" }))).toThrow();
+    expect(store.get("ws_2")).toBeUndefined();
+    expect(store.get("ws_1")?.intentKey).toBe("intent-1");
+  });
+
+  test("the internal route registers, reads, and updates sessions", async () => {
+    const store = new SessionStore(memorySql());
+    const at = (path: string, init?: RequestInit) =>
+      handleSessions(new Request(`https://presence.internal${SESSIONS_PATH}${path}`, init), store);
+    expect((await at("", { method: "POST", body: JSON.stringify(session()) })).status).toBe(201);
+    expect((await at("", { method: "POST", body: "{}" })).status).toBe(400);
+    expect(((await (await at("ws_1")).json()) as SessionRecord).task).toBe("acme/app#7");
+    const moved = await at("ws_1", { method: "PATCH", body: JSON.stringify({ move: { state: "waiting" } }) });
+    expect(((await moved.json()) as SessionRecord).state).toBe("waiting");
+    expect(((await (await at("?live")).json()) as SessionRecord[]).length).toBe(1);
+    expect((await at("?task=acme%2Fapp%237")).status).toBe(200);
+    expect((await at("nope")).status).toBe(404);
+  });
+});

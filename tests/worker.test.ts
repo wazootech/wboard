@@ -27,6 +27,7 @@ class FakeHost implements HubHost {
   open: FakeSocket[] = [];
   saved: PresenceRecord[] = [];
   alarmAt?: number;
+  endings: [string, string][] = [];
   sockets() {
     return this.open;
   }
@@ -43,6 +44,9 @@ class FakeHost implements HubHost {
   }
   wakeAt(time: number | undefined) {
     this.alarmAt = time;
+  }
+  ended(task: string, by: string) {
+    this.endings.push([task, by]);
   }
 }
 
@@ -72,6 +76,7 @@ test("a watcher gets a snapshot, then every put and release", async () => {
   now = 2_000;
   const gone = await hub.fetch(call("/v1/presence/acme/app/7", "t-ada", { method: "DELETE" }));
   expect(gone.status).toBe(204);
+  expect(host.endings).toEqual([["acme/app#7", "release"]]);
   expect(host.saved).toEqual([]);
   expect(host.alarmAt).toBeUndefined();
   expect(watcher.sent.slice(1).map((text) => JSON.parse(text).type)).toEqual(["put", "release"]);
@@ -131,6 +136,7 @@ test("the alarm releases lapsed leases and tells watchers", async () => {
   expect(JSON.parse(host.open[0]!.sent.at(-1)!)).toEqual({ type: "release", task: "acme/app#7" });
   expect(host.saved).toEqual([]);
   expect(host.alarmAt).toBeUndefined();
+  expect(host.endings).toEqual([["acme/app#7", "lease-expiry"]]);
 });
 
 test("the Worker routes /<org>/... to that org's hub with the org in a trusted header", async () => {
