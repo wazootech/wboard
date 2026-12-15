@@ -8,7 +8,6 @@ const spec = (over: Partial<StartSpec> = {}): StartSpec => ({
   goal: "Close acme/app#7 with a pull request whose CI is green.",
   model: "model-a",
   budgetCents: 500,
-  payerKey: "test-key",
   github: { token: "test-token", expiresAt: 1_000 },
   idempotencyKey: "start-1",
   ...over,

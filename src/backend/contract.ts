@@ -41,8 +41,6 @@ export interface StartSpec {
   model: string;
   /** The hard spend cap for this session, in cents. */
   budgetCents: number;
-  /** The API key that pays. It is passed through to the backend and never stored with the session. */
-  payerKey: string;
   github: GitHubAccess;
   /** Lets an adapter refuse a duplicate start of the same intent. */
   idempotencyKey: string;
@@ -81,7 +79,10 @@ export interface StartedSession {
   meta?: AdapterMeta;
 }
 
-/** BackendAdapter is one backend. An operation the capabilities rule out may be absent. */
+/**
+ * BackendAdapter is one backend, bound to the account that pays for its sessions. An operation the capabilities rule
+ * out may be absent.
+ */
 export interface BackendAdapter {
   /** A stable ID such as `managed-agents`, also the key of this adapter's `meta`. */
   readonly id: string;
