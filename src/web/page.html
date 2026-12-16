@@ -354,12 +354,17 @@
       }
       function settleSend(drafts, task, sent, ok, status) {
         const draft = draftFor(drafts, task);
-        Object.assign(draft, { sending: false, status });
-        if (ok && draft.text === sent.text) Object.assign(draft, { text: "", key: "" });
+        const changed = draft.text !== sent.text;
+        // "Sent" on a box that now holds other text would read as if that text went out.
+        Object.assign(draft, { sending: false, status: ok && changed ? "" : status });
+        if (ok && !changed) Object.assign(draft, { text: "", key: "" });
       }
       // messageDraftsEnd
 
       const drafts = new Map();
+      // While an input method composes text, a rebuild would cut it off, so render waits and keeps the latest columns.
+      let composing = false;
+      let deferred;
       // The message box on screen for each task, replaced on every render.
       const composers = new Map();
 
@@ -406,6 +411,11 @@
         input.addEventListener("input", () => {
           editDraft(drafts, task.id, input.value);
           paintDraft(task.id);
+        });
+        input.addEventListener("compositionstart", () => (composing = true));
+        input.addEventListener("compositionend", () => {
+          composing = false;
+          if (deferred) render(deferred);
         });
         button.addEventListener("click", () => message(task.id));
         input.addEventListener("keydown", (event) => event.key === "Enter" && !event.isComposing && button.click());
@@ -576,6 +586,8 @@
 
       // Rebuilding the cards would drop the focus and caret of a message being typed, so render puts them back.
       function render(columns) {
+        deferred = composing ? columns : undefined;
+        if (composing) return;
         const shown = columns.filter((column) => column.cards.length > 0 && column.stage !== "done");
         const active = document.activeElement;
         const typing = active && active.dataset ? active.dataset.messageTask : undefined;

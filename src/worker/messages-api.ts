@@ -1,10 +1,11 @@
-import { type Address, HUMAN_KIND, isAddress, isHumanKind, KIND_MAX, type MessageOwners } from "@/core/message.ts";
+import { type Address, HUMAN_KIND, isAddress, type MessageOwners } from "@/core/message.ts";
 import { parseTaskId } from "@/core/task.ts";
 import { bearer, type Identify } from "@/presence/auth.ts";
-import { BODY_MAX, type Outgoing, SESSION_HEADER, type Waiting } from "@/presence/messages.ts";
+import { type Outgoing, SESSION_HEADER, type Waiting } from "@/presence/messages.ts";
 import { type Caller, identifyCaller, liveSessions, reaches, type Registry } from "@/worker/mailbox.ts";
 import { humanRefusal } from "@/worker/human-kind.ts";
 import { board, one } from "@/worker/message-board.ts";
+import { fieldError, normalizeKind } from "@/worker/message-fields.ts";
 import { stampOwners, type UserIdOf } from "@/worker/message-owners.ts";
 import type { MessageStore } from "@/worker/messages.ts";
 
@@ -63,25 +64,27 @@ function normalize(to: Address): Address | undefined {
 
 type Stamp = (to: Address) => MessageOwners;
 
-/** Sender is who a send speaks for: the caller, the session its call named ("" for none), and the registry. */
+/** Sender is who a send speaks for: the caller, whether its call sent SESSION_HEADER at all, and the registry. */
 interface Sender {
   caller: Caller;
-  session: string;
+  named: boolean;
   registry: Registry;
 }
 
 async function send(request: Request, sender: Sender, store: MessageStore, stamp: Stamp): Promise<Response> {
   const out: unknown = await request.json().catch(() => null);
   if (!isOutgoing(out)) return json(400, { error: "bad message" });
-  if (out.body.length > BODY_MAX) return json(400, { error: `a message body is at most ${BODY_MAX} characters` });
-  if (out.kind.length > KIND_MAX) return json(400, { error: `a message kind is at most ${KIND_MAX} characters` });
+  const invalid = fieldError(out);
+  if (invalid) return json(400, { error: invalid });
   const to = normalize(out.to);
   if (!to) return json(400, { error: "name a task as owner/repo#123" });
-  const human = isHumanKind(out.kind);
-  const refusal = human ? humanRefusal({ ...sender, to }) : undefined;
+  // A retry returns what its key already sent, even if the send would be refused now, as after the holder left.
+  const earlier = store.sent(sender.caller.from, out.idempotencyKey);
+  if (earlier) return json(200, earlier);
+  const kind = normalizeKind(out.kind);
+  const refusal = kind === HUMAN_KIND ? humanRefusal({ ...sender, to }) : undefined;
   if (refusal) return json(refusal.status, { error: refusal.error });
   const { body, idempotencyKey, replyTo, thread, priority } = out;
-  const kind = human ? HUMAN_KIND : out.kind;
   const draft = { from: sender.caller.from, to, kind, body, idempotencyKey, replyTo, thread, priority };
   const sent = store.send(draft, stamp(to));
   return json(sent.created ? 201 : 200, sent.message);
@@ -117,7 +120,8 @@ function ack(id: string, caller: Caller, store: MessageStore): Response {
  *
  * - `GET sessions` lists the org's live sessions.
  * - `POST messages` sends as the caller: 201 for a new message, 200 when its idempotency key already sent one. The
- *   `human` kind is reserved for a person's message from a card (see humanRefusal).
+ *   kind is trimmed, lower-cased, and plain ASCII; `human` is reserved for a person's message from a card (see
+ *   humanRefusal). No header field may hold a newline or control character (see fieldError).
  * - `GET messages/waiting` counts the caller's open and unread messages without marking them seen.
  * - `POST messages/read` returns the open messages and marks them seen.
  * - `GET messages/board` pages through the org's messages as metadata, and `GET messages/<id>` shows one. The body
@@ -135,14 +139,15 @@ export async function handleMessagesApi(request: Request, deps: MessagesApiDeps)
   const path = url.pathname;
   const registry = deps.registry();
   if (path === "/v1/sessions" && request.method === "GET") return json(200, liveSessions(registry));
-  const session = request.headers.get(SESSION_HEADER) ?? "";
+  const named = request.headers.has(SESSION_HEADER);
+  const session = request.headers.get(SESSION_HEADER)?.trim() ?? "";
   const caller = identifyCaller(who.login, session, registry);
   if (!caller) return json(403, { error: "that session belongs to someone else" });
   const store = deps.store();
   store.sweep();
   const stamp = (to: Address) => stampOwners(who, to, registry, deps.userIdOf);
   if (path === "/v1/messages" && request.method === "POST") {
-    return send(request, { caller, session, registry }, store, stamp);
+    return send(request, { caller, named, registry }, store, stamp);
   }
   if (path === "/v1/messages/waiting" && request.method === "GET") return json(200, waiting(caller, store));
   if (path === "/v1/messages/read" && request.method === "POST") return read(caller, store);

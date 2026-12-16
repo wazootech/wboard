@@ -221,7 +221,7 @@ test("a card's message goes to presence as the signed-in member, labeled human, 
   expect((await send(cookie)).status).toBe(202);
   expect(presence.calls).toContain("POST /v1/messages acme bearer t-ada");
   expect(presence.messages).toEqual([
-    { session: "", to: { kind: "task", id: "acme/app#1" }, kind: "human", body: "status?", idempotencyKey: "k-1" },
+    { session: null, to: { kind: "task", id: "acme/app#1" }, kind: "human", body: "status?", idempotencyKey: "k-1" },
   ]);
   // Without a member's session, nothing reaches presence.
   expect((await send("")).status).not.toBe(202);

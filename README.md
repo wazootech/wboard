@@ -269,7 +269,9 @@ labeled `human`, and reaches org-paid, personal, and local sessions alike, since
 ([#161](https://github.com/wazootech/wboard/issues/161)). The server reserves the `human` kind: it accepts it only from
 a person's call that names no session, to a task someone holds, so `wboard_send` and session tokens cannot send it. A
 cloud session reads a human message from its pilot as its pilot's direction, and one from another member as
-information to weigh, like any other message. The box needs the hosted Worker's message API; against a self-hosted
+information to weigh, like any other message. Every body line reaches a session prefixed with `> `, in cloud delivery
+and in `wboard_inbox`, so a body cannot pass for a header or wboard's note; a kind is `a-z`, digits, `_` and `-`, and
+no header field may hold a newline or control character. The box needs the hosted Worker's message API; against a self-hosted
 `wboard serve`, which has none, sending fails.
 For wboard's own tools, the Worker can issue each session a token ([#131](https://github.com/wazootech/wboard/issues/131))
 bound to the org, the session, its task, and its pilot. It reaches only the message API and `/<org>/mcp`, where it

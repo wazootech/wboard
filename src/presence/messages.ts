@@ -73,7 +73,8 @@ export function createMessageClient(
     authorization: `bearer ${token}`,
     "content-type": "application/json",
     "user-agent": "wboard",
-    [SESSION_HEADER]: session,
+    // A person's own client, as a card's, names no session and sends no header: the server refuses `human` with one.
+    ...(session && { [SESSION_HEADER]: session }),
   };
   const call = async <T>(method: string, path: string, body?: unknown): Promise<{ status: number; data: T }> => {
     const init = { method, headers, body: body === undefined ? undefined : JSON.stringify(body) };

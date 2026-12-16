@@ -64,8 +64,17 @@ test("success clears the draft, unless it was edited while sending; an edit take
   const sent = startSend(drafts, "t", newKey)!;
   editDraft(drafts, "t", "two, and more");
   settleSend(drafts, "t", sent, true, "Sent");
-  expect(draftFor(drafts, "t").text).toBe("two, and more");
+  expect(draftFor(drafts, "t")).toMatchObject({ text: "two, and more", status: "" });
   expect(startSend(drafts, "t", newKey)?.key).toBe("key-3");
+});
+
+test("a failure on a draft edited while sending still says why", () => {
+  const drafts: Drafts = new Map();
+  editDraft(drafts, "t", "one");
+  const sent = startSend(drafts, "t", keys())!;
+  editDraft(drafts, "t", "one more");
+  settleSend(drafts, "t", sent, false, "Failed: 502");
+  expect(draftFor(drafts, "t")).toMatchObject({ text: "one more", status: "Failed: 502" });
 });
 
 test("an empty draft sends nothing", () => {

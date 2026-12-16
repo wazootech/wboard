@@ -1,6 +1,7 @@
 import type { BackendAdapter, NativeStatus } from "@/backend/contract.ts";
 import { isFinal, transitionFor } from "@/core/lifecycle.ts";
 import { type Address, addressKey, HUMAN_KIND, type MessageRecord } from "@/core/message.ts";
+import { FENCE_NOTE, fenceBody, headerField } from "@/core/message-text.ts";
 import type { SessionRecord } from "@/core/session.ts";
 import type { MessageAccess } from "@/worker/message-access.ts";
 
@@ -44,16 +45,19 @@ function standing(message: MessageRecord, pilot: string | undefined): string {
 /**
  * deliveryText is the user.message a session piloted by `pilot` receives. It names the sender, says how much weight
  * the message carries, and asks the session to acknowledge it. Only a human message from the pilot is their direction.
+ * The body is fenced, so no line of it can pass for the header or the trailer; one delivery holds one message.
  */
 export function deliveryText(message: MessageRecord, pilot?: string): string {
   const reply = message.replyTo ? `, replying to ${message.replyTo}` : "";
   const label = isHuman(message) ? `${HUMAN_KIND} message` : "message";
   const route = `from ${addressKey(message.from)} to ${addressKey(message.to)}`;
+  const about = `${message.id} ${route} (${message.kind}, ${message.priority}, thread ${message.thread}${reply})`;
   return [
-    `wboard ${label} ${message.id} ${route} (${message.kind}, ${message.priority}, thread ${message.thread}${reply}):`,
+    `wboard ${label} ${headerField(about)}:`,
     "",
-    message.body,
+    fenceBody(message.body),
     "",
+    `This delivery holds exactly one message, the one above. ${FENCE_NOTE}`,
     standing(message, pilot),
     `Once you have acted on it or answered it, acknowledge it with \`wboard_ack ${message.id}\`.`,
   ].join("\n");
