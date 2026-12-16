@@ -1,5 +1,5 @@
 import type { BackendAdapter } from "@/backend/contract.ts";
-import { nextRound, readReviewer } from "@/backend/review-policy/record.ts";
+import { nextRound, readFixer, readReviewer } from "@/backend/review-policy/record.ts";
 import { type ReviewSettings, startReview } from "@/backend/review-policy/reviewer.ts";
 import { isFinal, transitionFor } from "@/core/lifecycle.ts";
 import type { SessionRecord } from "@/core/session.ts";
@@ -25,6 +25,8 @@ export interface SyncDeps {
   messages?: MessageAccess;
   /** review starts a reviewer when a session reports its pull request done (#140). Without it, review is off. */
   review?: ReviewSettings;
+  /** acted holds the reviewers acted on this tick, so no review is acted on twice in one tick (#158). */
+  acted?: Set<string>;
 }
 
 /**
@@ -39,7 +41,9 @@ export async function syncSession(deps: SyncDeps, record: SessionRecord): Promis
   const [status, usage] = await Promise.all([adapter.status(record.nativeId), adapter.usage?.(record.nativeId)]);
   // A reviewer works for nobody on the task, so messages to the task never reach it.
   if (!record.review) await deliverMessages(deps, record, status);
-  const reading = record.review ? readReviewer(record.review, status) : { move: transitionFor(status) };
+  const reading = record.review
+    ? readReviewer(record.review, status)
+    : { move: record.fixes ? readFixer(status) : transitionFor(status) };
   const done = status.report?.kind === "done" && !record.review ? status.report.detail : undefined;
   const updated = await internal.update(record.id, { ...reading, ...(usage && { usage }), ...(done && { done }) });
   const ended = updated !== undefined && isFinal(updated.state);
@@ -53,7 +57,7 @@ export async function syncSession(deps: SyncDeps, record: SessionRecord): Promis
   if (done && updated.state === "completed") await startReview(deps, updated, done, nextRound(updated));
   // A failure to act leaves the review unacted, and the next sync's sweep tries again.
   if (updated.review?.verdict && updated.state === "completed")
-    await actOnReview(deps, updated, status.findings).catch((error) => console.error("wboard act:", errorText(error)));
+    await actOnReview(deps, updated).catch((error) => console.error("wboard act:", errorText(error)));
   return true;
 }
 
@@ -61,7 +65,8 @@ export async function syncSession(deps: SyncDeps, record: SessionRecord): Promis
  * syncOrg syncs every live session of this backend in one org, fails reservations that never started, fails and stops
  * reviewers that ran too long, starts the reviews a past sync missed, and follows up on verdicts and merges (#158).
  */
-export async function syncOrg(deps: SyncDeps): Promise<number> {
+export async function syncOrg(given: SyncDeps): Promise<number> {
+  const deps: SyncDeps = { ...given, acted: given.acted ?? new Set<string>() };
   let synced = 0;
   for (const record of await deps.internal.live()) {
     if (record.adapter !== deps.adapter.id) continue;

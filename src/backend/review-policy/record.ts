@@ -34,13 +34,24 @@ export interface ReviewAction {
   fixer?: string;
 }
 
+/** onlyDeploy is true when two actions differ in nothing but their deploy check, and the first one's is pending. */
+function onlyDeploy(done: ReviewAction, next: ReviewAction): boolean {
+  if (done.deploy !== "pending") return false;
+  const [a, b] = [done, next] as unknown as Record<string, unknown>[];
+  const keys = new Set([...Object.keys(a ?? {}), ...Object.keys(b ?? {})]);
+  return [...keys].every((key) => key === "deploy" || a?.[key] === b?.[key]);
+}
+
 /**
  * applyAction is a review record with an action applied when the claim allows it: a new claim only when there is no
- * action yet, and any other change only from the sync that holds the claim. Otherwise the record is unchanged.
+ * action yet, finishing only from the sync that holds the claim, and once done, only a pending deploy check settling.
+ * Otherwise the record is unchanged.
  */
 export function applyAction(review: ReviewRecord, action: ReviewAction): ReviewRecord {
   const current = review.action;
-  const allowed = action.stage === "acting" && !current ? true : current?.claim === action.claim;
+  if (!current) return action.stage === "acting" ? { ...review, action } : review;
+  if (current.claim !== action.claim) return review;
+  const allowed = current.stage === "acting" || (action.stage === "done" && onlyDeploy(current, action));
   return allowed ? { ...review, action } : review;
 }
 
@@ -85,6 +96,23 @@ export interface FixRecord {
 
 /** nextRound is the review round a writer's done report starts: 1 for a first writer, and one past a fixer's round. */
 export const nextRound = (writer: { fixes?: FixRecord }): number => (writer.fixes?.round ?? 0) + 1;
+
+/**
+ * readFixer reads a fixer session's status (#158). Like a reviewer, a fixer never waits for more work: once its turn
+ * ends it completed with a done report, or it failed with why, so sync stops it and its credential goes with it. A
+ * fixer that blocks or waits before then fails too.
+ */
+export function readFixer(status: NativeStatus): Transition {
+  const turnEnded = (status.state === "idle" && status.reason !== undefined) || status.state === "ended";
+  if (status.report?.kind === "done")
+    return { state: "completed", endedBy: "adapter", reason: "the fix reported done" };
+  const move = transitionFor(status);
+  const live = move.state === "starting" || move.state === "running" || move.state === "failed";
+  if (!turnEnded && live) return move;
+  const why = status.report?.kind === "blocked" ? `the fix is blocked: ${status.report.detail}` : undefined;
+  const reason = why ?? `the fix ended without a done report${status.reason ? ` (${status.reason})` : ""}`;
+  return { state: "failed", endedBy: "adapter", reason: reason.slice(0, 200) };
+}
 
 /** ReviewerReading is what one reading of a reviewer session changes: its state, and its record once it has a verdict. */
 export interface ReviewerReading {

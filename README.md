@@ -274,12 +274,25 @@ merge it; a value set in the Cloudflare dashboard is reset by the next deploy. W
 `GITHUB_REVIEW_TOKEN`, a read-only token, the Worker reads only public repositories, anonymously.
 Once a verdict is in ([#158](https://github.com/wazootech/wboard/issues/158)), the Worker reads the pull request again:
 its CI, whether GitHub can merge it, every changed path (both sides of a rename), each file's mode, and whether it
-bumps a version. It waits up to 30 minutes for running CI, then asks the review gate. A merge takes only the reviewed
-head commit, squashed, and the Worker then watches the merge commit's checks. A request for changes, within the round
-cap, starts a fixer session on the same task, branch, payer, and writer's model, with the reviewer's findings as
-untrusted data; its `DONE` starts the next round's review. Anything else, or any doubt, puts the card in "needs you"
-with the reason. Merging and fixing need the optional secret `GITHUB_WRITE_TOKEN`, which can push to and merge the
-org's pull requests; without it, a person merges and fixes. Auto-merge, deploys, and publishes are off by default.
+bumps a version. Before a merge it waits up to 30 minutes for running CI and for GitHub to work out mergeability; for
+any verdict it retries GitHub rate limits, server errors and timeouts in that window. Then it asks the review gate. A
+merge takes only the reviewed head commit, squashed, and the Worker then watches the merge commit's checks. A request
+for changes, within the round cap, starts a fixer session on the same task, branch, payer, and writer's model, with the
+reviewer's findings, read again from its last message, as untrusted data; its `DONE` starts the next round's review.
+A fixer that reports `BLOCKED`, ends its turn without `DONE`, or runs past 2 hours is stopped and failed. Anything
+else, or any doubt, puts the card in "needs you" with the reason, until a new commit lands on the pull request.
+Auto-merge, deploys, and publishes are off by default.
+
+Merging and fixing each need an optional per-org secret, named with the org's login in upper case and `_` for any
+other character (`wazootech` gives `..._WAZOOTECH`). Each answers only for that org's tasks; without one, a person
+merges or fixes.
+
+- `GITHUB_MERGE_TOKEN_<ORG>`: the Worker alone merges and reads with it; no session gets it. It needs Contents read
+  and write, Pull requests read and write, Checks and Commit statuses read, and Metadata read, on the org's
+  repositories, and it must be allowed to merge past the default branch's rules, or GitHub blocks the merge and a
+  person takes it.
+- `GITHUB_FIX_TOKEN_<ORG>`: given to fixer sessions to push the fix. Scope it to the repositories wboard works on, with
+  Contents read and write, Pull requests read and write, and Metadata read, and no bypass of any branch rule.
 
 - **Your own key.** Open **Settings** and paste an Anthropic API key. wboard checks that it works,
   seals it with a key derived from `SESSION_SECRET`, and keeps it in the org's PresenceObject under your GitHub

@@ -73,11 +73,6 @@ export interface NativeStatus {
   report?: SessionReport;
   /** What a reviewer's last line decided (#140), when it ended its turn with a verdict. */
   review?: ReviewReport;
-  /**
-   * findings is the text above an ITERATE verdict line, for the fixer session (#158). It is passed on in memory and
-   * never stored.
-   */
-  findings?: string;
 }
 
 /** Usage is what a session has used so far. It holds counts only, never text. */
@@ -119,6 +114,11 @@ export interface BackendAdapter {
   stop(nativeId: string): Promise<void>;
   /** Reports usage so far. Present when `reportsUsage`. */
   usage?(nativeId: string): Promise<Usage>;
+  /**
+   * Reads a reviewer's findings again, the text above its ITERATE verdict line, for a fixer (#158). wboard passes them
+   * on and never stores them. Absent when the backend cannot.
+   */
+  findings?(nativeId: string): Promise<string | undefined>;
   /** Replaces the session's GitHub credential without restarting it, when the backend allows. */
   rotateGitHub?(nativeId: string, access: GitHubAccess): Promise<void>;
 }

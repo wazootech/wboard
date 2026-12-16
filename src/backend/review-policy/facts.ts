@@ -10,9 +10,13 @@ import type { ReviewRecord } from "@/backend/review-policy/record.ts";
  * was shown. readFacts throws when it cannot read them in full, and the caller sends the pull request to a person.
  */
 
-/** ReviewFacts is a pull request's facts for the gate, and its CI state, so a caller can wait for CI to finish. */
+/**
+ * ReviewFacts is a pull request's facts for the gate, its CI state, and whether GitHub has worked out if it can
+ * merge, so a caller can wait for either before it merges.
+ */
 export interface ReviewFacts extends PullFacts {
   ci: CheckState;
+  mergeKnown: boolean;
 }
 
 /**
@@ -83,6 +87,7 @@ export async function readFacts(read: GitHubRead, task: string, review: ReviewRe
   if (modes) throw new Error(modes);
   const versionBump = paths.some((path) => VERSION_FILES.includes(path.split("/").at(-1) ?? ""));
   const truncated = review.truncated !== false;
-  const base = { mergeable: live.mergeable, paths, versionBump, deploys: true, round: review.round };
-  return { ...base, ciGreen: ci === "green", ci, head: review.head, truncated };
+  const mergeable = live.mergeable === true;
+  const base = { mergeable, mergeKnown: live.mergeable !== undefined, paths, versionBump, deploys: true };
+  return { ...base, round: review.round, ciGreen: ci === "green", ci, head: review.head, truncated };
 }

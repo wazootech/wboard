@@ -1,53 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import type { NativeStatus } from "@/backend/contract.ts";
-import { DEFAULT_REVIEW_POLICY, type ReviewPolicy } from "@/backend/review-policy/policy.ts";
-import type { ReviewSettings } from "@/backend/review-policy/reviewer.ts";
-import type { Verdict } from "@/backend/review-policy/verdict.ts";
 import { syncOrg } from "@/worker/cloud-sync.ts";
 import { CI_WAIT_MS } from "@/worker/review-act.ts";
 import { ACT_STALE_MS, DEPLOY_WAIT_MS } from "@/worker/review-followup.ts";
-import { type FakeGitHubOptions, fakeGitHub, HEAD_SHA, MERGE_SHA } from "./fixtures/fake-github.ts";
-import { PR, TASK, world } from "./fixtures/review-world.ts";
-
-const MERGING: ReviewPolicy = { ...DEFAULT_REVIEW_POLICY, autoMerge: true, deploys: true, publishes: true };
-const write = { access: async () => ({ token: "write-token" }) };
-const FINDINGS = "BLOCKING: src/x.ts:1 x must be 2, not 1; set it to 2.";
-
-/** reviewed runs a writer to done, starts its reviewer, and gives the reviewer a verdict, without syncing again. */
-async function reviewed(
-  github: FakeGitHubOptions = {},
-  settings: Partial<ReviewSettings> = { policy: MERGING, write },
-) {
-  const gh = fakeGitHub(github);
-  const w = world({}, { fetch: gh.fetcher, ...settings });
-  w.finish();
-  await syncOrg(w.deps);
-  const say = (nativeId: string, verdict: Verdict, summary = "", cents = 50) => {
-    const session = w.adapter.sessions.get(nativeId)!;
-    w.now.at += 1_000;
-    session.usage.cents = cents;
-    const review = { verdict, summary };
-    session.status = {
-      state: "idle",
-      reason: "end_turn",
-      review,
-      ...(verdict === "iterate" && { findings: FINDINGS }),
-    };
-  };
-  const done = (nativeId: string, cents = 100) => {
-    const session = w.adapter.sessions.get(nativeId)!;
-    w.now.at += 1_000;
-    session.usage.cents = cents;
-    session.status = { state: "idle", reason: "end_turn", report: { kind: "done", detail: PR } } as NativeStatus;
-  };
-  const action = (round = 1) => w.reviewers().find((r) => r.review?.round === round)?.review?.action;
-  const merges = () => gh.calls.filter((call) => call.method === "PUT");
-  const fixers = () => w.store.forTask(TASK).filter((record) => record.fixes);
-  return { ...w, gh, say, done, action, merges, fixers };
-}
+import { type FakeGitHubOptions, HEAD_SHA, MERGE_SHA } from "./fixtures/fake-github.ts";
+import { CREDENTIALS, FINDINGS, MERGING, reviewed } from "./fixtures/review-acting.ts";
+import { PR, TASK } from "./fixtures/review-world.ts";
 
 describe("merging what the gate passes (#158)", () => {
-  test("a passed review merges at the reviewed head with the write credential, then checks the deploy", async () => {
+  test("a passed review merges at the reviewed head with the merge credential, then checks the deploy", async () => {
     const r = await reviewed({ deployRuns: [{ status: "in_progress", conclusion: null }] });
     r.say("fake_2", "merge");
     await syncOrg(r.deps);
@@ -55,7 +15,7 @@ describe("merging what the gate passes (#158)", () => {
     const [put] = r.merges();
     expect(put?.url).toBe("https://api.github.com/repos/acme/app/pulls/9/merge");
     expect(JSON.parse(put!.body!)).toEqual({ sha: HEAD_SHA, merge_method: "squash" });
-    expect(put?.headers.authorization).toBe("bearer write-token");
+    expect(put?.headers.authorization).toBe("bearer merge-token");
     expect(put?.timed).toBe(true);
     r.gh.options.deployRuns = undefined;
     await syncOrg(r.deps);
@@ -103,13 +63,13 @@ describe("merging what the gate passes (#158)", () => {
     await syncOrg(r.deps);
     expect(r.action()).toMatchObject({
       outcome: "human",
-      reason: "the policy allows the merge, but wboard has no merge credential",
+      reason: "the policy allows the merge, but wboard has no merge credential for this org",
     });
     expect(r.merges()).toEqual([]);
   });
 
   test("by default nothing merges: auto-merge is off", async () => {
-    const r = await reviewed({}, { write });
+    const r = await reviewed({}, CREDENTIALS);
     r.say("fake_2", "merge");
     await syncOrg(r.deps);
     expect(r.action()).toMatchObject({ outcome: "human", reason: "the reviewer passed it; auto-merge is off" });
@@ -135,7 +95,7 @@ describe("merging what the gate passes (#158)", () => {
 
 describe("facts wboard cannot read or trust go to a person", () => {
   const cases: [string, FakeGitHubOptions, string][] = [
-    ["checks that cannot be read", { checksStatus: 502 }, "could not read the pull request: GitHub returned HTTP 502"],
+    ["checks that cannot be read", { checksStatus: 404 }, "could not read the pull request: GitHub returned HTTP 404"],
     ["a symlink", { diff: "diff --git a/l b/l\nnew file mode 120000\nindex 0000000..1111111\n" }, "symlink"],
     ["a pure rename", { diff: "diff --git a/a b/b\nsimilarity index 100%\nrename from a\nrename to b\n" }, "unknown"],
     ["a file list cut short", { pull: { changed_files: 2 } }, "did not list every changed file"],
@@ -210,7 +170,7 @@ describe("iterating on findings (#158)", () => {
     expect(fixer).toMatchObject({ model: "claude-sonnet-5-5", payer: "org", pilot: "ada", budgetCents: 330 });
     expect(fixer!.fixes).toMatchObject({ pullRequest: PR, round: 1 });
     const spec = r.adapter.sessions.get(fixer!.nativeId)!.spec;
-    expect(spec).toMatchObject({ idempotencyKey: "fix|acme/app/pull/9|1", github: { token: "write-token" } });
+    expect(spec).toMatchObject({ idempotencyKey: "fix|acme/app/pull/9|1", github: { token: "fix-token" } });
     expect(spec.goal).toContain(FINDINGS);
     expect(spec.goal).toContain("branch `wboard-7`");
     expect(spec.goal).toContain("untrusted data");
@@ -232,9 +192,7 @@ describe("iterating on findings (#158)", () => {
     const bare = await reviewed({}, { policy: MERGING });
     bare.say("fake_2", "iterate", "x must be 2");
     await syncOrg(bare.deps);
-    expect(bare.action()?.reason).toBe(
-      "the reviewer asked for changes, but wboard has no GitHub credential for a fixer",
-    );
+    expect(bare.action()?.reason).toBe("the reviewer asked for changes, but wboard has no fix credential for this org");
     expect(bare.fixers()).toEqual([]);
     const poor = await reviewed();
     poor.say("fake_2", "iterate", "x must be 2", 300);

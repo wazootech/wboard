@@ -9,7 +9,7 @@ import type { SessionRecord } from "@/core/session.ts";
  */
 
 /** ReviewStatus is where a task's review stands. Only `needs-you` asks anything of a person. */
-export type ReviewStatus = "reviewing" | "deciding" | "fixing" | "merged" | "needs-you";
+export type ReviewStatus = "reviewing" | "deciding" | "fixing" | "merged" | "needs-you" | "updated";
 
 /** CardReview is a task's latest review or fix, for its card. */
 export interface CardReview {
@@ -24,6 +24,17 @@ export interface CardReview {
   /** pilot is the login of the person the task's sessions act for; the card needs them. */
   pilot: string;
   deploy?: DeployCheck;
+  /** head is the commit the reviewer read. A pull request whose head has moved since was updated after the review. */
+  head?: string;
+}
+
+/**
+ * current is a card's review as of the pull request's live head: a review that needs a person stops needing one once a
+ * new commit lands, since a person or a fixer already acted on it (#158).
+ */
+export function current(review: CardReview, liveHead?: string): CardReview {
+  const moved = review.status === "needs-you" && review.head && liveHead && liveHead !== review.head;
+  return moved ? { ...review, status: "updated", reason: "new commits since the review" } : review;
 }
 
 const needsYou = (base: Omit<CardReview, "status">, reason: string): CardReview => ({
@@ -46,7 +57,8 @@ export function cardReview(record: SessionRecord): CardReview | undefined {
   const review = record.review;
   if (!review) return fromFixer(record);
   const { pullRequest, round, verdict, summary } = review;
-  const base = { pullRequest, round, pilot: record.pilot, ...(verdict && { verdict }), ...(summary && { summary }) };
+  const said = { ...(verdict && { verdict }), ...(summary && { summary }), ...(review.head && { head: review.head }) };
+  const base = { pullRequest, round, pilot: record.pilot, ...said };
   if (!isFinal(record.state)) return { ...base, status: "reviewing" };
   if (record.state !== "completed") return needsYou(base, record.reason ?? "the review did not finish");
   const action = review.action;

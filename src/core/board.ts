@@ -1,4 +1,4 @@
-import type { CardReview } from "@/backend/review-policy/card.ts";
+import { type CardReview, current } from "@/backend/review-policy/card.ts";
 import type { TaskSpend } from "@/core/spend.ts";
 import { boardStage, STAGES, type PresencePhase, type Stage } from "@/core/stage.ts";
 import type { Task } from "@/core/task.ts";
@@ -59,7 +59,8 @@ export function buildBoard(
 ): Column[] {
   const cards = tasks.toSorted(byPriority).map((task): Card => {
     const holder = holders.get(task.id);
-    const review = reviews.get(task.id);
+    const found = reviews.get(task.id);
+    const review = found && current(found, task.pull?.head);
     return {
       task,
       stage: boardStage(task, holder?.phase),

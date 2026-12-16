@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { checkState } from "@/backend/review-policy/ci.ts";
 import { readFacts } from "@/backend/review-policy/facts.ts";
 import { fixGoalFor, fixKey } from "@/backend/review-policy/fixer.ts";
-import { writeFromEnv } from "@/backend/review-policy/merge.ts";
+import { credentialsFor, orgSecret } from "@/backend/review-policy/credentials.ts";
 import { diffFiles, modeProblem } from "@/backend/review-policy/modes.ts";
 import { applyAction, type ReviewAction, type ReviewRecord } from "@/backend/review-policy/record.ts";
 import { fakeGitHub, HEAD_SHA } from "./fixtures/fake-github.ts";
@@ -109,6 +109,12 @@ describe("claims and keys", () => {
     expect(applyAction(claimed, act("b", "done"))).toBe(claimed);
     expect(applyAction(claimed, act("a", "done")).action?.stage).toBe("done");
     expect(applyAction(base, act("a", "done"))).toBe(base);
+    const done = applyAction(claimed, { ...act("a", "done"), deploy: "pending" });
+    expect(applyAction(done, { ...act("a", "done"), deploy: "pending", outcome: "human" })).toBe(done);
+    expect(applyAction(done, act("a"))).toBe(done);
+    const settled = applyAction(done, { ...act("a", "done"), deploy: "passed" });
+    expect(settled.action?.deploy).toBe("passed");
+    expect(applyAction(settled, { ...act("a", "done"), deploy: "failed" })).toBe(settled);
   });
 
   test("fix keys follow review keys, and the fixer goal fences the findings", () => {
@@ -119,9 +125,14 @@ describe("claims and keys", () => {
     expect(goal.split("\n").at(-1)).toBe("END FINDINGS-b0und");
   });
 
-  test("the write credential comes only from GITHUB_WRITE_TOKEN", async () => {
-    expect(writeFromEnv({})).toBeUndefined();
-    expect(writeFromEnv({ GITHUB_WRITE_TOKEN: "  " })).toBeUndefined();
-    expect(await writeFromEnv({ GITHUB_WRITE_TOKEN: " t " })?.access(TASK)).toEqual({ token: "t" });
+  test("each credential is its org's own secret, and answers only for that org's tasks (#158)", async () => {
+    expect(orgSecret("GITHUB_MERGE_TOKEN", "wazoo-tech.x")).toBe("GITHUB_MERGE_TOKEN_WAZOO_TECH_X");
+    expect(credentialsFor({}, "acme")).toEqual({});
+    expect(credentialsFor({ GITHUB_MERGE_TOKEN_ACME: "  ", GITHUB_MERGE_TOKEN: "m" }, "acme")).toEqual({});
+    const both = credentialsFor({ GITHUB_MERGE_TOKEN_ACME: " m ", GITHUB_FIX_TOKEN_ACME: "f" }, "Acme");
+    expect(await both.merge?.access(TASK)).toEqual({ token: "m" });
+    expect(await both.fix?.access(TASK)).toEqual({ token: "f" });
+    expect(await both.merge?.access("evil/app#7")).toBeUndefined();
+    expect(credentialsFor({ GITHUB_FIX_TOKEN_OTHER: "f" }, "acme").fix).toBeUndefined();
   });
 });

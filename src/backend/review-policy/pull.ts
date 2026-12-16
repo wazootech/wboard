@@ -21,8 +21,11 @@ export interface GitHubRead {
 export interface PullHead {
   baseSha: string;
   headSha: string;
-  /** mergeable is true only when GitHub says it can merge now: no conflicts, and no branch rule blocks it (#158). */
-  mergeable: boolean;
+  /**
+   * mergeable is true only when GitHub says it can merge now: no conflicts, and no branch rule blocks it (#158). It is
+   * undefined while GitHub is still working it out.
+   */
+  mergeable?: boolean;
   /** changedFiles is how many files GitHub says the pull request changes, when it says. */
   changedFiles?: number;
 }
@@ -48,13 +51,33 @@ export function reviewKey(task: string, pullRequest: string, round: number): str
   return `review|${target}|${round}`;
 }
 
+/** GitHubError is an answer from GitHub other than 2xx, with its HTTP status. */
+export class GitHubError extends Error {
+  constructor(
+    readonly status: number,
+    path: string,
+  ) {
+    super(`GitHub returned HTTP ${status} for ${path}`);
+  }
+}
+
+/**
+ * isTransient is true for a GitHub failure worth retrying: a rate limit (403, 429), a server error, a timeout, or a
+ * network error. Anything else is an answer, and retrying would only repeat it.
+ */
+export function isTransient(error: unknown): boolean {
+  if (error instanceof GitHubError) return error.status === 403 || error.status === 429 || error.status >= 500;
+  const name = typeof error === "object" && error !== null ? (error as { name?: unknown }).name : undefined;
+  return error instanceof TypeError || name === "TimeoutError" || name === "AbortError";
+}
+
 /** githubGet makes one GET request to a repository's API, and throws on any answer but 2xx. */
 export async function githubGet(read: GitHubRead, ref: TaskRef, path: string, accept: string): Promise<Response> {
   const headers: Record<string, string> = { accept, "user-agent": "wboard" };
   if (read.token) headers.authorization = `bearer ${read.token}`;
   const url = `https://api.github.com/repos/${ref.owner}/${ref.repo}${path}`;
   const response = await read.fetch(url, { method: "GET", headers, signal: AbortSignal.timeout(GITHUB_TIMEOUT_MS) });
-  if (!response.ok) throw new Error(`GitHub returned HTTP ${response.status} for ${path}`);
+  if (!response.ok) throw new GitHubError(response.status, path);
   return response;
 }
 
@@ -85,7 +108,8 @@ export async function readPull(read: GitHubRead, ref: TaskRef, task: string, pul
   if (json.head?.ref !== branchFor(task)) throw new Error(`the pull request is not from ${branchFor(task)}`);
   const [baseSha, headSha] = [json.base?.sha, json.head?.sha];
   if (typeof baseSha !== "string" || typeof headSha !== "string") throw new Error("the pull request has no commits");
+  const unknown = json.mergeable === null || json.mergeable === undefined || json.mergeable_state === "unknown";
   const mergeable = json.mergeable === true && MERGEABLE_STATES.includes(json.mergeable_state);
   const changedFiles = typeof json.changed_files === "number" ? json.changed_files : undefined;
-  return { baseSha, headSha, mergeable, ...(changedFiles !== undefined && { changedFiles }) };
+  return { baseSha, headSha, ...(!unknown && { mergeable }), ...(changedFiles !== undefined && { changedFiles }) };
 }

@@ -111,8 +111,17 @@ export class ManagedAgentsAdapter implements BackendAdapter {
     const status = statusOf(session, reason);
     if (reason !== "end_turn") return status;
     const review = last === undefined ? undefined : readVerdict(last);
-    const findings = review?.verdict === "iterate" && last !== undefined ? findingsOf(last) : undefined;
-    return { ...status, ...(report && { report }), ...(review && { review }), ...(findings && { findings }) };
+    return { ...status, ...(report && { report }), ...(review && { review }) };
+  }
+
+  /** findings reads a reviewer's last message again and returns its findings, when it ends in an ITERATE verdict. */
+  async findings(nativeId: string): Promise<string | undefined> {
+    for await (const event of this.client.beta.sessions.events.list(nativeId, { order: "desc", limit: 50 })) {
+      if (event.type !== "agent.message") continue;
+      const text = event.content.map((block) => (block.type === "text" ? block.text : "")).join("\n");
+      return readVerdict(text)?.verdict === "iterate" ? findingsOf(text) : undefined;
+    }
+    return undefined;
   }
 
   async send(nativeId: string, text: string): Promise<void> {

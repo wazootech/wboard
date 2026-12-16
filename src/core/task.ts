@@ -13,6 +13,8 @@ export interface Pull {
   url: string;
   state: PullState;
   draft: boolean;
+  /** head is the pull request's head commit, a full SHA, when GitHub gave it. */
+  head?: string;
   checks?: Checks;
   review?: Review;
   /** Logins, and teams as "org/slug", asked to review it, lower case. */
