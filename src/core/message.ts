@@ -110,3 +110,9 @@ export function parseAddress(text: string): Address | undefined {
   const address = { kind: text.slice(0, at), id: text.slice(at + 1) };
   return at > 0 && isAddress(address) ? address : undefined;
 }
+
+/** HUMAN_KIND labels a message a person sent from a board card (#161). Only that path may use it; see isHumanKind. */
+export const HUMAN_KIND = "human";
+
+/** isHumanKind says whether a kind claims the human label, ignoring case and surrounding space, so it cannot be dodged. */
+export const isHumanKind = (kind: string): boolean => kind.trim().toLowerCase() === HUMAN_KIND;

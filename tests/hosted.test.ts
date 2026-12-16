@@ -9,6 +9,7 @@ import { TaskCache } from "@/core/task-cache.ts";
 import { answerTasks } from "@/worker/board-object.ts";
 import { ORG_HEADER, routeToOrg, type Hosted, type PresenceStub } from "@/worker/route.ts";
 import { BINDINGS_PATH, handleBindings } from "@/worker/bindings.ts";
+import { SESSION_HEADER } from "@/presence/messages.ts";
 import { memoryKv } from "./fixtures/memory-kv.ts";
 
 const LOGINS: Record<string, string> = { "t-ada": "ada", "t-ada2": "ada", "t-eve": "eve", "t-anon": "ada" };
@@ -50,6 +51,7 @@ const kv = memoryKv();
 /** presence stands in for acme's PresenceObject and records what reached it. */
 const presence = {
   calls: [] as string[],
+  messages: [] as object[],
   async fetch(request: Request) {
     const url = new URL(request.url);
     this.calls.push(
@@ -59,6 +61,11 @@ const presence = {
     if (url.pathname === "/v1/runners")
       return Response.json([{ id: "r-1", login: "ada", machine: "m", harnesses: ["codex"] }]);
     if (url.pathname === "/v1/start") return new Response(null, { status: 202 });
+    if (url.pathname === "/v1/messages") {
+      const sent = { session: request.headers.get(SESSION_HEADER), ...((await request.json()) as object) };
+      this.messages.push(sent);
+      return Response.json({ id: "msg_1", ...sent }, { status: 201 });
+    }
     if (url.pathname.startsWith(BINDINGS_PATH)) return handleBindings(request, kv);
     return new Response(null, { status: 404 });
   },
@@ -188,6 +195,37 @@ test("a signed-in member reads the board, runners, and starts with their own tok
   expect((await post("wrong")).status).toBe(403);
   expect((await post(csrf)).status).toBe(202);
   expect(presence.calls).toContain("POST /v1/start acme bearer t-ada");
+});
+
+test("a card's message goes to presence as the signed-in member, labeled human, naming no session", async () => {
+  const cookie = cookieOf(await signIn(), "__Host-wboard_session");
+  const get = (path: string, init: RequestInit = {}, jar = cookie) =>
+    dashboard(
+      "acme",
+      new Request(`${H}/acme${path}`, { ...init, headers: { cookie: jar, ...init.headers } }),
+      path,
+      dashDeps,
+    );
+  const csrf = /name="wboard-token" content="([^"]+)"/.exec(await (await get("/")).text())?.[1] ?? "";
+  const send = (jar: string) =>
+    get(
+      "/api/message",
+      {
+        method: "POST",
+        body: JSON.stringify({ task: "acme/app#1", body: "status?", key: "k-1" }),
+        headers: { origin: H, "content-type": "application/json", "x-wboard-token": csrf },
+      },
+      jar,
+    );
+  presence.messages = [];
+  expect((await send(cookie)).status).toBe(202);
+  expect(presence.calls).toContain("POST /v1/messages acme bearer t-ada");
+  expect(presence.messages).toEqual([
+    { session: "", to: { kind: "task", id: "acme/app#1" }, kind: "human", body: "status?", idempotencyKey: "k-1" },
+  ]);
+  // Without a member's session, nothing reaches presence.
+  expect((await send("")).status).not.toBe(202);
+  expect(presence.messages).toHaveLength(1);
 });
 
 test("an expiring token is refreshed once, and a revoked member is refused", async () => {

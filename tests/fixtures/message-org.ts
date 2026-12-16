@@ -64,12 +64,13 @@ export function messageOrg() {
     return handleMessagesApi(new Request(`https://p.test/v1/messages${path}`, init), deps);
   };
   /** asToken calls the API as a cloud session's token would, through the Worker's session access. */
-  const asToken = (session: string, method: string, path: string) => {
+  const asToken = (session: string, method: string, path: string, body?: unknown) => {
     const record = registry.live.find((record) => record.id === session);
     const claim = { session, task: record?.task ?? "acme/app#8", login: record?.pilot ?? "Bob" };
     const request = new Request(`https://p.test${AS_SESSION_PATH}/v1/messages${path}`, {
       method,
       headers: { [CLAIM_HEADER]: JSON.stringify(claim) },
+      body: body === undefined ? undefined : JSON.stringify(body),
     });
     return handleSessionAccess(request, {
       session: (id) => registry.live.find((record) => record.id === id),

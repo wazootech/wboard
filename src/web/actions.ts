@@ -1,5 +1,8 @@
 import type { Confirmation } from "@/backend/payer.ts";
 import type { Payer } from "@/core/spend.ts";
+import { parseTaskId } from "@/core/task.ts";
+import { PresenceError } from "@/presence/client.ts";
+import { BODY_MAX } from "@/presence/messages.ts";
 import type { RunnerInfo } from "@/presence/runners.ts";
 
 /** StartRequest is what the page sends to start a session. */
@@ -15,10 +18,9 @@ export interface StartRequest {
 export interface MessageRequest {
   task: string;
   body: string;
+  /** key is the draft's idempotency key, which the page keeps until the draft changes, so a retry sends once. */
+  key: string;
 }
-
-/** HUMAN_KIND labels a message a person sent from a card, so the session that receives it can tell it from agent mail. */
-export const HUMAN_KIND = "human";
 
 /** Actions are what the web view can do beyond reading, when a presence server is configured. */
 export interface Actions {
@@ -41,18 +43,34 @@ export function allowed(request: Request, token: string): boolean {
   return origin === own && type.startsWith("application/json") && request.headers.get("x-wboard-token") === token;
 }
 
+/** parseMessage reads a card's message request, or says what is wrong with it. */
+function parseMessage(body: Partial<MessageRequest> | null): MessageRequest | string {
+  const { task, key } = body ?? {};
+  const text = typeof body?.body === "string" ? body.body.trim() : "";
+  if (typeof task !== "string" || typeof key !== "string" || !key || !text) return "send task, key, and a message body";
+  if (text.length > BODY_MAX) return `a message is at most ${BODY_MAX} characters`;
+  if (!parseTaskId(task)) return "name a task as owner/repo#123";
+  return { task, body: text, key };
+}
+
+/** upstreamStatus passes the message server's refusals on as 4xx (403 for its 401) and anything else as 502. */
+function upstreamStatus(error: unknown): number {
+  const status = error instanceof PresenceError ? (error.status ?? 0) : 0;
+  if (status === 401) return 403;
+  return status >= 400 && status < 500 ? status : 502;
+}
+
 /** sendMessage answers `/api/message`: a person's labeled message to a task, from its card. */
 async function sendMessage(request: Request, actions: Actions): Promise<Response> {
   if (!allowed(request, actions.token)) return json(403, { error: "refused: not from this page" });
   const body = (await request.json().catch(() => null)) as Partial<MessageRequest> | null;
-  if (!body || typeof body.task !== "string" || typeof body.body !== "string" || !body.body.trim()) {
-    return json(400, { error: "send task and a message body" });
-  }
+  const message = parseMessage(body);
+  if (typeof message === "string") return json(400, { error: message });
   try {
-    await actions.message({ task: body.task, body: body.body.trim() });
+    await actions.message(message);
     return json(202, { ok: true });
   } catch (error) {
-    return json(502, { error: error instanceof Error ? error.message : String(error) });
+    return json(upstreamStatus(error), { error: error instanceof Error ? error.message : String(error) });
   }
 }
 

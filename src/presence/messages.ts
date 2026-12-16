@@ -79,7 +79,10 @@ export function createMessageClient(
     const init = { method, headers, body: body === undefined ? undefined : JSON.stringify(body) };
     const response = await fetcher(`${base}${path}`, init);
     const data = (await response.json().catch(() => ({}))) as T & { error?: unknown };
-    if (!response.ok) throw new PresenceError(`messages: HTTP ${response.status} ${String(data.error ?? "")}`.trim());
+    if (!response.ok) {
+      const message = `messages: HTTP ${response.status} ${String(data.error ?? "")}`.trim();
+      throw new PresenceError(message, undefined, response.status);
+    }
     return { status: response.status, data };
   };
   return {
