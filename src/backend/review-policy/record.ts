@@ -107,6 +107,8 @@ export function readFixer(status: NativeStatus): Transition {
   if (status.report?.kind === "done")
     return { state: "completed", endedBy: "adapter", reason: "the fix reported done" };
   const move = transitionFor(status);
+  // Idle with no stop reason is a fixer that has not run its first turn yet, so it stays live, as a reviewer does.
+  if (status.state === "idle" && status.reason === undefined && !status.report) return move;
   const live = move.state === "starting" || move.state === "running" || move.state === "failed";
   if (!turnEnded && live) return move;
   const why = status.report?.kind === "blocked" ? `the fix is blocked: ${status.report.detail}` : undefined;

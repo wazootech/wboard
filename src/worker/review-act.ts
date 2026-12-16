@@ -43,7 +43,13 @@ async function merge(settings: ReviewSettings, reviewer: SessionRecord, decision
 async function iterate(deps: SyncDeps, reviewer: SessionRecord, decision: GateResult): Promise<ActResult> {
   const access = await deps.review?.fix?.access(reviewer.task);
   if (!access) return human("the reviewer asked for changes, but wboard has no fix credential for this org");
-  const findings = await deps.adapter.findings?.(reviewer.nativeId).catch(() => undefined);
+  const findings = await deps.adapter.findings?.(reviewer.nativeId).catch((error: unknown) => {
+    // Only the error's class is logged: its message could carry request details, and findings text never goes in a log.
+    const kind = error instanceof Error ? error.name : typeof error;
+    const pull = reviewer.review?.pullRequest;
+    console.warn(`wboard: reading findings failed for ${reviewer.task} ${pull} (${kind}); the fixer gets the summary`);
+    return undefined;
+  });
   const given = findings?.trim() || reviewer.review?.summary?.trim();
   if (!given) return human("the reviewer asked for changes, but its findings are gone");
   const fixer = await startFixer(deps, reviewer, given, access);
