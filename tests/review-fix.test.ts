@@ -49,7 +49,7 @@ describe("a fixer never stays stuck (#158)", () => {
     const r = await fixing();
     r.native().status = { state: "idle" };
     await syncOrg(r.deps);
-    expect(r.store.get(r.fixer.id)?.state).not.toBe("failed");
+    expect(r.store.get(r.fixer.id)?.state).toBe("waiting");
     expect(r.store.live().map((s) => s.id)).toContain(r.fixer.id);
     expect(r.native().status.state).toBe("idle");
   });
@@ -94,6 +94,42 @@ describe("findings that cannot be read (#170)", () => {
     expect(warned[0]).toContain("TypeError");
     expect(warned[0]).not.toContain("x must be 2");
     expect(warned[0]).not.toContain("secret-ish");
+  });
+
+  test("a read that finds nothing, without an error, still warns", async () => {
+    const r = await reviewed();
+    r.adapter.findings = () => Promise.resolve(undefined);
+    const warned: string[] = [];
+    const warn = console.warn;
+    console.warn = (...args: unknown[]) => void warned.push(args.join(" "));
+    try {
+      r.say("fake_2", "iterate", "x must be 2");
+      await syncOrg(r.deps);
+    } finally {
+      console.warn = warn;
+    }
+    expect(r.adapter.sessions.get(r.fixers()[0]!.nativeId)!.spec.goal).toContain("x must be 2");
+    expect(warned).toHaveLength(1);
+    expect(warned[0]).toContain("no findings");
+  });
+
+  test("an error name that is not a plain class name is not logged", async () => {
+    const r = await reviewed();
+    const odd = new Error("m");
+    odd.name = "Leaky name: x must be 2";
+    r.adapter.findings = () => Promise.reject(odd);
+    const warned: string[] = [];
+    const warn = console.warn;
+    console.warn = (...args: unknown[]) => void warned.push(args.join(" "));
+    try {
+      r.say("fake_2", "iterate", "x must be 2");
+      await syncOrg(r.deps);
+    } finally {
+      console.warn = warn;
+    }
+    expect(warned).toHaveLength(1);
+    expect(warned[0]).toContain("(error)");
+    expect(warned[0]).not.toContain("Leaky");
   });
 });
 
