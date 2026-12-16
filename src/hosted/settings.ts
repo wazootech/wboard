@@ -8,6 +8,8 @@ import { type OrgPolicyDeps, orgPolicyRoute } from "@/hosted/org-policy-route.ts
 import type { PersonBindings } from "@/hosted/person-bindings.ts";
 import { allowed } from "@/web/actions.ts";
 import { SETTINGS } from "@/web/assets.ts";
+import { CONNECTED_PATH } from "@/worker/connected.ts";
+import { ORG_HEADER, type PresenceStub } from "@/worker/route.ts";
 import { escapeHtml } from "@/web/html.ts";
 
 /** SettingsDeps is what one signed-in person's settings routes need. */
@@ -21,6 +23,8 @@ export interface SettingsDeps {
   config: () => Promise<Config>;
   /** anthropic is the fetch the Anthropic SDK uses; undefined uses the global one. */
   anthropic?: Fetch;
+  /** checkIns is where the org's first-session check-ins are kept, which the Connect panel reads. */
+  checkIns?: { org: string; presence: PresenceStub };
   /** csrf is the token the page echoes on writes. */
   csrf: string;
   /** login is the signed-in person's GitHub login, shown on the settings page. */
@@ -58,6 +62,22 @@ async function models(deps: SettingsDeps): Promise<Response> {
   }
 }
 
+/** connector is the Claude Code line that connects to this board's hosted connector (tier 2). */
+const connector = (origin: string, org: string) =>
+  `claude mcp add --transport http wboard ${origin}/${encodeURIComponent(org)}/mcp`;
+
+/** connection answers the Connect panel: the tier-2 line, and whether the person's first session has checked in. */
+async function connection(request: Request, deps: SettingsDeps): Promise<Response> {
+  const { checkIns } = deps;
+  if (!checkIns) return json(409, { error: "the connector is not available here" });
+  const call = new Request(`https://presence.internal${CONNECTED_PATH}${encodeURIComponent(deps.login.toLowerCase())}`);
+  call.headers.set(ORG_HEADER, checkIns.org);
+  const response = await checkIns.presence.fetch(call);
+  if (!response.ok && response.status !== 404) throw new Error(`connected check failed: HTTP ${response.status}`);
+  const line = connector(new URL(request.url).origin, checkIns.org);
+  return Response.json({ line, connected: response.ok });
+}
+
 async function connect(request: Request, deps: SettingsDeps, bindings: PersonBindings): Promise<Response> {
   const body = (await request.json().catch(() => null)) as { key?: unknown } | null;
   const key = typeof body?.key === "string" ? body.key.trim() : "";
@@ -84,6 +104,7 @@ function settingsPage(deps: SettingsDeps): Response {
 async function route(request: Request, path: string, deps: SettingsDeps): Promise<Response | undefined> {
   if (path === "/settings" && request.method === "GET") return settingsPage(deps);
   if (path === "/api/preferences") return handlePreferences(request, deps);
+  if (path === "/api/connect" && request.method === "GET") return connection(request, deps);
   if (path === "/api/models" && request.method === "GET") return models(deps);
   if (path === "/api/bindings" || path.startsWith("/api/bindings/")) return bindingsRoute(request, path, deps);
   if (path === "/api/org-policy" && deps.policy) return orgPolicyRoute(request, deps.policy);
@@ -101,7 +122,7 @@ async function route(request: Request, path: string, deps: SettingsDeps): Promis
 }
 
 /**
- * handleSettings answers the settings page and `/api/credentials`, `/api/credentials/anthropic`, `/api/models`,
+ * handleSettings answers the settings page and `/api/connect`, `/api/credentials`, `/api/credentials/anthropic`, `/api/models`,
  * `/api/preferences`, `/api/bindings`, and `/api/org-policy`, or returns undefined.
  * A stored key never leaves the Worker: the page only learns whether one is connected.
  */

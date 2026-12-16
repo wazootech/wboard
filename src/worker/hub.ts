@@ -40,6 +40,8 @@ export interface HubHost {
   wakeAt(time: number | undefined): void;
   /** ended hears that a task's lease ended, and how, so the session registry can end its session too. */
   ended?(task: string, by: "release" | "lease-expiry"): void;
+  /** checkedIn hears that a login claimed or renewed a task, so the board can tell its first session connected. */
+  checkedIn?(login: string): void;
 }
 
 /**
@@ -96,6 +98,7 @@ export class PresenceHub {
     const broadcast = (event: PresenceEvent) => {
       this.broadcast(event);
       if (event.type === "release") this.host.ended?.(event.task, "release");
+      if (event.type === "put") this.host.checkedIn?.(event.record.login);
     };
     const deps: RouterDeps = { store: this.store, runners: this.runners, verify, broadcast };
     const response = await handlePresence(request, deps);

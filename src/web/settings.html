@@ -166,6 +166,18 @@
         <div class="row"><a class="button" href="/auth/logout">Sign out</a></div>
       </section>
 
+      <section aria-labelledby="connect">
+        <h2 id="connect">Connect</h2>
+        <p class="muted">
+          Run this in Claude Code's terminal. It signs you in with GitHub on first use, and needs no install.
+        </p>
+        <div class="row">
+          <input id="connect-line" readonly aria-label="Connect command" />
+          <button id="connect-copy" disabled>Copy</button>
+        </div>
+        <p id="connect-note" class="muted" role="status">Loading...</p>
+      </section>
+
       <section aria-labelledby="github">
         <h2 id="github">GitHub access</h2>
         <p class="muted">The wboard App acts as you, so it can never do more than you can. It may:</p>
@@ -319,7 +331,28 @@
         );
       }
 
+      const connectLine = document.getElementById("connect-line");
+      const connectCopy = document.getElementById("connect-copy");
+      const connectNote = document.getElementById("connect-note");
+      // Connected once the person's first session has checked in; until then the line is the next step.
+      async function loadConnect() {
+        const { line, connected } = await getJson("api/connect");
+        delete connectNote.dataset.status;
+        connectLine.value = line;
+        connectCopy.disabled = false;
+        connectNote.textContent = connected
+          ? "Connected ✓ Your first session checked in."
+          : "Not connected yet. Start a Claude Code session and claim a task: this turns to Connected ✓.";
+      }
+      connectCopy.addEventListener("click", () => {
+        navigator.clipboard.writeText(connectLine.value).then(
+          () => (connectCopy.textContent = "Copied"),
+          () => connectLine.select(),
+        );
+      });
+
       const loadAll = () => {
+        loadConnect().catch(showError(connectNote));
         loadKey().catch(showError(keyNote));
         loadModels().catch(showError(modelNote));
         loadBindings().catch(showError(bindingNote));

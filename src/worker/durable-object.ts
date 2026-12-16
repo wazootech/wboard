@@ -2,6 +2,7 @@ import type { DurableObjectState, WebSocket as CfWebSocket } from "@cloudflare/w
 import { githubVerifier, type Verify } from "@/presence/auth.ts";
 import type { PresenceRecord } from "@/presence/types.ts";
 import { type HubHost, type HubSocket, PresenceHub, type SocketTag } from "@/worker/hub.ts";
+import { CONNECTED_PATH, handleConnected, markConnected } from "@/worker/connected.ts";
 import { CODES_PATH, CodeStore, handleCodes } from "@/worker/codes.ts";
 import { ORG_HEADER } from "@/worker/route.ts";
 import { handleLeases, LEASES_PATH } from "@/worker/leases.ts";
@@ -49,6 +50,7 @@ function stateHost(ctx: DurableObjectState, sessions: () => SessionStore): HubHo
     save: (records) => ctx.storage.kv.put(RECORDS, records),
     wakeAt: (time) => void (time === undefined ? ctx.storage.deleteAlarm() : ctx.storage.setAlarm(time)),
     ended: (task, by) => void sessions().endForTask(task, by),
+    checkedIn: (login) => markConnected(ctx.storage.kv, login, Date.now()),
   };
 }
 
@@ -85,6 +87,7 @@ export class PresenceObject {
     this.org = request.headers.get(ORG_HEADER) ?? this.org;
     const path = new URL(request.url).pathname;
     if (path.startsWith(VAULT_PATH)) return handleVault(request, this.ctx.storage.kv);
+    if (path.startsWith(CONNECTED_PATH)) return Promise.resolve(handleConnected(request, this.ctx.storage.kv));
     if (path.startsWith(BINDINGS_PATH)) return handleBindings(request, this.ctx.storage.kv);
     if (path.startsWith(CODES_PATH)) {
       this.codeStore ??= new CodeStore(this.ctx.storage.sql);
