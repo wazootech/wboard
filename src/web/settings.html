@@ -166,6 +166,16 @@
         <div class="row"><a class="button" href="/auth/logout">Sign out</a></div>
       </section>
 
+      <section aria-labelledby="connect">
+        <h2 id="connect">Connect</h2>
+        <p class="muted">Run this in a terminal. It signs you in with GitHub on first use, and needs no install.</p>
+        <div class="row">
+          <input id="connect-line" readonly aria-label="Connect command" />
+          <button id="connect-copy" disabled>Copy</button>
+        </div>
+        <p id="connect-note" class="muted" role="status">Loading...</p>
+      </section>
+
       <section aria-labelledby="github">
         <h2 id="github">GitHub access</h2>
         <p class="muted">The wboard App acts as you, so it can never do more than you can. It may:</p>
@@ -203,6 +213,13 @@
         <p class="muted">Where your cloud sessions can run, and who pays. Removing one also deletes its stored key.</p>
         <table id="binding-list"></table>
         <p id="binding-note" class="muted" role="status"></p>
+      </section>
+
+      <section aria-labelledby="plan-heading">
+        <h2 id="plan-heading">Next cloud Start</h2>
+        <p class="muted">What Start launches when you press it, before anything runs.</p>
+        <table id="plan-list"></table>
+        <p id="plan-note" class="muted" role="status"></p>
       </section>
 
       <section aria-labelledby="model-heading">
@@ -271,7 +288,7 @@
         keyNote.textContent = !anthropic.canConnect
           ? "Sign in again to connect your Anthropic key."
           : anthropic.payer === "personal"
-            ? "Your key pays for your cloud sessions."
+            ? "Your key is saved. Cloud sessions are paid by the org's key."
             : anthropic.connected && anthropic.payer === "org"
               ? "The org's key pays for your cloud sessions. Your key is saved for when you switch back."
               : anthropic.orgKey
@@ -303,7 +320,7 @@
           ...person.bindings.map((binding) => {
             const row = bindingList.insertRow();
             const paid = binding.payer === "org" ? "the org pays" : "you pay";
-            const chosen = binding.id === person.default ? " � default" : "";
+            const chosen = binding.id === person.default ? " · default" : "";
             row.insertCell().textContent = `${binding.provider} via ${binding.adapter}: ${paid}${chosen}`;
             const cell = row.insertCell();
             // The org's backend always stays; only removable bindings get a button.
@@ -319,7 +336,75 @@
         );
       }
 
+      const planList = document.getElementById("plan-list");
+      const planNote = document.getElementById("plan-note");
+      // What a cloud Start would use now, and what to fix when it cannot start.
+      async function loadPlan() {
+        const plan = await getJson("api/start-plan");
+        const rows = [
+          ["Backend", plan.backend],
+          ["Model", plan.model || "none yet"],
+          ["Payer", plan.payLabel || "none yet"],
+        ];
+        planList.replaceChildren(
+          ...rows.map(([name, value]) => {
+            const row = planList.insertRow();
+            row.insertCell().textContent = name;
+            row.insertCell().textContent = value;
+            return row;
+          }),
+        );
+        // Only a Start that would refuse is an error; asking first is a heads-up.
+        if (plan.ready) delete planNote.dataset.status;
+        else planNote.dataset.status = "error";
+        planNote.textContent = plan.ready ? plan.note || "" : plan.fix;
+      }
+
+      const connectLine = document.getElementById("connect-line");
+      const connectCopy = document.getElementById("connect-copy");
+      const connectNote = document.getElementById("connect-note");
+      // Connected once any session of the person's has checked in. Until then, re-check while the page is visible.
+      const CONNECT_POLL_MS = 10_000;
+      let connectTimer;
+      let connectDone = false;
+      async function loadConnect() {
+        clearTimeout(connectTimer);
+        const { line, connected } = await getJson("api/connect");
+        delete connectNote.dataset.status;
+        connectLine.value = line;
+        connectCopy.disabled = false;
+        connectNote.textContent = connected
+          ? "Connected ✓ A session of yours has checked in."
+          : "Not connected yet. Run the line, start a Claude Code session and claim a task: this turns to Connected ✓.";
+        connectDone = connected;
+        if (!connected && !document.hidden) connectTimer = setTimeout(recheckConnect, CONNECT_POLL_MS);
+      }
+      // A failed check keeps the line and tries again later.
+      function recheckConnect() {
+        loadConnect().catch((error) => {
+          showError(connectNote)(error);
+          connectTimer = setTimeout(recheckConnect, CONNECT_POLL_MS);
+        });
+      }
+      // A hidden tab pauses the polling; coming back checks at once. Nothing re-checks once connected.
+      const resumeConnect = () => {
+        if (!document.hidden && !connectDone) recheckConnect();
+      };
+      document.addEventListener("visibilitychange", resumeConnect);
+      window.addEventListener("focus", resumeConnect);
+      connectCopy.addEventListener("click", () => {
+        navigator.clipboard.writeText(connectLine.value).then(
+          () => {
+            connectCopy.textContent = "Copied";
+            setTimeout(() => (connectCopy.textContent = "Copy"), 2000);
+          },
+          () => connectLine.select(),
+        );
+      });
+
       const loadAll = () => {
+        if (!connectDone) recheckConnect();
+        loadPlan().catch(showError(planNote));
         loadKey().catch(showError(keyNote));
         loadModels().catch(showError(modelNote));
         loadBindings().catch(showError(bindingNote));
@@ -341,7 +426,7 @@
         delete modelNote.dataset.status;
         modelNote.textContent = "Saving…";
         write("api/preferences", "PUT", { model: modelPick.value })
-          .then(() => (modelNote.textContent = "Saved"))
+          .then(() => ((modelNote.textContent = "Saved"), loadPlan().catch(showError(planNote))))
           .catch(showError(modelNote));
       });
       loadAll();

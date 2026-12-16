@@ -12,7 +12,7 @@ import { DEMO_RUNNERS, demoBoard } from "./screenshots/demo.ts";
 
 const OUT = "docs/screenshots";
 const WINDOW = { width: 1840, height: 320 };
-const SETTINGS_WINDOW = { width: 900, height: 760 };
+const SETTINGS_WINDOW = { width: 900, height: 1300 };
 
 const CHROMES: Record<string, string[]> = {
   win32: [
@@ -70,16 +70,39 @@ await Bun.write(`${OUT}/.keep`, "");
 const server = serve({ board: async () => columns, actions }, 0);
 // The settings page as a signed-in member sees it, from made-up answers. octocat is GitHub's own sample account.
 const SETTINGS_API: Record<string, unknown> = {
-  "/demo/api/credentials": { anthropic: { connected: true, canConnect: true, orgKey: true, payer: "personal" } },
+  "/demo/api/credentials": { anthropic: { connected: true, canConnect: true, orgKey: true, payer: "org" } },
   "/demo/api/models": {
-    payer: "personal",
+    payer: "org",
     default: "claude-sonnet-5-5",
     models: [
       { id: "claude-opus-5-5", name: "Claude Opus 5.5" },
       { id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5" },
     ],
   },
-  "/demo/api/preferences": { model: null, payWith: "personal" },
+  "/demo/api/connect": {
+    line: "claude mcp add --scope user --transport http wboard https://board.example/demo/mcp",
+    connected: false,
+  },
+  "/demo/api/preferences": { model: null, payWith: "org" },
+  "/demo/api/bindings": {
+    person: {
+      default: "org",
+      bindings: [
+        { id: "anthropic", provider: "anthropic", adapter: "managed-agents", payer: "personal", removable: true },
+        { id: "org", provider: "anthropic", adapter: "managed-agents", payer: "org", removable: false },
+      ],
+    },
+    org: { default: null, bindings: [] },
+  },
+  "/demo/api/start-plan": {
+    backend: "Claude Managed Agents",
+    model: "claude-sonnet-5-5",
+    payer: "org",
+    payerName: "the org's key",
+    payLabel: "the org's key pays",
+    asks: false,
+    ready: true,
+  },
 };
 const settings = Bun.serve({
   hostname: "127.0.0.1",
