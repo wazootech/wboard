@@ -1,69 +1,78 @@
 import { describe, expect, test } from "bun:test";
 import { adapterProblems } from "@/backend/check.ts";
-import type { BackendAdapter, StartSpec } from "@/backend/contract.ts";
-import { FakeAdapter } from "./fixtures/fake-adapter.ts";
+import type { Capabilities } from "@/backend/contract.ts";
+import { CHECKS, type Harness, spec } from "./fixtures/conformance.ts";
+import { FakeAdapter, type Fault } from "./fixtures/fake-adapter.ts";
 
-const spec = (over: Partial<StartSpec> = {}): StartSpec => ({
-  task: "acme/app#7",
-  goal: "Close acme/app#7 with a pull request whose CI is green.",
-  model: "model-a",
-  budgetCents: 500,
-  github: { token: "test-token", expiresAt: 1_000 },
-  idempotencyKey: "start-1",
-  ...over,
+const harness = (capabilities?: Capabilities, faults: Fault[] = []): Harness => {
+  const fake = new FakeAdapter(capabilities, faults);
+  return {
+    adapter: fake,
+    received: (id) => fake.received(id),
+    finish: (id, pull) => fake.finish(id, pull),
+    fail: (id) => fake.fail(id),
+  };
+};
+
+describe("the fake adapter conforms to the adapter contract", () => {
+  for (const [name, check] of Object.entries(CHECKS)) test(name, () => check(harness()));
 });
 
-/**
- * conformance checks what every adapter must do, whatever its backend. Run it against each adapter (#110); here it
- * runs against the fake.
- */
-function conformance(name: string, make: () => BackendAdapter) {
-  describe(`${name} conforms to the adapter contract`, () => {
-    test("its shape matches its capabilities", () => {
-      expect(adapterProblems(make())).toEqual([]);
-    });
+/** Each fault breaks one promise, and the check that guards that promise must fail. */
+const BROKEN: [Fault, string][] = [
+  ["drop-message", "a pushed message reaches the session, and the push is acknowledged"],
+  ["send-unknown", "a message to a session that is not there is refused, not acknowledged"],
+  ["send-after-end", "stop ends the session, and a message to it is then refused"],
+  ["stop-ignored", "stop ends the session, and a message to it is then refused"],
+  ["interrupt-ends", "an interrupt pauses the turn without ending the session"],
+  ["bad-usage", "usage holds whole non-negative counts, and a cost only when the adapter reports one"],
+  ["usage-regresses", "a heartbeat reads the same state until something changes, and usage never shrinks"],
+  ["done-hidden", "a done report completes the session with its pull request"],
+  ["failure-hidden", "a backend error fails the session"],
+];
 
-    test("start returns a session whose status can be read", async () => {
-      const adapter = make();
-      const started = await adapter.start(spec());
-      expect(started.nativeId).toBeTruthy();
-      expect(await adapter.status(started.nativeId)).toEqual(started.status);
+describe("a broken capability in the fake fails the matching check", () => {
+  for (const [fault, name] of BROKEN) {
+    test(fault, async () => {
+      await expect(CHECKS[name]?.(harness(undefined, [fault]))).rejects.toThrow();
     });
+  }
 
-    test("a repeated start with the same key returns the same session", async () => {
-      const adapter = make();
-      const first = await adapter.start(spec());
-      const again = await adapter.start(spec());
-      expect(again.nativeId).toBe(first.nativeId);
-      const other = await adapter.start(spec({ idempotencyKey: "start-2" }));
-      expect(other.nativeId).not.toBe(first.nativeId);
-    });
-
-    test("stop ends the session", async () => {
-      const adapter = make();
-      const { nativeId } = await adapter.start(spec());
-      await adapter.stop(nativeId);
-      expect((await adapter.status(nativeId)).state).toBe("ended");
-    });
-
-    test("adapter metadata is namespaced under the adapter's ID", async () => {
-      const adapter = make();
-      const { meta } = await adapter.start(spec());
-      for (const key of Object.keys(meta ?? {})) expect(key).toBe(adapter.id);
-    });
-
-    test("usage, when reported, holds whole non-negative counts", async () => {
-      const adapter = make();
-      if (!adapter.capabilities.reportsUsage || !adapter.usage) return;
-      const { nativeId } = await adapter.start(spec());
-      for (const value of Object.values(await adapter.usage(nativeId))) {
-        expect(Number.isInteger(value) && value >= 0).toBe(true);
-      }
-    });
+  test("bad usage also cannot be recorded as spend", async () => {
+    await expect(
+      CHECKS["what the adapter reports can be recorded as the payer's spend"]?.(harness(undefined, ["bad-usage"])),
+    ).rejects.toThrow();
   });
-}
 
-conformance("the fake adapter", () => new FakeAdapter());
+  test("claiming a cost the adapter does not report fails", async () => {
+    const costly = { ...new FakeAdapter().capabilities, reportsCost: true };
+    await expect(
+      CHECKS["usage holds whole non-negative counts, and a cost only when the adapter reports one"]?.(harness(costly)),
+    ).rejects.toThrow();
+  });
+
+  test("claiming push without a send operation fails the shape check", async () => {
+    const adapter = new FakeAdapter();
+    const broken = { id: adapter.id, capabilities: adapter.capabilities, start: adapter.start, status: adapter.status };
+    await expect(
+      CHECKS["its shape matches its capabilities"]?.({ ...harness(), adapter: { ...broken, stop: adapter.stop } }),
+    ).rejects.toThrow();
+  });
+
+  test("an adapter that does not claim push, interrupt, or usage is not held to them", async () => {
+    const quiet: Capabilities = {
+      canPushMessage: false,
+      canPollInbox: true,
+      canInterrupt: false,
+      canResume: false,
+      reportsUsage: false,
+      reportsCost: false,
+      deliveryLatencyMs: 0,
+    };
+    for (const check of Object.values(CHECKS))
+      await check(harness(quiet, ["drop-message", "interrupt-ends", "bad-usage"]));
+  });
+});
 
 describe("adapterProblems", () => {
   test("a capability without its operation is a problem", () => {
