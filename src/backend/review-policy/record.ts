@@ -100,13 +100,16 @@ export const nextRound = (writer: { fixes?: FixRecord }): number => (writer.fixe
 /**
  * readFixer reads a fixer session's status (#158). Like a reviewer, a fixer never waits for more work: once its turn
  * ends it completed with a done report, or it failed with why, so sync stops it and its credential goes with it. A
- * fixer that blocks or waits before then fails too.
+ * fixer that blocks or waits before then fails too, except one idle with no stop reason, which has not run its first
+ * turn yet.
  */
 export function readFixer(status: NativeStatus): Transition {
   const turnEnded = (status.state === "idle" && status.reason !== undefined) || status.state === "ended";
   if (status.report?.kind === "done")
     return { state: "completed", endedBy: "adapter", reason: "the fix reported done" };
   const move = transitionFor(status);
+  // Idle with no stop reason is a fixer that has not run its first turn yet, so it stays live, as a reviewer does.
+  if (status.state === "idle" && status.reason === undefined && !status.report) return move;
   const live = move.state === "starting" || move.state === "running" || move.state === "failed";
   if (!turnEnded && live) return move;
   const why = status.report?.kind === "blocked" ? `the fix is blocked: ${status.report.detail}` : undefined;
