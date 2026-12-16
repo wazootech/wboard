@@ -15,6 +15,8 @@ export interface FakeSession {
   inbox: string[];
   github?: GitHubAccess;
   usage: Usage;
+  /** findings is what a reviewer's last message holds above its ITERATE verdict. */
+  findings?: string;
 }
 
 /**
@@ -145,6 +147,10 @@ export class FakeAdapter implements BackendAdapter {
   accrue(nativeId: string, more: Partial<Usage>): void {
     const { usage } = this.session(nativeId);
     for (const key of Object.keys(more) as (keyof Usage)[]) usage[key] = (usage[key] ?? 0) + (more[key] ?? 0);
+  }
+
+  findings(nativeId: string): Promise<string | undefined> {
+    return Promise.resolve(this.session(nativeId).findings);
   }
 
   rotateGitHub(nativeId: string, access: GitHubAccess): Promise<void> {

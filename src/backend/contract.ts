@@ -114,6 +114,11 @@ export interface BackendAdapter {
   stop(nativeId: string): Promise<void>;
   /** Reports usage so far. Present when `reportsUsage`. */
   usage?(nativeId: string): Promise<Usage>;
+  /**
+   * Reads a reviewer's findings again, the text above its ITERATE verdict line, for a fixer (#158). wboard passes them
+   * on and never stores them. Absent when the backend cannot.
+   */
+  findings?(nativeId: string): Promise<string | undefined>;
   /** Replaces the session's GitHub credential without restarting it, when the backend allows. */
   rotateGitHub?(nativeId: string, access: GitHubAccess): Promise<void>;
 }

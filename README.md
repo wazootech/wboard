@@ -273,10 +273,31 @@ When a session reports `DONE`, the Worker starts one reviewer session for that p
 writer's budget, on a model the org's `models.allow` permits. Only the writer's own open pull request counts: in the
 task's repository, from its `wboard-<number>` branch, not a fork, into the default branch. The reviewer gets the issue and the diff at that pull request's head commit in its goal, fetched
 with GET requests, and no GitHub credential at all, so it cannot push, comment, or merge. The Worker records its `WBOARD: REVIEW` verdict and summary on
-its session, and acts on nothing yet. A reviewer still live after 30 minutes is stopped and failed; if the stop fails, sync retries it each run and fails the reviewer anyway once its session is gone or after 60 minutes. A review a
+its session. A reviewer still live after 30 minutes is stopped and failed; if the stop fails, sync retries it each run and fails the reviewer anyway once its session is gone or after 60 minutes. A review a
 sync missed starts at a later sync, once per pull request and round. To stop reviews, set `WBOARD_REVIEW` to `off` under `vars` in `wrangler.jsonc` and
 merge it; a value set in the Cloudflare dashboard is reset by the next deploy. Without the optional secret
 `GITHUB_REVIEW_TOKEN`, a read-only token, the Worker reads only public repositories, anonymously.
+Once a verdict is in ([#158](https://github.com/wazootech/wboard/issues/158)), the Worker reads the pull request again:
+its CI, whether GitHub can merge it, every changed path (both sides of a rename), each file's mode, and whether it
+bumps a version. Before a merge it waits up to 30 minutes for running CI and for GitHub to work out mergeability; for
+any verdict it retries GitHub rate limits, server errors and timeouts in that window. Then it asks the review gate. A
+merge takes only the reviewed head commit, squashed, and the Worker then watches the merge commit's checks. A request
+for changes, within the round cap, starts a fixer session on the same task, branch, payer, and writer's model, with the
+reviewer's findings, read again from its last message, as untrusted data; its `DONE` starts the next round's review.
+A fixer that reports `BLOCKED`, ends its turn without `DONE`, or runs past 2 hours is stopped and failed. Anything
+else, or any doubt, puts the card in "needs you" with the reason, until a new commit lands on the pull request.
+Auto-merge, deploys, and publishes are off by default.
+
+Merging and fixing each need an optional per-org secret, named with the org's login in upper case and `_` for any
+other character (`wazootech` gives `..._WAZOOTECH`). Each answers only for that org's tasks; without one, a person
+merges or fixes.
+
+- `GITHUB_MERGE_TOKEN_<ORG>`: the Worker alone merges and reads with it; no session gets it. It needs Contents read
+  and write, Pull requests read and write, Checks and Commit statuses read, and Metadata read, on the org's
+  repositories, and it must be allowed to merge past the default branch's rules, or GitHub blocks the merge and a
+  person takes it.
+- `GITHUB_FIX_TOKEN_<ORG>`: given to fixer sessions to push the fix. Scope it to the repositories wboard works on, with
+  Contents read and write, Pull requests read and write, and Metadata read, and no bypass of any branch rule.
 
 - **Your own key.** Open **Settings** and paste an Anthropic API key. wboard checks that it works,
   seals it with a key derived from `SESSION_SECRET`, and keeps it in the org's PresenceObject under your GitHub

@@ -1,0 +1,107 @@
+import { readFacts, type ReviewFacts } from "@/backend/review-policy/facts.ts";
+import { startFixer } from "@/backend/review-policy/fixer.ts";
+import { gate, type GateResult } from "@/backend/review-policy/gate.ts";
+import { mergePull } from "@/backend/review-policy/merge.ts";
+import { isTransient, pullIn } from "@/backend/review-policy/pull.ts";
+import type { ReviewAction } from "@/backend/review-policy/record.ts";
+import type { ReviewSettings } from "@/backend/review-policy/reviewer.ts";
+import type { Verdict } from "@/backend/review-policy/verdict.ts";
+import type { SessionRecord } from "@/core/session.ts";
+import type { SyncDeps } from "@/worker/cloud-sync.ts";
+
+/**
+ * Acting on a reviewer's verdict (#158). wboard reads the pull request's facts fresh from GitHub, asks the gate, and
+ * claims the review before it acts, so racing crons act on it once. Any doubt goes to a person.
+ */
+
+/**
+ * CI_WAIT_MS is how long after a review ends wboard keeps waiting: for CI and for GitHub's mergeability before a
+ * merge, and for a GitHub failure worth retrying before any outcome. Past it, a person decides.
+ */
+export const CI_WAIT_MS = 30 * 60_000;
+
+/** ActResult is what acting changed: the outcome, its reason, and what a merge or a fix left behind. */
+type ActResult = Pick<ReviewAction, "outcome" | "reason" | "mergeSha" | "deploy" | "fixer">;
+
+/** Reading is the facts wboard read, or why it could not. */
+type Reading = { facts: ReviewFacts } | { error: unknown };
+
+const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const human = (reason: string): GateResult => ({ outcome: "human", reason: reason.slice(0, 200) });
+
+async function merge(settings: ReviewSettings, reviewer: SessionRecord, decision: GateResult): Promise<ActResult> {
+  const access = await settings.merge?.access(reviewer.task);
+  if (!access) return human("the policy allows the merge, but wboard has no merge credential for this org");
+  const { pullRequest, head } = reviewer.review ?? {};
+  const pull = pullRequest === undefined ? undefined : pullIn(reviewer.task, pullRequest);
+  if (pull === undefined || !head) return human("the reviewed pull request or head is unknown");
+  const mergeSha = await mergePull(settings.fetch, access, { task: reviewer.task, pull, sha: head });
+  return { ...decision, mergeSha, deploy: "pending" };
+}
+
+/** iterate starts a fixer with the findings read again from the reviewer's last message, never from storage. */
+async function iterate(deps: SyncDeps, reviewer: SessionRecord, decision: GateResult): Promise<ActResult> {
+  const access = await deps.review?.fix?.access(reviewer.task);
+  if (!access) return human("the reviewer asked for changes, but wboard has no fix credential for this org");
+  const findings = await deps.adapter.findings?.(reviewer.nativeId).catch(() => undefined);
+  const given = findings?.trim() || reviewer.review?.summary?.trim();
+  if (!given) return human("the reviewer asked for changes, but its findings are gone");
+  const fixer = await startFixer(deps, reviewer, given, access);
+  if (typeof fixer === "string") return human(fixer);
+  return { ...decision, fixer: fixer.id };
+}
+
+function carryOut(deps: SyncDeps, reviewer: SessionRecord, decision: GateResult): Promise<ActResult> {
+  if (decision.outcome === "merge")
+    return deps.review ? merge(deps.review, reviewer, decision) : Promise.resolve(human("review is off"));
+  if (decision.outcome === "iterate") return iterate(deps, reviewer, decision);
+  return Promise.resolve(decision);
+}
+
+/**
+ * mustWait is true while there is still reason to wait: a GitHub failure worth retrying, or, before a merge only, CI
+ * still running or GitHub still working out whether it can merge.
+ */
+function mustWait(verdict: Verdict, reading: Reading): boolean {
+  if ("error" in reading) return isTransient(reading.error);
+  return verdict === "merge" && (reading.facts.ci === "pending" || !reading.facts.mergeKnown);
+}
+
+/** readFor reads the facts, with the org's merge credential when there is one, else the read-only token. */
+async function readFor(settings: ReviewSettings, reviewer: SessionRecord): Promise<Reading> {
+  const review = reviewer.review;
+  if (!review) return { error: new Error("not a review") };
+  const token = (await settings.merge?.access(reviewer.task))?.token ?? settings.token;
+  const read = { fetch: settings.fetch, ...(token && { token }) };
+  return readFacts(read, reviewer.task, review).then(
+    (facts) => ({ facts }),
+    (error: unknown) => ({ error }),
+  );
+}
+
+/**
+ * actOnReview acts once on a completed reviewer's verdict: merge at the reviewed head, start a fixer, or hand it to a
+ * person. Within CI_WAIT_MS of the review's end it waits when mustWait says so; it acts on a review at most once a
+ * tick, however many paths reach it.
+ */
+export async function actOnReview(deps: SyncDeps, reviewer: SessionRecord): Promise<void> {
+  const settings = deps.review;
+  const review = reviewer.review;
+  if (!settings || !review?.verdict || review.action || reviewer.state !== "completed") return;
+  if (deps.acted?.has(reviewer.id)) return;
+  deps.acted?.add(reviewer.id);
+  const reading = await readFor(settings, reviewer);
+  const young = deps.now() - (reviewer.endedAt ?? reviewer.startedAt) < CI_WAIT_MS;
+  if (young && mustWait(review.verdict, reading)) return;
+  const decision =
+    "error" in reading
+      ? human(`wboard could not read the pull request: ${errorText(reading.error)}`)
+      : gate(review.verdict, reading.facts, settings.policy);
+  const action: ReviewAction = { stage: "acting", claim: crypto.randomUUID(), ...decision, at: deps.now() };
+  const claimed = await deps.internal.update(reviewer.id, { act: action });
+  if (claimed?.review?.action?.claim !== action.claim) return;
+  const result = await carryOut(deps, claimed, decision).catch((error: unknown) =>
+    human(`acting on the review failed: ${errorText(error)}`),
+  );
+  await deps.internal.update(reviewer.id, { act: { ...action, stage: "done", ...result } });
+}

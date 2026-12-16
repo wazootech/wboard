@@ -11,7 +11,7 @@ import type {
 import { readReport, type SessionReport } from "@/backend/goal.ts";
 import { parseTask, sessionUrl, statusOf, usageOf } from "@/backend/managed-agents-map.ts";
 import { createSessionVault, rotateVaultGitHub } from "@/backend/managed-agents-vault.ts";
-import { readVerdict } from "@/backend/review-policy/verdict.ts";
+import { findingsOf, readVerdict } from "@/backend/review-policy/verdict.ts";
 import type { Fetch } from "@/github/client.ts";
 
 /** ManagedAgentsConfig is the paying account's key and the agent and environment it runs sessions in. */
@@ -112,6 +112,16 @@ export class ManagedAgentsAdapter implements BackendAdapter {
     if (reason !== "end_turn") return status;
     const review = last === undefined ? undefined : readVerdict(last);
     return { ...status, ...(report && { report }), ...(review && { review }) };
+  }
+
+  /** findings reads a reviewer's last message again and returns its findings, when it ends in an ITERATE verdict. */
+  async findings(nativeId: string): Promise<string | undefined> {
+    for await (const event of this.client.beta.sessions.events.list(nativeId, { order: "desc", limit: 50 })) {
+      if (event.type !== "agent.message") continue;
+      const text = event.content.map((block) => (block.type === "text" ? block.text : "")).join("\n");
+      return readVerdict(text)?.verdict === "iterate" ? findingsOf(text) : undefined;
+    }
+    return undefined;
   }
 
   async send(nativeId: string, text: string): Promise<void> {

@@ -32,6 +32,15 @@ const count = (cards: unknown[], login = "Ada", teams: string[] = []) =>
 const holder = (over = {}) => ({ login: "ada", stale: false, ...over });
 
 describe("needsYou", () => {
+  test("counts a review wboard handed to you, and only to its pilot (#158)", () => {
+    const handed = { status: "needs-you", pilot: "ada", round: 2, reason: "the reviewer asked for a person" };
+    expect(count([card({ review: handed })])).toBe(1);
+    expect(count([card({ review: handed })], "bob")).toBe(0);
+    expect(count([card({ review: { ...handed, status: "fixing" } })])).toBe(0);
+    expect(count([card({ review: handed, holder: holder({ stale: true }) })])).toBe(1);
+    expect(count([card({ review: handed, stage: "done" })])).toBe(0);
+  });
+
   test("counts nothing when nothing needs you", () => {
     expect(count([card(), card({ holder: holder() }), card({ holder: holder({ login: "bob", stale: true }) })])).toBe(
       0,

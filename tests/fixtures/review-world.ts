@@ -26,7 +26,9 @@ export function world(writer: Partial<SessionRecord> = {}, settings: Partial<Rev
     reserve: async (record) => reserveStart(store, record),
     update: async (id, change) => store.update(id, change),
     live: async () => store.live(),
+    get: async (id) => store.get(id),
     unreviewed: async (adapter) => store.unreviewed(adapter),
+    unacted: async (adapter) => store.unacted(adapter),
     lease: async () => true,
     recordSpend: async (line) => void spend.push(line),
   };

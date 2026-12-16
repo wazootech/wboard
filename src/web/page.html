@@ -237,13 +237,14 @@
       const mark = (status) => el("span", { className: "mark", ariaHidden: "true" }, MARKS[status]);
 
       // What needs you, as a count for the tab title: a task you hold that failed CI, got changes requested, or went
-      // stale; and an open pull request waiting on your review or your team's. Each pull request counts once.
+      // stale; an open pull request waiting on your review or your team's; and a cloud session's pull request whose
+      // review wboard handed to you (#158). Each pull request counts once.
       // needsYouStart
       function needsYou(columns, login, teams = []) {
         const me = login.toLowerCase();
         const asked = [me, ...teams.map((team) => team.toLowerCase())];
         const mine = new Set();
-        for (const { stage, holder, task } of columns.flatMap((column) => column.cards)) {
+        for (const { stage, holder, task, review: reviewed } of columns.flatMap((column) => column.cards)) {
           // The board hides done tasks, so a stale hold on one has nothing to show for it.
           if (stage === "done") continue;
           const pull = task.pull;
@@ -253,7 +254,8 @@
           const failing =
             holding && open && (pull.checks === "failure" || stage === "ci-failed" || pull.review === "changes");
           const review = open && !pull.draft && (pull.reviewers || []).some((who) => asked.includes(who));
-          if ((holding && holder.stale) || failing || review) mine.add(key);
+          const handed = reviewed && reviewed.status === "needs-you" && reviewed.pilot.toLowerCase() === me;
+          if ((holding && holder.stale) || failing || review || handed) mine.add(key);
         }
         return mine.size;
       }
@@ -372,6 +374,24 @@
         document.getElementById("spend").textContent = cents ? `${dollars(cents)} spent (list price)` : "";
       }
 
+      // A cloud session's review (#158): its round and where it stands, and the reason when a person must decide.
+      const REVIEW_TEXT = {
+        reviewing: "reviewing",
+        deciding: "deciding",
+        fixing: "fixing",
+        merged: "merged",
+        "needs-you": "needs you",
+        updated: "updated since",
+      };
+      function reviewLine(review) {
+        if (!review) return undefined;
+        const deploy = review.deploy ? ` · deploy ${review.deploy}` : "";
+        const label = `review round ${review.round}: ${REVIEW_TEXT[review.status] || review.status}${deploy}`;
+        const why = review.status === "needs-you" ? review.reason : review.summary;
+        const title = [review.reason, review.summary].filter(Boolean).join("\n");
+        return el("div", { className: "meta review", title }, label, why ? ` — ${why}` : "");
+      }
+
       const out = (href, text) => el("a", { href, target: "_blank", rel: "noopener" }, text);
       const GITHUB = "https://github.com/";
       // The meta line links what has a page of its own: the repository and the issue or pull request. Priority and
@@ -392,7 +412,8 @@
         );
 
       function card({ task, holder, stage, ...rest }) {
-        const status = role(stage, holder);
+        const handed = rest.review && rest.review.status === "needs-you" && ROLES[stage] !== "error";
+        const status = handed ? "attention" : role(stage, holder);
         const holding = holder
           ? el(
               "div",
@@ -414,6 +435,7 @@
           holding,
           sessions(task),
           spend(rest),
+          reviewLine(rest.review),
           stage === "todo" && !holder ? startControl(task) : undefined,
         );
         row.dataset.status = status;

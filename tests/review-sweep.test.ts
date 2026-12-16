@@ -108,6 +108,18 @@ describe("stale reviewers are failed and stopped (#150)", () => {
     expect(spend.at(-1)).toMatchObject({ session: reviewer.nativeId, endedAt: now.at });
   });
 
+  test("an expired reviewer's final spend uses the usage read at expiry, not the last sync's (#140)", async () => {
+    const { deps, store, adapter, spend, reviewer, now } = await reviewing();
+    adapter.sessions.get(reviewer.nativeId)!.usage.cents = 10;
+    await syncOrg(deps);
+    adapter.sessions.get(reviewer.nativeId)!.usage.cents = 70;
+    adapter.status = () => Promise.reject(new Error("backend slow"));
+    now.at = reviewer.startedAt + REVIEWER_MAX_MS + 1;
+    await syncOrg(deps);
+    expect(spend.at(-1)).toMatchObject({ session: reviewer.nativeId, cents: 70, endedAt: now.at });
+    expect(store.get(reviewer.id)?.usage?.cents).toBe(70);
+  });
+
   test("a stop that fails is retried each sync, and the reviewer fails at REVIEWER_HARD_MS", async () => {
     const { deps, store, adapter, spend, reviewer, now } = await reviewing();
     const stop = adapter.stop.bind(adapter);

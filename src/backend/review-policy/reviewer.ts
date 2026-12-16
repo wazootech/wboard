@@ -3,6 +3,7 @@ import { PAYER_LABEL } from "@/backend/payer.ts";
 import { newRecord, openingSpend } from "@/backend/records.ts";
 import { modelRefusal, orgAllowlist } from "@/backend/review-policy/allowlist.ts";
 import { materialText, readMaterial } from "@/backend/review-policy/material.ts";
+import { credentialsFor, type ReviewCredentials } from "@/backend/review-policy/credentials.ts";
 import { reviewerFor } from "@/backend/review-policy/pairing.ts";
 import { DEFAULT_REVIEW_POLICY, type ReviewPolicy } from "@/backend/review-policy/policy.ts";
 import { pullIn, reviewKey } from "@/backend/review-policy/pull.ts";
@@ -14,8 +15,11 @@ import type { Payer } from "@/core/spend.ts";
 import type { Fetch } from "@/github/client.ts";
 import type { Internal } from "@/worker/internal.ts";
 
-/** ReviewSettings is how a Worker reviews its orgs' cloud pull requests (#140). Without it, review is off. */
-export interface ReviewSettings {
+/**
+ * ReviewSettings is how a Worker reviews its orgs' cloud pull requests (#140). Without it, review is off. Its `merge`
+ * credential merges what the gate passes and `fix` is what a fixer pushes with (#158); without them, a person does.
+ */
+export interface ReviewSettings extends ReviewCredentials {
   policy: ReviewPolicy;
   /** payer is who the adapter's key bills. A writer billed to anyone else gets no reviewer from that adapter. */
   payer: Payer;
@@ -34,7 +38,10 @@ export interface ReviewDeps {
   review?: ReviewSettings;
 }
 
-/** ReviewEnv is the Worker's review switch, `WBOARD_REVIEW=off`, and its optional read-only GitHub token. */
+/**
+ * ReviewEnv is the Worker's review switch, `WBOARD_REVIEW=off`, and its optional read-only GitHub token. The per-org
+ * merge and fix secrets are read by name; see credentials.ts.
+ */
 export interface ReviewEnv {
   WBOARD_REVIEW?: string;
   GITHUB_REVIEW_TOKEN?: string;
@@ -44,14 +51,16 @@ export interface ReviewEnv {
 export const MIN_REVIEW_CENTS = 50;
 
 /**
- * reviewSettingsFor reads the Worker's review settings for one org: review is on, with the default policy and the
- * org's model allowlist, unless switched off.
+ * reviewSettingsFor reads the Worker's review settings for one org: review is on, with the default policy, the org's
+ * model allowlist, and the org's merge and fix credentials when they are set, unless switched off.
  */
 export function reviewSettingsFor(env: ReviewEnv, fetcher: Fetch, org: string): ReviewSettings | undefined {
   if (env.WBOARD_REVIEW?.trim().toLowerCase() === "off") return undefined;
   const token = env.GITHUB_REVIEW_TOKEN?.trim() || undefined;
   const allowedModels = () => orgAllowlist(org, { fetch: fetcher, token });
-  return { policy: DEFAULT_REVIEW_POLICY, payer: "org", fetch: fetcher, ...(token && { token }), allowedModels };
+  const credentials = credentialsFor(env as unknown as Readonly<Record<string, unknown>>, org);
+  const base = { policy: DEFAULT_REVIEW_POLICY, payer: "org" as const, fetch: fetcher, allowedModels };
+  return { ...base, ...(token && { token }), ...credentials };
 }
 
 function refusal(settings: ReviewSettings, writer: SessionRecord, model?: string, pull?: number): string | undefined {

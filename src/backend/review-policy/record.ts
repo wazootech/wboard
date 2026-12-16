@@ -1,11 +1,59 @@
 import type { NativeStatus } from "@/backend/contract.ts";
+import type { GateOutcome } from "@/backend/review-policy/gate.ts";
 import type { Verdict } from "@/backend/review-policy/verdict.ts";
 import { type Transition, transitionFor } from "@/core/lifecycle.ts";
 
 /**
  * What wboard records about a reviewer session (#140). It keeps the verdict and its one-line summary, never the
- * findings above them, and it does not act on the verdict: merging and iterating are slice 3.
+ * findings above them, and what it did with the verdict (#158).
  */
+
+/** DeployCheck is how the checks on a merge commit went: still running, all passed, or one failed or never finished. */
+export type DeployCheck = "pending" | "passed" | "failed";
+
+/**
+ * ReviewAction is what wboard did with a verdict (#158). `acting` is a claim: the one sync whose claim is stored acts,
+ * and every later change must carry the same claim, so racing crons act on a review once.
+ */
+export interface ReviewAction {
+  /** stage is `acting` while one sync holds the claim, and `done` once it acted. */
+  stage: "acting" | "done";
+  /** claim is a random ID of the sync that acts. */
+  claim: string;
+  /** outcome is what the gate decided, or `human` when acting on it failed. */
+  outcome: GateOutcome;
+  /** reason says why, in a line a person can read on the card. */
+  reason: string;
+  /** at is when the claim was taken, in ms since the epoch. */
+  at: number;
+  /** mergeSha is the merge commit, once wboard merged the pull request. */
+  mergeSha?: string;
+  /** deploy is how the merge commit's checks went, once merged. */
+  deploy?: DeployCheck;
+  /** fixer is wboard's ID for the fixer session an ITERATE started. */
+  fixer?: string;
+}
+
+/** onlyDeploy is true when two actions differ in nothing but their deploy check, and the first one's is pending. */
+function onlyDeploy(done: ReviewAction, next: ReviewAction): boolean {
+  if (done.deploy !== "pending") return false;
+  const [a, b] = [done, next] as unknown as Record<string, unknown>[];
+  const keys = new Set([...Object.keys(a ?? {}), ...Object.keys(b ?? {})]);
+  return [...keys].every((key) => key === "deploy" || a?.[key] === b?.[key]);
+}
+
+/**
+ * applyAction is a review record with an action applied when the claim allows it: a new claim only when there is no
+ * action yet, finishing only from the sync that holds the claim, and once done, only a pending deploy check settling.
+ * Otherwise the record is unchanged.
+ */
+export function applyAction(review: ReviewRecord, action: ReviewAction): ReviewRecord {
+  const current = review.action;
+  if (!current) return action.stage === "acting" ? { ...review, action } : review;
+  if (current.claim !== action.claim) return review;
+  const allowed = current.stage === "acting" || (action.stage === "done" && onlyDeploy(current, action));
+  return allowed ? { ...review, action } : review;
+}
 
 /** ReviewRecord marks a session as a reviewer: what it reviews, which round, and its verdict once it gives one. */
 export interface ReviewRecord {
@@ -23,6 +71,47 @@ export interface ReviewRecord {
   verdict?: Verdict;
   /** summary is the verdict line's one-line summary of the findings. */
   summary?: string;
+  /** action is what wboard did with the verdict (#158), once a sync claimed it. */
+  action?: ReviewAction;
+}
+
+/**
+ * awaitsAction is true for a reviewed record wboard still has to act on: no action yet, a claim not yet done, or a
+ * merge whose deploy check is still pending.
+ */
+export function awaitsAction(review: ReviewRecord | undefined): boolean {
+  if (!review?.verdict) return false;
+  const action = review.action;
+  return !action || action.stage === "acting" || action.deploy === "pending";
+}
+
+/** FixRecord marks a writer session started to fix a pull request after a review asked for changes (#158). */
+export interface FixRecord {
+  pullRequest: string;
+  /** round is the review round that asked for the fix; the fixer's done report starts round + 1. */
+  round: number;
+  /** reviewer is wboard's ID for the reviewer session whose findings the fixer was given. */
+  reviewer: string;
+}
+
+/** nextRound is the review round a writer's done report starts: 1 for a first writer, and one past a fixer's round. */
+export const nextRound = (writer: { fixes?: FixRecord }): number => (writer.fixes?.round ?? 0) + 1;
+
+/**
+ * readFixer reads a fixer session's status (#158). Like a reviewer, a fixer never waits for more work: once its turn
+ * ends it completed with a done report, or it failed with why, so sync stops it and its credential goes with it. A
+ * fixer that blocks or waits before then fails too.
+ */
+export function readFixer(status: NativeStatus): Transition {
+  const turnEnded = (status.state === "idle" && status.reason !== undefined) || status.state === "ended";
+  if (status.report?.kind === "done")
+    return { state: "completed", endedBy: "adapter", reason: "the fix reported done" };
+  const move = transitionFor(status);
+  const live = move.state === "starting" || move.state === "running" || move.state === "failed";
+  if (!turnEnded && live) return move;
+  const why = status.report?.kind === "blocked" ? `the fix is blocked: ${status.report.detail}` : undefined;
+  const reason = why ?? `the fix ended without a done report${status.reason ? ` (${status.reason})` : ""}`;
+  return { state: "failed", endedBy: "adapter", reason: reason.slice(0, 200) };
 }
 
 /** ReviewerReading is what one reading of a reviewer session changes: its state, and its record once it has a verdict. */

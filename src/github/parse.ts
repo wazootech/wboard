@@ -39,6 +39,7 @@ function pull(value: Node): Pull | undefined {
     url,
     state,
     draft: value.isDraft === true,
+    ...(str(value.headRefOid) && { head: str(value.headRefOid) }),
     checks: CHECKS[str(rollup?.state) ?? ""],
     review: REVIEWS[str(value.reviewDecision) ?? ""],
     reviewers: nodes(value.reviewRequests).flatMap((request) => {

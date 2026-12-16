@@ -32,7 +32,9 @@ async function world(capabilities?: Capabilities) {
     reserve: async (record) => reserveStart(sessions, record),
     update: async (id, change) => sessions.update(id, change),
     live: async () => sessions.live(),
+    get: async (id) => sessions.get(id),
     unreviewed: async (adapter) => sessions.unreviewed(adapter),
+    unacted: async (adapter) => sessions.unacted(adapter),
     lease: async () => true,
     recordSpend: async () => {},
   };

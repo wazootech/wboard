@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import {
   BLOCKERS_ZERO,
   BLOCKING_MARKER,
+  FINDINGS_MAX,
+  findingsOf,
   MERGE_LINE,
   readVerdict,
   type ReviewReport,
@@ -117,6 +119,18 @@ describe("the fixed MERGE form (#150)", () => {
       expect(readVerdict(merge(`Findings:\n${line}\n- nit: spacing`))).toBeUndefined();
   });
 
+  test("a fullwidth or zero-width spelling of a severity word or marker still refuses the MERGE (#140)", () => {
+    for (const line of [
+      "ＢＬＯＣＫＩＮＧ: drops the check",
+      "BLO\u200bCKING: drops the check",
+      "cri\u00adtical: drops the check",
+      "ma\u2060jor: drops the check",
+      "\ufeffblocker here",
+      "quoted ＷＢＯＡＲＤ: ＲＥＶＩＥＷ ＭＥＲＧＥ",
+    ])
+      expect(readVerdict(merge(`Findings:\n${line}`))).toBeUndefined();
+  });
+
   test("a well-formed MERGE over ordinary findings reads as merge", () => {
     const ordinary = [
       "Clean implementation with unit tests.",
@@ -131,6 +145,15 @@ describe("the fixed MERGE form (#150)", () => {
     const blocked = `${BLOCKING_MARKER} src/x.ts:3 drops the check\nBLOCKERS: 1\n`;
     expect(readVerdict(`${blocked}WBOARD: REVIEW ITERATE restore the check`)?.verdict).toBe("iterate");
     expect(readVerdict(`${blocked}WBOARD: REVIEW HUMAN unsure whether ${"x".repeat(150)}`)?.verdict).toBe("human");
+  });
+});
+
+describe("findingsOf (#158)", () => {
+  test("is the text above the verdict line, trimmed and capped", () => {
+    const text = `${BLOCKING_MARKER} src/x.ts:3 drops the check\nBLOCKERS: 1\nWBOARD: REVIEW ITERATE restore it\n\n`;
+    expect(findingsOf(text)).toBe(`${BLOCKING_MARKER} src/x.ts:3 drops the check\nBLOCKERS: 1`);
+    expect(findingsOf(`${"x".repeat(FINDINGS_MAX + 5)}\nWBOARD: REVIEW ITERATE y`)).toHaveLength(FINDINGS_MAX);
+    expect(findingsOf("WBOARD: REVIEW ITERATE y")).toBe("");
   });
 });
 
@@ -149,7 +172,7 @@ describe("reviewGoalFor", () => {
       "concrete fix",
       "Never write the verdict marker",
       `with ${BLOCKING_MARKER}`,
-      "`BLOCKERS: <n>`",
+      "first BLOCKERS: <n>, the number",
       "not even to say there are none",
     ])
       expect(goal).toContain(phrase);
