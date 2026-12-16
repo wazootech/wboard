@@ -1,10 +1,11 @@
 import type { DurableObjectState, WebSocket as CfWebSocket } from "@cloudflare/workers-types";
-import { githubVerifier, type Verify } from "@/presence/auth.ts";
+import { githubIdentifier, type Identify, type Identity, type Verify } from "@/presence/auth.ts";
 import type { PresenceRecord } from "@/presence/types.ts";
 import { type HubHost, type HubSocket, PresenceHub, type SocketTag } from "@/worker/hub.ts";
 import { CONNECTED_PATH, handleConnected, markConnected } from "@/worker/connected.ts";
 import { CODES_PATH, CodeStore, handleCodes } from "@/worker/codes.ts";
 import { ORG_HEADER } from "@/worker/route.ts";
+import { knownUserId, rememberUser } from "@/worker/known-users.ts";
 import { handleLeases, LEASES_PATH } from "@/worker/leases.ts";
 import { MessageStore } from "@/worker/messages.ts";
 import { handleMessagesApi, isMessagesApi } from "@/worker/messages-api.ts";
@@ -60,14 +61,21 @@ function stateHost(ctx: DurableObjectState, sessions: () => SessionStore): HubHo
  */
 export class PresenceObject {
   private org = "";
-  private verifier?: Verify;
+  private identifier?: Identify;
   private readonly hub: PresenceHub;
   private spendStore?: SpendStore;
   private codeStore?: CodeStore;
   private sessionStore?: SessionStore;
   private messageStore?: MessageStore;
 
-  private readonly verify: Verify = (token) => (this.verifier ??= githubVerifier(this.org))(token);
+  // Every verified token records its login's account ID, so a send can stamp lease holders and people by ID (#160).
+  private readonly identify: Identify = async (token) => {
+    const who = await (this.identifier ??= githubIdentifier(this.org))(token);
+    if (who) rememberUser(this.ctx.storage.kv, who);
+    return who;
+  };
+
+  private readonly verify: Verify = async (token) => (await this.identify(token))?.login;
 
   constructor(private readonly ctx: DurableObjectState) {
     const host = stateHost(ctx, () => this.sessions());
@@ -97,14 +105,22 @@ export class PresenceObject {
     if (path.startsWith(MESSAGES_PATH)) return handleMessages(request, this.messages());
     const registry = () => ({ held: this.hub.held(), live: this.sessions().live() });
     const store = () => this.messages();
+    const userIdOf = (login: string) => knownUserId(this.ctx.storage.kv, login);
+    const api = (identify: Identify) => ({ identify, registry, store, userIdOf });
+    const as =
+      (who: Identity): Identify =>
+      async () => {
+        rememberUser(this.ctx.storage.kv, who);
+        return who;
+      };
     if (path.startsWith(AS_SESSION_PATH)) {
       return handleSessionAccess(request, {
         session: (id) => this.sessions().get(id),
-        messagesApi: (inner, login) => handleMessagesApi(inner, { verify: async () => login, registry, store }),
+        messagesApi: (inner, who) => handleMessagesApi(inner, api(as(who))),
         presence: (inner, login) => this.hub.fetchAs(inner, login),
       });
     }
-    if (isMessagesApi(path)) return handleMessagesApi(request, { verify: this.verify, registry, store });
+    if (isMessagesApi(path)) return handleMessagesApi(request, api(this.identify));
     if (path.startsWith(LEASES_PATH)) return handleLeases(request, this.hub);
     if (path.startsWith(SPEND_PATH)) {
       this.spendStore ??= new SpendStore(this.ctx.storage.sql);

@@ -22,12 +22,19 @@ export class PresenceStore {
     return record;
   }
 
-  /** put claims a task, or renews the caller's own claim. Another holder's live claim wins. */
+  /**
+   * put claims a task, or renews the caller's own claim. Another holder's live claim wins, and so does another login's
+   * live lease under the same session ID: session IDs are public, so no one may claim with someone else's (#160).
+   */
   put(login: string, input: PresenceInput): PutResult {
     const now = this.now();
     const current = this.held(input.task);
     if (current && (current.login !== login || current.session !== input.session))
       return { ok: false, holder: current };
+    const reused = this.list().find(
+      (record) => record.session === input.session && record.login.toLowerCase() !== login.toLowerCase(),
+    );
+    if (reused) return { ok: false, holder: reused };
     const record: PresenceRecord = {
       ...input,
       // A heartbeat without a note keeps the last one.

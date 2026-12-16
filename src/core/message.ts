@@ -35,6 +35,16 @@ export interface MessageDraft {
   idempotencyKey: string;
 }
 
+/**
+ * MessageOwners are the GitHub account IDs that owned each side of a message when it was sent (#160): the sender's
+ * account, and for the recipient the person, the session's owner, or the task's holders at that moment. They never
+ * change, so a lapsed lease keeps its bodies and a later holder of the task or login does not inherit them.
+ */
+export interface MessageOwners {
+  from: number[];
+  to: number[];
+}
+
 /** MessageRecord is one stored message and where its delivery stands. */
 export interface MessageRecord extends MessageDraft {
   id: string;
@@ -48,9 +58,17 @@ export interface MessageRecord extends MessageDraft {
   at: Partial<Record<MessageState, number>>;
   createdAt: number;
   updatedAt: number;
-  /** Why the last move happened, such as a backend's error for `failed`. */
+  /** Why the last move happened, such as a backend's error for `failed`, at most REASON_MAX characters. */
   reason?: string;
+  /** Who owned each side when it was sent. Messages stored before #160 have none, and their bodies fail closed. */
+  owners?: MessageOwners;
 }
+
+/** KIND_MAX caps a message's kind, which the board shows to everyone in the org. */
+export const KIND_MAX = 40;
+
+/** REASON_MAX caps a move's reason, which the board shows to everyone and may quote a backend's error. */
+export const REASON_MAX = 120;
 
 /** OPEN_STATES are the states a recipient's inbox shows by default. */
 export const OPEN_STATES: readonly MessageState[] = ["queued", "pushed", "seen"];
