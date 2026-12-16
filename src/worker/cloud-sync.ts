@@ -1,9 +1,11 @@
 import type { BackendAdapter } from "@/backend/contract.ts";
-import { readReviewer } from "@/backend/review-policy/record.ts";
+import { nextRound, readReviewer } from "@/backend/review-policy/record.ts";
 import { type ReviewSettings, startReview } from "@/backend/review-policy/reviewer.ts";
 import { isFinal, transitionFor } from "@/core/lifecycle.ts";
 import type { SessionRecord } from "@/core/session.ts";
 import { deliverMessages } from "@/worker/cloud-delivery.ts";
+import { actOnReview } from "@/worker/review-act.ts";
+import { sweepActions } from "@/worker/review-followup.ts";
 import { expireReviewer, isNotFound, sweepMissedReviews } from "@/worker/review-sweep.ts";
 import type { Internal } from "@/worker/internal.ts";
 import type { MessageAccess } from "@/worker/message-access.ts";
@@ -11,6 +13,8 @@ import { spendFrom } from "@/worker/spend-line.ts";
 
 /** NEVER_STARTED_MS is how long a reservation may wait for its paid session before wboard gives up on it. */
 export const NEVER_STARTED_MS = 10 * 60_000;
+
+const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** SyncDeps is what syncing one org's cloud sessions needs. */
 export interface SyncDeps {
@@ -26,8 +30,8 @@ export interface SyncDeps {
 /**
  * syncSession reads one session at its backend and records what it found: its state, its usage and spend, and its
  * lease, renewed while it lives and released once it ends. An ended session is also stopped, which removes its vault.
- * A session that ends with a done report keeps its link and gets a reviewer; a reviewer ends with its turn, and its
- * verdict is recorded. It says whether the session has ended.
+ * A session that ends with a done report keeps its link and gets a reviewer for its round; a reviewer ends with its
+ * turn, its verdict is recorded, and wboard acts on it (#158). It says whether the session has ended.
  */
 export async function syncSession(deps: SyncDeps, record: SessionRecord): Promise<boolean> {
   const { adapter, internal } = deps;
@@ -46,15 +50,16 @@ export async function syncSession(deps: SyncDeps, record: SessionRecord): Promis
   }
   await internal.lease("release", lease);
   await adapter.stop(record.nativeId).catch(() => {});
-  if (done && updated.state === "completed") await startReview(deps, updated, done);
+  if (done && updated.state === "completed") await startReview(deps, updated, done, nextRound(updated));
+  // A failure to act leaves the review unacted, and the next sync's sweep tries again.
+  if (updated.review?.verdict && updated.state === "completed")
+    await actOnReview(deps, updated, status.findings).catch((error) => console.error("wboard act:", errorText(error)));
   return true;
 }
 
-const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
-
 /**
  * syncOrg syncs every live session of this backend in one org, fails reservations that never started, fails and stops
- * reviewers that ran too long, and starts the reviews a past sync missed.
+ * reviewers that ran too long, starts the reviews a past sync missed, and follows up on verdicts and merges (#158).
  */
 export async function syncOrg(deps: SyncDeps): Promise<number> {
   let synced = 0;
@@ -82,5 +87,6 @@ export async function syncOrg(deps: SyncDeps): Promise<number> {
       await expireReviewer(deps, record, sync.lost).catch((error) => console.error("wboard expire:", errorText(error)));
   }
   await sweepMissedReviews(deps).catch((error) => console.error("wboard sweep:", errorText(error)));
+  await sweepActions(deps).catch((error) => console.error("wboard act sweep:", errorText(error)));
   return synced;
 }

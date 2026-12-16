@@ -1,5 +1,5 @@
 import type { AdapterMeta, Capabilities, Usage } from "@/backend/contract.ts";
-import type { ReviewRecord } from "@/backend/review-policy/record.ts";
+import type { FixRecord, ReviewRecord } from "@/backend/review-policy/record.ts";
 import type { EndedBy, SessionState } from "@/core/lifecycle.ts";
 import type { Payer } from "@/core/spend.ts";
 
@@ -46,4 +46,6 @@ export interface SessionRecord {
   review?: ReviewRecord;
   /** done is the pull request link a writer reported done with, so a review missed at its end can start later (#150). */
   done?: string;
+  /** fixes marks a fixer session (#158): the pull request it fixes and the review round whose findings it was given. */
+  fixes?: FixRecord;
 }

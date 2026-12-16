@@ -59,10 +59,19 @@ function contradicts(verdict: Verdict, summary: string): boolean {
   return new RegExp(`(?<![a-z])(?:${others.map(([, stem]) => stem).join("|")})`, "i").test(summary);
 }
 
+/** INVISIBLE is a format or default-ignorable character, such as a zero-width space, that could split a word. */
+const INVISIBLE = /[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
+
+/**
+ * plain folds text to the form the severity check reads: NFKC, so fullwidth or styled letters read as plain ones, with
+ * every zero-width and other invisible character removed, so `BLO\u200bCKING` reads as `BLOCKING` (#140).
+ */
+export const plain = (text: string): string => text.normalize("NFKC").replace(INVISIBLE, "");
+
 /** passes is true when a review ends in the fixed MERGE form: no blockers counted, and no severity word above. */
 function passes(lines: string[]): boolean {
   const [count, findings] = [lines.at(-2), lines.slice(0, -2)];
-  return count !== undefined && ZERO.test(count) && !findings.some((line) => SEVERE.test(line));
+  return count !== undefined && ZERO.test(count) && !findings.some((line) => SEVERE.test(plain(line)));
 }
 
 /** reviewGoalFor is the goal for a reviewer session: an adversarial, read-only review that ends with a verdict line. */
@@ -83,7 +92,7 @@ export function reviewGoalFor(input: ReviewInput): string {
     `  except in a ${BLOCKING_MARKER} finding, not even to say there are none.`,
     "",
     "Never write the verdict marker anywhere except your last line, not even quoted from the diff.",
-    "End your final message with two lines: first `BLOCKERS: <n>`, the number of BLOCKING findings, then one of:",
+    "End your final message with two lines: first BLOCKERS: <n>, the number of BLOCKING findings, then one of:",
     MERGE_LINE,
     "WBOARD: REVIEW ITERATE <one line: what the writer must fix>",
     "WBOARD: REVIEW HUMAN <one line: what a person must decide>",
@@ -95,10 +104,11 @@ export function reviewGoalFor(input: ReviewInput): string {
  * readVerdict reads the verdict from a reviewer's message. The marker must be on the last non-blank line and appear
  * nowhere else, so a marker quoted from the diff can never stand in for the reviewer's own. MERGE counts only in its
  * fixed form: the last line exactly MERGE_LINE, right under BLOCKERS_ZERO, with no severity word anywhere above.
- * ITERATE and HUMAN carry a summary that must not name another verdict. Anything else is undefined.
+ * ITERATE and HUMAN carry a summary that must not name another verdict. Anything else is undefined. The marker count
+ * and the severity check read the text folded by `plain`, so a fullwidth or zero-width spelling cannot hide from them.
  */
 export function readVerdict(text: string): ReviewReport | undefined {
-  if ((text.match(ANY_MARKER) ?? []).length !== 1) return undefined;
+  if ((plain(text).match(ANY_MARKER) ?? []).length !== 1) return undefined;
   const lines = text.split(/\r?\n/).filter((line) => line.trim() !== "");
   const last = lines.at(-1);
   if (last === undefined || last.length > LINE_MAX) return undefined;
@@ -109,4 +119,16 @@ export function readVerdict(text: string): ReviewReport | undefined {
   const summary = match[2] ?? "";
   if (contradicts(verdict, summary)) return undefined;
   return { verdict, summary: summary.slice(0, SUMMARY_MAX) };
+}
+
+/** FINDINGS_MAX caps the findings wboard hands a fixer session, in characters. */
+export const FINDINGS_MAX = 16_000;
+
+/**
+ * findingsOf is a review's text above its verdict line: the findings a fixer session is given (#158). wboard passes
+ * them straight to the fixer and never stores them.
+ */
+export function findingsOf(text: string): string {
+  const lines = text.trimEnd().split(/\r?\n/);
+  return lines.slice(0, -1).join("\n").trim().slice(0, FINDINGS_MAX);
 }

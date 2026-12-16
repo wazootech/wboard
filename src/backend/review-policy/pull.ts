@@ -21,7 +21,14 @@ export interface GitHubRead {
 export interface PullHead {
   baseSha: string;
   headSha: string;
+  /** mergeable is true only when GitHub says it can merge now: no conflicts, and no branch rule blocks it (#158). */
+  mergeable: boolean;
+  /** changedFiles is how many files GitHub says the pull request changes, when it says. */
+  changedFiles?: number;
 }
+
+/** MERGEABLE_STATES are GitHub's `mergeable_state` values under which wboard may merge. */
+const MERGEABLE_STATES: readonly unknown[] = ["clean", "has_hooks", "unstable"];
 
 const PULL = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)$/;
 
@@ -53,6 +60,9 @@ export async function githubGet(read: GitHubRead, ref: TaskRef, path: string, ac
 
 interface PullJson {
   state?: unknown;
+  mergeable?: unknown;
+  mergeable_state?: unknown;
+  changed_files?: unknown;
   base?: { sha?: unknown; ref?: unknown; repo?: { full_name?: unknown; default_branch?: unknown } | null };
   head?: { sha?: unknown; ref?: unknown; repo?: { full_name?: unknown } | null };
 }
@@ -75,5 +85,7 @@ export async function readPull(read: GitHubRead, ref: TaskRef, task: string, pul
   if (json.head?.ref !== branchFor(task)) throw new Error(`the pull request is not from ${branchFor(task)}`);
   const [baseSha, headSha] = [json.base?.sha, json.head?.sha];
   if (typeof baseSha !== "string" || typeof headSha !== "string") throw new Error("the pull request has no commits");
-  return { baseSha, headSha };
+  const mergeable = json.mergeable === true && MERGEABLE_STATES.includes(json.mergeable_state);
+  const changedFiles = typeof json.changed_files === "number" ? json.changed_files : undefined;
+  return { baseSha, headSha, mergeable, ...(changedFiles !== undefined && { changedFiles }) };
 }

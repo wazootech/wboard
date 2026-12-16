@@ -1,0 +1,75 @@
+import type { DeployCheck } from "@/backend/review-policy/record.ts";
+import type { Verdict } from "@/backend/review-policy/verdict.ts";
+import { isFinal } from "@/core/lifecycle.ts";
+import type { SessionRecord } from "@/core/session.ts";
+
+/**
+ * A task's review as its card shows it (#158): where the review stands, and when a person must decide, why. It is read
+ * from the latest reviewer or fixer session on the task.
+ */
+
+/** ReviewStatus is where a task's review stands. Only `needs-you` asks anything of a person. */
+export type ReviewStatus = "reviewing" | "deciding" | "fixing" | "merged" | "needs-you";
+
+/** CardReview is a task's latest review or fix, for its card. */
+export interface CardReview {
+  pullRequest: string;
+  round: number;
+  status: ReviewStatus;
+  verdict?: Verdict;
+  /** summary is the reviewer's one-line summary of its findings. */
+  summary?: string;
+  /** reason says why, in a line a person can read: why they must decide, or what wboard did. */
+  reason?: string;
+  /** pilot is the login of the person the task's sessions act for; the card needs them. */
+  pilot: string;
+  deploy?: DeployCheck;
+}
+
+const needsYou = (base: Omit<CardReview, "status">, reason: string): CardReview => ({
+  ...base,
+  status: "needs-you",
+  reason,
+});
+
+function fromFixer(fixer: SessionRecord): CardReview | undefined {
+  const fixes = fixer.fixes;
+  if (!fixes) return undefined;
+  const base = { pullRequest: fixes.pullRequest, round: fixes.round, pilot: fixer.pilot };
+  if (!isFinal(fixer.state)) return { ...base, status: "fixing" };
+  if (fixer.state === "completed" && fixer.done) return { ...base, round: fixes.round + 1, status: "reviewing" };
+  return needsYou(base, `the fix ended without a pull request: ${fixer.reason ?? fixer.state}`);
+}
+
+/** cardReview is how a reviewer or fixer session shows on its task's card, or undefined for any other session. */
+export function cardReview(record: SessionRecord): CardReview | undefined {
+  const review = record.review;
+  if (!review) return fromFixer(record);
+  const { pullRequest, round, verdict, summary } = review;
+  const base = { pullRequest, round, pilot: record.pilot, ...(verdict && { verdict }), ...(summary && { summary }) };
+  if (!isFinal(record.state)) return { ...base, status: "reviewing" };
+  if (record.state !== "completed") return needsYou(base, record.reason ?? "the review did not finish");
+  const action = review.action;
+  if (!action || action.stage === "acting") return { ...base, status: "deciding" };
+  const shown = { ...base, reason: action.reason, ...(action.deploy && { deploy: action.deploy }) };
+  if (action.outcome === "human") return needsYou(shown, action.reason);
+  if (action.outcome === "iterate") return { ...shown, status: "fixing" };
+  if (action.deploy === "failed") return needsYou(shown, "merged, but the checks on the merge commit failed");
+  return { ...shown, status: "merged" };
+}
+
+/** reviewsByTask maps each task to its latest review or fix, by start time. */
+export function reviewsByTask(records: readonly SessionRecord[]): Record<string, CardReview> {
+  const latest = new Map<string, SessionRecord>();
+  for (const record of records) {
+    const seen = latest.get(record.task);
+    if ((record.review || record.fixes) && (!seen || record.startedAt >= seen.startedAt))
+      latest.set(record.task, record);
+  }
+  const reviews: Record<string, CardReview> = {};
+  for (const [task, record] of latest) {
+    const card = cardReview(record);
+    if (card) reviews[task] = card;
+  }
+  return reviews;
+}

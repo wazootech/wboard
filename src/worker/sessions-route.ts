@@ -23,7 +23,8 @@ const isRecord = (value: unknown): value is SessionRecord => {
  * handleSessions answers `/internal/sessions/`:
  *
  * - `GET ?task=<task>` lists a task's sessions, `GET ?live` the sessions that have not ended, and
- *   `GET ?unreviewed=<adapter>` that adapter's recent writers whose review never started (#150).
+ *   `GET ?unreviewed=<adapter>` that adapter's recent writers whose review never started (#150),
+ *   `GET ?unacted=<adapter>` its reviewers wboard has yet to act on, and `GET ?reviews` each task's review (#158).
  * - `GET <id>` reads one session.
  * - `POST` registers a session, and `POST reserve` registers it only if its intent and task are free (#91).
  * - `PATCH <id>` applies a SessionUpdate and returns the session.
@@ -36,6 +37,9 @@ export async function handleSessions(request: Request, store: SessionStore): Pro
     if (task) return json(200, store.forTask(task));
     const adapter = url.searchParams.get("unreviewed");
     if (adapter) return json(200, store.unreviewed(adapter));
+    const acting = url.searchParams.get("unacted");
+    if (acting) return json(200, store.unacted(acting));
+    if (url.searchParams.has("reviews")) return json(200, store.reviews());
     return url.searchParams.has("live") ? json(200, store.live()) : json(400, { error: "name a task or ask for live" });
   }
   if (request.method === "GET") {

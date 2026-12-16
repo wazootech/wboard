@@ -1,7 +1,14 @@
 import type { Usage } from "@/backend/contract.ts";
 import { type EndedBy, isFinal, nextState, type Transition } from "@/core/lifecycle.ts";
+import { type CardReview, reviewsByTask } from "@/backend/review-policy/card.ts";
 import { reviewKey } from "@/backend/review-policy/pull.ts";
-import type { ReviewRecord } from "@/backend/review-policy/record.ts";
+import {
+  applyAction,
+  awaitsAction,
+  nextRound,
+  type ReviewAction,
+  type ReviewRecord,
+} from "@/backend/review-policy/record.ts";
 import type { SessionRecord } from "@/core/session.ts";
 import type { SpendSql } from "@/worker/spend.ts";
 
@@ -17,10 +24,15 @@ export interface SessionUpdate {
   review?: ReviewRecord;
   /** The pull request link a writer reported done with (#150). Set once, while the session is live. */
   done?: string;
+  /** What wboard did with a reviewer's verdict (#158). Applied even once the reviewer ended, under its claim. */
+  act?: ReviewAction;
 }
 
 /** REVIEW_SWEEP_MS is how far back the sweep for missed reviews looks: writers that started within it. */
 export const REVIEW_SWEEP_MS = 24 * 60 * 60_000;
+
+/** REVIEW_CARD_MS is how far back the board looks for a task's latest review or fix. */
+export const REVIEW_CARD_MS = 7 * 24 * 60 * 60_000;
 
 /** REVIEW_SWEEP_MAX caps the writers one sweep returns, so a backlog costs a few reviews a run, never a burst. */
 export const REVIEW_SWEEP_MAX = 10;
@@ -83,7 +95,7 @@ export class SessionStore {
   }
 
   /**
-   * unreviewed returns an adapter's recent writers that completed with a done link but have no first-round review yet,
+   * unreviewed returns an adapter's recent writers that completed with a done link but have no review for its round yet,
    * as a sync that ended before starting one leaves them (#150). It skips a writer whose task has a live session,
    * since its review could not start yet. Starting a review reserves its key, so each comes back at most until then.
    */
@@ -96,8 +108,26 @@ export class SessionStore {
       !record.review &&
       record.done !== undefined &&
       !busy.has(record.task) &&
-      !this.byIntent(reviewKey(record.task, record.done, 1));
+      !this.byIntent(reviewKey(record.task, record.done, nextRound(record)));
     return this.rows(done, since).filter(missed).slice(0, REVIEW_SWEEP_MAX);
+  }
+
+  /**
+   * unacted returns an adapter's recent reviewers with a verdict that still need wboard: not yet acted on, a claim that
+   * may have stalled, or a merge whose deploy check is still pending (#158).
+   */
+  unacted(adapter: string): SessionRecord[] {
+    const since = this.now() - REVIEW_SWEEP_MS;
+    const where = "state = 'completed' AND started_at >= ? AND json_extract(detail, '$.review.verdict') IS NOT NULL";
+    const waiting = (record: SessionRecord) => record.adapter === adapter && awaitsAction(record.review);
+    return this.rows(where, since).filter(waiting).slice(0, REVIEW_SWEEP_MAX);
+  }
+
+  /** reviews returns each task's latest review or fix as its card shows it (#158). */
+  reviews(): Record<string, CardReview> {
+    const where =
+      "started_at >= ? AND (json_extract(detail, '$.review') IS NOT NULL OR json_extract(detail, '$.fixes') IS NOT NULL)";
+    return reviewsByTask(this.rows(where, this.now() - REVIEW_CARD_MS));
   }
 
   /** add registers a new session. It throws if the ID or intent key is taken, and never replaces a session. */
@@ -111,13 +141,15 @@ export class SessionStore {
     if (!record) return undefined;
     const now = this.now();
     const moved = change.move ? nextState(record.state, change.move) : undefined;
+    const review = change.review && !isFinal(record.state) ? change.review : record.review;
+    const acted = review && change.act ? applyAction(review, change.act) : review;
     const next: SessionRecord = {
       ...record,
       ...(change.usage && !isFinal(record.state) && { usage: change.usage }),
       ...(change.url && { url: change.url }),
       ...(change.nativeId && !record.nativeId && { nativeId: change.nativeId }),
       ...(change.meta && { meta: change.meta }),
-      ...(change.review && !isFinal(record.state) && { review: change.review }),
+      ...(acted && { review: acted }),
       ...(change.done && !record.done && !isFinal(record.state) && { done: change.done }),
       ...moved,
       heartbeatAt: now,

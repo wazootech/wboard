@@ -73,6 +73,11 @@ export interface NativeStatus {
   report?: SessionReport;
   /** What a reviewer's last line decided (#140), when it ended its turn with a verdict. */
   review?: ReviewReport;
+  /**
+   * findings is the text above an ITERATE verdict line, for the fixer session (#158). It is passed on in memory and
+   * never stored.
+   */
+  findings?: string;
 }
 
 /** Usage is what a session has used so far. It holds counts only, never text. */

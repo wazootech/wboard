@@ -3,6 +3,7 @@ import { PAYER_LABEL } from "@/backend/payer.ts";
 import { newRecord, openingSpend } from "@/backend/records.ts";
 import { modelRefusal, orgAllowlist } from "@/backend/review-policy/allowlist.ts";
 import { materialText, readMaterial } from "@/backend/review-policy/material.ts";
+import { type GitHubWrite, type WriteEnv, writeFromEnv } from "@/backend/review-policy/merge.ts";
 import { reviewerFor } from "@/backend/review-policy/pairing.ts";
 import { DEFAULT_REVIEW_POLICY, type ReviewPolicy } from "@/backend/review-policy/policy.ts";
 import { pullIn, reviewKey } from "@/backend/review-policy/pull.ts";
@@ -24,6 +25,8 @@ export interface ReviewSettings {
   token?: string;
   /** allowedModels lists the models the org allows; empty allows any. A reviewer on any other model fails (#150). */
   allowedModels: () => Promise<readonly string[]>;
+  /** write merges what the gate passes and lets a fixer push (#158). Without it, a person merges and fixes. */
+  write?: GitHubWrite;
 }
 
 /** ReviewDeps is what starting a reviewer session needs. */
@@ -34,8 +37,8 @@ export interface ReviewDeps {
   review?: ReviewSettings;
 }
 
-/** ReviewEnv is the Worker's review switch, `WBOARD_REVIEW=off`, and its optional read-only GitHub token. */
-export interface ReviewEnv {
+/** ReviewEnv is the Worker's review switch, `WBOARD_REVIEW=off`, its optional read-only token and write credential. */
+export interface ReviewEnv extends WriteEnv {
   WBOARD_REVIEW?: string;
   GITHUB_REVIEW_TOKEN?: string;
 }
@@ -44,14 +47,16 @@ export interface ReviewEnv {
 export const MIN_REVIEW_CENTS = 50;
 
 /**
- * reviewSettingsFor reads the Worker's review settings for one org: review is on, with the default policy and the
- * org's model allowlist, unless switched off.
+ * reviewSettingsFor reads the Worker's review settings for one org: review is on, with the default policy, the org's
+ * model allowlist, and the write credential when one is set, unless switched off.
  */
 export function reviewSettingsFor(env: ReviewEnv, fetcher: Fetch, org: string): ReviewSettings | undefined {
   if (env.WBOARD_REVIEW?.trim().toLowerCase() === "off") return undefined;
   const token = env.GITHUB_REVIEW_TOKEN?.trim() || undefined;
   const allowedModels = () => orgAllowlist(org, { fetch: fetcher, token });
-  return { policy: DEFAULT_REVIEW_POLICY, payer: "org", fetch: fetcher, ...(token && { token }), allowedModels };
+  const write = writeFromEnv(env);
+  const base = { policy: DEFAULT_REVIEW_POLICY, payer: "org" as const, fetch: fetcher, allowedModels };
+  return { ...base, ...(token && { token }), ...(write && { write }) };
 }
 
 function refusal(settings: ReviewSettings, writer: SessionRecord, model?: string, pull?: number): string | undefined {

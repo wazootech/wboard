@@ -14,8 +14,12 @@ export interface Internal {
   reserve(record: SessionRecord): Promise<Reservation>;
   update(id: string, change: SessionUpdate): Promise<SessionRecord | undefined>;
   live(): Promise<SessionRecord[]>;
+  /** get reads one session by wboard's ID. */
+  get(id: string): Promise<SessionRecord | undefined>;
   /** unreviewed lists an adapter's recent writers that reported a pull request done but have no review (#150). */
   unreviewed(adapter: string): Promise<SessionRecord[]>;
+  /** unacted lists an adapter's reviewers with a verdict wboard has yet to act on, or whose deploy is pending (#158). */
+  unacted(adapter: string): Promise<SessionRecord[]>;
   /** lease renews or releases a lease a session holds, and says whether it held it. */
   lease(action: "renew" | "release", request: LeaseRequest): Promise<boolean>;
   recordSpend(spend: SessionSpend): Promise<void>;
@@ -41,10 +45,16 @@ export function internalFor(org: string, presence: PresenceStub): Internal {
       return response.ok ? ((await response.json()) as SessionRecord) : undefined;
     },
     live: async () => (await (await call("GET", `${SESSIONS_PATH}?live`)).json()) as SessionRecord[],
+    async get(id) {
+      const response = await call("GET", `${SESSIONS_PATH}${encodeURIComponent(id)}`);
+      return response.ok ? ((await response.json()) as SessionRecord) : undefined;
+    },
     unreviewed: async (adapter) =>
       (await (
         await call("GET", `${SESSIONS_PATH}?unreviewed=${encodeURIComponent(adapter)}`)
       ).json()) as SessionRecord[],
+    unacted: async (adapter) =>
+      (await (await call("GET", `${SESSIONS_PATH}?unacted=${encodeURIComponent(adapter)}`)).json()) as SessionRecord[],
     async lease(action, request) {
       return ((await (await call("POST", `${LEASES_PATH}${action}`, request)).json()) as { held: boolean }).held;
     },

@@ -1,3 +1,4 @@
+import { nextRound } from "@/backend/review-policy/record.ts";
 import { startReview, stopSession } from "@/backend/review-policy/reviewer.ts";
 import type { SessionRecord } from "@/core/session.ts";
 import type { SyncDeps } from "@/worker/cloud-sync.ts";
@@ -30,6 +31,7 @@ function expiry(age: number, stopped: boolean, lost: boolean): string | undefine
  * expireReviewer stops a live reviewer older than REVIEWER_MAX_MS, such as one that never runs a turn, then fails it
  * and closes its spend. When the stop fails, the record stays live and the next sync tries again, unless the session
  * is lost (404) or the reviewer is past REVIEWER_HARD_MS; then it fails anyway, and its budget caps what it can spend.
+ * Its final spend uses the usage read now, not the last sync's, when the backend still reports it.
  */
 export async function expireReviewer(deps: SyncDeps, record: SessionRecord, lost = false): Promise<void> {
   const age = deps.now() - record.startedAt;
@@ -37,12 +39,13 @@ export async function expireReviewer(deps: SyncDeps, record: SessionRecord, lost
   const failure = await stopSession(deps.adapter, record.nativeId);
   const reason = expiry(age, !failure, lost || (failure !== undefined && isNotFound(failure.error)));
   if (!reason) return void console.warn("wboard expire:", record.id, "could not stop the reviewer; retrying");
-  await deps.internal.update(record.id, { move: { state: "failed", endedBy: "adapter", reason } });
-  await deps.internal.recordSpend(spendFrom(record, record.usage, deps.now()));
+  const usage = (await deps.adapter.usage?.(record.nativeId).catch(() => undefined)) ?? record.usage;
+  await deps.internal.update(record.id, { move: { state: "failed", endedBy: "adapter", reason }, usage });
+  await deps.internal.recordSpend(spendFrom(record, usage, deps.now()));
 }
 
 /**
- * sweepMissedReviews starts the review for each recent writer that completed with a done link but has none, as when a
+ * sweepMissedReviews starts the review for each recent writer, or fixer, that completed with a done link but has none for its round, as when a
  * sync ended between the writer's end and its reviewer's start. startReview reserves by pull request and round, so a
  * review already started, or failed, is never started again.
  */
@@ -50,6 +53,6 @@ export async function sweepMissedReviews(deps: SyncDeps): Promise<void> {
   if (!deps.review) return;
   for (const writer of await deps.internal.unreviewed(deps.adapter.id)) {
     if (writer.adapter !== deps.adapter.id || writer.review || !writer.done) continue;
-    await startReview(deps, writer, writer.done);
+    await startReview(deps, writer, writer.done, nextRound(writer));
   }
 }
