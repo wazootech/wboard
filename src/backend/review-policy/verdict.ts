@@ -100,7 +100,7 @@ export function reviewGoalFor(input: ReviewInput): string {
     MERGE_LINE,
     "WBOARD: REVIEW ITERATE <one line: what the writer must fix>",
     "WBOARD: REVIEW HUMAN <one line: what a person must decide>",
-    "Never write MERGE, ITERATE or HUMAN in capitals in the one-line summary; a summary that does is read as HUMAN.",
+    "Never write MERGE, ITERATE or HUMAN in capitals in the one-line summary; a summary that names another verdict is read as HUMAN.",
     `Choose MERGE only with ${BLOCKERS_ZERO}, and write it exactly as shown, with nothing after it; put your reasons in the findings above. Choose HUMAN when the change needs a judgment you cannot make.`,
   ].join("\n");
 }
