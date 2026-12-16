@@ -215,6 +215,13 @@
         <p id="binding-note" class="muted" role="status"></p>
       </section>
 
+      <section aria-labelledby="plan-heading">
+        <h2 id="plan-heading">Next cloud Start</h2>
+        <p class="muted">What Start launches when you press it, before anything runs.</p>
+        <table id="plan-list"></table>
+        <p id="plan-note" class="muted" role="status"></p>
+      </section>
+
       <section aria-labelledby="model-heading">
         <h2 id="model-heading">Default model</h2>
         <p class="muted">Cloud sessions you start use this model. It is saved with your account.</p>
@@ -281,7 +288,7 @@
         keyNote.textContent = !anthropic.canConnect
           ? "Sign in again to connect your Anthropic key."
           : anthropic.payer === "personal"
-            ? "Your key pays for your cloud sessions."
+            ? "Your key is saved. Cloud sessions are paid by the org's key."
             : anthropic.connected && anthropic.payer === "org"
               ? "The org's key pays for your cloud sessions. Your key is saved for when you switch back."
               : anthropic.orgKey
@@ -329,6 +336,30 @@
         );
       }
 
+      const planList = document.getElementById("plan-list");
+      const planNote = document.getElementById("plan-note");
+      // What a cloud Start would use now, and what to fix when it cannot start.
+      async function loadPlan() {
+        const plan = await getJson("api/start-plan");
+        const rows = [
+          ["Backend", plan.backend],
+          ["Model", plan.model || "none yet"],
+          ["Payer", plan.payLabel || "none yet"],
+        ];
+        planList.replaceChildren(
+          ...rows.map(([name, value]) => {
+            const row = planList.insertRow();
+            row.insertCell().textContent = name;
+            row.insertCell().textContent = value;
+            return row;
+          }),
+        );
+        // Only a Start that would refuse is an error; asking first is a heads-up.
+        if (plan.ready) delete planNote.dataset.status;
+        else planNote.dataset.status = "error";
+        planNote.textContent = plan.ready ? plan.note || "" : plan.fix;
+      }
+
       const connectLine = document.getElementById("connect-line");
       const connectCopy = document.getElementById("connect-copy");
       const connectNote = document.getElementById("connect-note");
@@ -373,6 +404,7 @@
 
       const loadAll = () => {
         if (!connectDone) recheckConnect();
+        loadPlan().catch(showError(planNote));
         loadKey().catch(showError(keyNote));
         loadModels().catch(showError(modelNote));
         loadBindings().catch(showError(bindingNote));
@@ -394,7 +426,7 @@
         delete modelNote.dataset.status;
         modelNote.textContent = "Saving…";
         write("api/preferences", "PUT", { model: modelPick.value })
-          .then(() => (modelNote.textContent = "Saved"))
+          .then(() => ((modelNote.textContent = "Saved"), loadPlan().catch(showError(planNote))))
           .catch(showError(modelNote));
       });
       loadAll();

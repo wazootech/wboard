@@ -158,6 +158,11 @@
         gap: var(--wz-space-1-5);
         margin-top: var(--wz-space-1-5);
       }
+      .start-note {
+        margin: var(--wz-space-1-5) var(--wz-space-3);
+        color: var(--wz-text-muted);
+        font-size: var(--wz-text-caption);
+      }
       .start select,
       .start button {
         font: inherit;
@@ -195,6 +200,7 @@
         <a id="settings-link" href="settings" hidden>Settings</a>
       </nav>
     </header>
+    <p id="start-note" class="start-note" role="status" hidden></p>
     <main id="board"></main>
     <script>
       const el = (tag, props = {}, ...children) => {
@@ -255,6 +261,8 @@
 
       const token = document.querySelector('meta[name="wboard-token"]').content;
       let runners = [];
+      // Hosted only: what a cloud Start would use (backend, model, payer), or what to fix. Local boards have none.
+      let plan;
       // Hosted, the server names a sign-out address; locally there is nothing to sign out of.
       const signOut = document.querySelector('meta[name="wboard-signout"]').content;
       // Hosted only: there is an account to sign out of, so there are settings to manage.
@@ -292,14 +300,38 @@
         button.textContent = response.ok ? "Sent" : `Failed: ${body.error || response.status}`;
       }
 
-      function startControl(task) {
+      // startOptionsStart
+      // The Start menu's options, with the model the plan names selected so what Settings says is what launches, and
+      // who pays named on each cloud option.
+      function startOptions(runners, plan) {
         const options = runners.flatMap((runner) =>
-          runner.harnesses.map((harness) =>
-            el("option", { value: `${runner.id}|${harness}` }, `${runner.machine} · ${harness}`),
-          ),
+          runner.harnesses.map((harness) => {
+            const cloud = runner.id === "cloud";
+            const label = cloud && plan && plan.payLabel ? ` · ${plan.payLabel}` : "";
+            return { value: `${runner.id}|${harness}`, text: `${runner.machine} · ${harness}${label}` };
+          }),
         );
+        const named = plan && plan.model ? `cloud|${plan.model}` : undefined;
+        return { options, selected: options.some((option) => option.value === named) ? named : undefined };
+      }
+      // The one line above the board: what to fix when cloud cannot start, or why Start asks first.
+      function startNote(plan) {
+        if (!plan) return "";
+        if (!plan.ready && plan.fix) return `Cloud: ${plan.fix}`;
+        return plan.asks && plan.note ? `Cloud: ${plan.note}` : "";
+      }
+      // startOptionsEnd
+
+      function startControl(task) {
+        const { options, selected } = startOptions(runners, plan);
         if (options.length === 0) return undefined;
-        const select = el("select", { title: "Runner and harness" }, ...options);
+        const title = plan ? `Runner and harness (cloud: ${plan.backend})` : "Runner and harness";
+        const select = el(
+          "select",
+          { title },
+          ...options.map((option) => el("option", { value: option.value }, option.text)),
+        );
+        if (selected) select.value = selected;
         const button = el("button", { type: "button" }, "Start");
         button.addEventListener("click", () => start(task.id, select.value, button));
         return el("div", { className: "start" }, select, button);
@@ -473,9 +505,22 @@
 
       async function refresh() {
         try {
+          // Hosted only: local boards have no start plan to ask for.
+          const planned = signOut
+            ? fetch("api/start-plan")
+                .then((r) => (r.ok ? r.json() : undefined))
+                .catch(() => undefined)
+            : undefined;
           runners = await fetch("api/runners")
             .then((r) => r.json())
             .catch(() => []);
+          // A failed fetch keeps the last good plan, so the labels and the preselection stay.
+          plan = (await planned) ?? plan;
+          const note = document.getElementById("start-note");
+          const text = startNote(plan);
+          // Only a change is written, so a screen reader does not announce the same note on every refresh.
+          if (note.textContent !== text) note.textContent = text;
+          note.hidden = !text;
           let done = false;
           await readBoard((view) => {
             render(view.columns);
