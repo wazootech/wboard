@@ -1,7 +1,7 @@
 import { expect } from "bun:test";
 import { adapterProblems } from "@/backend/check.ts";
-import type { BackendAdapter, StartSpec } from "@/backend/contract.ts";
-import { transitionFor } from "@/core/lifecycle.ts";
+import type { BackendAdapter, StartSpec, Usage } from "@/backend/contract.ts";
+import { stateFromNative, transitionFor } from "@/core/lifecycle.ts";
 import { parseSpend } from "@/core/spend.ts";
 
 /** Harness is an adapter plus the few things only a test can do to a backend: read what it received and end a session. */
@@ -10,11 +10,14 @@ export interface Harness {
   /** The messages the backend delivered into a session. */
   received(nativeId: string): string[];
   /** Makes the session end its turn with a done report that carries the pull request link. */
-  finish(nativeId: string, pull: string): void;
+  finish(nativeId: string, pull: string): void | Promise<void>;
   /** Makes the backend report an error that ended the session. */
-  fail(nativeId: string): void;
+  fail(nativeId: string): void | Promise<void>;
+  /** Makes the session use more, as a backend does while it works. */
+  accrue(nativeId: string, more: Partial<Usage>): void | Promise<void>;
 }
 
+/** spec is a start request for one task, with fields a test can override. */
 export const spec = (over: Partial<StartSpec> = {}): StartSpec => ({
   task: "acme/app#7",
   goal: "Close acme/app#7 with a pull request whose CI is green.",
@@ -52,7 +55,7 @@ export const CHECKS: Record<string, Check> = {
     expect(other.nativeId).not.toBe(first.nativeId);
   },
 
-  "a claimed task's session is live, and another task's session is separate": async ({ adapter }) => {
+  "each started task gets its own live session": async ({ adapter }) => {
     const first = await adapter.start(spec());
     const second = await adapter.start(spec({ task: "acme/app#8", idempotencyKey: "start-8" }));
     expect(second.nativeId).not.toBe(first.nativeId);
@@ -67,8 +70,36 @@ export const CHECKS: Record<string, Check> = {
     if (!adapter.capabilities.reportsUsage || !adapter.usage) return;
     const before = await adapter.usage(nativeId);
     const after = await adapter.usage(nativeId);
-    expect(after.activeSeconds).toBeGreaterThanOrEqual(before.activeSeconds);
-    expect(after.inputTokens).toBeGreaterThanOrEqual(before.inputTokens);
+    for (const key of Object.keys(before) as (keyof Usage)[])
+      expect(after[key] ?? 0).toBeGreaterThanOrEqual(before[key] ?? 0);
+  },
+
+  "a status read of a session that is not there does not report it running": async ({ adapter }) => {
+    const state = await adapter.status("no-such-session").then(
+      (status) => status.state,
+      () => "refused",
+    );
+    expect(state).not.toBe("running");
+  },
+
+  "message, interrupt, stop and usage touch only the session they name": async ({ adapter, received, accrue }) => {
+    const first = await adapter.start(spec());
+    const second = await adapter.start(spec({ task: "acme/app#8", idempotencyKey: "start-8" }));
+    if (adapter.capabilities.canPushMessage && adapter.send) {
+      await adapter.send(first.nativeId, "only for the first");
+      expect(received(second.nativeId)).toEqual([]);
+    }
+    if (adapter.capabilities.canInterrupt && adapter.interrupt) {
+      await adapter.interrupt(first.nativeId);
+      expect((await adapter.status(second.nativeId)).state).toBe("running");
+    }
+    if (adapter.capabilities.reportsUsage && adapter.usage) {
+      await accrue(first.nativeId, { inputTokens: 5 });
+      expect((await adapter.usage(first.nativeId)).inputTokens).toBe(5);
+      expect((await adapter.usage(second.nativeId)).inputTokens).toBe(0);
+    }
+    await adapter.stop(first.nativeId);
+    expect((await adapter.status(second.nativeId)).state).toBe("running");
   },
 
   "a pushed message reaches the session, and the push is acknowledged": async ({ adapter, received }) => {
@@ -86,7 +117,7 @@ export const CHECKS: Record<string, Check> = {
 
   "a done report completes the session with its pull request": async ({ adapter, finish }) => {
     const { nativeId } = await adapter.start(spec());
-    finish(nativeId, PULL);
+    await finish(nativeId, PULL);
     expect(transitionFor(await adapter.status(nativeId))).toEqual({
       state: "completed",
       endedBy: "adapter",
@@ -96,14 +127,17 @@ export const CHECKS: Record<string, Check> = {
 
   "a backend error fails the session": async ({ adapter, fail }) => {
     const { nativeId } = await adapter.start(spec());
-    fail(nativeId);
+    await fail(nativeId);
     expect(transitionFor(await adapter.status(nativeId)).state).toBe("failed");
   },
 
   "stop ends the session, and a message to it is then refused": async ({ adapter }) => {
     const { nativeId } = await adapter.start(spec());
     await adapter.stop(nativeId);
-    expect((await adapter.status(nativeId)).state).toBe("ended");
+    const stopped = await adapter.status(nativeId);
+    expect(stopped.state).toBe("ended");
+    expect(stateFromNative(stopped, true)).toBe("stopped");
+    expect(stateFromNative(stopped)).not.toBe("failed");
     if (adapter.capabilities.canPushMessage && adapter.send)
       await expect(adapter.send(nativeId, "late")).rejects.toThrow();
   },
@@ -129,7 +163,9 @@ export const CHECKS: Record<string, Check> = {
     expect(usage.cents !== undefined).toBe(adapter.capabilities.reportsCost);
   },
 
-  "what the adapter reports can be recorded as the payer's spend": async ({ adapter }) => {
+  // Payer is not part of the adapter contract: a StartSpec carries none and a backend reports none, so wboard decides
+  // it. This proves only that what an adapter reports fits a spend row; payer is checked where wboard records it.
+  "what the adapter reports fits a spend row for its session": async ({ adapter }) => {
     const { nativeId } = await adapter.start(spec());
     const usage = adapter.capabilities.reportsUsage && adapter.usage ? await adapter.usage(nativeId) : undefined;
     const recorded = parseSpend({
@@ -148,6 +184,11 @@ export const CHECKS: Record<string, Check> = {
       cents: usage?.cents ?? 0,
       startedAt: 1_000,
     });
-    expect(recorded).toMatchObject({ session: nativeId, payer: "org" });
+    expect(recorded).toMatchObject({
+      session: nativeId,
+      harness: adapter.id,
+      inputTokens: usage?.inputTokens ?? 0,
+      activeSeconds: usage?.activeSeconds ?? 0,
+    });
   },
 };

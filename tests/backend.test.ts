@@ -11,12 +11,24 @@ const harness = (capabilities?: Capabilities, faults: Fault[] = []): Harness => 
     received: (id) => fake.received(id),
     finish: (id, pull) => fake.finish(id, pull),
     fail: (id) => fake.fail(id),
+    accrue: (id, more) => fake.accrue(id, more),
   };
 };
 
 describe("the fake adapter conforms to the adapter contract", () => {
   for (const [name, check] of Object.entries(CHECKS)) test(name, () => check(harness()));
 });
+
+const SHRINKS = "a heartbeat reads the same state until something changes, and usage never shrinks";
+const ISOLATED = "message, interrupt, stop and usage touch only the session they name";
+const USAGE_KEYS = [
+  "inputTokens",
+  "outputTokens",
+  "cacheReadTokens",
+  "cacheWriteTokens",
+  "activeSeconds",
+  "cents",
+] as const;
 
 /** Each fault breaks one promise, and the check that guards that promise must fail. */
 const BROKEN: [Fault, string][] = [
@@ -26,7 +38,14 @@ const BROKEN: [Fault, string][] = [
   ["stop-ignored", "stop ends the session, and a message to it is then refused"],
   ["interrupt-ends", "an interrupt pauses the turn without ending the session"],
   ["bad-usage", "usage holds whole non-negative counts, and a cost only when the adapter reports one"],
-  ["usage-regresses", "a heartbeat reads the same state until something changes, and usage never shrinks"],
+  ...USAGE_KEYS.map((key): [Fault, string] => [`usage-regresses:${key}`, SHRINKS]),
+  ["send-to-all", ISOLATED],
+  ["interrupt-all", ISOLATED],
+  ["stop-all", ISOLATED],
+  ["usage-of-first", ISOLATED],
+  ["stop-failed", "stop ends the session, and a message to it is then refused"],
+  ["unknown-running", "a status read of a session that is not there does not report it running"],
+  ["cost-missing", "usage holds whole non-negative counts, and a cost only when the adapter reports one"],
   ["done-hidden", "a done report completes the session with its pull request"],
   ["failure-hidden", "a backend error fails the session"],
 ];
@@ -34,20 +53,28 @@ const BROKEN: [Fault, string][] = [
 describe("a broken capability in the fake fails the matching check", () => {
   for (const [fault, name] of BROKEN) {
     test(fault, async () => {
-      await expect(CHECKS[name]?.(harness(undefined, [fault]))).rejects.toThrow();
+      const costly = { ...new FakeAdapter().capabilities, reportsCost: true };
+      await expect(CHECKS[name]?.(harness(costly, [fault]))).rejects.toThrow();
     });
   }
 
   test("bad usage also cannot be recorded as spend", async () => {
     await expect(
-      CHECKS["what the adapter reports can be recorded as the payer's spend"]?.(harness(undefined, ["bad-usage"])),
+      CHECKS["what the adapter reports fits a spend row for its session"]?.(harness(undefined, ["bad-usage"])),
     ).rejects.toThrow();
   });
 
-  test("claiming a cost the adapter does not report fails", async () => {
+  test("an adapter that reports a cost it claims passes every check", async () => {
+    const costly = { ...new FakeAdapter().capabilities, reportsCost: true };
+    for (const check of Object.values(CHECKS)) await check(harness(costly));
+  });
+
+  test("claiming a cost it does not report fails", async () => {
     const costly = { ...new FakeAdapter().capabilities, reportsCost: true };
     await expect(
-      CHECKS["usage holds whole non-negative counts, and a cost only when the adapter reports one"]?.(harness(costly)),
+      CHECKS["usage holds whole non-negative counts, and a cost only when the adapter reports one"]?.(
+        harness(costly, ["cost-missing"]),
+      ),
     ).rejects.toThrow();
   });
 

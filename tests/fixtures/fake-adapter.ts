@@ -21,8 +21,11 @@ export interface FakeSession {
  * Fault is one way the fake can break its contract, so a test can show the matching conformance check catches it.
  * `drop-message` accepts a pushed message and loses it. `interrupt-ends` ends the session on interrupt. `stop-ignored`
  * leaves a stopped session running. `send-after-end` and `send-unknown` accept messages that have nowhere to go.
- * `bad-usage` reports fractional or negative counts. `usage-regresses` reports less usage each time. `done-hidden`
- * and `failure-hidden` end a session without saying it finished or failed.
+ * `bad-usage` reports fractional or negative counts. `usage-regresses:<count>` reports less of that count each time it
+ * is read. `cost-missing` leaves out a cost the adapter claims to report. `send-to-all`, `interrupt-all`, `stop-all`
+ * and `usage-of-first` act on every session, or read the first one's, instead of the one asked about.
+ * `stop-failed` makes a stopped session read as failed, and `unknown-running` makes a session that is not there read
+ * as running. `done-hidden` and `failure-hidden` end a session without saying it finished or failed.
  */
 export type Fault =
   | "drop-message"
@@ -31,7 +34,14 @@ export type Fault =
   | "send-after-end"
   | "send-unknown"
   | "bad-usage"
-  | "usage-regresses"
+  | `usage-regresses:${keyof Usage}`
+  | "cost-missing"
+  | "send-to-all"
+  | "interrupt-all"
+  | "stop-all"
+  | "usage-of-first"
+  | "stop-failed"
+  | "unknown-running"
   | "done-hidden"
   | "failure-hidden";
 
@@ -59,6 +69,8 @@ export class FakeAdapter implements BackendAdapter {
   readonly sessions = new Map<string, FakeSession>();
   private readonly byKey = new Map<string, string>();
   private usageReads = 0;
+  private readonly all = () => [...this.sessions.values()];
+  private has = (fault: Fault) => this.faults.includes(fault);
 
   constructor(
     readonly capabilities: Capabilities = FULL,
@@ -84,40 +96,55 @@ export class FakeAdapter implements BackendAdapter {
   }
 
   status(nativeId: string): Promise<NativeStatus> {
-    return Promise.resolve(this.session(nativeId).status);
+    if (!this.sessions.has(nativeId) && this.has("unknown-running")) return Promise.resolve({ state: "running" });
+    const session = this.sessions.get(nativeId);
+    return session ? Promise.resolve(session.status) : Promise.reject(new Error(`no session ${nativeId}`));
   }
 
   send(nativeId: string, text: string): Promise<void> {
-    if (!this.sessions.has(nativeId) && this.faults.includes("send-unknown")) return Promise.resolve();
+    if (!this.sessions.has(nativeId) && this.has("send-unknown")) return Promise.resolve();
     const session = this.sessions.get(nativeId);
     if (!session) return Promise.reject(new Error(`no session ${nativeId}`));
-    if (session.status.state === "ended" && !this.faults.includes("send-after-end"))
+    if (session.status.state === "ended" && !this.has("send-after-end"))
       return Promise.reject(new Error("session ended"));
-    if (!this.faults.includes("drop-message")) session.inbox.push(text);
+    if (this.has("send-to-all")) for (const each of this.all()) each.inbox.push(text);
+    else if (!this.has("drop-message")) session.inbox.push(text);
     return Promise.resolve();
   }
 
   interrupt(nativeId: string): Promise<void> {
-    const ends = this.faults.includes("interrupt-ends");
-    this.session(nativeId).status = ends
-      ? { state: "ended", reason: "interrupted" }
-      : { state: "idle", reason: "interrupted" };
+    const ends = this.has("interrupt-ends");
+    const targets = this.has("interrupt-all") ? this.all() : [this.session(nativeId)];
+    for (const target of targets)
+      target.status = ends ? { state: "ended", reason: "interrupted" } : { state: "idle", reason: "interrupted" };
     return Promise.resolve();
   }
 
   stop(nativeId: string): Promise<void> {
-    const session = this.session(nativeId);
-    if (!this.faults.includes("stop-ignored")) session.status = { state: "ended", reason: "stopped" };
+    const targets = this.has("stop-all") ? this.all() : [this.session(nativeId)];
+    const status: NativeStatus = this.has("stop-failed")
+      ? { state: "ended", reason: "stopped", failed: true }
+      : { state: "ended", reason: "stopped" };
+    if (!this.has("stop-ignored")) for (const target of targets) target.status = status;
     return Promise.resolve();
   }
 
   usage(nativeId: string): Promise<Usage> {
-    const { usage } = this.session(nativeId);
+    const mine = this.session(nativeId).usage;
+    const usage = this.has("usage-of-first") ? (this.all()[0]?.usage ?? mine) : mine;
     this.usageReads += 1;
-    if (this.faults.includes("bad-usage")) return Promise.resolve({ ...usage, inputTokens: -1.5 });
-    if (this.faults.includes("usage-regresses"))
-      return Promise.resolve({ ...usage, activeSeconds: 100 - this.usageReads });
-    return Promise.resolve(usage);
+    const reading: Usage = { ...usage };
+    if (this.capabilities.reportsCost && !this.has("cost-missing")) reading.cents = usage.cents ?? 0;
+    if (this.has("bad-usage")) reading.inputTokens = -1.5;
+    for (const key of Object.keys(reading) as (keyof Usage)[])
+      if (this.has(`usage-regresses:${key}`)) reading[key] = 1000 - this.usageReads;
+    return Promise.resolve(reading);
+  }
+
+  /** accrue adds usage to one session, as a backend does while the session works. */
+  accrue(nativeId: string, more: Partial<Usage>): void {
+    const { usage } = this.session(nativeId);
+    for (const key of Object.keys(more) as (keyof Usage)[]) usage[key] = (usage[key] ?? 0) + (more[key] ?? 0);
   }
 
   rotateGitHub(nativeId: string, access: GitHubAccess): Promise<void> {
@@ -132,7 +159,7 @@ export class FakeAdapter implements BackendAdapter {
 
   /** finish makes the session end its turn with a done report, as a session does after it opens its pull request. */
   finish(nativeId: string, pull: string): void {
-    const done = this.faults.includes("done-hidden");
+    const done = this.has("done-hidden");
     this.session(nativeId).status = done
       ? { state: "idle", reason: "end_turn" }
       : { state: "idle", reason: "end_turn", report: { kind: "done", detail: pull } };
@@ -140,7 +167,7 @@ export class FakeAdapter implements BackendAdapter {
 
   /** fail makes the backend report an error that ended the session. */
   fail(nativeId: string): void {
-    const hidden = this.faults.includes("failure-hidden");
+    const hidden = this.has("failure-hidden");
     this.session(nativeId).status = hidden ? { state: "ended" } : { state: "ended", reason: "error", failed: true };
   }
 }
