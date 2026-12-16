@@ -98,8 +98,11 @@ export async function startReview(
   if (reservation.kind === "existing") return reservation.session;
   if (reservation.kind === "conflict") return void console.warn("wboard review:", writer.task, "has a live session");
   const record = reservation.session;
-  const fail = (reason: string) =>
-    internal.update(record.id, { move: { state: "failed", endedBy: "adapter", reason: reason.slice(0, 200) } });
+  const fail = (reason: string) => {
+    // The card does not show the reason yet, so log it where the Worker's logs keep it.
+    console.warn("wboard review:", writer.task, pullRequest, "not started:", reason.slice(0, 200));
+    return internal.update(record.id, { move: { state: "failed", endedBy: "adapter", reason: reason.slice(0, 200) } });
+  };
   const pull = pullIn(writer.task, pullRequest);
   const refused = refusal(settings, writer, model, pull);
   if (refused || !model || pull === undefined) return fail(refused ?? "the review cannot start");
