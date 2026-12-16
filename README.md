@@ -236,7 +236,9 @@ Changing `SESSION_SECRET` signs everyone out and makes every stored Anthropic ke
 
 **Settings** in the board's header opens `/<org>/settings`: who you're signed in as, with Sign out; what the wboard
 App may do as you, with **Sign in again** to pick up a permission the App gained; your Anthropic key; and your default
-model. Local `wboard web` has no settings.
+model. **Next cloud Start** names the backend, model, and payer a cloud Start would use, before anything launches
+([#162](https://github.com/wazootech/wboard/issues/162)); Start shows the same payer beside each cloud model. When the
+backend is unavailable, both say what to fix. Local `wboard web` has no settings.
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/settings-light.png" />
