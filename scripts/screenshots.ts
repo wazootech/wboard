@@ -65,6 +65,9 @@ const actions = {
   start: async () => {
     throw new Error("the screenshot board does not start sessions");
   },
+  message: async () => {
+    throw new Error("the screenshot board does not send messages");
+  },
 };
 await Bun.write(`${OUT}/.keep`, "");
 const server = serve({ board: async () => columns, actions }, 0);

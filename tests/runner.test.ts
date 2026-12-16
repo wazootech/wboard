@@ -105,7 +105,7 @@ describe("handleStart", () => {
 });
 
 describe("web actions", () => {
-  const actions = { token: "tok", runners: async () => [], start: async () => {} };
+  const actions = { token: "tok", runners: async () => [], start: async () => {}, message: async () => {} };
   const post = (headers: Record<string, string>) =>
     new Request("http://127.0.0.1:4800/api/start", {
       method: "POST",

@@ -31,7 +31,7 @@ const NONE: DeliveryResult = { pushed: 0, refused: 0, failed: 0 };
 export function deliveryText(message: MessageRecord): string {
   const reply = message.replyTo ? `, replying to ${message.replyTo}` : "";
   return [
-    `wboard message ${message.id} from ${addressKey(message.from)} to ${addressKey(message.to)}` +
+    `wboard ${message.kind === "human" && message.from.kind === "person" ? "human " : ""}message ${message.id} from ${addressKey(message.from)} to ${addressKey(message.to)}` +
       ` (${message.kind}, ${message.priority}, thread ${message.thread}${reply}):`,
     "",
     message.body,

@@ -163,6 +163,7 @@
         color: var(--wz-text-muted);
         font-size: var(--wz-text-caption);
       }
+      .start input,
       .start select,
       .start button {
         font: inherit;
@@ -173,6 +174,7 @@
         padding: var(--wz-space-0-5) var(--wz-space-2);
         cursor: pointer;
       }
+      .start input,
       .start select {
         min-width: 0;
         flex: 1 1 auto;
@@ -324,6 +326,31 @@
       }
       // startOptionsEnd
 
+      // A person's message to whoever holds the task. The server labels it human and sends it as the signed-in person.
+      async function message(task, input, button) {
+        const text = input.value.trim();
+        if (!text) return;
+        button.disabled = true;
+        button.textContent = "Sending…";
+        const response = await fetch("api/message", {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-wboard-token": token },
+          body: JSON.stringify({ task, body: text }),
+        });
+        const body = await response.json().catch(() => ({}));
+        if (response.ok) input.value = "";
+        button.disabled = false;
+        button.textContent = response.ok ? "Sent" : `Failed: ${body.error || response.status}`;
+      }
+
+      function messageControl(task) {
+        const input = el("input", { type: "text", placeholder: "Message as human", maxLength: 4000 });
+        const button = el("button", { type: "button" }, "Send");
+        button.addEventListener("click", () => message(task.id, input, button));
+        input.addEventListener("keydown", (event) => event.key === "Enter" && button.click());
+        return el("div", { className: "start" }, input, button);
+      }
+
       function startControl(task) {
         const { options, selected } = startOptions(runners, plan);
         if (options.length === 0) return undefined;
@@ -437,6 +464,7 @@
           spend(rest),
           reviewLine(rest.review),
           stage === "todo" && !holder ? startControl(task) : undefined,
+          holder ? messageControl(task) : undefined,
         );
         row.dataset.status = status;
         row.dataset.stage = stage;

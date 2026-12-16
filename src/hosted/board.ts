@@ -15,6 +15,8 @@ import { fetchBoardConfig } from "@/hosted/board-config.ts";
 import type { Session } from "@/hosted/session.ts";
 import { readTaskReviews, readTaskSpend } from "@/hosted/spend.ts";
 import { readSnapshots, requestTasks } from "@/hosted/tasks.ts";
+import { humanMessage } from "@/web/human-message.ts";
+import { createMessageClient } from "@/presence/messages.ts";
 import { createPresenceClient } from "@/presence/client.ts";
 import { PresenceMirror } from "@/presence/holders.ts";
 import { keyedCache } from "@/web/cache.ts";
@@ -140,7 +142,11 @@ export function hostedBoard(deps: BoardDeps): WebDeps {
     board,
     stream,
     subscribe: liveFeed(deps),
-    actions: { token: session.csrf, ...cloudActions(deps, presence) },
+    actions: {
+      token: session.csrf,
+      ...cloudActions(deps, presence),
+      message: humanMessage(createMessageClient(INTERNAL, session.accessToken, "", toPresence(deps))),
+    },
     signOut: "/auth/logout",
     login: session.login,
     teams: () => viewerTeams(session.accessToken, deps.fetch),

@@ -6,6 +6,8 @@ import { viewerLogin } from "@/commands/next.ts";
 import { viewerTeams } from "@/github/teams.ts";
 import { githubToken } from "@/github/client.ts";
 import { configKey, taskReader } from "@/github/reader.ts";
+import { humanMessage } from "@/web/human-message.ts";
+import { createMessageClient } from "@/presence/messages.ts";
 import { createPresenceClient } from "@/presence/client.ts";
 import { PresenceMirror } from "@/presence/holders.ts";
 import type { StartRequest } from "@/web/actions.ts";
@@ -36,6 +38,7 @@ export async function web(options: WebCommandOptions): Promise<void> {
     token: crypto.randomUUID(),
     runners: () => presence.runners(),
     start: (request: StartRequest) => presence.start(request),
+    message: humanMessage(createMessageClient(config.server ?? "", token, "")),
   };
   if (presence) {
     presence.watch((event) => {
