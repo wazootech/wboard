@@ -1,4 +1,5 @@
 import { parseTask } from "@/backend/managed-agents-map.ts";
+import { readerFor } from "@/backend/review-policy/app-access.ts";
 import { readChecks } from "@/backend/review-policy/ci.ts";
 import type { ReviewAction } from "@/backend/review-policy/record.ts";
 import type { SessionRecord } from "@/core/session.ts";
@@ -30,7 +31,10 @@ async function checkDeploy(deps: SyncDeps, reviewer: SessionRecord, action: Revi
   const ref = parseTask(reviewer.task);
   if (!deps.review || !ref || !action.mergeSha)
     return void (await finish(deps, reviewer, action, { deploy: "failed" }));
-  const state = await readChecks(deps.review, ref, action.mergeSha).catch(() => "pending" as const);
+  const sha = action.mergeSha;
+  const state = await readerFor(deps.review, ref.repo)
+    .then((read) => readChecks(read, ref, sha))
+    .catch(() => "pending" as const);
   if (state === "green") await finish(deps, reviewer, action, { deploy: "passed" });
   else if (state === "red" || deps.now() - action.at > DEPLOY_WAIT_MS)
     await finish(deps, reviewer, action, { deploy: "failed" });

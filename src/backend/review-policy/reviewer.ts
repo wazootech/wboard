@@ -1,10 +1,12 @@
 import type { BackendAdapter, StartSpec } from "@/backend/contract.ts";
+import { parseTask } from "@/backend/managed-agents-map.ts";
 import { PAYER_LABEL } from "@/backend/payer.ts";
 import { newRecord, openingSpend } from "@/backend/records.ts";
 import { orgAllowlist } from "@/backend/review-policy/allowlist.ts";
+import { type AppEnv, appAllowlist, appFrom, appReadToken } from "@/backend/review-policy/app-access.ts";
 import { materialText, readMaterial } from "@/backend/review-policy/material.ts";
 import { credentialsFor, type ReviewCredentials } from "@/backend/review-policy/credentials.ts";
-import { allowlistRefusal } from "@/backend/review-policy/retry.ts";
+import { allowlistRefusal, reviewRead } from "@/backend/review-policy/retry.ts";
 import { reviewerFor } from "@/backend/review-policy/pairing.ts";
 import { DEFAULT_REVIEW_POLICY, type ReviewPolicy } from "@/backend/review-policy/policy.ts";
 import { pullIn, reviewKey } from "@/backend/review-policy/pull.ts";
@@ -27,6 +29,8 @@ export interface ReviewSettings extends ReviewCredentials {
   fetch: Fetch;
   /** token reads GitHub, and should be read-only. Without one, wboard reads public repositories anonymously. */
   token?: string;
+  /** readToken mints a read-only App token for one of the org's repositories (#183); with it, `token` is unused. */
+  readToken?: (repo: string) => Promise<string>;
   /** allowedModels lists the models the org allows; empty allows any. A reviewer on any other model fails (#150). */
   allowedModels: () => Promise<readonly string[]>;
 }
@@ -40,10 +44,10 @@ export interface ReviewDeps {
 }
 
 /**
- * ReviewEnv is the Worker's review switch, `WBOARD_REVIEW=off`, and its optional read-only GitHub token. The per-org
- * merge and fix secrets are read by name; see credentials.ts.
+ * ReviewEnv is the Worker's review switch, `WBOARD_REVIEW=off`, its GitHub App, and its optional read-only GitHub
+ * token, used only without the App. The per-org merge secrets are read by name; see credentials.ts.
  */
-export interface ReviewEnv {
+export interface ReviewEnv extends AppEnv {
   WBOARD_REVIEW?: string;
   GITHUB_REVIEW_TOKEN?: string;
 }
@@ -53,15 +57,19 @@ export const MIN_REVIEW_CENTS = 50;
 
 /**
  * reviewSettingsFor reads the Worker's review settings for one org: review is on, with the default policy, the org's
- * model allowlist, and the org's merge and fix credentials when they are set, unless switched off.
+ * model allowlist, and the org's merge and fix credentials when they are set, unless switched off. With the App set,
+ * it reads and fixes with App tokens; without it, it reads with `GITHUB_REVIEW_TOKEN` or anonymously.
  */
 export function reviewSettingsFor(env: ReviewEnv, fetcher: Fetch, org: string): ReviewSettings | undefined {
   if (env.WBOARD_REVIEW?.trim().toLowerCase() === "off") return undefined;
-  const token = env.GITHUB_REVIEW_TOKEN?.trim() || undefined;
-  const allowedModels = () => orgAllowlist(org, { fetch: fetcher, token });
-  const credentials = credentialsFor(env as unknown as Readonly<Record<string, unknown>>, org);
+  const app = appFrom(env, fetcher);
+  const token = app ? undefined : env.GITHUB_REVIEW_TOKEN?.trim() || undefined;
+  const allowedModels = app
+    ? () => appAllowlist(app, org, fetcher)
+    : () => orgAllowlist(org, { fetch: fetcher, token });
+  const credentials = credentialsFor(env as unknown as Readonly<Record<string, unknown>>, org, app);
   const base = { policy: DEFAULT_REVIEW_POLICY, payer: "org" as const, fetch: fetcher, allowedModels };
-  return { ...base, ...(token && { token }), ...credentials };
+  return { ...base, ...(token && { token }), ...(app && { readToken: appReadToken(app, org) }), ...credentials };
 }
 
 function refusal(settings: ReviewSettings, writer: SessionRecord, model?: string, pull?: number): string | undefined {
@@ -103,8 +111,13 @@ export async function startReview(
   const intentKey = reviewKey(writer.task, pullRequest, round);
   const pull = pullIn(writer.task, pullRequest);
   const refused = refusal(settings, writer, model, pull);
-  // Read the allowlist before reserving: a transient failure then leaves nothing reserved, and the sweep tries again.
-  const allow = refused || !model ? undefined : await allowlistRefusal(model, settings, writer, deps.now());
+  // Read the allowlist and get a read token before reserving: a transient failure then leaves nothing reserved, and the
+  // sweep tries again.
+  const now = deps.now();
+  const allowed = refused || !model ? undefined : await allowlistRefusal(model, settings, writer, now);
+  const repo = parseTask(writer.task)?.repo ?? "";
+  const read = refused || !model || allowed ? undefined : await reviewRead(settings, repo, writer, now);
+  const allow = allowed ?? (read && "reason" in read ? read : undefined);
   if (allow?.retry)
     return void console.warn("wboard review:", writer.task, pullRequest, "will retry:", allow.reason.slice(0, 200));
   const reservation = await internal.reserve({
@@ -121,12 +134,13 @@ export async function startReview(
     console.warn("wboard review:", writer.task, pullRequest, "not started:", reason.slice(0, 200));
     return internal.update(record.id, { move: { state: "failed", endedBy: "adapter", reason: reason.slice(0, 200) } });
   };
-  if (refused || !model || pull === undefined) return fail(refused ?? "the review cannot start");
   if (allow) return fail(allow.reason);
+  if (refused || !model || pull === undefined || !read || "reason" in read)
+    return fail(refused ?? "the review cannot start");
   let nativeId: string | undefined;
   let bound: ReviewRecord = review;
   try {
-    const material = await readMaterial(writer.task, pull, settings);
+    const material = await readMaterial(writer.task, pull, read);
     bound = { ...review, head: material.headSha, truncated: material.issueCut || material.diffCut };
     const input = { task: writer.task, pullRequest, round, maxRounds: settings.policy.maxRounds };
     const goal = `${reviewGoalFor(input)}\n\n${materialText(writer.task, material)}`;

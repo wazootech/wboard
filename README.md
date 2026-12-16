@@ -275,8 +275,9 @@ task's repository, from its `wboard-<number>` branch, not a fork, into the defau
 with GET requests, and no GitHub credential at all, so it cannot push, comment, or merge. The Worker records its `WBOARD: REVIEW` verdict and summary on
 its session. A reviewer still live after 30 minutes is stopped and failed; if the stop fails, sync retries it each run and fails the reviewer anyway once its session is gone or after 60 minutes. A review a
 sync missed starts at a later sync, once per pull request and round. To stop reviews, set `WBOARD_REVIEW` to `off` under `vars` in `wrangler.jsonc` and
-merge it; a value set in the Cloudflare dashboard is reset by the next deploy. Without the optional secret
-`GITHUB_REVIEW_TOKEN`, a read-only token, the Worker reads only public repositories, anonymously.
+merge it; a value set in the Cloudflare dashboard is reset by the next deploy. The Worker reads GitHub with tokens from
+the wboard GitHub App (below). Without the App, it reads with the optional secret `GITHUB_REVIEW_TOKEN`, a read-only
+token, or, without that, only public repositories, anonymously.
 Once a verdict is in ([#158](https://github.com/wazootech/wboard/issues/158)), the Worker reads the pull request again:
 its CI, whether GitHub can merge it, every changed path (both sides of a rename), each file's mode, and whether it
 bumps a version. Before a merge it waits up to 30 minutes for running CI and for GitHub to work out mergeability; for
@@ -288,16 +289,34 @@ A fixer that reports `BLOCKED`, ends its turn without `DONE`, or runs past 2 hou
 else, or any doubt, puts the card in "needs you" with the reason, until a new commit lands on the pull request.
 Auto-merge, deploys, and publishes are off by default.
 
-Merging and fixing each need an optional per-org secret, named with the org's login in upper case and `_` for any
-other character (`wazootech` gives `..._WAZOOTECH`). Each answers only for that org's tasks; without one, a person
-merges or fixes.
+**The wboard GitHub App** ([#183](https://github.com/wazootech/wboard/issues/183)). With `GITHUB_APP_ID` (a var in
+`wrangler.jsonc`) and the secret `GITHUB_APP_PRIVATE_KEY` set, the Worker mints a short-lived installation token for
+each job, scoped to one repository and only the permissions it needs:
 
-- `GITHUB_MERGE_TOKEN_<ORG>`: the Worker alone merges and reads with it; no session gets it. It needs Contents read
-  and write, Pull requests read and write, Checks and Commit statuses read, and Metadata read, on the org's
-  repositories, and it must be allowed to merge past the default branch's rules, or GitHub blocks the merge and a
-  person takes it.
-- `GITHUB_FIX_TOKEN_<ORG>`: given to fixer sessions to push the fix. Scope it to the repositories wboard works on, with
-  Contents read and write, Pull requests read and write, and Metadata read, and no bypass of any branch rule.
+- the org's model allowlist: `.github`, Contents read;
+- review reads, facts, and CI: the pull request's repository, Contents, Pull requests, Issues, Checks, and Commit
+  statuses read;
+- a fixer: the task's repository, Contents and Pull requests write, for an hour. The Worker gives a running fixer a
+  new token 15 minutes before its token expires.
+
+Tokens are cached in the Worker until 5 minutes before they expire. A task outside the org gets no token. A failed mint
+is logged with GitHub's status, never a secret; a rate limit or server error is retried, and anything else goes to a
+person. Without the App, no fixer starts, and a person fixes. To set it up:
+
+1. On the App's settings page, add the **Checks: read** and **Commit statuses: read** repository permissions, then
+   accept them on the org's installation.
+1. Under **Private keys**, generate a key. GitHub downloads a `.pem` file.
+1. Run `bunx wrangler secret put GITHUB_APP_PRIVATE_KEY < key.pem`, or paste the file into the Worker's secrets in the
+   Cloudflare dashboard. The key can be PKCS#1 as downloaded, or PKCS#8. Then delete the file.
+1. Check that `GITHUB_APP_ID` in `wrangler.jsonc` is the App's ID (`6178297` for wboard-at-wazoo).
+
+The App is not a bypass actor on any branch rule, so it cannot merge past the review rule. Auto-merge needs a separate
+merge App ([#157](https://github.com/wazootech/wboard/issues/157)); until then, merging uses the per-org secret
+`GITHUB_MERGE_TOKEN_<ORG>`, named with the org's login in upper case and `_` for any other character (`wazootech` gives
+`GITHUB_MERGE_TOKEN_WAZOOTECH`). Only the Worker uses it, only for that org's tasks, and no session gets it. Without
+the App, it also reads the pull request's facts. It needs Contents read and write, Pull requests read and write, Checks
+and Commit statuses read, and Metadata read, on the org's repositories, and it must be allowed to merge past the
+default branch's rules, or GitHub blocks the merge and a person takes it. Without it, a person merges.
 
 - **Your own key.** Open **Settings** and paste an Anthropic API key. wboard checks that it works,
   seals it with a key derived from `SESSION_SECRET`, and keeps it in the org's PresenceObject under your GitHub

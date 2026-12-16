@@ -48,4 +48,6 @@ export interface SessionRecord {
   done?: string;
   /** fixes marks a fixer session (#158): the pull request it fixes and the review round whose findings it was given. */
   fixes?: FixRecord;
+  /** githubExpiresAt is when the session's GitHub token expires, in ms, when wboard rotates it before then (#183). */
+  githubExpiresAt?: number;
 }

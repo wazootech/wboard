@@ -4,6 +4,7 @@ import { type ReviewSettings, startReview } from "@/backend/review-policy/review
 import { isFinal, transitionFor } from "@/core/lifecycle.ts";
 import type { SessionRecord } from "@/core/session.ts";
 import { deliverMessages } from "@/worker/cloud-delivery.ts";
+import { rotateFixer } from "@/worker/fixer-rotate.ts";
 import { actOnReview } from "@/worker/review-act.ts";
 import { sweepActions } from "@/worker/review-followup.ts";
 import { expireReviewer, isNotFound, sweepMissedReviews } from "@/worker/review-sweep.ts";
@@ -50,6 +51,8 @@ export async function syncSession(deps: SyncDeps, record: SessionRecord): Promis
   if (usage) await internal.recordSpend(spendFrom(record, usage, ended ? deps.now() : undefined));
   if (!ended) {
     await internal.lease("renew", lease);
+    if (updated?.fixes)
+      await rotateFixer(deps, updated).catch((error) => console.warn("wboard rotate:", errorText(error)));
     return false;
   }
   await internal.lease("release", lease);

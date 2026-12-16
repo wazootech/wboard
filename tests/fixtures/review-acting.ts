@@ -1,5 +1,5 @@
 import type { NativeStatus } from "@/backend/contract.ts";
-import { credentialsFor } from "@/backend/review-policy/credentials.ts";
+import { credentialsFor, orgScoped } from "@/backend/review-policy/credentials.ts";
 import { DEFAULT_REVIEW_POLICY, type ReviewPolicy } from "@/backend/review-policy/policy.ts";
 import type { ReviewSettings } from "@/backend/review-policy/reviewer.ts";
 import type { Verdict } from "@/backend/review-policy/verdict.ts";
@@ -10,11 +10,11 @@ import { PR, TASK, world } from "./review-world.ts";
 /** MERGING is a policy that lets wboard merge anything the gate passes. */
 export const MERGING: ReviewPolicy = { ...DEFAULT_REVIEW_POLICY, autoMerge: true, deploys: true, publishes: true };
 
-/** CREDENTIALS are acme's merge and fix credentials, as the Worker reads them from its secrets. */
-export const CREDENTIALS = credentialsFor(
-  { GITHUB_MERGE_TOKEN_ACME: "merge-token", GITHUB_FIX_TOKEN_ACME: "fix-token" },
-  "acme",
-);
+/** CREDENTIALS are acme's merge credential, as the Worker reads it from its secrets, and a fix credential. */
+export const CREDENTIALS = {
+  ...credentialsFor({ GITHUB_MERGE_TOKEN_ACME: "merge-token" }, "acme"),
+  fix: orgScoped("acme", async () => ({ token: "fix-token" })),
+};
 
 /** FINDINGS is the reviewer's findings above an ITERATE verdict. */
 export const FINDINGS = "BLOCKING: src/x.ts:1 x must be 2, not 1; set it to 2.";

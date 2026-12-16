@@ -1,4 +1,6 @@
 import { checkAllowlist } from "@/backend/review-policy/allowlist.ts";
+import { readerFor } from "@/backend/review-policy/app-access.ts";
+import { type GitHubRead, isTransient } from "@/backend/review-policy/pull.ts";
 import type { ReviewSettings } from "@/backend/review-policy/reviewer.ts";
 import type { SessionRecord } from "@/core/session.ts";
 
@@ -9,6 +11,17 @@ export const REVIEW_RETRY_MS = 30 * 60_000;
 export interface AllowlistRefusal {
   reason: string;
   retry: boolean;
+}
+
+/**
+ * windowed is a refusal for a failure: a retry while a transient failure is within REVIEW_RETRY_MS of the writer's
+ * end, and otherwise a refusal, which says how long it was tried when it was transient.
+ */
+function windowed(reason: string, transient: boolean, writer: SessionRecord, now: number): AllowlistRefusal {
+  if (!transient) return { reason, retry: false };
+  const waited = now - (writer.endedAt ?? writer.startedAt);
+  if (waited <= REVIEW_RETRY_MS) return { reason, retry: true };
+  return { reason: `${reason} (tried for ${REVIEW_RETRY_MS / 60_000} minutes)`, retry: false };
 }
 
 /**
@@ -24,8 +37,23 @@ export async function allowlistRefusal(
 ): Promise<AllowlistRefusal | undefined> {
   const check = await checkAllowlist(model, settings.allowedModels);
   if (check.kind === "allowed") return undefined;
-  if (check.kind === "refused") return { reason: check.reason, retry: false };
-  const waited = now - (writer.endedAt ?? writer.startedAt);
-  if (waited <= REVIEW_RETRY_MS) return { reason: check.reason, retry: true };
-  return { reason: `${check.reason} (tried for ${REVIEW_RETRY_MS / 60_000} minutes)`, retry: false };
+  return windowed(check.reason, check.kind === "retry", writer, now);
+}
+
+/**
+ * reviewRead gets how a review reads the pull request's repository, before anything is reserved: a transient failure
+ * to get an App token is a retry within the same window as the allowlist's, and any other a refusal (#183).
+ */
+export async function reviewRead(
+  settings: ReviewSettings,
+  repo: string,
+  writer: SessionRecord,
+  now: number,
+): Promise<GitHubRead | AllowlistRefusal> {
+  try {
+    return await readerFor(settings, repo);
+  } catch (error) {
+    const reason = `wboard could not get a GitHub token: ${error instanceof Error ? error.message : String(error)}`;
+    return windowed(reason, isTransient(error), writer, now);
+  }
 }

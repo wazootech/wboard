@@ -131,8 +131,8 @@ describe("claims and keys", () => {
     expect(credentialsFor({ GITHUB_MERGE_TOKEN_ACME: "  ", GITHUB_MERGE_TOKEN: "m" }, "acme")).toEqual({});
     const both = credentialsFor({ GITHUB_MERGE_TOKEN_ACME: " m ", GITHUB_FIX_TOKEN_ACME: "f" }, "Acme");
     expect(await both.merge?.access(TASK)).toEqual({ token: "m" });
-    expect(await both.fix?.access(TASK)).toEqual({ token: "f" });
+    // The fix token secret is gone: without the App, no fixer gets a credential (#183).
+    expect(both.fix).toBeUndefined();
     expect(await both.merge?.access("evil/app#7")).toBeUndefined();
-    expect(credentialsFor({ GITHUB_FIX_TOKEN_OTHER: "f" }, "acme").fix).toBeUndefined();
   });
 });
