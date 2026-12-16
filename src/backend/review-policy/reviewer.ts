@@ -1,9 +1,10 @@
 import type { BackendAdapter, StartSpec } from "@/backend/contract.ts";
 import { PAYER_LABEL } from "@/backend/payer.ts";
 import { newRecord, openingSpend } from "@/backend/records.ts";
-import { modelRefusal, orgAllowlist } from "@/backend/review-policy/allowlist.ts";
+import { orgAllowlist } from "@/backend/review-policy/allowlist.ts";
 import { materialText, readMaterial } from "@/backend/review-policy/material.ts";
 import { credentialsFor, type ReviewCredentials } from "@/backend/review-policy/credentials.ts";
+import { allowlistRefusal } from "@/backend/review-policy/retry.ts";
 import { reviewerFor } from "@/backend/review-policy/pairing.ts";
 import { DEFAULT_REVIEW_POLICY, type ReviewPolicy } from "@/backend/review-policy/policy.ts";
 import { pullIn, reviewKey } from "@/backend/review-policy/pull.ts";
@@ -78,6 +79,9 @@ const errorText = (error: unknown) => (error instanceof Error ? error.message : 
 /**
  * startReview starts one reviewer session for a pull request a cloud session reported done. It reserves the review by
  * pull request and round first, so a repeated or racing sync starts nothing new, and when it cannot start one it
+ * leaves the reservation failed with the reason, except that an allowlist GitHub could not be asked yet (a rate limit,
+ * a server error, a timeout) reserves nothing, so the sweep tries again until REVIEW_RETRY_MS after the writer ended,
+ * and the review then fails with that reason. When it cannot start one for good it
  * leaves the reservation failed with the reason, so the card can say a person reviews. The reviewer bills the writer's
  * payer, gets what is left of the writer's budget, runs on the paired model if the org allows it, and has no GitHub
  * credential. A failure after the paid session started stops that session; if the stop fails too, the record stays
@@ -98,6 +102,11 @@ export async function startReview(
   const review: ReviewRecord = { pullRequest, round, writer: writer.id };
   const budgetCents = Math.max(0, writer.budgetCents - (writer.usage?.cents ?? 0));
   const intentKey = reviewKey(writer.task, pullRequest, round);
+  const pull = pullIn(writer.task, pullRequest);
+  const refused = refusal(settings, writer, model, pull);
+  // Read the allowlist before reserving: a transient failure then leaves nothing reserved, and the sweep tries again.
+  const allow = refused || !model ? undefined : await allowlistRefusal(model, settings, writer, deps.now());
+  if (allow?.retry) return void console.warn("wboard review:", writer.task, pullRequest, "will retry:", allow.reason);
   const reservation = await internal.reserve({
     ...newRecord(intent, adapter, deps.now()),
     budgetCents,
@@ -112,11 +121,8 @@ export async function startReview(
     console.warn("wboard review:", writer.task, pullRequest, "not started:", reason.slice(0, 200));
     return internal.update(record.id, { move: { state: "failed", endedBy: "adapter", reason: reason.slice(0, 200) } });
   };
-  const pull = pullIn(writer.task, pullRequest);
-  const refused = refusal(settings, writer, model, pull);
   if (refused || !model || pull === undefined) return fail(refused ?? "the review cannot start");
-  const disallowed = await modelRefusal(model, settings.allowedModels);
-  if (disallowed) return fail(disallowed);
+  if (allow) return fail(allow.reason);
   let nativeId: string | undefined;
   let bound: ReviewRecord = review;
   try {
