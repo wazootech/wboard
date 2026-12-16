@@ -18,7 +18,7 @@ Chrome or Edge; set `CHROME` to its path if it is somewhere else).
 
 ## Get started
 
-Be on the [Wazoo board](https://wboard.wazoo.dev/wazootech/) in about five minutes. You need
+Be on [wboard](https://wboard.wazoo.dev/wazootech/) in about five minutes. You need
 [Bun](https://bun.com) 1.4.5 or newer and a signed-in [`gh`](https://cli.github.com).
 
 1. Install wboard:
