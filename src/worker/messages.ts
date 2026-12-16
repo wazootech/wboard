@@ -104,6 +104,11 @@ export class MessageStore {
     return this.rows(`recipient IN (${marks})${states}`, ...to.map(addressKey)).sort(URGENT_FIRST);
   }
 
+  /** all returns every message in the org, oldest first. */
+  all(): MessageRecord[] {
+    return this.rows("1 = 1");
+  }
+
   /** move takes a message to a new delivery state, or undefined if there is no such message. */
   move(id: string, state: MessageState, reason?: string): Move | undefined {
     const message = this.get(id);

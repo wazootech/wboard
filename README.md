@@ -342,6 +342,10 @@ tells Claude Code and Codex apart by the client name. With a hosted `server:`, i
 task with, or as its person until it claims one; the sender is never an argument. Claim and update say when messages
 are waiting. The hosted connector serves the same tools.
 
+Message bodies are private. `GET /v1/messages/board` and `GET /v1/messages/<id>` show every message in the org as
+metadata (who, kind, state, thread), and add the body only for a participant or the account that owns a session in the
+message. No org role, owner or admin, reads other people's bodies.
+
 ```sh
 claude mcp add wboard -- wboard mcp
 ```
