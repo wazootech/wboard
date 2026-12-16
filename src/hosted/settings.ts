@@ -3,6 +3,7 @@ import type { Config } from "@/config/types.ts";
 import type { Fetch } from "@/github/client.ts";
 import { allowedModels, listModels, modelsFor } from "@/hosted/models.ts";
 import { handlePreferences, readPayWith } from "@/hosted/preferences.ts";
+import { readStartPlan } from "@/hosted/start-plan.ts";
 import { bindingsRoute } from "@/hosted/bindings-route.ts";
 import { type OrgPolicyDeps, orgPolicyRoute } from "@/hosted/org-policy-route.ts";
 import type { PersonBindings } from "@/hosted/person-bindings.ts";
@@ -18,6 +19,8 @@ export interface SettingsDeps {
   policy?: OrgPolicyDeps;
   /** orgKey is the Worker's ANTHROPIC_API_KEY, which pays for anyone who has not connected a key. */
   orgKey?: string;
+  /** cloud is true when the Worker can start cloud sessions: a Managed Agents adapter and an org key. */
+  cloud?: boolean;
   config: () => Promise<Config>;
   /** anthropic is the fetch the Anthropic SDK uses; undefined uses the global one. */
   anthropic?: Fetch;
@@ -84,6 +87,9 @@ function settingsPage(deps: SettingsDeps): Response {
 async function route(request: Request, path: string, deps: SettingsDeps): Promise<Response | undefined> {
   if (path === "/settings" && request.method === "GET") return settingsPage(deps);
   if (path === "/api/preferences") return handlePreferences(request, deps);
+  if (path === "/api/start-plan" && request.method === "GET") {
+    return Response.json(await readStartPlan({ ...deps, cloud: Boolean(deps.cloud) }));
+  }
   if (path === "/api/models" && request.method === "GET") return models(deps);
   if (path === "/api/bindings" || path.startsWith("/api/bindings/")) return bindingsRoute(request, path, deps);
   if (path === "/api/org-policy" && deps.policy) return orgPolicyRoute(request, deps.policy);
@@ -102,7 +108,7 @@ async function route(request: Request, path: string, deps: SettingsDeps): Promis
 
 /**
  * handleSettings answers the settings page and `/api/credentials`, `/api/credentials/anthropic`, `/api/models`,
- * `/api/preferences`, `/api/bindings`, and `/api/org-policy`, or returns undefined.
+ * `/api/start-plan`, `/api/preferences`, `/api/bindings`, and `/api/org-policy`, or returns undefined.
  * A stored key never leaves the Worker: the page only learns whether one is connected.
  */
 export async function handleSettings(request: Request, path: string, deps: SettingsDeps) {

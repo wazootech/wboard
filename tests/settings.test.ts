@@ -239,3 +239,49 @@ test("the default model is saved with the account, from this page only", async (
   expect((await call(old, "/api/preferences", "PUT", { model: "claude-opus-5-5" })).status).toBe(409);
   expect((await call(deps, "/api/preferences", "DELETE")).status).toBe(405);
 });
+
+/** PlanBody is what `/api/start-plan` answers. */
+interface PlanBody {
+  backend: string;
+  model: string | null;
+  payer: string | null;
+  payerName: string | null;
+  ready: boolean;
+  fix?: string;
+}
+
+test("the start plan names backend, model, and payer, and says what to fix when the backend is unavailable", async () => {
+  const plan = (deps: SettingsDeps) => read<PlanBody>(call(deps, "/api/start-plan"));
+  // Without a cloud backend there is nothing to launch, and the fix names what the Worker needs.
+  const off = await plan(await settingsDeps({ orgKey: GOOD }));
+  expect(off).toMatchObject({ backend: "Claude Managed Agents", model: null, payer: null, ready: false });
+  expect(off.fix).toContain("MANAGED_AGENT_ID");
+
+  const deps = await settingsDeps({ orgKey: GOOD, cloud: true });
+  expect(await plan(deps)).toEqual({
+    backend: "Claude Managed Agents",
+    model: "claude-sonnet-5-5",
+    payer: "org",
+    payerName: "the org's key",
+    ready: true,
+  });
+  // The saved model is the one named.
+  await call(deps, "/api/preferences", "PUT", { model: "claude-opus-5-5" });
+  expect((await plan(deps)).model).toBe("claude-opus-5-5");
+  // Choosing one's own key is named, and Start asks before the org pays instead.
+  await call(deps, "/api/preferences", "PUT", { payWith: "personal" });
+  await call(deps, "/api/credentials/anthropic", "PUT", { key: OTHER });
+  const own = await plan(deps);
+  expect(own).toMatchObject({ payer: "personal", payerName: "your own key", ready: false });
+  expect(own.fix).toContain("Start asks before");
+
+  // A key Anthropic refuses and an allowlist that matches nothing each say what to change.
+  const refused = await plan(await settingsDeps({ orgKey: "sk-ant-refused-000000000", cloud: true }));
+  expect(refused).toMatchObject({ payer: "org", ready: false });
+  expect(refused.fix).toContain("ANTHROPIC_API_KEY");
+  const none = async () => parseConfig({ ...BASE, models: { allow: ["claude-nothing"] } });
+  const empty = await plan(await settingsDeps({ orgKey: GOOD, cloud: true, config: none }));
+  expect(empty).toMatchObject({ model: null, ready: false });
+  expect(empty.fix).toContain("models.allow");
+  expect(JSON.stringify([off, refused, empty])).not.toContain(GOOD);
+});

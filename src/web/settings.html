@@ -205,6 +205,13 @@
         <p id="binding-note" class="muted" role="status"></p>
       </section>
 
+      <section aria-labelledby="plan-heading">
+        <h2 id="plan-heading">Next cloud Start</h2>
+        <p class="muted">What Start launches when you press it, before anything runs.</p>
+        <table id="plan-list"></table>
+        <p id="plan-note" class="muted" role="status"></p>
+      </section>
+
       <section aria-labelledby="model-heading">
         <h2 id="model-heading">Default model</h2>
         <p class="muted">Cloud sessions you start use this model. It is saved with your account.</p>
@@ -319,7 +326,31 @@
         );
       }
 
+      const planList = document.getElementById("plan-list");
+      const planNote = document.getElementById("plan-note");
+      // What a cloud Start would use now, and what to fix when it cannot start.
+      async function loadPlan() {
+        const plan = await getJson("api/start-plan");
+        const rows = [
+          ["Backend", plan.backend],
+          ["Model", plan.model || "none yet"],
+          ["Payer", plan.payerName || "none yet"],
+        ];
+        planList.replaceChildren(
+          ...rows.map(([name, value]) => {
+            const row = planList.insertRow();
+            row.insertCell().textContent = name;
+            row.insertCell().textContent = value;
+            return row;
+          }),
+        );
+        if (plan.ready) delete planNote.dataset.status;
+        else planNote.dataset.status = "error";
+        planNote.textContent = plan.ready ? "" : plan.fix;
+      }
+
       const loadAll = () => {
+        loadPlan().catch(showError(planNote));
         loadKey().catch(showError(keyNote));
         loadModels().catch(showError(modelNote));
         loadBindings().catch(showError(bindingNote));

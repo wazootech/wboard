@@ -158,6 +158,11 @@
         gap: var(--wz-space-1-5);
         margin-top: var(--wz-space-1-5);
       }
+      .start-note {
+        margin-top: var(--wz-space-1-5);
+        color: var(--wz-text-muted);
+        font-size: var(--wz-text-caption);
+      }
       .start select,
       .start button {
         font: inherit;
@@ -255,6 +260,8 @@
 
       const token = document.querySelector('meta[name="wboard-token"]').content;
       let runners = [];
+      // Hosted only: what a cloud Start would use (backend, model, payer), or what to fix. Local boards have none.
+      let plan;
       // Hosted, the server names a sign-out address; locally there is nothing to sign out of.
       const signOut = document.querySelector('meta[name="wboard-signout"]').content;
       // Hosted only: there is an account to sign out of, so there are settings to manage.
@@ -295,14 +302,24 @@
       function startControl(task) {
         const options = runners.flatMap((runner) =>
           runner.harnesses.map((harness) =>
-            el("option", { value: `${runner.id}|${harness}` }, `${runner.machine} · ${harness}`),
+            el(
+              "option",
+              { value: `${runner.id}|${harness}` },
+              // A cloud Start names who pays before launch.
+              runner.id === "cloud" && plan && plan.payerName
+                ? `${runner.machine} · ${harness} · ${plan.payerName} pays`
+                : `${runner.machine} · ${harness}`,
+            ),
           ),
         );
-        if (options.length === 0) return undefined;
+        // An unavailable cloud backend says what to fix, so a missing option is not a mystery.
+        const fix =
+          plan && !plan.ready && plan.fix ? el("div", { className: "start-note" }, `Cloud: ${plan.fix}`) : undefined;
+        if (options.length === 0) return fix;
         const select = el("select", { title: "Runner and harness" }, ...options);
         const button = el("button", { type: "button" }, "Start");
         button.addEventListener("click", () => start(task.id, select.value, button));
-        return el("div", { className: "start" }, select, button);
+        return el("div", { className: "start" }, select, button, fix);
       }
 
       // Past sessions come from the linked pull requests' Claude-Session commit trailers.
@@ -476,6 +493,9 @@
           runners = await fetch("api/runners")
             .then((r) => r.json())
             .catch(() => []);
+          plan = await fetch("api/start-plan")
+            .then((r) => (r.ok ? r.json() : undefined))
+            .catch(() => undefined);
           let done = false;
           await readBoard((view) => {
             render(view.columns);
