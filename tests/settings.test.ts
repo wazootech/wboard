@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { policyBindings } from "@/backend/org-policy.ts";
+import { bindingStore } from "@/hosted/bindings.ts";
 import { ConfigError, parseConfig } from "@/config/parse.ts";
 import type { Fetch } from "@/github/client.ts";
 import { deriveKey, importKey, seal, unseal } from "@/hosted/crypto.ts";
@@ -246,8 +248,11 @@ interface PlanBody {
   model: string | null;
   payer: string | null;
   payerName: string | null;
+  payLabel: string | null;
+  asks: boolean;
   ready: boolean;
   fix?: string;
+  note?: string;
 }
 
 test("the start plan names backend, model, and payer, and says what to fix when the backend is unavailable", async () => {
@@ -255,7 +260,9 @@ test("the start plan names backend, model, and payer, and says what to fix when 
   // Without a cloud backend there is nothing to launch, and the fix names what the Worker needs.
   const off = await plan(await settingsDeps({ orgKey: GOOD }));
   expect(off).toMatchObject({ backend: "Claude Managed Agents", model: null, payer: null, ready: false });
-  expect(off.fix).toContain("MANAGED_AGENT_ID");
+  expect(off.fix).toContain("MANAGED_AGENT_ID or MANAGED_ENVIRONMENT_ID");
+  expect(off.fix).not.toContain("ANTHROPIC_API_KEY");
+  expect((await plan(await settingsDeps({ cloud: true }))).fix).toContain("ANTHROPIC_API_KEY is not set");
 
   const deps = await settingsDeps({ orgKey: GOOD, cloud: true });
   expect(await plan(deps)).toEqual({
@@ -263,17 +270,22 @@ test("the start plan names backend, model, and payer, and says what to fix when 
     model: "claude-sonnet-5-5",
     payer: "org",
     payerName: "the org's key",
+    payLabel: "the org's key pays",
+    asks: false,
     ready: true,
   });
   // The saved model is the one named.
   await call(deps, "/api/preferences", "PUT", { model: "claude-opus-5-5" });
   expect((await plan(deps)).model).toBe("claude-opus-5-5");
-  // Choosing one's own key is named, and Start asks before the org pays instead.
+  // Choosing one's own key cannot pay for cloud: the label names the org's key, which Start asks about first.
   await call(deps, "/api/preferences", "PUT", { payWith: "personal" });
   await call(deps, "/api/credentials/anthropic", "PUT", { key: OTHER });
   const own = await plan(deps);
-  expect(own).toMatchObject({ payer: "personal", payerName: "your own key", ready: false });
-  expect(own.fix).toContain("Start asks before");
+  expect(own).toMatchObject({ payer: "org", payLabel: "asks first, then the org's key pays", asks: true, ready: true });
+  expect(own.payLabel).not.toContain("your own key");
+  expect(own.note).toContain("Start asks before");
+  expect(own.note?.[0]).toBe(own.note?.[0]?.toUpperCase());
+  expect(own.fix).toBeUndefined();
 
   // A key Anthropic refuses and an allowlist that matches nothing each say what to change.
   const refused = await plan(await settingsDeps({ orgKey: "sk-ant-refused-000000000", cloud: true }));
@@ -284,4 +296,29 @@ test("the start plan names backend, model, and payer, and says what to fix when 
   expect(empty).toMatchObject({ model: null, ready: false });
   expect(empty.fix).toContain("models.allow");
   expect(JSON.stringify([off, refused, empty])).not.toContain(GOOD);
+});
+
+test("the start plan refuses without a way to pay, without an account, or with an unreadable wboard.yml", async () => {
+  const plan = (deps: SettingsDeps) => read<PlanBody>(call(deps, "/api/start-plan"));
+  // A session with no account ID cannot start cloud sessions, so the plan says to sign in again.
+  const noAccount = await plan(await settingsDeps({ orgKey: GOOD, cloud: true, bindings: undefined }));
+  expect(noAccount).toMatchObject({ ready: false, model: null });
+  expect(noAccount.fix).toContain("Sign out and in again");
+  // An org that offers only personal keys refuses cloud, since only the org's key can pay for it.
+  const presence = kvPresence(memory());
+  const key = (await deriveKey(SECRET, "wboard credentials"))!;
+  const vault = personVault({ org: "acme", userId: 99, presence, key });
+  const bindings = new PersonBindings({ org: "acme", userId: 99, presence, vault, now: () => 1 });
+  await bindingStore("acme", presence, "org").write(policyBindings({ offers: ["personal"], default: "personal" }, 1));
+  const deps = await settingsDeps({ orgKey: GOOD, cloud: true, bindings });
+  const refused = await plan(deps);
+  expect(refused).toMatchObject({ ready: false, payer: null, payLabel: null });
+  expect(refused.fix).toContain("Ask an org owner to offer the org's key");
+  // An unreadable wboard.yml says so.
+  const broken = async () => {
+    throw new Error("bad yaml");
+  };
+  const unreadable = await plan(await settingsDeps({ orgKey: GOOD, cloud: true, config: broken }));
+  expect(unreadable).toMatchObject({ ready: false });
+  expect(unreadable.fix).toContain("wboard.yml");
 });

@@ -310,7 +310,7 @@
           ...person.bindings.map((binding) => {
             const row = bindingList.insertRow();
             const paid = binding.payer === "org" ? "the org pays" : "you pay";
-            const chosen = binding.id === person.default ? " � default" : "";
+            const chosen = binding.id === person.default ? " · default" : "";
             row.insertCell().textContent = `${binding.provider} via ${binding.adapter}: ${paid}${chosen}`;
             const cell = row.insertCell();
             // The org's backend always stays; only removable bindings get a button.
@@ -334,7 +334,7 @@
         const rows = [
           ["Backend", plan.backend],
           ["Model", plan.model || "none yet"],
-          ["Payer", plan.payerName || "none yet"],
+          ["Payer", plan.payLabel || "none yet"],
         ];
         planList.replaceChildren(
           ...rows.map(([name, value]) => {
@@ -344,9 +344,10 @@
             return row;
           }),
         );
+        // Only a Start that would refuse is an error; asking first is a heads-up.
         if (plan.ready) delete planNote.dataset.status;
         else planNote.dataset.status = "error";
-        planNote.textContent = plan.ready ? "" : plan.fix;
+        planNote.textContent = plan.ready ? plan.note || "" : plan.fix;
       }
 
       const loadAll = () => {
@@ -372,7 +373,7 @@
         delete modelNote.dataset.status;
         modelNote.textContent = "Saving…";
         write("api/preferences", "PUT", { model: modelPick.value })
-          .then(() => (modelNote.textContent = "Saved"))
+          .then(() => ((modelNote.textContent = "Saved"), loadPlan().catch(showError(planNote))))
           .catch(showError(modelNote));
       });
       loadAll();

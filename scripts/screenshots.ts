@@ -80,6 +80,15 @@ const SETTINGS_API: Record<string, unknown> = {
     ],
   },
   "/demo/api/preferences": { model: null, payWith: "personal" },
+  "/demo/api/start-plan": {
+    backend: "Claude Managed Agents",
+    model: "claude-sonnet-5-5",
+    payer: "org",
+    payerName: "the org's key",
+    payLabel: "the org's key pays",
+    asks: false,
+    ready: true,
+  },
 };
 const settings = Bun.serve({
   hostname: "127.0.0.1",

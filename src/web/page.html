@@ -159,7 +159,7 @@
         margin-top: var(--wz-space-1-5);
       }
       .start-note {
-        margin-top: var(--wz-space-1-5);
+        margin: var(--wz-space-1-5) var(--wz-space-3);
         color: var(--wz-text-muted);
         font-size: var(--wz-text-caption);
       }
@@ -200,6 +200,7 @@
         <a id="settings-link" href="settings" hidden>Settings</a>
       </nav>
     </header>
+    <p id="start-note" class="start-note" role="status" hidden></p>
     <main id="board"></main>
     <script>
       const el = (tag, props = {}, ...children) => {
@@ -299,27 +300,41 @@
         button.textContent = response.ok ? "Sent" : `Failed: ${body.error || response.status}`;
       }
 
-      function startControl(task) {
+      // startOptionsStart
+      // The Start menu's options, with the model the plan names selected so what Settings says is what launches, and
+      // who pays named on each cloud option.
+      function startOptions(runners, plan) {
         const options = runners.flatMap((runner) =>
-          runner.harnesses.map((harness) =>
-            el(
-              "option",
-              { value: `${runner.id}|${harness}` },
-              // A cloud Start names who pays before launch.
-              runner.id === "cloud" && plan && plan.payerName
-                ? `${runner.machine} · ${harness} · ${plan.payerName} pays`
-                : `${runner.machine} · ${harness}`,
-            ),
-          ),
+          runner.harnesses.map((harness) => {
+            const cloud = runner.id === "cloud";
+            const label = cloud && plan && plan.payLabel ? ` · ${plan.payLabel}` : "";
+            return { value: `${runner.id}|${harness}`, text: `${runner.machine} · ${harness}${label}` };
+          }),
         );
-        // An unavailable cloud backend says what to fix, so a missing option is not a mystery.
-        const fix =
-          plan && !plan.ready && plan.fix ? el("div", { className: "start-note" }, `Cloud: ${plan.fix}`) : undefined;
-        if (options.length === 0) return fix;
-        const select = el("select", { title: "Runner and harness" }, ...options);
+        const named = plan && plan.model ? `cloud|${plan.model}` : undefined;
+        return { options, selected: options.some((option) => option.value === named) ? named : undefined };
+      }
+      // The one line above the board: what to fix when cloud cannot start, or why Start asks first.
+      function startNote(plan) {
+        if (!plan) return "";
+        if (!plan.ready && plan.fix) return `Cloud: ${plan.fix}`;
+        return plan.asks && plan.note ? `Cloud: ${plan.note}` : "";
+      }
+      // startOptionsEnd
+
+      function startControl(task) {
+        const { options, selected } = startOptions(runners, plan);
+        if (options.length === 0) return undefined;
+        const title = plan ? `Runner and harness (cloud: ${plan.backend})` : "Runner and harness";
+        const select = el(
+          "select",
+          { title },
+          ...options.map((option) => el("option", { value: option.value }, option.text)),
+        );
+        if (selected) select.value = selected;
         const button = el("button", { type: "button" }, "Start");
         button.addEventListener("click", () => start(task.id, select.value, button));
-        return el("div", { className: "start" }, select, button, fix);
+        return el("div", { className: "start" }, select, button);
       }
 
       // Past sessions come from the linked pull requests' Claude-Session commit trailers.
@@ -490,12 +505,19 @@
 
       async function refresh() {
         try {
+          // Hosted only: local boards have no start plan to ask for.
+          const planned = signOut
+            ? fetch("api/start-plan")
+                .then((r) => (r.ok ? r.json() : undefined))
+                .catch(() => undefined)
+            : undefined;
           runners = await fetch("api/runners")
             .then((r) => r.json())
             .catch(() => []);
-          plan = await fetch("api/start-plan")
-            .then((r) => (r.ok ? r.json() : undefined))
-            .catch(() => undefined);
+          plan = await planned;
+          const note = document.getElementById("start-note");
+          note.textContent = startNote(plan);
+          note.hidden = !note.textContent;
           let done = false;
           await readBoard((view) => {
             render(view.columns);

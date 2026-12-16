@@ -242,7 +242,7 @@ backend is unavailable, both say what to fix. Local `wboard web` has no settings
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/settings-light.png" />
-  <img alt="The wboard settings page: account, GitHub access, Anthropic key, and default model." src="docs/screenshots/settings-dark.png" width="450" />
+  <img alt="The wboard settings page: account, GitHub access, Anthropic key, the next cloud Start, and default model." src="docs/screenshots/settings-dark.png" width="450" />
 </picture>
 
 #### Cloud sessions: who pays, and which model

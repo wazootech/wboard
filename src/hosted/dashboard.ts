@@ -1,5 +1,6 @@
 import type { BackendAdapter } from "@/backend/contract.ts";
 import type { CloudBackend } from "@/hosted/board.ts";
+import { cloudReady } from "@/hosted/start-plan.ts";
 import { allowedModels, modelsFor } from "@/hosted/models.ts";
 import type { Config } from "@/config/types.ts";
 import { sessionTokenIssuer } from "@/worker/session-token.ts";
@@ -41,7 +42,7 @@ export interface DashboardDeps {
  */
 function cloudFor(deps: DashboardDeps, org: string, origin: string, sessionKey: CryptoKey): CloudBackend | undefined {
   const { cloudAdapter: adapter, anthropicKey: key } = deps;
-  if (!adapter || !key) return undefined;
+  if (!adapter || !key || !cloudReady(adapter, key)) return undefined;
   const models = async (config: Config) => allowedModels(await modelsFor(key, deps.anthropic), config.models);
   return { adapter, models, tools: { url: `${origin}/${org}/mcp`, issue: sessionTokenIssuer(sessionKey, org) } };
 }
@@ -63,7 +64,7 @@ function settingsFor(org: string, session: Session, deps: DashboardDeps, key: Cr
     csrf,
     now: deps.now,
   };
-  const cloud = Boolean(deps.cloudAdapter && deps.anthropicKey);
+  const cloud = cloudReady(deps.cloudAdapter, deps.anthropicKey);
   return { bindings, policy, orgKey: deps.anthropicKey, cloud, config, anthropic: deps.anthropic, csrf, login };
 }
 
