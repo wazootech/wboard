@@ -313,7 +313,7 @@
           ...person.bindings.map((binding) => {
             const row = bindingList.insertRow();
             const paid = binding.payer === "org" ? "the org pays" : "you pay";
-            const chosen = binding.id === person.default ? " · default" : "";
+            const chosen = binding.id === person.default ? " Â· default" : "";
             row.insertCell().textContent = `${binding.provider} via ${binding.adapter}: ${paid}${chosen}`;
             const cell = row.insertCell();
             // The org's backend always stays; only removable bindings get a button.
