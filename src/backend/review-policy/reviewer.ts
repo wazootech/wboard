@@ -105,7 +105,8 @@ export async function startReview(
   const refused = refusal(settings, writer, model, pull);
   // Read the allowlist before reserving: a transient failure then leaves nothing reserved, and the sweep tries again.
   const allow = refused || !model ? undefined : await allowlistRefusal(model, settings, writer, deps.now());
-  if (allow?.retry) return void console.warn("wboard review:", writer.task, pullRequest, "will retry:", allow.reason.slice(0, 200));
+  if (allow?.retry)
+    return void console.warn("wboard review:", writer.task, pullRequest, "will retry:", allow.reason.slice(0, 200));
   const reservation = await internal.reserve({
     ...newRecord(intent, adapter, deps.now()),
     budgetCents,
