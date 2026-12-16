@@ -153,7 +153,8 @@
         color: var(--tone);
         font-weight: 600;
       }
-      .start {
+      .start,
+      .compose {
         display: flex;
         gap: var(--wz-space-1-5);
         margin-top: var(--wz-space-1-5);
@@ -164,7 +165,9 @@
         font-size: var(--wz-text-caption);
       }
       .start select,
-      .start button {
+      .start button,
+      .compose input,
+      .compose button {
         font: inherit;
         color: inherit;
         background: var(--wz-surface);
@@ -173,15 +176,21 @@
         padding: var(--wz-space-0-5) var(--wz-space-2);
         cursor: pointer;
       }
-      .start select {
+      .compose input {
+        cursor: text;
+      }
+      .start select,
+      .compose input {
         min-width: 0;
         flex: 1 1 auto;
       }
-      .start button {
+      .start button,
+      .compose button {
         flex: none;
         white-space: nowrap;
       }
-      .start button:disabled {
+      .start button:disabled,
+      .compose button:disabled {
         cursor: default;
         color: var(--wz-text-muted);
       }
@@ -324,6 +333,95 @@
       }
       // startOptionsEnd
 
+      // messageDraftsStart
+      // A card's message draft outlives the card: each refresh rebuilds every card, so the box reads its text, its
+      // idempotency key, and its last send's status from here, keyed by task. A draft keeps its key until its text
+      // changes, so a retry after a lost answer sends once; only a sent draft is cleared, and only if unchanged since.
+      function draftFor(drafts, task) {
+        if (!drafts.has(task)) drafts.set(task, { text: "", key: "", status: "", sending: false });
+        return drafts.get(task);
+      }
+      function editDraft(drafts, task, text) {
+        const draft = draftFor(drafts, task);
+        if (draft.text !== text) Object.assign(draft, { text, key: "", status: "" });
+        return draft;
+      }
+      function startSend(drafts, task, newKey) {
+        const draft = draftFor(drafts, task);
+        if (draft.sending || !draft.text.trim()) return undefined;
+        Object.assign(draft, { sending: true, status: "Sending…", key: draft.key || newKey() });
+        return { text: draft.text, body: draft.text.trim(), key: draft.key };
+      }
+      function settleSend(drafts, task, sent, ok, status) {
+        const draft = draftFor(drafts, task);
+        const changed = draft.text !== sent.text;
+        // "Sent" on a box that now holds other text would read as if that text went out.
+        Object.assign(draft, { sending: false, status: ok && changed ? "" : status });
+        if (ok && !changed) Object.assign(draft, { text: "", key: "" });
+      }
+      // messageDraftsEnd
+
+      const drafts = new Map();
+      // While an input method composes text, a rebuild would cut it off, so render waits and keeps the latest columns.
+      let composing = false;
+      let deferred;
+      // The message box on screen for each task, replaced on every render.
+      const composers = new Map();
+
+      function paintDraft(task) {
+        const draft = draftFor(drafts, task);
+        const box = composers.get(task);
+        if (!box) return;
+        if (box.input.value !== draft.text) box.input.value = draft.text;
+        box.button.disabled = draft.sending;
+        box.button.textContent = draft.status || "Send";
+      }
+
+      // A person's message to whoever holds the task. The server labels it human and sends it as the signed-in person.
+      async function message(task) {
+        const sent = startSend(drafts, task, () => crypto.randomUUID());
+        if (!sent) return;
+        paintDraft(task);
+        let ok = false;
+        let status;
+        try {
+          const response = await fetch("api/message", {
+            method: "POST",
+            headers: { "content-type": "application/json", "x-wboard-token": token },
+            body: JSON.stringify({ task, body: sent.body, key: sent.key }),
+          });
+          const body = await response.json().catch(() => ({}));
+          ok = response.ok;
+          status = ok ? "Sent" : `Failed: ${body.error || response.status}`;
+        } catch (error) {
+          status = `Failed: ${error.message}`;
+        }
+        settleSend(drafts, task, sent, ok, status);
+        paintDraft(task);
+      }
+
+      function messageControl(task) {
+        const label = "Message this task's holder";
+        const input = el("input", { type: "text", placeholder: "Message as human", maxLength: 4000, title: label });
+        input.setAttribute("aria-label", label);
+        input.dataset.messageTask = task.id;
+        const button = el("button", { type: "button" }, "Send");
+        composers.set(task.id, { input, button });
+        paintDraft(task.id);
+        input.addEventListener("input", () => {
+          editDraft(drafts, task.id, input.value);
+          paintDraft(task.id);
+        });
+        input.addEventListener("compositionstart", () => (composing = true));
+        input.addEventListener("compositionend", () => {
+          composing = false;
+          if (deferred) render(deferred);
+        });
+        button.addEventListener("click", () => message(task.id));
+        input.addEventListener("keydown", (event) => event.key === "Enter" && !event.isComposing && button.click());
+        return el("div", { className: "compose" }, input, button);
+      }
+
       function startControl(task) {
         const { options, selected } = startOptions(runners, plan);
         if (options.length === 0) return undefined;
@@ -437,6 +535,7 @@
           spend(rest),
           reviewLine(rest.review),
           stage === "todo" && !holder ? startControl(task) : undefined,
+          holder && !holder.stale ? messageControl(task) : undefined,
         );
         row.dataset.status = status;
         row.dataset.stage = stage;
@@ -485,9 +584,21 @@
       const title = makeTitle(document, baseTitle);
       document.addEventListener("visibilitychange", () => title.seen());
 
+      // Rebuilding the cards would drop the focus and caret of a message being typed, so render puts them back.
       function render(columns) {
+        deferred = composing ? columns : undefined;
+        if (composing) return;
         const shown = columns.filter((column) => column.cards.length > 0 && column.stage !== "done");
+        const active = document.activeElement;
+        const typing = active && active.dataset ? active.dataset.messageTask : undefined;
+        const caret = typing ? [active.selectionStart, active.selectionEnd] : undefined;
+        composers.clear();
         document.getElementById("board").replaceChildren(...shown.map(column));
+        const box = typing && composers.get(typing);
+        if (box) {
+          box.input.focus();
+          box.input.setSelectionRange(...caret);
+        }
         showSpend(columns);
       }
 

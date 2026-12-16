@@ -73,13 +73,17 @@ export function createMessageClient(
     authorization: `bearer ${token}`,
     "content-type": "application/json",
     "user-agent": "wboard",
-    [SESSION_HEADER]: session,
+    // A person's own client, as a card's, names no session and sends no header: the server refuses `human` with one.
+    ...(session && { [SESSION_HEADER]: session }),
   };
   const call = async <T>(method: string, path: string, body?: unknown): Promise<{ status: number; data: T }> => {
     const init = { method, headers, body: body === undefined ? undefined : JSON.stringify(body) };
     const response = await fetcher(`${base}${path}`, init);
     const data = (await response.json().catch(() => ({}))) as T & { error?: unknown };
-    if (!response.ok) throw new PresenceError(`messages: HTTP ${response.status} ${String(data.error ?? "")}`.trim());
+    if (!response.ok) {
+      const message = `messages: HTTP ${response.status} ${String(data.error ?? "")}`.trim();
+      throw new PresenceError(message, undefined, response.status);
+    }
     return { status: response.status, data };
   };
   return {

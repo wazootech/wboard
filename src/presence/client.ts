@@ -3,11 +3,15 @@ import type { Fetch } from "@/github/client.ts";
 import type { RunnerInfo } from "@/presence/runners.ts";
 import type { PresenceEvent, PresenceInput, PresenceRecord } from "@/presence/types.ts";
 
-/** PresenceError is a refused or failed presence call. `holder` is set when another holder has the task. */
+/**
+ * PresenceError is a refused or failed presence call. `holder` is set when another holder has the task, and `status`
+ * is the server's HTTP status when it answered.
+ */
 export class PresenceError extends Error {
   constructor(
     message: string,
     readonly holder?: PresenceRecord,
+    readonly status?: number,
   ) {
     super(message);
   }

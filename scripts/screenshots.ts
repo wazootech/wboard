@@ -11,7 +11,7 @@ import { serve } from "@/web/server.ts";
 import { DEMO_RUNNERS, demoBoard } from "./screenshots/demo.ts";
 
 const OUT = "docs/screenshots";
-const WINDOW = { width: 1840, height: 320 };
+const WINDOW = { width: 1840, height: 380 };
 const SETTINGS_WINDOW = { width: 900, height: 1300 };
 
 const CHROMES: Record<string, string[]> = {
@@ -64,6 +64,9 @@ const actions = {
   runners: async () => DEMO_RUNNERS,
   start: async () => {
     throw new Error("the screenshot board does not start sessions");
+  },
+  message: async () => {
+    throw new Error("the screenshot board does not send messages");
   },
 };
 await Bun.write(`${OUT}/.keep`, "");

@@ -85,12 +85,17 @@ export class MessageStore {
     return this.rows("id = ?", id)[0];
   }
 
+  /** sent returns the message `from` already sent with this idempotency key, if any. */
+  sent(from: Address, idempotencyKey: string): MessageRecord | undefined {
+    return this.rows("sender = ? AND idempotency_key = ?", addressKey(from), idempotencyKey)[0];
+  }
+
   /**
    * send queues a message stamped with its owners, or returns the one this sender already sent with the same
    * idempotency key, as first stamped. A message sent without owners shows its body to no one on the board.
    */
   send(draft: MessageDraft, owners?: MessageOwners): Sent {
-    const same = this.rows("sender = ? AND idempotency_key = ?", addressKey(draft.from), draft.idempotencyKey)[0];
+    const same = this.sent(draft.from, draft.idempotencyKey);
     if (same) return { created: false, message: same };
     const now = this.now();
     const id = this.newId();

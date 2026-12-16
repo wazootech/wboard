@@ -87,6 +87,7 @@ describe("paidStart", () => {
     const actions = {
       token: "t0k",
       runners: async () => [],
+      message: async () => {},
       start: () => paidStart(choice({ usable: ["org"], saved: "personal" }), async () => {}),
     };
     const headers = { origin: H, "content-type": "application/json", "x-wboard-token": "t0k" };

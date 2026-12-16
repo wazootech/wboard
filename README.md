@@ -263,6 +263,16 @@ session ends, releases the claim and deletes the session's vault.
 The same pass pushes queued messages to the session or its task into the session, one message each, marked as
 information rather than an instruction. The backend accepting one makes it `pushed`; a refused push is retried up to
 three times, then fails. Once the session ends, messages still waiting for it fail.
+
+A card with a live holder has a **Message** box: an org member's text goes to the task as a message from that person,
+labeled `human`, and reaches org-paid, personal, and local sessions alike, since each holds the task
+([#161](https://github.com/wazootech/wboard/issues/161)). The server reserves the `human` kind: it accepts it only from
+a person's call that names no session, to a task someone holds, so `wboard_send` and session tokens cannot send it. A
+cloud session reads a human message from its pilot as its pilot's direction, and one from another member as
+information to weigh, like any other message. Every body line reaches a session prefixed with `> `, in cloud delivery
+and in `wboard_inbox`, so a body cannot pass for a header or wboard's note; a kind is `a-z`, digits, `_` and `-`, and
+no header field may hold a newline or control character. The box needs the hosted Worker's message API; against a self-hosted
+`wboard serve`, which has none, sending fails.
 For wboard's own tools, the Worker can issue each session a token ([#131](https://github.com/wazootech/wboard/issues/131))
 bound to the org, the session, its task, and its pilot. It reaches only the message API and `/<org>/mcp`, where it
 gets the four messaging tools plus claim and update for its own task. It lasts at most 8 hours, and stops working as
