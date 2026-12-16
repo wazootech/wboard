@@ -48,15 +48,19 @@ const ZERO = /^BLOCKERS: 0[ \t]*$/;
  */
 const SEVERE = /block(?:er|ing)|critical|sever(?:e|ity)|major|must[\W_]*fix|do(?:[\W_]*not|n['’]?t)[\W_]*merge/i;
 
-/** STEMS catches each verdict word in a summary, with its endings: merged, iterating, humans. */
-const STEMS: Readonly<Record<Verdict, string>> = { merge: "merg", iterate: "iterat", human: "human" };
 /** LINE_MAX caps the verdict line wboard matches, so a huge line cannot slow it down. */
 const LINE_MAX = 2000;
 
-/** contradicts is true when a summary names another verdict, even inside a word like `ok_human`. */
+/**
+ * contradicts is true when a summary names another verdict as a verdict: the word in capitals, standing alone, as in
+ * `ITERATE or HUMAN`. Prose such as "the human message kind" or "merged commits" is not a verdict, so it does not
+ * count: a summary describes the fix, and the fix may be about humans or merges (#161).
+ */
 function contradicts(verdict: Verdict, summary: string): boolean {
-  const others = Object.entries(STEMS).filter(([name]) => name !== verdict);
-  return new RegExp(`(?<![a-z])(?:${others.map(([, stem]) => stem).join("|")})`, "i").test(summary);
+  const others = (["merge", "iterate", "human"] as const).filter((name) => name !== verdict);
+  return new RegExp(`(?<![A-Za-z0-9_])(?:${others.map((name) => name.toUpperCase()).join("|")})(?![A-Za-z0-9_])`).test(
+    plain(summary),
+  );
 }
 
 /** INVISIBLE is a format or default-ignorable character, such as a zero-width space, that could split a word. */
@@ -96,6 +100,7 @@ export function reviewGoalFor(input: ReviewInput): string {
     MERGE_LINE,
     "WBOARD: REVIEW ITERATE <one line: what the writer must fix>",
     "WBOARD: REVIEW HUMAN <one line: what a person must decide>",
+    "Never write MERGE, ITERATE or HUMAN in capitals in the one-line summary; a summary that names another verdict is read as HUMAN.",
     `Choose MERGE only with ${BLOCKERS_ZERO}, and write it exactly as shown, with nothing after it; put your reasons in the findings above. Choose HUMAN when the change needs a judgment you cannot make.`,
   ].join("\n");
 }
@@ -104,8 +109,9 @@ export function reviewGoalFor(input: ReviewInput): string {
  * readVerdict reads the verdict from a reviewer's message. The marker must be on the last non-blank line and appear
  * nowhere else, so a marker quoted from the diff can never stand in for the reviewer's own. MERGE counts only in its
  * fixed form: the last line exactly MERGE_LINE, right under BLOCKERS_ZERO, with no severity word anywhere above.
- * ITERATE and HUMAN carry a summary that must not name another verdict. Anything else is undefined. The marker count
- * and the severity check read the text folded by `plain`, so a fullwidth or zero-width spelling cannot hide from them.
+ * ITERATE and HUMAN carry a summary; one that names another verdict in capitals is a hedge, so it reads as HUMAN, and
+ * a person decides. Anything else is undefined. The marker count and the severity check read the text folded by
+ * `plain`, so a fullwidth or zero-width spelling cannot hide from them.
  */
 export function readVerdict(text: string): ReviewReport | undefined {
   if ((plain(text).match(ANY_MARKER) ?? []).length !== 1) return undefined;
@@ -117,8 +123,7 @@ export function readVerdict(text: string): ReviewReport | undefined {
   if (!match) return undefined;
   const verdict = (match[1] as string).toLowerCase() as Verdict;
   const summary = match[2] ?? "";
-  if (contradicts(verdict, summary)) return undefined;
-  return { verdict, summary: summary.slice(0, SUMMARY_MAX) };
+  return { verdict: contradicts(verdict, summary) ? "human" : verdict, summary: summary.slice(0, SUMMARY_MAX) };
 }
 
 /** FINDINGS_MAX caps the findings wboard hands a fixer session, in characters. */

@@ -67,11 +67,35 @@ describe("readVerdict", () => {
     expect(readVerdict(`WBOARD: REVIEW ITERATE ${"x".repeat(1970)}`)?.summary).toHaveLength(SUMMARY_MAX);
   });
 
-  test("an ITERATE or HUMAN summary that names another verdict reads as none", () => {
-    for (const line of ["ITERATE then merge", "ITERATE or ask a human", "HUMAN or merge", "ITERATE ok_merge"])
-      expect(readVerdict(`WBOARD: REVIEW ${line}`)).toBeUndefined();
+  test("an ITERATE or HUMAN summary that names another verdict in capitals is a hedge, so it reads as HUMAN", () => {
+    for (const line of ["ITERATE then MERGE", "ITERATE or HUMAN", "HUMAN or MERGE", "ITERATE then HUMAN if unsure"])
+      expect(readVerdict(`WBOARD: REVIEW ${line}`)?.verdict).toBe("human");
+    for (const line of ["ITERATE **MERGE**", "ITERATE (HUMAN).", "ITERATE `HUMAN`"])
+      expect(readVerdict(`WBOARD: REVIEW ${line}`)?.verdict).toBe("human");
+    expect(readVerdict("WBOARD: REVIEW ITERATE or HUMAN")?.summary).toBe("or HUMAN");
+    expect(readVerdict("WBOARD: REVIEW ITERATE or ＨＵＭＡＮ")?.verdict).toBe("human");
     for (const line of ["ITERATE not covered by tests", "HUMAN not sure"])
       expect(readVerdict(`WBOARD: REVIEW ${line}`)).toBeDefined();
+  });
+
+  test("a summary about humans or merges is prose, not a verdict (#161)", () => {
+    const line =
+      "WBOARD: REVIEW ITERATE Reserve the `human` kind server-side so sessions cannot forge it via `wboard_send`, and keep the card's draft.";
+    expect(readVerdict(`x\nBLOCKERS: 2\n${line}`)).toMatchObject({ verdict: "iterate" });
+    for (const line of [
+      "ITERATE handle merged commits",
+      "ITERATE ok_merge",
+      "ITERATE fix MERGED rows",
+      "ITERATE rename HUMANS",
+      "ITERATE use MERGE_LINE",
+      "ITERATE NEEDS_HUMAN",
+      // Lowercase verdict words are prose: such a hedge goes to a fixer, and a merge still needs a later exact MERGE.
+      "ITERATE then merge",
+      "ITERATE or ask a human",
+      "HUMAN or merge",
+      "HUMAN decide whether to iterate on the API",
+    ])
+      expect(readVerdict(`WBOARD: REVIEW ${line}`)?.verdict).toBe(line.startsWith("HUMAN") ? "human" : "iterate");
   });
 });
 
@@ -171,6 +195,7 @@ describe("reviewGoalFor", () => {
       "Do not push",
       "concrete fix",
       "Never write the verdict marker",
+      "in capitals in the one-line summary",
       `with ${BLOCKING_MARKER}`,
       "first BLOCKERS: <n>, the number",
       "not even to say there are none",
@@ -191,6 +216,6 @@ describe("reviewGoalFor", () => {
       "Review pull request o/r#143, which claims to resolve GitHub issue wazootech/wboard#140. This is round 1 of 2.",
     );
     expect(lines.flatMap((line, i) => (line === "" ? [i] : []))).toEqual([1, 6, 12]);
-    expect(lines).toHaveLength(19);
+    expect(lines).toHaveLength(20);
   });
 });
