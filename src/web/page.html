@@ -514,10 +514,13 @@
           runners = await fetch("api/runners")
             .then((r) => r.json())
             .catch(() => []);
-          plan = await planned;
+          // A failed fetch keeps the last good plan, so the labels and the preselection stay.
+          plan = (await planned) ?? plan;
           const note = document.getElementById("start-note");
-          note.textContent = startNote(plan);
-          note.hidden = !note.textContent;
+          const text = startNote(plan);
+          // Only a change is written, so a screen reader does not announce the same note on every refresh.
+          if (note.textContent !== text) note.textContent = text;
+          note.hidden = !text;
           let done = false;
           await readBoard((view) => {
             render(view.columns);

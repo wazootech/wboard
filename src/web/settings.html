@@ -278,7 +278,7 @@
         keyNote.textContent = !anthropic.canConnect
           ? "Sign in again to connect your Anthropic key."
           : anthropic.payer === "personal"
-            ? "Your key pays for your cloud sessions."
+            ? "Your key is saved. Cloud sessions are paid by the org's key."
             : anthropic.connected && anthropic.payer === "org"
               ? "The org's key pays for your cloud sessions. Your key is saved for when you switch back."
               : anthropic.orgKey
