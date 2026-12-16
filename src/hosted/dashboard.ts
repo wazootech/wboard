@@ -64,8 +64,17 @@ function settingsFor(org: string, session: Session, deps: DashboardDeps, key: Cr
     csrf,
     now: deps.now,
   };
-  const cloud = cloudReady(deps.cloudAdapter, deps.anthropicKey);
-  return { bindings, policy, orgKey: deps.anthropicKey, cloud, config, anthropic: deps.anthropic, csrf, login };
+  return {
+    bindings,
+    policy,
+    checkIns: { org, presence },
+    orgKey: deps.anthropicKey,
+    cloud: cloudReady(deps.cloudAdapter, deps.anthropicKey),
+    config,
+    anthropic: deps.anthropic,
+    csrf,
+    login,
+  };
 }
 
 // A 401 leaves the cookie alone: a parallel request may just have set a refreshed one, and clearing it here could

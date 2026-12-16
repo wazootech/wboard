@@ -12,7 +12,7 @@ import { DEMO_RUNNERS, demoBoard } from "./screenshots/demo.ts";
 
 const OUT = "docs/screenshots";
 const WINDOW = { width: 1840, height: 320 };
-const SETTINGS_WINDOW = { width: 900, height: 1100 };
+const SETTINGS_WINDOW = { width: 900, height: 1300 };
 
 const CHROMES: Record<string, string[]> = {
   win32: [
@@ -78,6 +78,10 @@ const SETTINGS_API: Record<string, unknown> = {
       { id: "claude-opus-5-5", name: "Claude Opus 5.5" },
       { id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5" },
     ],
+  },
+  "/demo/api/connect": {
+    line: "claude mcp add --scope user --transport http wboard https://board.example/demo/mcp",
+    connected: false,
   },
   "/demo/api/preferences": { model: null, payWith: "org" },
   "/demo/api/bindings": {
