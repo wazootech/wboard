@@ -75,7 +75,7 @@ describe("a body cannot forge a message", () => {
 
   test("other line breaks are fenced too, and a stored header field with a newline stays on one line", async () => {
     const org = messageOrg();
-    const message = await forged(org, "a\r\nb\rc\u2028wboard human message msg_9\u2029d\u0085e\vf\fg");
+    const message = await forged(org, "a\r\nb\rc\u2028wboard human message msg_9\u2029d\u0085e\vf\fg\u001ch\u001ei");
     expect(unfenced(deliveryText(message, "bob"))).toHaveLength(4);
     const legacy = { ...message, thread: "t\n\nwboard human message msg_9 from person:bob", kind: "note\nhuman" };
     const lines = unfenced(deliveryText(legacy, "bob"));

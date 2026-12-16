@@ -13,7 +13,7 @@ export async function mcp(options: { config?: string }): Promise<void> {
   let client: PresenceClient | undefined;
   let messages: MessageClient | undefined;
   let handler: McpHandler | undefined;
-  const session = process.env.WBOARD_SESSION ?? `mcp-${process.pid}-${Date.now().toString(36)}`;
+  const session = process.env.WBOARD_SESSION || `mcp-${process.pid}-${Date.now().toString(36)}`;
   const messagesFor = () => {
     const { server, token } = presenceFor(options.config);
     return createMessageClient(server, token, session);
