@@ -1,3 +1,6 @@
+import type { GitHubAccess } from "@/backend/contract.ts";
+import { parseTask } from "@/backend/managed-agents-map.ts";
+import { readerFor } from "@/backend/review-policy/app-access.ts";
 import { readFacts, type ReviewFacts } from "@/backend/review-policy/facts.ts";
 import { startFixer } from "@/backend/review-policy/fixer.ts";
 import { gate, type GateResult } from "@/backend/review-policy/gate.ts";
@@ -26,6 +29,9 @@ type ActResult = Pick<ReviewAction, "outcome" | "reason" | "mergeSha" | "deploy"
 /** Reading is the facts wboard read, or why it could not. */
 type Reading = { facts: ReviewFacts } | { error: unknown };
 
+/** FixAccess is the credential a fixer would push with, none for a task outside the org, or why it could not be had. */
+type FixAccess = { access?: GitHubAccess } | { error: unknown };
+
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const human = (reason: string): GateResult => ({ outcome: "human", reason: reason.slice(0, 200) });
 
@@ -40,8 +46,14 @@ async function merge(settings: ReviewSettings, reviewer: SessionRecord, decision
 }
 
 /** iterate starts a fixer with the findings read again from the reviewer's last message, never from storage. */
-async function iterate(deps: SyncDeps, reviewer: SessionRecord, decision: GateResult): Promise<ActResult> {
-  const access = await deps.review?.fix?.access(reviewer.task);
+async function iterate(
+  deps: SyncDeps,
+  reviewer: SessionRecord,
+  decision: GateResult,
+  fix: FixAccess,
+): Promise<ActResult> {
+  if ("error" in fix) return human(`wboard could not get a fix credential: ${errorText(fix.error)}`);
+  const access = fix.access;
   if (!access) return human("the reviewer asked for changes, but wboard has no fix credential for this org");
   let kind = "no findings";
   const findings = await deps.adapter.findings?.(reviewer.nativeId).catch((error: unknown) => {
@@ -61,10 +73,10 @@ async function iterate(deps: SyncDeps, reviewer: SessionRecord, decision: GateRe
   return { ...decision, fixer: fixer.id };
 }
 
-function carryOut(deps: SyncDeps, reviewer: SessionRecord, decision: GateResult): Promise<ActResult> {
+function carryOut(deps: SyncDeps, reviewer: SessionRecord, decision: GateResult, fix: FixAccess): Promise<ActResult> {
   if (decision.outcome === "merge")
     return deps.review ? merge(deps.review, reviewer, decision) : Promise.resolve(human("review is off"));
-  if (decision.outcome === "iterate") return iterate(deps, reviewer, decision);
+  if (decision.outcome === "iterate") return iterate(deps, reviewer, decision, fix);
   return Promise.resolve(decision);
 }
 
@@ -77,16 +89,30 @@ function mustWait(verdict: Verdict, reading: Reading): boolean {
   return verdict === "merge" && (reading.facts.ci === "pending" || !reading.facts.mergeKnown);
 }
 
-/** readFor reads the facts, with the org's merge credential when there is one, else the read-only token. */
+/** fixAccess gets the org's fix credential for a task, or why it could not. */
+const fixAccess = (settings: ReviewSettings, task: string): Promise<FixAccess> =>
+  Promise.resolve()
+    .then(() => settings.fix?.access(task))
+    .then(
+      (access) => (access ? { access } : {}),
+      (error: unknown) => ({ error }),
+    );
+
+/**
+ * readFor reads the facts with a read-only App token when the App is set (#183), else with the org's merge credential
+ * when there is one, else the read-only token. A failure to get a token is a failed read, retried when transient.
+ */
 async function readFor(settings: ReviewSettings, reviewer: SessionRecord): Promise<Reading> {
   const review = reviewer.review;
   if (!review) return { error: new Error("not a review") };
-  const token = (await settings.merge?.access(reviewer.task))?.token ?? settings.token;
-  const read = { fetch: settings.fetch, ...(token && { token }) };
-  return readFacts(read, reviewer.task, review).then(
-    (facts) => ({ facts }),
-    (error: unknown) => ({ error }),
-  );
+  const merge = settings.readToken ? undefined : (await settings.merge?.access(reviewer.task))?.token;
+  const repo = parseTask(reviewer.task)?.repo ?? "";
+  return readerFor(settings, repo, merge)
+    .then((read) => readFacts(read, reviewer.task, review))
+    .then(
+      (facts) => ({ facts }),
+      (error: unknown) => ({ error }),
+    );
 }
 
 /**
@@ -107,10 +133,13 @@ export async function actOnReview(deps: SyncDeps, reviewer: SessionRecord): Prom
     "error" in reading
       ? human(`wboard could not read the pull request: ${errorText(reading.error)}`)
       : gate(review.verdict, reading.facts, settings.policy);
+  // A fixer's token is had before the claim, so a transient failure to mint it waits for a later tick, as a read does.
+  const fix = decision.outcome === "iterate" ? await fixAccess(settings, reviewer.task) : {};
+  if (young && "error" in fix && isTransient(fix.error)) return;
   const action: ReviewAction = { stage: "acting", claim: crypto.randomUUID(), ...decision, at: deps.now() };
   const claimed = await deps.internal.update(reviewer.id, { act: action });
   if (claimed?.review?.action?.claim !== action.claim) return;
-  const result = await carryOut(deps, claimed, decision).catch((error: unknown) =>
+  const result = await carryOut(deps, claimed, decision, fix).catch((error: unknown) =>
     human(`acting on the review failed: ${errorText(error)}`),
   );
   await deps.internal.update(reviewer.id, { act: { ...action, stage: "done", ...result } });

@@ -3,6 +3,7 @@
 // See "Hosting on Workers" and "Hosted dashboard" in README.md.
 // Secrets, set with "bunx wrangler secret put <NAME>" and never committed: GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, and
 // SESSION_SECRET. Without all three the Worker serves only the presence API, and the dashboard says it is not set up.
+// GITHUB_APP_PRIVATE_KEY, also a secret, lets review read and fixers push with App tokens; see "Hosted dashboard".
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "wboard-presence",
@@ -21,6 +22,8 @@
     "MANAGED_ENVIRONMENT_ID": "env_01R8PaCQkyW4wuU6yf5xqnAp",
     // "off" stops reviewer sessions (#140). Change it here: a deploy resets variables set in the dashboard.
     "WBOARD_REVIEW": "on",
+    // The wboard-at-wazoo GitHub App. With GITHUB_APP_PRIVATE_KEY set, review reads and fixers use its tokens (#183).
+    "GITHUB_APP_ID": "6178297",
   },
   "durable_objects": {
     "bindings": [

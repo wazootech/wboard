@@ -26,6 +26,8 @@ export interface SessionUpdate {
   done?: string;
   /** What wboard did with a reviewer's verdict (#158). Applied even once the reviewer ended, under its claim. */
   act?: ReviewAction;
+  /** When the session's new GitHub token expires, once wboard rotated it (#183). Ignored once the session ended. */
+  githubExpiresAt?: number;
 }
 
 /** REVIEW_SWEEP_MS is how far back the sweep for missed reviews looks: writers that started within it. */
@@ -151,6 +153,7 @@ export class SessionStore {
       ...(change.meta && { meta: change.meta }),
       ...(acted && { review: acted }),
       ...(change.done && !record.done && !isFinal(record.state) && { done: change.done }),
+      ...(change.githubExpiresAt && !isFinal(record.state) && { githubExpiresAt: change.githubExpiresAt }),
       ...moved,
       heartbeatAt: now,
       ...(moved && isFinal(moved.state) && { endedAt: now }),

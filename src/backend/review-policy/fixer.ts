@@ -97,6 +97,7 @@ export async function startFixer(
     budgetCents,
     intentKey,
     fixes,
+    ...(access.expiresAt !== undefined && { githubExpiresAt: access.expiresAt }),
   });
   if (reservation.kind === "existing") return reservation.session;
   if (reservation.kind === "conflict") return "another session is live on the task";
