@@ -85,9 +85,20 @@ export class GitHubApp {
     const jwt = await signAppJwt(this.config.appId, key, this.now());
     const headers = { accept: "application/vnd.github+json", authorization: `bearer ${jwt}`, "user-agent": "wboard" };
     const signal = AbortSignal.timeout(GITHUB_TIMEOUT_MS);
-    const response = await this.config.fetch(`https://api.github.com${path}`, { ...init, headers, signal });
+    const response = await this.config
+      .fetch(`https://api.github.com${path}`, { ...init, headers, signal })
+      .catch((error: unknown) => {
+        // Keep the kind, so isTransient still sees a network failure or a timeout, but never the runtime's text.
+        const name = typeof error === "object" && error !== null ? (error as { name?: unknown }).name : undefined;
+        if (name === "TimeoutError" || name === "AbortError")
+          throw new DOMException(`could not ${what}: timed out`, name);
+        throw new TypeError(`could not ${what}: GitHub could not be reached`);
+      });
     if (!response.ok) throw new AppTokenError(response.status, what);
-    return response.json();
+    // A parse error can quote the body, which may hold a token, so it is replaced with wboard's own message.
+    return response.json().catch(() => {
+      throw new Error(`GitHub gave an unreadable answer when asked to ${what}`);
+    });
   }
 
   private installation(org: string): Promise<number> {
@@ -119,6 +130,7 @@ export class GitHubApp {
   /** token returns a token for one repository, from the cache unless it is fresh or near its expiry. */
   async token(request: TokenRequest): Promise<GitHubAccess> {
     const org = request.org.toLowerCase();
+    if (!org || !request.repo) throw new Error("an App token needs an org and a repository");
     const key = `${this.config.appId}|${org}|${request.repo.toLowerCase()}|${permissionKey(request.permissions)}`;
     const pending = this.cache.tokens.get(key);
     if (pending && !request.fresh) {
