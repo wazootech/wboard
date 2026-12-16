@@ -64,18 +64,18 @@ async function models(deps: SettingsDeps): Promise<Response> {
 
 /** connector is the Claude Code line that connects to this board's hosted connector (tier 2). */
 const connector = (origin: string, org: string) =>
-  `claude mcp add --transport http wboard ${origin}/${encodeURIComponent(org)}/mcp`;
+  `claude mcp add --scope user --transport http wboard ${origin}/${encodeURIComponent(org)}/mcp`;
 
-/** connection answers the Connect panel: the tier-2 line, and whether the person's first session has checked in. */
+/** connection answers the Connect panel: the tier-2 line, and whether a session of the person's has checked in. */
 async function connection(request: Request, deps: SettingsDeps): Promise<Response> {
   const { checkIns } = deps;
   if (!checkIns) return json(409, { error: "the connector is not available here" });
   const call = new Request(`https://presence.internal${CONNECTED_PATH}${encodeURIComponent(deps.login.toLowerCase())}`);
   call.headers.set(ORG_HEADER, checkIns.org);
-  const response = await checkIns.presence.fetch(call);
-  if (!response.ok && response.status !== 404) throw new Error(`connected check failed: HTTP ${response.status}`);
+  // A failed check still gives the line: the member can copy it and the panel checks again.
+  const response = await checkIns.presence.fetch(call).catch(() => undefined);
   const line = connector(new URL(request.url).origin, checkIns.org);
-  return Response.json({ line, connected: response.ok });
+  return Response.json({ line, connected: response?.ok === true });
 }
 
 async function connect(request: Request, deps: SettingsDeps, bindings: PersonBindings): Promise<Response> {
@@ -122,8 +122,8 @@ async function route(request: Request, path: string, deps: SettingsDeps): Promis
 }
 
 /**
- * handleSettings answers the settings page and `/api/connect`, `/api/credentials`, `/api/credentials/anthropic`, `/api/models`,
- * `/api/preferences`, `/api/bindings`, and `/api/org-policy`, or returns undefined.
+ * handleSettings answers the settings page and `/api/connect`, `/api/credentials`, `/api/credentials/anthropic`,
+ * `/api/models`, `/api/preferences`, `/api/bindings`, and `/api/org-policy`, or returns undefined.
  * A stored key never leaves the Worker: the page only learns whether one is connected.
  */
 export async function handleSettings(request: Request, path: string, deps: SettingsDeps) {

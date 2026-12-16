@@ -3,9 +3,11 @@ import type { VaultStorage } from "@/worker/vault.ts";
 /** CONNECTED_PATH is where the Worker keeps when each person's first session checked in, in an org's PresenceObject. */
 export const CONNECTED_PATH = "/internal/connected/";
 
-// A GitHub login, lower-cased.
-const LOGIN = /^[a-z0-9][a-z0-9-]{0,38}$/;
+// A GitHub login, lower-cased. Enterprise Managed User logins have an underscore (`mona_acme`).
+const LOGIN = /^[a-z0-9][a-z0-9_-]{0,38}$/;
 
+// The record is keyed by login, not account ID, because it is only a hint for the Connect panel: a renamed member sees
+// "not connected" until their next check-in, and a reused login sees a mark that the next check-in would set anyway.
 /** markConnected records the first time `login` checked in. Later check-ins change nothing. */
 export function markConnected(storage: VaultStorage, login: string, now: number): void {
   const name = login.toLowerCase();

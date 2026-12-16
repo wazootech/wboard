@@ -79,6 +79,10 @@ const SETTINGS_API: Record<string, unknown> = {
       { id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5" },
     ],
   },
+  "/demo/api/connect": {
+    line: "claude mcp add --scope user --transport http wboard https://board.example/demo/mcp",
+    connected: false,
+  },
   "/demo/api/preferences": { model: null, payWith: "personal" },
 };
 const settings = Bun.serve({

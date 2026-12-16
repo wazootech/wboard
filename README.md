@@ -162,7 +162,9 @@ session. The server refuses any other link.
 ### Hosting on Workers
 
 The presence server also runs on Cloudflare Workers, with one Durable Object per org. Its WebSockets hibernate, claims
-are kept in the object's storage, and an alarm drops lapsed leases. One Worker can serve several orgs: list them in
+are kept in the object's storage, and an alarm drops lapsed leases. The object also keeps, per login, the time of that
+person's first check-in (`connected:<login>`), which only the Settings Connect panel reads; keying by login is fine for
+a hint, since a renamed member just reads "not connected" until their next check-in. One Worker can serve several orgs: list them in
 `ORGS` in [`wrangler.jsonc`](wrangler.jsonc), and each org's `server:` is `https://<host>/<org>`.
 
 It is live at `https://wboard.wazoo.dev/<org>` on the Wazoo Cloudflare account, serving `wazootech`:
@@ -234,9 +236,9 @@ Changing `SESSION_SECRET` signs everyone out and makes every stored Anthropic ke
 
 #### Settings
 
-**Settings** in the board's header opens `/<org>/settings`: who you're signed in as, with Sign out; **Connect**, the one `claude mcp add` line for the hosted connector, which
-shows Connected ✓ once your first session has checked in; what the wboard
-App may do as you, with **Sign in again** to pick up a permission the App gained; your Anthropic key; and your default
+**Settings** in the board's header opens `/<org>/settings`: who you're signed in as, with Sign out; **Connect**, the
+one `claude mcp add` line for the hosted connector, which shows Connected ✓ once any session of yours has checked in
+(the panel re-checks every 10 seconds while open); what the wboard App may do as you, with **Sign in again** to pick up a permission the App gained; your Anthropic key; and your default
 model. Local `wboard web` has no settings.
 
 <picture>
