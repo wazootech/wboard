@@ -63,7 +63,16 @@ function settingsFor(org: string, session: Session, deps: DashboardDeps, key: Cr
     csrf,
     now: deps.now,
   };
-  return { bindings, policy, orgKey: deps.anthropicKey, config, anthropic: deps.anthropic, csrf, login };
+  return {
+    bindings,
+    policy,
+    checkIns: { org, presence },
+    orgKey: deps.anthropicKey,
+    config,
+    anthropic: deps.anthropic,
+    csrf,
+    login,
+  };
 }
 
 // A 401 leaves the cookie alone: a parallel request may just have set a refreshed one, and clearing it here could

@@ -253,6 +253,22 @@ test("the dashboard serves key settings only to a signed-in member, keyed by the
   expect(presence.calls.every((call) => call.endsWith("/42 acme null"))).toBe(true);
 });
 
+test("the Connect panel asks the org's PresenceObject for the signed-in member's check-in", async () => {
+  const cookie = cookieOf(await signIn(), "__Host-wboard_session");
+  presence.calls = [];
+  const response = await dashboard(
+    "acme",
+    new Request(`${H}/acme/api/connect`, { headers: { cookie } }),
+    "/api/connect",
+    dashDeps,
+  );
+  expect(await response.json()).toEqual({
+    line: "claude mcp add --scope user --transport http wboard https://board.test/acme/mcp",
+    connected: false,
+  });
+  expect(presence.calls).toEqual(["GET /internal/connected/ada acme null"]);
+});
+
 test("hosted routing keeps /<org>/v1 for the hub and sends the rest to the dashboard", async () => {
   const calls: string[] = [];
   const hosted: Hosted = {
