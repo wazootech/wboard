@@ -4,9 +4,11 @@ import {
   canMove,
   FINAL_STATES,
   type MessageDraft,
+  type MessageOwners,
   type MessageRecord,
   type MessageState,
   OPEN_STATES,
+  REASON_MAX,
 } from "@/core/message.ts";
 import type { SpendSql } from "@/worker/spend.ts";
 
@@ -20,6 +22,12 @@ export const KEEP_FINAL_MS = 30 * 86_400_000;
 export interface Sent {
   created: boolean;
   message: MessageRecord;
+}
+
+/** Cursor marks where a page of the board stopped: the last message it showed. */
+export interface Cursor {
+  createdAt: number;
+  id: string;
 }
 
 /** Move is the result of moving a message: moved, already there, or refused because the move is not allowed. */
@@ -52,7 +60,11 @@ export class MessageStore {
   }
 
   private rows(where: string, ...bindings: (string | number)[]): MessageRecord[] {
-    const rows = this.sql.exec(`SELECT detail FROM messages WHERE ${where} ORDER BY created_at, id`, ...bindings);
+    return this.query(`WHERE ${where} ORDER BY created_at, id`, ...bindings);
+  }
+
+  private query(clauses: string, ...bindings: (string | number)[]): MessageRecord[] {
+    const rows = this.sql.exec(`SELECT detail FROM messages ${clauses}`, ...bindings);
     return rows.toArray().map((row) => JSON.parse(String(row.detail)) as MessageRecord);
   }
 
@@ -73,15 +85,20 @@ export class MessageStore {
     return this.rows("id = ?", id)[0];
   }
 
-  /** send queues a message, or returns the one this sender already sent with the same idempotency key. */
-  send(draft: MessageDraft): Sent {
+  /**
+   * send queues a message stamped with its owners, or returns the one this sender already sent with the same
+   * idempotency key, as first stamped. A message sent without owners shows its body to no one on the board.
+   */
+  send(draft: MessageDraft, owners?: MessageOwners): Sent {
     const same = this.rows("sender = ? AND idempotency_key = ?", addressKey(draft.from), draft.idempotencyKey)[0];
     if (same) return { created: false, message: same };
     const now = this.now();
     const id = this.newId();
     const parent = draft.replyTo ? this.get(draft.replyTo) : undefined;
+    // Only `owners` stamps owners: a draft that carries its own is ignored.
+    const { owners: _claimed, ...fields } = draft as MessageDraft & { owners?: unknown };
     const message: MessageRecord = {
-      ...draft,
+      ...fields,
       id,
       thread: parent?.thread ?? draft.thread ?? id,
       priority: draft.priority ?? "normal",
@@ -91,6 +108,7 @@ export class MessageStore {
       at: { queued: now },
       createdAt: now,
       updatedAt: now,
+      ...(owners && { owners }),
     };
     this.save(message);
     return { created: true, message };
@@ -102,6 +120,14 @@ export class MessageStore {
     const marks = to.map(() => "?").join(", ");
     const states = all ? "" : ` AND state IN (${list(OPEN_STATES)})`;
     return this.rows(`recipient IN (${marks})${states}`, ...to.map(addressKey)).sort(URGENT_FIRST);
+  }
+
+  /** page returns up to `size` of the org's messages, newest first, starting after `after` when it is given. */
+  page(size: number, after?: Cursor): MessageRecord[] {
+    const order = "ORDER BY created_at DESC, id DESC LIMIT ?";
+    if (!after) return this.query(order, size);
+    const where = "WHERE created_at < ? OR (created_at = ? AND id < ?)";
+    return this.query(`${where} ${order}`, after.createdAt, after.createdAt, after.id, size);
   }
 
   /** move takes a message to a new delivery state, or undefined if there is no such message. */
@@ -117,7 +143,7 @@ export class MessageStore {
       attempts: message.attempts + Number(state === "pushed"),
       at: { ...message.at, [state]: message.at[state] ?? now },
       updatedAt: now,
-      ...(reason && { reason }),
+      ...(reason && { reason: reason.slice(0, REASON_MAX) }),
     };
     this.save(next);
     return { kind: "moved", message: next };

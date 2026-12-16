@@ -1,5 +1,6 @@
 import { isFinal } from "@/core/lifecycle.ts";
 import type { SessionRecord } from "@/core/session.ts";
+import type { Identity } from "@/presence/auth.ts";
 import { SESSION_HEADER } from "@/presence/messages.ts";
 import { isMessagesApi } from "@/worker/messages-api.ts";
 import type { SessionClaim } from "@/worker/session-token.ts";
@@ -19,8 +20,8 @@ export type Vouched = Pick<SessionClaim, "session" | "task" | "login">;
 /** SessionAccessDeps is what serving a session's request needs: its registry record, and the APIs it may reach. */
 export interface SessionAccessDeps {
   session: (id: string) => SessionRecord | undefined;
-  /** messagesApi answers the public message API as a caller whose verified login is `login`. */
-  messagesApi: (request: Request, login: string) => Promise<Response>;
+  /** messagesApi answers the public message API as the verified account `who`: the session's pilot. */
+  messagesApi: (request: Request, who: Identity) => Promise<Response>;
   /** presence answers the presence API as `login`. */
   presence: (request: Request, login: string) => Promise<Response>;
 }
@@ -84,7 +85,7 @@ export async function handleSessionAccess(request: Request, deps: SessionAccessD
     const body = request.method === "GET" || request.method === "HEAD" ? undefined : await request.text();
     const forwarded = inner(request, path, body);
     forwarded.headers.set(SESSION_HEADER, record.id);
-    return deps.messagesApi(forwarded, record.pilot);
+    return deps.messagesApi(forwarded, { login: record.pilot, userId: record.userId });
   }
   if (request.method === "PUT" && TASK_PATH.test(path)) return putOwnTask(request, path, record, deps);
   return error(403, "a session token reaches only the message API and its own task");

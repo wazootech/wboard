@@ -50,7 +50,7 @@ test("the Connect panel gives the tier-2 line, and flips to connected after the 
       new Request(`https://presence.test/v1/presence/acme/app/${task}`, {
         method: "PUT",
         headers: { authorization: `bearer ${login}` },
-        body: JSON.stringify({ session: "s1", harness: "claude-code" }),
+        body: JSON.stringify({ session: `s-${login}`, harness: "claude-code" }),
       }),
     );
   expect((await claim("bob", 1)).status).toBe(200);

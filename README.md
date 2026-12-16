@@ -342,6 +342,14 @@ tells Claude Code and Codex apart by the client name. With a hosted `server:`, i
 task with, or as its person until it claims one; the sender is never an argument. Claim and update say when messages
 are waiting. The hosted connector serves the same tools.
 
+Message bodies are private. `GET /v1/messages/board` pages through the org's messages, newest first (`pageSize` up to
+200, then `pageToken`), and `GET /v1/messages/<id>` shows one. Everyone in the org sees the metadata: sender,
+recipient, kind, state, thread, times, and the last move's `reason` (at most 120 characters). The body goes only to
+the GitHub accounts that owned the sender or the recipient when the message was sent: the person, the session's
+pilot, or the task's holders then. Owners are stamped by account ID, so a lapsed lease or a renamed login keeps its
+bodies and a later holder of the task or login gets none. A session token sees only its own session's mail, not its
+pilot's. No org role, owner or admin, reads other people's bodies.
+
 ```sh
 claude mcp add wboard -- wboard mcp
 ```

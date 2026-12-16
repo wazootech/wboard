@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { SessionRecord } from "@/core/session.ts";
 import { McpHandler } from "@/mcp/protocol.ts";
 import { createTools } from "@/mcp/tools.ts";
+import type { Identity } from "@/presence/auth.ts";
 import type { PresenceClient } from "@/presence/client.ts";
 import { createMessageClient } from "@/presence/messages.ts";
 import type { PresenceRecord } from "@/presence/types.ts";
@@ -10,7 +11,7 @@ import { MessageStore } from "@/worker/messages.ts";
 import { handleMessagesApi } from "@/worker/messages-api.ts";
 import { memorySql } from "./fixtures/memory-sql.ts";
 
-const LOGINS: Record<string, string> = { "t-ada": "ada", "t-bob": "Bob" };
+const PEOPLE: Record<string, Identity> = { "t-ada": { login: "ada", userId: 1 }, "t-bob": { login: "Bob", userId: 2 } };
 
 const lease = (login: string, session: string, task: string): PresenceRecord => ({
   login,
@@ -37,9 +38,10 @@ function org() {
       { id: "ws_2", pilot: "Bob", task: "acme/app#8", harness: "claude", adapter: "managed-agents" } as SessionRecord,
     ],
   };
-  const verify = async (token: string) => LOGINS[token];
+  const identify = async (token: string) => PEOPLE[token];
+  const userIdOf = (login: string) => Object.values(PEOPLE).find((who) => who.login === login)?.userId;
   const fetcher = (input: string, init: RequestInit) =>
-    handleMessagesApi(new Request(input, init), { verify, registry: () => registry, store: () => store });
+    handleMessagesApi(new Request(input, init), { identify, registry: () => registry, store: () => store, userIdOf });
   const client = (token: string, session: string) => createMessageClient("https://p.test", token, session, fetcher);
   return { store, registry, client };
 }
