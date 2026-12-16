@@ -77,12 +77,11 @@ function refusal(settings: ReviewSettings, writer: SessionRecord, model?: string
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /**
- * startReview starts one reviewer session for a pull request a cloud session reported done. It reserves the review by
- * pull request and round first, so a repeated or racing sync starts nothing new, and when it cannot start one it
- * leaves the reservation failed with the reason, except that an allowlist GitHub could not be asked yet (a rate limit,
- * a server error, a timeout) reserves nothing, so the sweep tries again until REVIEW_RETRY_MS after the writer ended,
- * and the review then fails with that reason. When it cannot start one for good it
- * leaves the reservation failed with the reason, so the card can say a person reviews. The reviewer bills the writer's
+ * startReview starts one reviewer session for a pull request a cloud session reported done. It reads the org's model
+ * allowlist, then reserves the review by pull request and round, so a repeated or racing sync starts nothing new. If
+ * GitHub could not be asked yet (a rate limit, a server error, a timeout), it reserves nothing, so the sweep tries
+ * again until REVIEW_RETRY_MS after the writer ended. When it cannot start one for good, it leaves the reservation
+ * failed with the reason, so the card can say a person reviews. The reviewer bills the writer's
  * payer, gets what is left of the writer's budget, runs on the paired model if the org allows it, and has no GitHub
  * credential. A failure after the paid session started stops that session; if the stop fails too, the record stays
  * live with the session's ID, so nothing runs unrecorded.
@@ -106,7 +105,7 @@ export async function startReview(
   const refused = refusal(settings, writer, model, pull);
   // Read the allowlist before reserving: a transient failure then leaves nothing reserved, and the sweep tries again.
   const allow = refused || !model ? undefined : await allowlistRefusal(model, settings, writer, deps.now());
-  if (allow?.retry) return void console.warn("wboard review:", writer.task, pullRequest, "will retry:", allow.reason);
+  if (allow?.retry) return void console.warn("wboard review:", writer.task, pullRequest, "will retry:", allow.reason.slice(0, 200));
   const reservation = await internal.reserve({
     ...newRecord(intent, adapter, deps.now()),
     budgetCents,
