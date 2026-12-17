@@ -10,7 +10,7 @@ export function toHolder(record: PresenceRecord, now: number): Holder {
     machine: record.machine,
     session: record.session,
     url: record.url,
-    phase: record.phase,
+    activity: record.activity,
     note: record.note,
     seenAt: record.seenAt,
     stale: now - record.seenAt > STALE_MS,

@@ -24,14 +24,14 @@ const task = (id: string, over: Partial<Task> = {}): Task => ({
   ...over,
 });
 
-const holder: Holder = { login: "ada", agent: "codex", harness: "codex", phase: "coding", seenAt: 0, stale: false };
+const holder: Holder = { login: "ada", agent: "codex", harness: "codex", activity: "coding", seenAt: 0, stale: false };
 
 const record = (taskId: string, over: Partial<PresenceRecord> = {}): PresenceRecord => ({
   task: taskId,
   session: "s",
   harness: "codex",
   agent: "codex",
-  phase: "coding",
+  activity: "coding",
   note: "bisecting",
   login: "ada",
   claimedAt: 0,

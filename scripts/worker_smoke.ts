@@ -73,7 +73,7 @@ async function drive(base: string): Promise<void> {
     if (event.type === "release") released.resolve();
   });
   await within(snapshot.promise, "snapshot");
-  await ada.put({ task: "acme/app#7", session: "s1", harness: "codex", phase: "claimed", note: "smoke" });
+  await ada.put({ task: "acme/app#7", session: "s1", harness: "codex", activity: "claimed", note: "smoke" });
   if ((await bob.list()).length !== 1) throw new Error("bob does not see ada's claim");
   const registered = Promise.withResolvers<string>();
   const started = Promise.withResolvers<string>();

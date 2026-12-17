@@ -26,6 +26,15 @@ describe("help", () => {
   });
 });
 
+describe("activity flag", () => {
+  test("--phase is still accepted as an alias, and says so", () => {
+    const old = runCli(["update", "--phase", "coding", "acme/app#1"]);
+    const now = runCli(["update", "--activity", "coding", "acme/app#1"]);
+    expect(old.stderr).toContain("--phase is now --activity");
+    expect(now.stderr).not.toContain("--phase");
+  });
+});
+
 describe("options", () => {
   test("rejects an option the command does not take", () => {
     const { code, stdout, stderr } = runCli(["ls", "--note", "x"]);

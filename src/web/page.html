@@ -228,7 +228,7 @@
           ? el("a", { href: holder.url, target: "_blank", rel: "noopener", title: holder.url }, "live session")
           : undefined;
 
-      // Each stage maps onto a Wazoo status role, and each role has its own shape.
+      // Each column maps onto a Wazoo status role, and each role has its own shape.
       const ROLES = {
         todo: "muted",
         claimed: "active",
@@ -241,8 +241,8 @@
       };
       const MARKS = { attention: "◆", active: "◐", quiet: "●", muted: "○", error: "✕" };
       // A stale holder needs someone's attention, unless the task has already failed.
-      const role = (stage, holder) =>
-        ROLES[stage] !== "error" && holder && holder.stale ? "attention" : ROLES[stage] || "muted";
+      const role = (column, holder) =>
+        ROLES[column] !== "error" && holder && holder.stale ? "attention" : ROLES[column] || "muted";
       const mark = (status) => el("span", { className: "mark", ariaHidden: "true" }, MARKS[status]);
 
       // What needs you, as a count for the tab title: a task you hold that failed CI, got changes requested, or went
@@ -253,15 +253,15 @@
         const me = login.toLowerCase();
         const asked = [me, ...teams.map((team) => team.toLowerCase())];
         const mine = new Set();
-        for (const { stage, holder, task, review: reviewed } of columns.flatMap((column) => column.cards)) {
+        for (const { column, holder, task, review: reviewed } of columns.flatMap((column) => column.cards)) {
           // The board hides done tasks, so a stale hold on one has nothing to show for it.
-          if (stage === "done") continue;
+          if (column === "done") continue;
           const pull = task.pull;
           const key = pull ? pull.url : task.id;
           const open = pull && pull.state === "open";
           const holding = holder && holder.login.toLowerCase() === me;
           const failing =
-            holding && open && (pull.checks === "failure" || stage === "ci-failed" || pull.review === "changes");
+            holding && open && (pull.checks === "failure" || column === "ci-failed" || pull.review === "changes");
           const review = open && !pull.draft && (pull.reviewers || []).some((who) => asked.includes(who));
           const handed = reviewed && reviewed.status === "needs-you" && reviewed.pilot.toLowerCase() === me;
           if ((holding && holder.stale) || failing || review || handed) mine.add(key);
@@ -509,9 +509,9 @@
           ...logins.flatMap((login, i) => [i ? " " : "", out(GITHUB + login, "@" + login)]),
         );
 
-      function card({ task, holder, stage, ...rest }) {
-        const handed = rest.review && rest.review.status === "needs-you" && ROLES[stage] !== "error";
-        const status = handed ? "attention" : role(stage, holder);
+      function card({ task, holder, column, ...rest }) {
+        const handed = rest.review && rest.review.status === "needs-you" && ROLES[column] !== "error";
+        const status = handed ? "attention" : role(column, holder);
         const holding = holder
           ? el(
               "div",
@@ -534,17 +534,17 @@
           sessions(task),
           spend(rest),
           reviewLine(rest.review),
-          stage === "todo" && !holder ? startControl(task) : undefined,
+          column === "todo" && !holder ? startControl(task) : undefined,
           holder && !holder.stale ? messageControl(task) : undefined,
         );
         row.dataset.status = status;
-        row.dataset.stage = stage;
+        row.dataset.column = column;
         return row;
       }
 
-      function column({ stage, cards }) {
-        const heading = el("h2", {}, mark(ROLES[stage]), `${stage} (${cards.length})`);
-        heading.dataset.status = ROLES[stage];
+      function columnSection({ name, cards }) {
+        const heading = el("h2", {}, mark(ROLES[name]), `${name} (${cards.length})`);
+        heading.dataset.status = ROLES[name];
         return el("section", {}, heading, ...cards.map(card));
       }
 
@@ -588,12 +588,12 @@
       function render(columns) {
         deferred = composing ? columns : undefined;
         if (composing) return;
-        const shown = columns.filter((column) => column.cards.length > 0 && column.stage !== "done");
+        const shown = columns.filter((column) => column.cards.length > 0 && column.name !== "done");
         const active = document.activeElement;
         const typing = active && active.dataset ? active.dataset.messageTask : undefined;
         const caret = typing ? [active.selectionStart, active.selectionEnd] : undefined;
         composers.clear();
-        document.getElementById("board").replaceChildren(...shown.map(column));
+        document.getElementById("board").replaceChildren(...shown.map(columnSection));
         const box = typing && composers.get(typing);
         if (box) {
           box.input.focus();

@@ -2,7 +2,7 @@ import { hostname } from "node:os";
 import { loadConfig } from "@/config/load.ts";
 import { ConfigError } from "@/config/parse.ts";
 import { holdBody } from "@/core/hold.ts";
-import type { PresencePhase } from "@/core/stage.ts";
+import type { Activity } from "@/core/column.ts";
 import { parseTaskId } from "@/core/task.ts";
 import { githubToken } from "@/github/client.ts";
 import { createPresenceClient, type PresenceClient } from "@/presence/client.ts";
@@ -14,7 +14,7 @@ export interface HoldOptions {
   harness?: string;
   agent?: string;
   session?: string;
-  phase?: string;
+  activity?: string;
   note?: string;
   /** The live session's claude.ai link. */
   url?: string;
@@ -35,11 +35,11 @@ export function presenceFor(configPath?: string): { client: PresenceClient; serv
 }
 
 /** holdInput builds a claim body from flags and the environment (WBOARD_SESSION, WBOARD_HARNESS, WBOARD_AGENT). */
-export function holdInput(task: string, options: HoldOptions, defaultPhase: PresencePhase): PresenceInput {
+export function holdInput(task: string, options: HoldOptions, defaultActivity: Activity): PresenceInput {
   const harness = options.harness ?? process.env.WBOARD_HARNESS ?? "human";
   const session = options.session ?? process.env.WBOARD_SESSION ?? `${machineName()}:${harness}`;
   const agent = options.agent ?? process.env.WBOARD_AGENT;
-  return holdBody(task, { ...options, harness, agent, session, machine: machineName() }, defaultPhase);
+  return holdBody(task, { ...options, harness, agent, session, machine: machineName() }, defaultActivity);
 }
 
 /** assignIfFree assigns the issue to the token's user when nobody is assigned. Failure is reported, not fatal. */
@@ -69,11 +69,11 @@ export async function claim(task: string, options: HoldOptions & { assign: boole
   if (warning) process.stderr.write(`wboard: ${warning}\n`);
 }
 
-/** update renews a claim with a new phase or note. It claims the task if nobody holds it. */
+/** update renews a claim with a new activity or note. It claims the task if nobody holds it. */
 export async function update(task: string, options: HoldOptions): Promise<void> {
   const { client } = presenceFor(options.config);
   const record = await client.put(holdInput(task, options, "coding"));
-  process.stdout.write(`${record.task}: ${record.phase}${record.note ? ` - ${record.note}` : ""}\n`);
+  process.stdout.write(`${record.task}: ${record.activity}${record.note ? ` - ${record.note}` : ""}\n`);
 }
 
 /** release lets go of a task. */

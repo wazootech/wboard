@@ -34,8 +34,9 @@ export function parseInput(task: string, body: unknown): PresenceInput {
   const session = optionalName(value.session, "session");
   const harness = optionalName(value.harness, "harness");
   if (!session || !harness) throw new InputError("session and harness are required");
-  const phase = value.phase ?? "claimed";
-  if (phase !== "claimed" && phase !== "coding") throw new InputError("phase must be claimed or coding");
+  // An older client sends the activity as `phase`.
+  const activity = value.activity ?? value.phase ?? "claimed";
+  if (activity !== "claimed" && activity !== "coding") throw new InputError("activity must be claimed or coding");
   if (value.note !== undefined && typeof value.note !== "string") throw new InputError("note must be text");
   const note = typeof value.note === "string" ? oneLine(value.note) : undefined;
   return {
@@ -45,7 +46,7 @@ export function parseInput(task: string, body: unknown): PresenceInput {
     agent: optionalName(value.agent, "agent"),
     machine: optionalName(value.machine, "machine"),
     url: optionalUrl(value.url),
-    phase,
+    activity,
     note: note || undefined,
   };
 }

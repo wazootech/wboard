@@ -52,7 +52,7 @@ const spent = (now: number, task: string, cents: number, over: Partial<SessionSp
   ...over,
 });
 
-/** demoBoard returns a board with cards in every open stage and three holders, one of them gone quiet. */
+/** demoBoard returns a board with cards in every open column and three holders, one of them gone quiet. */
 export function demoBoard(now: number): Column[] {
   const tasks = [
     task(API, 12, "Add rate limits to the upload route", { priority: "P1" }),
@@ -65,10 +65,10 @@ export function demoBoard(now: number): Column[] {
     task(WEB, 22, "Keyboard shortcuts for the editor", { pull: pull(WEB, 39, { checks: "success" }) }),
     task(API, 5, "Draft the backup runbook", { pull: pull(API, 41, { draft: true }) }),
   ];
-  const holder = (login: string, phase: Holder["phase"], over: Partial<Holder> = {}): Holder => ({
+  const holder = (login: string, activity: Holder["activity"], over: Partial<Holder> = {}): Holder => ({
     login,
     harness: "claude",
-    phase,
+    activity,
     seenAt: now - MINUTE,
     stale: false,
     ...over,

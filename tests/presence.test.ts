@@ -6,13 +6,20 @@ import { InputError, parseInput } from "@/presence/input.ts";
 import { handlePresence, type RouterDeps } from "@/presence/router.ts";
 import { RunnerRegistry } from "@/presence/runners.ts";
 import { PresenceStore } from "@/presence/store.ts";
-import { LEASE_MS, STALE_MS, type PresenceEvent, type PresenceInput } from "@/presence/types.ts";
+import {
+  LEASE_MS,
+  readRecord,
+  STALE_MS,
+  type PresenceEvent,
+  type PresenceInput,
+  type PresenceRecord,
+} from "@/presence/types.ts";
 
 const input = (over: Partial<PresenceInput> = {}): PresenceInput => ({
   task: "acme/app#1",
   session: "s1",
   harness: "codex",
-  phase: "claimed",
+  activity: "claimed",
   ...over,
 });
 
@@ -22,8 +29,8 @@ describe("PresenceStore", () => {
     const store = new PresenceStore(() => clock);
     expect(store.put("ada", input()).ok).toBe(true);
     clock = 1000;
-    const renewed = store.put("ada", input({ phase: "coding" }));
-    expect(renewed).toMatchObject({ ok: true, record: { claimedAt: 0, seenAt: 1000, phase: "coding" } });
+    const renewed = store.put("ada", input({ activity: "coding" }));
+    expect(renewed).toMatchObject({ ok: true, record: { claimedAt: 0, seenAt: 1000, activity: "coding" } });
     expect(store.put("bob", input())).toMatchObject({ ok: false, holder: { login: "ada" } });
     expect(store.put("ada", input({ session: "s2" })).ok).toBe(false);
   });
@@ -44,11 +51,28 @@ describe("PresenceStore", () => {
   });
 });
 
+describe("the old phase shape", () => {
+  test("a saved record with phase loads as activity", () => {
+    const store = new PresenceStore(() => 0);
+    const { activity: _, ...old } = input();
+    const saved = { ...old, login: "ada", claimedAt: 0, seenAt: 0, expiresAt: LEASE_MS, phase: "coding" };
+    store.load([saved as unknown as PresenceRecord]);
+    const [record] = store.list();
+    expect(record).toMatchObject({ activity: "coding" });
+    expect(record).not.toHaveProperty("phase");
+    expect(readRecord(record!)).toEqual(record);
+  });
+  test("a claim body with phase still reports activity", () => {
+    const parsed = parseInput("acme/app#1", { session: "s", harness: "h", phase: "coding" });
+    expect(parsed.activity).toBe("coding");
+  });
+});
+
 describe("parseInput", () => {
   test("normalizes and trims the note to one line", () => {
     const parsed = parseInput("Acme/App#1", { session: "s", harness: "human", note: "a\n  b ".padEnd(500, "x") });
     expect(parsed.task).toBe("acme/app#1");
-    expect(parsed.phase).toBe("claimed");
+    expect(parsed.activity).toBe("claimed");
     expect(parsed.note?.length).toBe(200);
     expect(parsed.note).not.toContain("\n");
   });
@@ -65,7 +89,7 @@ describe("parseInput", () => {
   });
   test.each([
     [{ harness: "h" }, "session"],
-    [{ session: "s", harness: "h", phase: "done" }, "phase"],
+    [{ session: "s", harness: "h", activity: "done" }, "activity"],
     [{ session: "s; rm", harness: "h" }, "session"],
     [{ session: "s", harness: "h", note: 3 }, "note"],
     [{ session: "s", harness: "h", url: "https://example.com/code/session_01Abc" }, "url"],

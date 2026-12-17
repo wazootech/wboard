@@ -1,4 +1,4 @@
-import type { PresencePhase } from "@/core/stage.ts";
+import type { Activity } from "@/core/column.ts";
 
 /** LEASE_MS is how long a claim lasts without a heartbeat before anyone may take the task. */
 export const LEASE_MS = 10 * 60_000;
@@ -20,7 +20,7 @@ export interface PresenceInput {
   machine?: string;
   /** The live session's claude.ai link, when the harness has one. */
   url?: string;
-  phase: PresencePhase;
+  activity: Activity;
   /** One line on what is happening now, at most NOTE_MAX characters. */
   note?: string;
 }
@@ -32,6 +32,22 @@ export interface PresenceRecord extends PresenceInput {
   claimedAt: number;
   seenAt: number;
   expiresAt: number;
+}
+
+/**
+ * readRecord reads a record in either shape: records saved, or sent by a server, before #189 call the activity `phase`.
+ * Presence is a lease, so the old shape ages out on its own.
+ */
+export function readRecord(raw: PresenceRecord): PresenceRecord {
+  const { phase, ...record } = raw as PresenceRecord & { phase?: Activity };
+  return { ...record, activity: record.activity ?? phase ?? "claimed" };
+}
+
+/** readEvent reads an event whose records may be in the old shape. */
+export function readEvent(event: PresenceEvent): PresenceEvent {
+  if (event.type === "snapshot") return { ...event, records: event.records.map(readRecord) };
+  if (event.type === "put") return { ...event, record: readRecord(event.record) };
+  return event;
 }
 
 /** NOTE_MAX caps a note's length, so a note stays one line and never carries a transcript. */

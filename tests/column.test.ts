@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { buildBoard } from "@/core/board.ts";
-import { boardStage, githubStage } from "@/core/stage.ts";
+import { boardColumn, githubColumn } from "@/core/column.ts";
 import { parseTaskId, type Pull, type Task } from "@/core/task.ts";
 
 const task = (over: Partial<Task> = {}): Task => ({
@@ -19,23 +19,23 @@ const task = (over: Partial<Task> = {}): Task => ({
 
 const pull = (over: Partial<Pull> = {}): Pull => ({ number: 2, url: "u", state: "open", draft: false, ...over });
 
-describe("githubStage", () => {
-  test("a closed issue is done", () => expect(githubStage(task({ state: "closed" }))).toBe("done"));
-  test("an issue with no pull request is todo", () => expect(githubStage(task())).toBe("todo"));
+describe("githubColumn", () => {
+  test("a closed issue is done", () => expect(githubColumn(task({ state: "closed" }))).toBe("done"));
+  test("an issue with no pull request is todo", () => expect(githubColumn(task())).toBe("todo"));
   test("a closed pull request leaves the issue todo", () =>
-    expect(githubStage(task({ pull: pull({ state: "closed" }) }))).toBe("todo"));
-  test("a draft is pr", () => expect(githubStage(task({ pull: pull({ draft: true }) }))).toBe("pr"));
-  test("changes requested is pr", () => expect(githubStage(task({ pull: pull({ review: "changes" }) }))).toBe("pr"));
-  test("failing checks", () => expect(githubStage(task({ pull: pull({ checks: "failure" }) }))).toBe("ci-failed"));
-  test("pending checks", () => expect(githubStage(task({ pull: pull({ checks: "pending" }) }))).toBe("ci"));
+    expect(githubColumn(task({ pull: pull({ state: "closed" }) }))).toBe("todo"));
+  test("a draft is pr", () => expect(githubColumn(task({ pull: pull({ draft: true }) }))).toBe("pr"));
+  test("changes requested is pr", () => expect(githubColumn(task({ pull: pull({ review: "changes" }) }))).toBe("pr"));
+  test("failing checks", () => expect(githubColumn(task({ pull: pull({ checks: "failure" }) }))).toBe("ci-failed"));
+  test("pending checks", () => expect(githubColumn(task({ pull: pull({ checks: "pending" }) }))).toBe("ci"));
   test("green and waiting on review", () =>
-    expect(githubStage(task({ pull: pull({ checks: "success" }) }))).toBe("review"));
+    expect(githubColumn(task({ pull: pull({ checks: "success" }) }))).toBe("review"));
 });
 
-describe("boardStage", () => {
-  test("presence shows on a todo task", () => expect(boardStage(task(), "coding")).toBe("coding"));
+describe("boardColumn", () => {
+  test("presence shows on a todo task", () => expect(boardColumn(task(), "coding")).toBe("coding"));
   test("GitHub wins once a pull request is open", () =>
-    expect(boardStage(task({ pull: pull({ draft: true }) }), "coding")).toBe("pr"));
+    expect(boardColumn(task({ pull: pull({ draft: true }) }), "coding")).toBe("pr"));
 });
 
 describe("buildBoard", () => {
@@ -46,7 +46,7 @@ describe("buildBoard", () => {
       task({ id: "a#3" }),
       task({ id: "a#4", priority: "P2", updatedAt: "2026-12-05T00:00:00Z" }),
     ]);
-    const todo = columns.find((column) => column.stage === "todo");
+    const todo = columns.find((column) => column.name === "todo");
     expect(todo?.cards.map((card) => card.task.id)).toEqual(["a#2", "a#4", "a#1", "a#3"]);
   });
 });

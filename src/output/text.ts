@@ -29,8 +29,8 @@ function line(card: Card): string {
 export function formatBoard(columns: Column[], options: { done?: boolean } = {}): string {
   const out: string[] = [];
   for (const column of columns) {
-    if (column.cards.length === 0 || (column.stage === "done" && !options.done)) continue;
-    out.push(`${column.stage} (${column.cards.length})`, ...column.cards.map(line), "");
+    if (column.cards.length === 0 || (column.name === "done" && !options.done)) continue;
+    out.push(`${column.name} (${column.cards.length})`, ...column.cards.map(line), "");
   }
   return out.length > 0 ? out.join("\n") : "No tasks.\n";
 }

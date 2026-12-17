@@ -79,7 +79,7 @@ function onSignal(handler: (signal: NodeJS.Signals) => void): () => void {
   };
 }
 
-/** run is `wboard run <task> -- <command>`: it holds the task in the coding phase for as long as the command runs. */
+/** run is `wboard run <task> -- <command>`: it holds the task in the coding activity for as long as the command runs. */
 export async function run(task: string, argv: string[], options: HoldOptions & { assign: boolean }): Promise<number> {
   const { client, token } = presenceFor(options.config);
   const input = holdInput(task, options, "coding");

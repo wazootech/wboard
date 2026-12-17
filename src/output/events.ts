@@ -8,13 +8,13 @@ function changeHolder(change: Change): string {
   return record.agent ? `${record.agent} via ${record.login}` : record.login;
 }
 
-/** changeLine prints a change as one tab-separated line: time, event, task, holder, phase, note, machine. */
+/** changeLine prints a change as one tab-separated line: time, event, task, holder, activity, note, machine. */
 export function changeLine(change: Change): string {
   const released = change.event === "release";
-  const phase = released ? "" : change.record?.phase;
+  const activity = released ? "" : change.record?.activity;
   const note = released ? "" : change.record?.note;
   const time = new Date(change.time).toISOString();
-  return row([time, change.event, change.task, changeHolder(change), phase, note, change.record?.machine]);
+  return row([time, change.event, change.task, changeHolder(change), activity, note, change.record?.machine]);
 }
 
 /** changeJson prints a change as one line of JSON, with the time as an ISO string. */

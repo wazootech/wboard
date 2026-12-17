@@ -16,7 +16,7 @@ export const lease = (login: string, session: string, task: string): PresenceRec
   session,
   task,
   harness: "codex",
-  phase: "coding",
+  activity: "coding",
   claimedAt: 0,
   seenAt: 0,
   expiresAt: 1e15,

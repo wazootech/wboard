@@ -7,7 +7,7 @@ const stdin = (text: string) => async () => text;
 
 test("task arguments come in order, without repeats, and - reads the task field of each stdin line", async () => {
   expect(await taskArgs(["a/b#1", "a/b#2", "a/b#1"], stdin(""))).toEqual(["a/b#1", "a/b#2"]);
-  // `wboard next` puts the id first; `wboard ls` puts it third, after the stage and priority.
+  // `wboard next` puts the id first; `wboard ls` puts it third, after the column and priority.
   const piped = "a/b#3\tFix it\tP1\thttps://x\n" + "todo\tP2\ta/b#4\t\tTitle\t\n\n";
   expect(await taskArgs(["a/b#1", "-"], stdin(piped))).toEqual(["a/b#1", "a/b#3", "a/b#4"]);
   expect(await taskArgs(["-"], stdin("not a task\r\n"))).toEqual(["not a task"]);

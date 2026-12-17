@@ -60,7 +60,7 @@ describe("message bodies on the board", () => {
 describe("session-ID reuse", () => {
   test("the presence store refuses a claim under another login's live session ID", () => {
     const store = new PresenceStore(() => 0);
-    const input = { task: "acme/app#7", session: "s1", harness: "codex", phase: "coding" as const };
+    const input = { task: "acme/app#7", session: "s1", harness: "codex", activity: "coding" as const };
     expect(store.put("ada", input).ok).toBe(true);
     const taken = store.put("mallory", { ...input, task: "acme/app#99" });
     expect(taken).toMatchObject({ ok: false, holder: { login: "ada", session: "s1" } });

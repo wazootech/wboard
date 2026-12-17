@@ -56,7 +56,7 @@ describe("cloud Start", () => {
     expect(started).toMatchObject({ budgetCents: 500, model: "claude-sonnet-5-5", github: { token: "gh-token" } });
     expect(started.goal).toContain("WBOARD: DONE");
     expect(store.live()).toMatchObject([{ state: "running", nativeId: "fake_1", payer: "org" }]);
-    expect(claims[0]).toMatchObject({ task: "acme/app#7", harness: "claude-managed", phase: "coding" });
+    expect(claims[0]).toMatchObject({ task: "acme/app#7", harness: "claude-managed", activity: "coding" });
     expect(spend).toMatchObject([{ session: "fake_1", cents: 0, capCents: 500 }]);
   });
 

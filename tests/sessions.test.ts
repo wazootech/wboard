@@ -86,12 +86,12 @@ describe("hookUrl", () => {
 
 describe("holderText", () => {
   const holder = (machine?: string, stale = false): Holder => {
-    return { login: "ada", agent: "claude", harness: "claude-code", phase: "coding", machine, seenAt: 0, stale };
+    return { login: "ada", agent: "claude", harness: "claude-code", activity: "coding", machine, seenAt: 0, stale };
   };
   const card = (machine?: string, stale = false): Card => {
     const task = parseTask(issue([]));
     if (!task) throw new Error("fixture did not parse");
-    return { task, stage: "coding", holder: holder(machine, stale) };
+    return { task, column: "coding", holder: holder(machine, stale) };
   };
   test("says where the holder runs, unless asked not to", () => {
     expect(holderText(card("box"))).toBe("claude via ada on box");

@@ -42,7 +42,7 @@ const lease = (record: SessionRecord, url?: string): PresenceInput => ({
   harness: CLOUD_HARNESS,
   agent: "claude",
   machine: "cloud",
-  phase: "coding",
+  activity: "coding",
   note: `cloud · ${record.model}`,
   ...(url && { url }),
 });

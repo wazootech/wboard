@@ -3,7 +3,7 @@
 A live board of who is working on which GitHub task, people and coding agents alike.
 
 GitHub stays the source of truth for tasks. wboard adds presence on top: who holds a task right now, what harness they
-run in, what phase it is in, and a one-line note on what they are doing. It also suggests what to pick up next, and can
+run in, what it is doing (its activity), and a one-line note on what they are doing. It also suggests what to pick up next, and can
 start a coding session on one of your machines from a button.
 
 Owner: [@EthanThatOneKid](https://github.com/EthanThatOneKid). Status: design, pre-release.
@@ -94,7 +94,7 @@ Copy [`wboard.example.yml`](wboard.example.yml) to `wboard.yml` (in the current 
 your sources. `--config` or `WBOARD_CONFIG` points at another file. Then:
 
 ```sh
-wboard ls              # the board once, grouped by stage
+wboard ls              # the board once, grouped by column
 wboard ls --json       # the same, as JSON
 wboard web             # the board at http://127.0.0.1:4800, or the next free port
 wboard next            # what to pick up: open, unheld, unassigned or yours, by priority
@@ -107,9 +107,9 @@ wboard watch           # one line per claim, renewal and release (needs server:)
 Piped, `ls` and `next` print one tab-separated line per row, with no headers. Tabs and line breaks in titles become
 spaces.
 
-- `ls`: stage, priority (or `-`), id, holder (empty if nobody), title, machine (empty if unknown).
+- `ls`: column, priority (or `-`), id, holder (empty if nobody), title, machine (empty if unknown).
 - `next`: id, title, reason, url.
-- `watch`: time, event, task, holder, phase, note, machine. Events are `held` (already held when it connects), `claim`, `renew`
+- `watch`: time, event, task, holder, activity, note, machine. Events are `held` (already held when it connects), `claim`, `renew`
   and `release`. `--json` prints one JSON object per line instead.
 
 `claim`, `update` and `release` take several tasks, or `-` to read them from stdin, one per line, using the first
@@ -119,10 +119,10 @@ When there is nothing to show, `ls` and `next` print nothing on stdout (`[]` wit
 1, like grep. Piped, `ls --watch` prints a fresh block per redraw, followed by a blank line.
 
 ```sh
-wboard ls | grep coding                        # cards in the coding stage
+wboard ls | grep coding                        # cards in the coding column
 wboard ls | awk -F'\t' '$4 == ""'              # cards nobody holds
 wboard next --limit 3 | wboard claim -        # claim the top three suggestions
-wboard ls | grep coding | wboard release -     # let go of everything in the coding stage
+wboard ls | grep coding | wboard release -     # let go of everything in the coding column
 if wboard next > /dev/null; then echo "work to do"; fi
 ```
 
@@ -138,12 +138,12 @@ Then hold tasks from the CLI. `wboard ls` and `wboard web` show holders, and the
 
 ```sh
 wboard claim wazootech/wiki#442 --note "reproducing"   # also assigns the issue to you if nobody is assigned
-wboard update wazootech/wiki#442 --phase coding --note "bisecting"
+wboard update wazootech/wiki#442 --activity coding --note "bisecting"
 wboard release wazootech/wiki#442
 ```
 
 `wboard run` holds a task for as long as a command runs, so any program shows up on the board without hooks. It
-claims the task in the coding phase, renews the hold every two minutes, releases it when the command ends, however it
+claims the task with the coding activity, renews the hold every two minutes, releases it when the command ends, however it
 ends, and exits with the command's exit code. If wboard itself is killed outright, the ten-minute lease frees the task. If someone else holds the task, the command never starts.
 
 ```sh
@@ -556,19 +556,19 @@ Codex has no such link.
 
 - **Tasks come from GitHub.** A `wboard.yml` lists one or more sources: search queries for issues and pull requests, and
   project boards. wboard merges them and drops duplicates.
-- **Stages come from GitHub too.** A linked pull request, its checks, and its review say whether a task is in a PR, in
+- **Columns come from GitHub too.** A linked pull request, its checks, and its review say whether a task is in a PR, in
   CI, in review, or done.
 - **Presence is the one thing wboard stores.** A small shared server keeps one record per held task:
 
-  | Field   | Meaning                                                            |
-  | ------- | ------------------------------------------------------------------ |
-  | task    | `owner/repo#123`                                                   |
-  | holder  | a GitHub login, and the agent acting for it ("codex via ethan")    |
-  | harness | `claude-code`, `codex`, `human`, or another name                   |
-  | where   | the machine and session                                            |
-  | phase   | `claimed` or `coding`; later stages are read from GitHub           |
-  | note    | one line: what is happening now                                    |
-  | lease   | expires unless a heartbeat renews it, so a crashed session lets go |
+  | Field    | Meaning                                                            |
+  | -------- | ------------------------------------------------------------------ |
+  | task     | `owner/repo#123`                                                   |
+  | holder   | a GitHub login, and the agent acting for it ("codex via ethan")    |
+  | harness  | `claude-code`, `codex`, `human`, or another name                   |
+  | where    | the machine and session                                            |
+  | activity | `claimed` or `coding`; later columns are read from GitHub          |
+  | note     | one line: what is happening now                                    |
+  | lease    | expires unless a heartbeat renews it, so a crashed session lets go |
 
   A claim is a lease: two holders can never hold one task. Presence is short-lived. The only lasting fact wboard writes
   to GitHub is the assignee, when a task is claimed.
@@ -600,7 +600,7 @@ wboard and [wtop](https://github.com/wazootech/wtop) are separate tools. Neither
 
 ## Build order
 
-1. Read-only board: sources, cards, stages from GitHub.
+1. Read-only board: sources, cards, columns from GitHub.
 2. Presence: the shared server, `claim` / `update` / `release`, the MCP server, hooks, live cards.
 3. Runners and the Start button.
 4. Suggested next tasks.

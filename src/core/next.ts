@@ -1,5 +1,5 @@
 import { byPriority } from "@/core/board.ts";
-import { githubStage } from "@/core/stage.ts";
+import { githubColumn } from "@/core/column.ts";
 import type { Task } from "@/core/task.ts";
 
 /** Suggestion is a task worth picking up, and why it ranks where it does. */
@@ -16,7 +16,7 @@ export function suggestNext(tasks: Task[], held: ReadonlySet<string>, login: str
   const me = login.toLowerCase();
   const mine = (task: Task) => task.assignees.some((name) => name.toLowerCase() === me);
   return tasks
-    .filter((task) => task.kind === "issue" && githubStage(task) === "todo" && !held.has(task.id))
+    .filter((task) => task.kind === "issue" && githubColumn(task) === "todo" && !held.has(task.id))
     .filter((task) => task.assignees.length === 0 || mine(task))
     .toSorted((a, b) => Number(mine(b)) - Number(mine(a)) || byPriority(a, b))
     .slice(0, limit)

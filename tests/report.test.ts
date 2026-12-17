@@ -131,6 +131,6 @@ describe("hook", () => {
     expect(await runHook({ hook_event_name: "SessionStart", session_id: "x" }, deps)).toBe("start");
     expect(await runHook({ hook_event_name: "SessionEnd" }, deps)).toBe("end");
     expect(presence.calls).toEqual(["put acme/app#9", "release acme/app#9"]);
-    expect(presence.puts[0]).toMatchObject({ harness: "claude-code", agent: "claude", phase: "coding" });
+    expect(presence.puts[0]).toMatchObject({ harness: "claude-code", agent: "claude", activity: "coding" });
   });
 });
