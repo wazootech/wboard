@@ -23,7 +23,7 @@ describe("merging what the gate passes (#158)", () => {
     expect(r.store.reviews()[TASK]).toMatchObject({ status: "merged", deploy: "passed", round: 1 });
   });
 
-  test("a failed or unfinished deploy check puts the card in needs-you", async () => {
+  test("a failed deploy check, or one unfinished past the wait, puts the card in needs-you", async () => {
     const r = await reviewed({ deployRuns: [{ status: "completed", conclusion: "failure" }] });
     r.say("fake_2", "merge");
     await Promise.all([syncOrg(r.deps), syncOrg(r.deps)]);
@@ -35,7 +35,7 @@ describe("merging what the gate passes (#158)", () => {
     expect(slow.action()?.deploy).toBe("pending");
     slow.now.at += DEPLOY_WAIT_MS + 1;
     await syncOrg(slow.deps);
-    expect(slow.action()?.deploy).toBe("failed");
+    expect(slow.action()?.deploy).toBe("unavailable");
   });
 
   test("a head that moved after the review goes to a person, and nothing merges", async () => {
@@ -138,7 +138,7 @@ describe("facts wboard cannot read or trust go to a person", () => {
     await syncOrg(late.deps);
     late.now.at += CI_WAIT_MS + 1;
     await syncOrg(late.deps);
-    expect(late.action()).toMatchObject({ outcome: "human", reason: "the reviewer passed it, but CI is not green" });
+    expect(late.action()).toMatchObject({ outcome: "human", reason: expect.stringContaining("checks_unavailable") });
   });
 
   test("a claim whose sync died goes to a person once it is stale", async () => {

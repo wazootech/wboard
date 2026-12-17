@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { checkState } from "@/backend/review-policy/ci.ts";
 import { readFacts } from "@/backend/review-policy/facts.ts";
 import { fixGoalFor, fixKey } from "@/backend/review-policy/fixer.ts";
 import { credentialsFor, orgSecret } from "@/backend/review-policy/credentials.ts";
@@ -7,33 +6,6 @@ import { diffFiles, modeProblem } from "@/backend/review-policy/modes.ts";
 import { applyAction, type ReviewAction, type ReviewRecord } from "@/backend/review-policy/record.ts";
 import { fakeGitHub, HEAD_SHA } from "./fixtures/fake-github.ts";
 import { PR, TASK } from "./fixtures/review-world.ts";
-
-const run = (status: string, conclusion: string | null = null) => ({ status, conclusion });
-const runs = (...list: ReturnType<typeof run>[]) => ({ total_count: list.length, check_runs: list });
-const NO_STATUS = { state: "pending", total_count: 0 };
-
-describe("checkState", () => {
-  test("is green only when every check run and status passed", () => {
-    expect(checkState(runs(run("completed", "success"), run("completed", "skipped")), NO_STATUS)).toBe("green");
-    expect(checkState(runs(), { state: "success", total_count: 2 })).toBe("green");
-    expect(checkState(runs(run("completed", "neutral")), { state: "success", total_count: 1 })).toBe("green");
-  });
-
-  test("is pending while anything runs, or before any check reports", () => {
-    expect(checkState(runs(run("in_progress")), NO_STATUS)).toBe("pending");
-    expect(checkState(runs(), NO_STATUS)).toBe("pending");
-    expect(checkState(runs(run("completed", "success")), { state: "pending", total_count: 1 })).toBe("pending");
-  });
-
-  test("is red on any failure, and on a list it cannot read in full", () => {
-    expect(checkState(runs(run("completed", "failure"), run("in_progress")), NO_STATUS)).toBe("red");
-    expect(checkState(runs(run("completed", "cancelled")), NO_STATUS)).toBe("red");
-    expect(checkState(runs(), { state: "failure", total_count: 1 })).toBe("red");
-    expect(checkState({ total_count: 101, check_runs: [run("completed", "success")] }, NO_STATUS)).toBe("red");
-    expect(checkState({}, NO_STATUS)).toBe("red");
-    expect(checkState(runs(), {})).toBe("red");
-  });
-});
 
 describe("file modes in a diff", () => {
   const file = (names: string, ...header: string[]) =>

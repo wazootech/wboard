@@ -8,8 +8,11 @@ import { type Transition, transitionFor } from "@/core/lifecycle.ts";
  * findings above them, and what it did with the verdict (#158).
  */
 
-/** DeployCheck is how the checks on a merge commit went: still running, all passed, or one failed or never finished. */
-export type DeployCheck = "pending" | "passed" | "failed";
+/**
+ * DeployCheck is how the checks on a merge commit went: still running, all passed, one failed, or unavailable: none,
+ * cancelled, or not finished in time, which is neither passed nor failed (#170).
+ */
+export type DeployCheck = "pending" | "passed" | "failed" | "unavailable";
 
 /**
  * ReviewAction is what wboard did with a verdict (#158). `acting` is a claim: the one sync whose claim is stored acts,

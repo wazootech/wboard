@@ -25,6 +25,16 @@ export interface FakeGitHubOptions {
   deployRuns?: CheckRun[];
   /** checksStatus answers the check runs with this HTTP status instead. */
   checksStatus?: number;
+  /** statuses are the commit statuses on every commit; none by default. */
+  statuses?: { context: string; state: string }[];
+  /** suites are the check suites on the head, and deploySuites those on the merge commit; none by default. */
+  suites?: CheckSuite[];
+  deploySuites?: CheckSuite[];
+  /** rules are main's branch rules, and rulesStatus answers them with this HTTP status instead; none by default. */
+  rules?: unknown[];
+  rulesStatus?: number;
+  /** branch is merged into main's branch answer, which is unprotected by default. */
+  branch?: Record<string, unknown>;
   /** mergeStatus answers a merge with this HTTP status instead of merging. */
   mergeStatus?: number;
 }
@@ -46,10 +56,19 @@ export const MERGE_SHA = "d".repeat(40);
 export interface CheckRun {
   status: string;
   conclusion: string | null;
+  name?: string;
+  app?: { id: number };
 }
 
-/** GREEN is one passed check run. */
-export const GREEN: CheckRun[] = [{ status: "completed", conclusion: "success" }];
+/** CheckSuite is one check suite the fake GitHub reports on a commit. */
+export interface CheckSuite {
+  status: string;
+  app: { id: number };
+  latest_check_runs_count: number;
+}
+
+/** GREEN is one passed check run, `ci` from GitHub Actions. */
+export const GREEN: CheckRun[] = [{ status: "completed", conclusion: "success", name: "ci", app: { id: 15368 } }];
 
 /**
  * fakeGitHub answers the issue, the pull request, its files and checks, the diff between its commits, and merges, and
@@ -85,7 +104,19 @@ export function fakeGitHub(options: FakeGitHubOptions = {}) {
       const runs = (path.includes(MERGE_SHA) ? options.deployRuns : options.runs) ?? GREEN;
       return Response.json({ total_count: runs.length, check_runs: runs });
     }
-    if (path.endsWith("/status")) return Response.json({ state: "pending", total_count: 0 });
+    if (path.endsWith("/status")) {
+      const statuses = options.statuses ?? [];
+      return Response.json({ state: "pending", total_count: statuses.length, statuses });
+    }
+    if (path.endsWith("/check-suites")) {
+      const suites = (path.includes(MERGE_SHA) ? options.deploySuites : options.suites) ?? [];
+      return Response.json({ total_count: suites.length, check_suites: suites });
+    }
+    if (path.endsWith("/rules/branches/main")) {
+      if (options.rulesStatus) return new Response("no", { status: options.rulesStatus });
+      return Response.json(options.rules ?? []);
+    }
+    if (path.endsWith("/branches/main")) return Response.json({ name: "main", protected: false, ...options.branch });
     if (path.includes("/compare/")) return new Response(options.diff ?? DIFF);
     return new Response("not found", { status: 404 });
   };

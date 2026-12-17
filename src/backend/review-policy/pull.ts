@@ -20,6 +20,8 @@ export interface GitHubRead {
 /** PullHead is the pull request a review is bound to: the base and head commits the diff runs between. */
 export interface PullHead {
   baseSha: string;
+  /** baseRef is the branch the pull request merges into, whose rules say which checks it needs (#170). */
+  baseRef: string;
   headSha: string;
   /**
    * mergeable is true only when GitHub says it can merge now: no conflicts, and no branch rule blocks it (#158). It is
@@ -111,5 +113,11 @@ export async function readPull(read: GitHubRead, ref: TaskRef, task: string, pul
   const unknown = json.mergeable === null || json.mergeable === undefined || json.mergeable_state === "unknown";
   const mergeable = json.mergeable === true && MERGEABLE_STATES.includes(json.mergeable_state);
   const changedFiles = typeof json.changed_files === "number" ? json.changed_files : undefined;
-  return { baseSha, headSha, ...(!unknown && { mergeable }), ...(changedFiles !== undefined && { changedFiles }) };
+  return {
+    baseSha,
+    baseRef: defaultBranch,
+    headSha,
+    ...(!unknown && { mergeable }),
+    ...(changedFiles !== undefined && { changedFiles }),
+  };
 }

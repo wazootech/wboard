@@ -81,7 +81,7 @@ export async function readFacts(read: GitHubRead, task: string, review: ReviewRe
   const [paths, diff, ci] = await Promise.all([
     listPaths(read, ref, pull, count),
     githubGet(read, ref, `/compare/${live.baseSha}...${live.headSha}`, diffType).then((r) => r.text()),
-    readChecks(read, ref, live.headSha),
+    readChecks(read, ref, live.headSha, live.baseRef),
   ]);
   const modes = modeProblem(diff, count);
   if (modes) throw new Error(modes);
