@@ -1,9 +1,6 @@
 import { EVENT_KINDS, type EventKind } from "@/core/log/enums.ts";
 import type { EventDraft } from "@/core/log/types.ts";
-import { checkValues } from "@/core/log/values.ts";
-
-/** BODY_KEYS name content the log never holds, whatever the kind (#195). They are refused by name for a clear error. */
-const BODY_KEYS = ["body", "text", "prompt", "transcript", "summary", "note", "reason"];
+import { BODY_KEYS, checkValues } from "@/core/log/values.ts";
 
 /**
  * DETAIL_KEYS is the closed list of `detail` keys each kind may carry. A kind not listed carries none. Each emitting
