@@ -1,0 +1,114 @@
+import { isFinal, type SessionState } from "@/core/lifecycle.ts";
+import type { EventKind } from "@/core/log/enums.ts";
+import type { Actor, EventDraft } from "@/core/log/types.ts";
+import { failureReasonOf } from "@/core/run-events.ts";
+import type { SessionRecord } from "@/core/session.ts";
+import type { SessionSpend } from "@/core/spend.ts";
+import type { EventLog } from "@/worker/event-log.ts";
+
+/** RunLog is what the session and spend stores tell the log, inside the transaction of the write they record. */
+export interface RunLog {
+  /** atomically runs a store's write and its appends together, so a failed append rolls the write back. */
+  atomically<T>(work: () => T): T;
+  /** claimed records a new run and the budget reserved for it. */
+  claimed(record: SessionRecord): void;
+  /** moved records what changed between two readings of one run. */
+  moved(before: SessionRecord, after: SessionRecord): void;
+  /** settled records a run's final spend, once. */
+  settled(spend: SessionSpend): void;
+}
+
+/** quietLog records nothing, for a store with no log. */
+export const quietLog: RunLog = { atomically: (work) => work(), claimed() {}, moved() {}, settled() {} };
+
+const ENDS: Partial<Record<SessionState, EventKind>> = {
+  completed: "run_completed",
+  failed: "run_failed",
+  stopped: "run_stopped",
+  lost: "run_lost",
+};
+
+/** SYSTEM is the actor of an event nobody caused by hand. It names no person: `profile_id` is null for every system event. */
+const SYSTEM: Actor = { kind: "system", profile_id: null, agent_profile_id: null };
+
+/** RunEvents appends the run and spend events of #195 for today's cloud sessions. It keys people on profile IDs only. */
+export class RunEvents implements RunLog {
+  constructor(
+    private readonly log: EventLog,
+    /** The profile of a GitHub account, minted if it has none, so a person's act always names who is accountable. */
+    private readonly profileOf: (userId: number, login: string) => string,
+    /** The wboard run ID of a backend session ID, if one is registered. */
+    private readonly runOf: (nativeId: string) => string | undefined,
+  ) {}
+
+  atomically<T>(work: () => T): T {
+    return this.log.transactionSync(work);
+  }
+
+  private human(userId: number, login: string): Actor {
+    return { kind: "human", profile_id: this.profileOf(userId, login), agent_profile_id: null };
+  }
+
+  private draft(kind: EventKind, run: string | null, task: string, at: number, over: Partial<EventDraft>) {
+    const subject = { work_item: task, run_id: run, attempt_id: null, delegation_id: null, message_id: null };
+    this.log.append({
+      kind,
+      actor: SYSTEM,
+      subject: { ...subject, verdict_id: null, checkpoint_id: null, target_run_id: null, supersedes_seq: null },
+      terminal_code: null,
+      failure_reason: null,
+      activity: null,
+      definition_hash: null,
+      observed_at: at,
+      detail: {},
+      content_hashes: [],
+      sensitive: null,
+      ...over,
+    });
+  }
+
+  /** claimed logs a person's Start as `human`; the cron's reviewer and fixer reservations (#140, #158) are `system`. */
+  claimed(run: SessionRecord): void {
+    const { id, task, userId, pilot, startedAt: at } = run;
+    const actor = run.review || run.fixes ? SYSTEM : this.human(userId, pilot);
+    this.draft("run_claimed", id, task, at, { actor, detail: { adapter: run.adapter } });
+    this.draft("budget_reserved", id, task, at, { actor, detail: { cents: run.budgetCents, payer: run.payer } });
+  }
+
+  moved(before: SessionRecord, after: SessionRecord): void {
+    const { id, task, state } = after;
+    const at = after.endedAt ?? after.heartbeatAt;
+    const emit = (kind: EventKind, over: Partial<EventDraft> = {}) =>
+      this.draft(kind, id, task, at, { detail: { state }, ...over });
+    // A run starts when its backend session first shows, and again at each move back into running. The start is
+    // not logged twice: a backend ID that arrives after the move to running, or a move after the ID, adds nothing.
+    const first = before.state === "starting" && !before.nativeId && Boolean(after.nativeId);
+    const resumed =
+      state === "running" && before.state !== "running" && !(before.state === "starting" && before.nativeId);
+    if ((first || resumed) && !isFinal(state)) emit("run_started");
+    if (before.state === state) return;
+    if (state === "waiting") emit("run_waiting_recorded");
+    else if (state === "blocked") emit("run_activity_changed", { activity: "blocked" });
+    else if (ENDS[state]) {
+      const { endedBy, cause } = after;
+      const actor = endedBy === "stop" ? this.human(after.userId, after.pilot) : SYSTEM;
+      const failure_reason = failureReasonOf(endedBy, cause);
+      emit(ENDS[state], { terminal_code: state as "completed", failure_reason, actor });
+    }
+  }
+
+  /** settled logs a run's final spend. What the harness did not report is null, never zero (ARCHITECTURE §5). */
+  settled(spend: SessionSpend): void {
+    const { session, task, payer, unknown } = spend;
+    const run = this.runOf(session) ?? null;
+    const at = spend.endedAt ?? spend.startedAt;
+    const cents = unknown ? null : spend.cents;
+    this.draft("budget_settled", run, task, at, { detail: { cents, payer } });
+    const none = unknown === "usage";
+    const input_tokens = none ? null : spend.inputTokens;
+    const output_tokens = none ? null : spend.outputTokens;
+    this.draft("spend_recorded", run, task, at, {
+      detail: { cents, payer, model: spend.model, input_tokens, output_tokens },
+    });
+  }
+}

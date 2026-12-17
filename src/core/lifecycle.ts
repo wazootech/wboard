@@ -9,6 +9,12 @@ export type SessionState = "starting" | "running" | "waiting" | "blocked" | "com
  */
 export type EndedBy = "adapter" | "release" | "stop" | "lease-expiry";
 
+/**
+ * Cause is a machine code for why a session failed or was stopped, set by the code that moved it, never read from
+ * prose: it ran too long, the provider gave up retrying, its budget ran out, or its backend reported it dead.
+ */
+export type Cause = "timeout" | "retries_exhausted" | "budget_reached" | "session_death";
+
 const FINAL = new Set<SessionState>(["completed", "failed", "stopped", "lost"]);
 
 /** isFinal says whether a session has ended for good. */
@@ -45,6 +51,13 @@ export interface Transition {
   state: SessionState;
   endedBy?: EndedBy;
   reason?: string;
+  cause?: Cause;
+}
+
+/** causeOf reads why a backend's status says a session failed, or undefined when it does not say. */
+export function causeOf(status: NativeStatus): Cause | undefined {
+  if (status.reason === "retries_exhausted" || status.reason === "budget_reached") return status.reason;
+  return status.failed || status.reason === "error" ? "session_death" : undefined;
 }
 
 /**
@@ -54,7 +67,12 @@ export interface Transition {
 export function nextState(current: SessionState, move: Transition): Transition | undefined {
   if (isFinal(current) || current === move.state) return undefined;
   if (!isFinal(move.state)) return move.reason ? { state: move.state, reason: move.reason } : { state: move.state };
-  return { state: move.state, endedBy: move.endedBy ?? "adapter", reason: move.reason };
+  return {
+    state: move.state,
+    endedBy: move.endedBy ?? "adapter",
+    reason: move.reason,
+    ...(move.cause && { cause: move.cause }),
+  };
 }
 
 /**
@@ -65,5 +83,6 @@ export function transitionFor(status: NativeStatus): Transition {
   if (status.report?.kind === "done") return { state: "completed", endedBy: "adapter", reason: status.report.detail };
   if (status.report?.kind === "blocked") return { state: "blocked", reason: status.report.detail };
   const state = stateFromNative(status);
-  return status.reason ? { state, reason: status.reason } : { state };
+  const cause = state === "failed" ? causeOf(status) : undefined;
+  return { state, ...(status.reason && { reason: status.reason }), ...(cause && { cause }) };
 }

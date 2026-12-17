@@ -22,13 +22,21 @@ const open = (sql = memorySql()) => ({
 test("appends chain from the org's genesis hash and verify", () => {
   const { log } = open();
   const events = [log.append(draft()), log.append(draft({}, "ws_2")), log.append(draft())];
-  expect(events.map((event) => event.seq)).toEqual([1, 2, 3]);
-  expect(events.map((event) => event.id)).toEqual(["evt_1", "evt_2", "evt_3"]);
+  // The third event is run 1's second, after run 2's, so a segment marker takes seq 3.
+  expect(events.map((event) => event.seq)).toEqual([1, 2, 4]);
+  expect(events.map((event) => event.id)).toEqual(["evt_1", "evt_2", "evt_4"]);
   expect(events[0]?.prev_hash).toBe(genesisHash(ORG));
   expect(events[1]?.prev_hash).toBe(events[0]?.event_hash);
-  expect(events.map((event) => event.run_seq)).toEqual([1, 1, 2]);
-  expect(verifyRange(log.range(0, 10), genesisHash(ORG))).toEqual({ ok: true, count: 3 });
+  expect(events.map((event) => event.run_seq)).toEqual([1, 1, 3]);
+  expect(verifyRange(log.range(0, 10), genesisHash(ORG))).toEqual({ ok: true, count: 4 });
   expect(log.range(1, 1).map((event) => event.seq)).toEqual([2]);
+  const marker = log.range(2, 1)[0]!;
+  expect([marker.kind, marker.subject.run_id, marker.run_seq, marker.detail]).toEqual([
+    "run_segment_started",
+    "ws_1",
+    2,
+    { from_seq: 2, to_seq: 2 },
+  ]);
 });
 
 test("a removed or edited event in a range breaks the chain at its sequence", () => {

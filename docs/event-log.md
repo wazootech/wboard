@@ -33,8 +33,7 @@ The store is `src/worker/event-log.ts`, in the org's `PresenceObject` beside `se
   chains and hashes (synchronously), and inserts. Called inside a store's own transaction, a throw rolls that write back.
   A restart reads the tail from SQLite, so a sequence is never reused. `run_seq` counts per `run_id`.
 - **Append-only.** `EventLog` has no update or delete method. Triggers on `events` refuse both at the database, and
-  Miniflare's Durable Object SQLite runs them (checked by hand on 2026-12-17; CI's smoke only reads the stats until a
-  route can append), and a test also greps `src/` for `UPDATE events`, `DELETE FROM events`, and `REPLACE INTO events`. A
+  Miniflare's Durable Object SQLite runs them (checked by hand on 2026-12-17), and CI's `worker:smoke` appends inside store writes there, which proves the nested `transactionSync` and a refused append's rollback. A test also greps `src/` for `UPDATE events`, `DELETE FROM events`, and `REPLACE INTO events`. A
   third trigger refuses an insert over an existing sequence, because `INSERT OR REPLACE` rewrites a row without firing
   the delete trigger. Redaction (a later slice) deletes from `event_sensitive` only.
 - **Sensitive fields** (`why`, labels, decision, result, evidence) sit in `event_sensitive` with their salt, never in the
@@ -53,3 +52,35 @@ The store is `src/worker/event-log.ts`, in the org's `PresenceObject` beside `se
   sequence and the last day from the `recorded_at` index, so the cron can call it every minute. The log never refuses
   an append to stay under a limit. Workers Free allows 100,000 rows written and 5 million rows read a day and 5 GB
   stored for SQLite Durable Objects (rechecked 2026-12-17 against Cloudflare's docs); an event writes about 3 rows.
+
+## Run and spend emission (#235)
+
+`RunEvents` (`src/worker/run-events.ts`) is what `SessionStore` and `SpendStore` call, inside the transaction of their own
+write, so a failed append rolls the write back. Nothing catches the throw, so the internal route's `fetch` rejects (the
+Worker's caller sees an error, not an HTTP 500), and a retried cron call finds nothing written.
+
+- **Actors.** Actor kind comes from the source. A person's Start is `human`, with the pilot's profile, minted with
+  `profileFor` (never refreshing the login) if they had none, so a money event always names who is accountable. A reviewer
+  or fixer reserved by the cron (`record.review` or `record.fixes`) is `system`. **Every `system` event has a null
+  `profile_id`**, as `Actor.profile_id` documents; the payer names who paid. A stop (`endedBy: "stop"`) is `human` with the pilot's profile.
+- `SessionStore.add` (which `reserveStart` calls): `run_claimed` and `budget_reserved` (cents, payer).
+- `SessionStore.update`: `run_started` when a starting run first has a backend ID, and at every real move into
+  `running` (so a run back from `blocked` or `waiting` reads as running); only the start is de-duplicated.
+  `run_waiting_recorded`; `run_activity_changed` with activity `blocked` (until #90 and #191 move it out of lifecycle); and
+  `run_completed`, `run_failed`, `run_stopped`, or `run_lost` with `terminal_code` and a `failure_reason`.
+- **Failure reason** comes from a machine `cause` the moving code sets (`Transition.cause`, kept on the record), never
+  from prose: `lease_expired` for a lapsed lease, `timeout` (`expireReviewer`, a session that never started),
+  `provider_recovery_exhausted` (`retries_exhausted`), `budget_exhausted` (`budget_reached`), and `session_death` only
+  when the backend reported the session failed. A failure with no cause, a completion, and a release have none; a stop
+  with no cause is `human_stop`.
+- `SpendStore.record`: `budget_settled` and `spend_recorded` (cents, payer, model, token counts), once, on the first
+  record with an `endedAt`. Readings while the run is live stay in the spend table. The run ID is found by the backend
+  session ID, and is null if none is registered. What the harness did not report is **null, not zero**:
+  `SessionSpend.unknown` is `usage` (no usage at all: null cents and token counts) or `cents` (counts but no cost: null
+  cents). The price-table stamp belongs to #192.
+- **Segmentation.** `EventLog.append` first writes `run_segment_started` (`from_seq`, `to_seq`) when a run that already has
+  events appends after other events, naming the range it did not write. The marker is built from scratch: its subject has
+  only the work item and run, and its terminal code, failure reason, activity, and definition hash are null.
+- **Alarm.** The hub saves a lapsed lease before it tells the registry, and retries an ending that threw at the next alarm
+  (30 seconds on; the pending list is in memory, so an evicted object relies on the cron's sync of live sessions).
+- Lease renewals, heartbeats, and usage readings never emit. Messages, verdicts, gates, and merges emit in later slices.

@@ -1,6 +1,6 @@
 import type { AdapterMeta, Capabilities, Usage } from "@/backend/contract.ts";
 import type { FixRecord, ReviewRecord } from "@/backend/review-policy/record.ts";
-import type { EndedBy, SessionState } from "@/core/lifecycle.ts";
+import type { Cause, EndedBy, SessionState } from "@/core/lifecycle.ts";
 import type { Payer } from "@/core/spend.ts";
 
 /**
@@ -29,6 +29,8 @@ export interface SessionRecord {
   githubActor: string;
   state: SessionState;
   endedBy?: EndedBy;
+  /** Why it failed or was stopped, as a code (#195). */
+  cause?: Cause;
   /** Why it ended or is blocked, in the backend's or wboard's words. */
   reason?: string;
   capabilities: Capabilities;

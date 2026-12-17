@@ -2,7 +2,7 @@ import type { NativeStatus } from "@/backend/contract.ts";
 import type { GateOutcome } from "@/backend/review-policy/gate.ts";
 import type { Verdict } from "@/backend/review-policy/verdict.ts";
 import { pullKey } from "@/backend/review-policy/pull.ts";
-import { isFinal, type Transition, transitionFor } from "@/core/lifecycle.ts";
+import { causeOf, isFinal, type Transition, transitionFor } from "@/core/lifecycle.ts";
 import type { SessionRecord } from "@/core/session.ts";
 
 /**
@@ -135,7 +135,8 @@ export function readFixer(status: NativeStatus): Transition {
   const spent =
     status.reason === "budget_reached" ? "the fix ran out of budget; raise the budget or take over" : undefined;
   const reason = why ?? spent ?? `the fix ended without a done report${status.reason ? ` (${status.reason})` : ""}`;
-  return { state: "failed", endedBy: "adapter", reason: reason.slice(0, 200) };
+  const cause = causeOf(status);
+  return { state: "failed", endedBy: "adapter", reason: reason.slice(0, 200), ...(cause && { cause }) };
 }
 
 /** ReviewerReading is what one reading of a reviewer session changes: its state, and its record once it has a verdict. */
@@ -156,7 +157,8 @@ export function readReviewer(review: ReviewRecord, status: NativeStatus): Review
   if (!verdict) {
     const stopped = status.reason && status.reason !== "end_turn";
     const reason = stopped ? `the review stopped: ${status.reason}` : "the review ended without a verdict line";
-    return { move: { state: "failed", endedBy: "adapter", reason } };
+    const cause = causeOf(status);
+    return { move: { state: "failed", endedBy: "adapter", reason, ...(cause && { cause }) } };
   }
   const reason = verdict.summary ? `${verdict.verdict}: ${verdict.summary}` : verdict.verdict;
   return {

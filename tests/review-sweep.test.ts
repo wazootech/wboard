@@ -103,7 +103,11 @@ describe("stale reviewers are failed and stopped (#150)", () => {
     expect(store.get(reviewer.id)?.state).toBe("running");
     now.at += 1;
     await syncOrg(deps);
-    expect(store.get(reviewer.id)).toMatchObject({ state: "failed", reason: "the review ran past 30 minutes" });
+    expect(store.get(reviewer.id)).toMatchObject({
+      state: "failed",
+      reason: "the review ran past 30 minutes",
+      cause: "timeout",
+    });
     expect(adapter.sessions.get(reviewer.nativeId)!.status.state).toBe("ended");
     expect(spend.at(-1)).toMatchObject({ session: reviewer.nativeId, endedAt: now.at });
   });

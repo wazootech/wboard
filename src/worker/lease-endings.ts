@@ -1,0 +1,32 @@
+import type { HubHost } from "@/worker/hub.ts";
+
+/** RETRY_MS is how long to wait before telling the registry again of a lease that lapsed. */
+const RETRY_MS = 30_000;
+
+/**
+ * LeaseEndings tells the session registry that leases lapsed. An ending can throw, as when the log refuses an append,
+ * so the tasks it failed for are told again at the next alarm. The list is in memory: an evicted object relies on the
+ * cron's sync of live sessions.
+ */
+export class LeaseEndings {
+  private pending: string[] = [];
+
+  /** tell tells the registry of these lapsed tasks and any left from before, and keeps those it could not tell. */
+  tell(host: HubHost, lapsed: string[]): void {
+    this.pending = [...this.pending, ...lapsed].filter((task) => {
+      try {
+        host.ended?.(task, "lease-expiry");
+        return false;
+      } catch (error) {
+        console.error("wboard lease end:", task, error instanceof Error ? error.message : String(error));
+        return true;
+      }
+    });
+  }
+
+  /** wakeAt is the earlier of the next lease's lapse and the retry of an ending that failed. */
+  wakeAt(next: number | undefined, now: number): number | undefined {
+    const retry = this.pending.length ? now + RETRY_MS : undefined;
+    return next === undefined || retry === undefined ? (next ?? retry) : Math.min(next, retry);
+  }
+}

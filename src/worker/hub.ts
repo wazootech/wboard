@@ -3,6 +3,7 @@ import type { Verify } from "@/presence/auth.ts";
 import { authenticate, handlePresence, type RouterDeps } from "@/presence/router.ts";
 import { RunnerRegistry, type RunnerInfo } from "@/presence/runners.ts";
 import { acceptHello, registeredText, snapshotText, SOCKET_PATHS } from "@/presence/sockets.ts";
+import { LeaseEndings } from "@/worker/lease-endings.ts";
 import { PresenceStore } from "@/presence/store.ts";
 import { eventOnWire, type PresenceEvent, type PresenceRecord } from "@/presence/types.ts";
 
@@ -53,12 +54,13 @@ export interface HubHost {
  */
 export class PresenceHub {
   private readonly store: PresenceStore;
+  private readonly endings = new LeaseEndings();
   private readonly runners = new RunnerRegistry(() => `r-${crypto.randomUUID()}`);
 
   constructor(
     private readonly host: HubHost,
     private readonly verify: Verify,
-    now: () => number = Date.now,
+    private readonly now: () => number = Date.now,
   ) {
     this.store = new PresenceStore(now);
     this.store.load(host.load());
@@ -162,16 +164,19 @@ export class PresenceHub {
 
   /** alarm drops lapsed leases, tells watchers, and asks to wake again for the next lease to lapse. */
   alarm(): void {
-    for (const task of this.store.expire()) {
-      this.broadcast({ type: "release", task });
-      this.host.ended?.(task, "lease-expiry");
-    }
+    const lapsed = this.store.expire();
+    for (const task of lapsed) this.broadcast({ type: "release", task });
+    // The lapse is saved before the registry hears of it: an ending that throws (a refused log append) must not leave
+    // the lease dropped in memory but live in storage. The ending is retried at the next alarm.
+    this.persist();
+    this.endings.tell(this.host, lapsed);
     this.persist();
   }
 
   private persist(): void {
     const records = this.store.list();
     this.host.save(records);
-    this.host.wakeAt(records.length ? Math.min(...records.map((record) => record.expiresAt)) : undefined);
+    const next = records.length ? Math.min(...records.map((record) => record.expiresAt)) : undefined;
+    this.host.wakeAt(this.endings.wakeAt(next, this.now()));
   }
 }

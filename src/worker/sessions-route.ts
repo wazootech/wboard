@@ -1,6 +1,7 @@
 import type { SessionRecord } from "@/core/session.ts";
 import { reservationResponse, reserveStart } from "@/worker/reserve.ts";
-import type { SessionStore, SessionUpdate } from "@/worker/sessions.ts";
+import type { SessionUpdate } from "@/worker/session-update.ts";
+import type { SessionStore } from "@/worker/sessions.ts";
 
 /** SESSIONS_PATH is where the Worker reads and writes an org's session registry. It is never routed from outside. */
 export const SESSIONS_PATH = "/internal/sessions/";

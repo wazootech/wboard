@@ -1,6 +1,7 @@
 import { eventHash, genesisHash, newSalt, sensitiveDigest } from "@/core/log/hash.ts";
 import { EVENT_SCHEMA_VERSION } from "@/core/log/enums.ts";
 import { checkDraft } from "@/core/log/schema.ts";
+import { segmentMarker } from "@/worker/run-segment.ts";
 import { createEventTables } from "@/worker/event-tables.ts";
 import type { EventDraft, LogEvent, SensitiveFields } from "@/core/log/types.ts";
 import type { SpendSql } from "@/worker/spend.ts";
@@ -63,50 +64,70 @@ export class EventLog {
    */
   append(draft: EventDraft): LogEvent {
     checkDraft(draft);
-    const org = this.org();
-    if (!org) throw new Error("the event log does not know its org");
+    if (!this.org()) throw new Error("the event log does not know its org");
     return this.sql.transactionSync(() => {
-      const tail = this.sql.exec("SELECT seq, event_hash FROM events ORDER BY seq DESC LIMIT 1").toArray()[0];
-      const seq = tail ? Number(tail.seq) + 1 : 1;
-      const run = draft.subject.run_id;
-      const last =
-        run === null ? [] : this.sql.exec("SELECT MAX(run_seq) AS n FROM events WHERE run_id = ?", run).toArray();
-      const salt = draft.sensitive ? newSalt() : null;
-      const event: LogEvent = {
-        ...draft,
-        schema_version: EVENT_SCHEMA_VERSION,
-        org,
-        seq,
-        id: `evt_${seq}`,
-        run_seq: run === null ? null : Number(last[0]?.n ?? 0) + 1,
-        recorded_at: this.now(),
-        sensitive_digest: salt && draft.sensitive ? sensitiveDigest(salt, draft.sensitive) : null,
-        prev_hash: tail ? String(tail.event_hash) : genesisHash(org),
-        event_hash: "",
-      };
-      event.event_hash = eventHash(event);
-      const { sensitive, ...envelope } = event;
-      this.sql.exec(
-        "INSERT INTO events (seq, kind, run_id, run_seq, work_item, recorded_at, prev_hash, event_hash, envelope) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        seq,
-        event.kind,
-        run,
-        event.run_seq,
-        event.subject.work_item,
-        event.recorded_at,
-        event.prev_hash,
-        event.event_hash,
-        JSON.stringify(envelope),
-      );
-      if (salt && sensitive)
-        this.sql.exec(
-          "INSERT INTO event_sensitive (seq, salt, fields) VALUES (?, ?, ?)",
-          seq,
-          salt,
-          JSON.stringify(sensitive),
-        );
-      return event;
+      this.segment(draft);
+      return this.insert(draft);
     });
+  }
+
+  /**
+   * segment writes `run_segment_started` before a run's event when other events came after its last one, naming the
+   * range it did not write (#195), so a reader of one run never mistakes its events for the whole stretch.
+   */
+  private segment(draft: EventDraft): void {
+    const run = draft.subject.run_id;
+    if (run === null) return;
+    const mine = this.sql.exec("SELECT MAX(seq) AS n FROM events WHERE run_id = ?", run).toArray()[0]?.n;
+    const tail = this.sql.exec("SELECT MAX(seq) AS n FROM events").toArray()[0]?.n;
+    if (mine === null || mine === undefined || Number(mine) >= Number(tail)) return;
+    const marker = segmentMarker(draft, Number(mine) + 1, Number(tail));
+    checkDraft(marker);
+    this.insert(marker);
+  }
+
+  private insert(draft: EventDraft): LogEvent {
+    const org = this.org();
+    const tail = this.sql.exec("SELECT seq, event_hash FROM events ORDER BY seq DESC LIMIT 1").toArray()[0];
+    const seq = tail ? Number(tail.seq) + 1 : 1;
+    const run = draft.subject.run_id;
+    const last =
+      run === null ? [] : this.sql.exec("SELECT MAX(run_seq) AS n FROM events WHERE run_id = ?", run).toArray();
+    const salt = draft.sensitive ? newSalt() : null;
+    const event: LogEvent = {
+      ...draft,
+      schema_version: EVENT_SCHEMA_VERSION,
+      org,
+      seq,
+      id: `evt_${seq}`,
+      run_seq: run === null ? null : Number(last[0]?.n ?? 0) + 1,
+      recorded_at: this.now(),
+      sensitive_digest: salt && draft.sensitive ? sensitiveDigest(salt, draft.sensitive) : null,
+      prev_hash: tail ? String(tail.event_hash) : genesisHash(org),
+      event_hash: "",
+    };
+    event.event_hash = eventHash(event);
+    const { sensitive, ...envelope } = event;
+    this.sql.exec(
+      "INSERT INTO events (seq, kind, run_id, run_seq, work_item, recorded_at, prev_hash, event_hash, envelope) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      seq,
+      event.kind,
+      run,
+      event.run_seq,
+      event.subject.work_item,
+      event.recorded_at,
+      event.prev_hash,
+      event.event_hash,
+      JSON.stringify(envelope),
+    );
+    if (salt && sensitive)
+      this.sql.exec(
+        "INSERT INTO event_sensitive (seq, salt, fields) VALUES (?, ?, ?)",
+        seq,
+        salt,
+        JSON.stringify(sensitive),
+      );
+    return event;
   }
 
   /** range reads up to `limit` (1 to 1000) events after sequence `after`, with their sensitive fields joined in. */
