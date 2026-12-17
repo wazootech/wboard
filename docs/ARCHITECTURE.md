@@ -355,11 +355,16 @@ retry and never a guessed landed or failed record. Uncertainty clears only by ap
 compensation, or settling read-back (#193).
 
 A settled run's failure record uses three aligned axes: terminal state from #90, termination and
-failure reason, and blocker kind or explicit none where no blocker applied. This document states the
-invariant, #193 owns the reason and blocker enumeration for the retry chain, and #195 owns the event
-kind list and shared failure reason values. An unknown axis value is a retryable error at write
-time, and no free-text reason stands in for a closed value. Each retry links its predecessor reason
-and blocker both ways (#193, #195, #90).
+failure reason, and blocker kind, with a null failure reason where no blocker applied. The single
+canonical failure-reason value list is owned by #195, because #195 owns the event taxonomy every
+failure reason is recorded through, and #193 records those same values on the retry chain with no
+parallel spelling set. The canonical values are `merge_conflict`, `review_thread_unresolved`,
+`checks_failing`, `merge_gate_blocked`, `checks_unavailable`, `timeout`, `session_death`,
+`provider_recovery_exhausted`, `review_send_back`, `stuck_replacement`, `budget_exhausted`,
+`human_stop`, `lease_expired`, `evidence_unsettled`, `verifier_unavailable`, `definition_stale`,
+`retraction`, and `escape_hatch`. An unknown axis value is a retryable error at write time, and no
+free-text reason stands in for a closed value. Each retry links its predecessor reason and blocker
+both ways (#195, #193, #90).
 
 ## 9. Verdict and merge gate
 
@@ -643,7 +648,7 @@ nullable fields, and enters when its trigger fires.
 This document stays short enough to read instead of the issue set. A rule that cannot be stated here
 in one or two sentences is not settled yet and belongs in an issue as an open question with a named
 trigger. Enumerated lists may live in the owning issue, as event kinds live in #195, lifecycle
-states and transitions live in #90, and failure taxonomy enumeration lives in #193 and #195,
+states and transitions live in #90, and failure taxonomy enumeration lives in #195,
 provided this document states the invariant and names the owner. When an issue and this document
 disagree, the disagreement is a bug in one of them and is fixed in the open rather than worked
 around in code.
