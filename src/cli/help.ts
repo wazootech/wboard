@@ -21,7 +21,8 @@ Usage:
                                     exit with CMD's exit code (127 if it cannot start); a held task never starts CMD
   wboard serve [--port N] [--host H] run a presence server (state in memory)
   wboard next [--limit N] [--json]  suggest what to pick up next; piped, one line each: id, title, reason, url
-  wboard runner                     let the board start sessions on this machine (see runner: in wboard.yml)
+  wboard host                       let the board start sessions on this machine (see host: in wboard.yml)
+                                    (wboard runner still works as an alias for one release)
   wboard mcp                        run as an MCP server on stdio (tools: next, claim, update, release)
   wboard hook                       for Claude Code hooks and Codex notify: heartbeats for $WBOARD_TASK or an attached session
 

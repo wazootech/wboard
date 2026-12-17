@@ -13,7 +13,7 @@ import process from "node:process";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { createPresenceClient } from "@/presence/client.ts";
 import type { PresenceEvent } from "@/presence/types.ts";
-import { connectRunner } from "@/runner/connect.ts";
+import { connectHost } from "@/host/connect.ts";
 import { driveHosted, fakeOAuth, HOSTED_BINDINGS } from "./smoke_hosted.ts";
 import { driveMcp } from "./smoke_mcp.ts";
 import { driveMessageApi, driveMessages } from "./smoke_messages.ts";
@@ -77,7 +77,7 @@ async function drive(base: string): Promise<void> {
   if ((await bob.list()).length !== 1) throw new Error("bob does not see ada's claim");
   const registered = Promise.withResolvers<string>();
   const started = Promise.withResolvers<string>();
-  const stopRunner = connectRunner(
+  const stopRunner = connectHost(
     base,
     "t-ada",
     { machine: "smoke", harnesses: ["codex"] },

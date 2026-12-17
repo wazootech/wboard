@@ -1,18 +1,42 @@
 import { describe, expect, test } from "bun:test";
-import { handleStart, type StartDeps } from "@/commands/runner.ts";
+import { aliasNotices, handleStart, type StartDeps } from "@/commands/host.ts";
 import { parseConfig } from "@/config/parse.ts";
 import { startPresenceServer } from "@/presence/bun-server.ts";
 import { createPresenceClient, type PresenceClient } from "@/presence/client.ts";
 import { RunnerRegistry, type StartMessage } from "@/presence/runners.ts";
 import type { PresenceInput, PresenceRecord } from "@/presence/types.ts";
-import { connectRunner, parseRegistered, parseStart } from "@/runner/connect.ts";
-import { childEnv, ensureWorktree } from "@/runner/launch.ts";
-import { planLaunch, PlanError } from "@/runner/plan.ts";
+import { connectHost, parseRegistered, parseStart } from "@/host/connect.ts";
+import { childEnv, ensureWorktree } from "@/host/launch.ts";
+import { planLaunch, PlanError } from "@/host/plan.ts";
 import { allowed, handleAction } from "@/web/actions.ts";
 
-const runnerConfig = { root: "/w", harnesses: { "claude-code": ["wt", "-d", "{cwd}", "claude", "{prompt}"] } };
-const config = parseConfig({ org: "Acme", sources: [{ search: "x" }], server: "http://p", runner: runnerConfig });
+const hostConfig = { root: "/w", harnesses: { "claude-code": ["wt", "-d", "{cwd}", "claude", "{prompt}"] } };
+const config = parseConfig({ org: "Acme", sources: [{ search: "x" }], server: "http://p", host: hostConfig });
 const exists = (path: string) => path.replaceAll("\\", "/") === "/w/repos/app/.git";
+
+describe("the host config section", () => {
+  const document = { org: "Acme", sources: [{ search: "x" }], server: "http://p" };
+
+  test("host: and the old runner: alias load the same", () => {
+    const viaHost = parseConfig({ ...document, host: hostConfig });
+    const viaAlias = parseConfig({ ...document, runner: hostConfig });
+    expect(viaAlias.host).toEqual(viaHost.host);
+    expect(viaHost.hostFromAlias).toBeUndefined();
+    expect(viaAlias.hostFromAlias).toBe(true);
+  });
+
+  test("both keys at once, or a bad old section, fail loudly and name the key written", () => {
+    expect(() => parseConfig({ ...document, host: hostConfig, runner: hostConfig })).toThrow("not both");
+    expect(() => parseConfig({ ...document, runner: { harnesses: {} } })).toThrow("runner.root");
+    expect(() => parseConfig({ ...document, host: { harnesses: {} } })).toThrow("host.root");
+  });
+
+  test("alias use is logged for the command and for the config key", () => {
+    expect(aliasNotices(false, false)).toEqual([]);
+    expect(aliasNotices(true, false)).toHaveLength(1);
+    expect(aliasNotices(true, true).join("\n")).toMatch(/wboard runner[\s\S]*runner:/);
+  });
+});
 
 describe("RunnerRegistry", () => {
   test("lists and starts only your own runners", () => {
@@ -31,7 +55,7 @@ describe("RunnerRegistry", () => {
 
 describe("planLaunch", () => {
   const plan = (task: string, harness = "claude-code") =>
-    planLaunch({ org: config.org, runner: runnerConfig, machine: "box" }, { task, harness }, exists, 0);
+    planLaunch({ org: config.org, host: hostConfig, machine: "box" }, { task, harness }, exists, 0);
   test("fills the command and environment", () => {
     const launch = plan("acme/app#12");
     expect(launch.branch).toBe("wboard-12");
@@ -58,7 +82,7 @@ describe("planLaunch", () => {
 test("ensureWorktree reuses an existing branch when a fresh one fails", () => {
   const runs: string[][] = [];
   const launch = planLaunch(
-    { org: "acme", runner: runnerConfig, machine: "m" },
+    { org: "acme", host: hostConfig, machine: "m" },
     { task: "acme/app#3", harness: "claude-code" },
     exists,
     0,
@@ -123,12 +147,12 @@ describe("web actions", () => {
   });
 });
 
-test("a start pressed on the server reaches the runner over its WebSocket", async () => {
+test("a start pressed on the server reaches the host over its WebSocket", async () => {
   const verify = async (token: string) => ({ "t-ada": "ada" })[token];
   const server = startPresenceServer({ org: "acme", hostname: "127.0.0.1", port: 0, verify });
   const got = Promise.withResolvers<StartMessage>();
   const registered = Promise.withResolvers<string>();
-  const stop = connectRunner(
+  const stop = connectHost(
     server.url,
     "t-ada",
     { machine: "box", harnesses: ["codex"] },
@@ -147,7 +171,7 @@ test("a start pressed on the server reaches the runner over its WebSocket", asyn
   server.stop();
 });
 
-test("the runner ignores messages it cannot read", () => {
+test("the host ignores messages it cannot read", () => {
   expect(parseRegistered("not json")).toBeUndefined();
   expect(parseRegistered('{"type":"registered","id":3}')).toBeUndefined();
   expect(parseRegistered('{"type":"registered","id":"r1"}')).toBe("r1");
@@ -156,7 +180,7 @@ test("the runner ignores messages it cannot read", () => {
 });
 
 describe("childEnv", () => {
-  test("drops the runner's own session link and keeps the rest", () => {
+  test("drops the host's own session link and keeps the rest", () => {
     const env = childEnv(
       { PATH: "/bin", CLAUDE_CODE_BRIDGE_SESSION_ID: "session_parent", UNSET: undefined },
       { WBOARD_TASK: "acme/app#1" },

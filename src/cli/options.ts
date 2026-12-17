@@ -43,6 +43,7 @@ export const COMMANDS: Record<string, readonly OptionName[]> = {
   run: [...HOLD, "no-assign"],
   release: [],
   next: ["limit", "json"],
+  host: [],
   runner: [],
   mcp: [],
   hook: [],

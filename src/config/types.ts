@@ -27,8 +27,10 @@ export interface Config {
   server?: string;
   /** The project field names wboard reads. */
   fields: { status: string; priority: string };
-  /** This machine's runner settings, when it can start sessions. */
-  runner?: RunnerConfig;
+  /** This machine's host settings, when it can start sessions. */
+  host?: HostConfig;
+  /** True when `host` came from the old `runner:` key, which stays an alias for one release (#190). */
+  hostFromAlias?: boolean;
   /** Which Claude models cloud sessions may use. Absent allows every model the paying key can use. */
   models?: ModelsConfig;
 }
@@ -41,8 +43,8 @@ export interface ModelsConfig {
   default?: string;
 }
 
-/** RunnerConfig says where checkouts live and how to launch each harness. */
-export interface RunnerConfig {
+/** HostConfig, the `host:` section, says where checkouts live and how to launch each harness. */
+export interface HostConfig {
   /** A folder holding `repos/<repo>` checkouts; worktrees go in `worktrees/<repo>/`. */
   root: string;
   /**

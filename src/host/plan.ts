@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import type { RunnerConfig } from "@/config/types.ts";
+import type { HostConfig } from "@/config/types.ts";
 import { parseTaskId } from "@/core/task.ts";
 
 /** Launch is everything needed to start one session: where, what to run, and with which environment. */
@@ -14,7 +14,7 @@ export interface Launch {
   session: string;
 }
 
-/** PlanError is a start the runner refuses. */
+/** PlanError is a start the host refuses. */
 export class PlanError extends Error {}
 
 /** startPrompt is the fixed prompt a session starts with. It is built here, never taken from the server. */
@@ -27,11 +27,11 @@ export function startPrompt(task: string): string {
 }
 
 /**
- * planLaunch checks a start request and works out the launch. It refuses a task outside `org`, a harness this runner
+ * planLaunch checks a start request and works out the launch. It refuses a task outside `org`, a harness this host
  * has no command for, and a repo with no checkout under `root/repos/`.
  */
 export function planLaunch(
-  config: { org: string; runner: RunnerConfig; machine: string },
+  config: { org: string; host: HostConfig; machine: string },
   request: { task: string; harness: string },
   exists: (path: string) => boolean,
   now: number,
@@ -39,12 +39,12 @@ export function planLaunch(
   const parsed = parseTaskId(request.task);
   if (!parsed) throw new PlanError(`not a task id: ${request.task}`);
   if (parsed.owner !== config.org.toLowerCase()) throw new PlanError(`${parsed.id} is outside ${config.org}`);
-  const command = config.runner.harnesses[request.harness];
+  const command = config.host.harnesses[request.harness];
   if (!command) throw new PlanError(`no command for harness ${request.harness}`);
-  const repoDir = join(config.runner.root, "repos", parsed.repo);
+  const repoDir = join(config.host.root, "repos", parsed.repo);
   if (!exists(join(repoDir, ".git"))) throw new PlanError(`no checkout of ${parsed.repo} at ${repoDir}`);
   const branch = `wboard-${parsed.number}`;
-  const worktree = join(config.runner.root, "worktrees", parsed.repo, branch);
+  const worktree = join(config.host.root, "worktrees", parsed.repo, branch);
   const prompt = startPrompt(parsed.id);
   const fill = (part: string) =>
     part.replaceAll("{prompt}", prompt).replaceAll("{cwd}", worktree).replaceAll("{task}", parsed.id);

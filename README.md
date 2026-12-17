@@ -214,7 +214,7 @@ GitHub user token and refresh token with their expiry times, and a CSRF token; n
 the page's script. GitHub App user tokens last eight hours; the Worker renews them with the refresh token, so
 people stay signed in. The board's sources come from `<org>/.github/wboard.yml`, in the same format as a local
 `wboard.yml` (see [`wboard.example.yml`](wboard.example.yml)), read with the person's token and cached for a minute.
-`org` defaults to the board's org; `server` and `runner` are ignored.
+`org` defaults to the board's org; `server`, `host`, and its old name `runner` are ignored.
 
 Each person's tasks are cached in their own BoardObject (a Durable Object named `<org>/<login>`), which stores the
 task list but no token. A request gets the cache at once; when it is over 30 seconds old, the object refreshes in the
@@ -413,10 +413,10 @@ claude mcp add wboard -- wboard mcp
 [mcp_servers.wboard]
 command = "wboard"
 args = ["mcp"]
-# Codex starts MCP servers with a filtered environment. Without this, a session the runner started holds its task
+# Codex starts MCP servers with a filtered environment. Without this, a session the host started holds its task
 # twice, once from hooks and once from MCP, and the MCP claim is refused.
 env_vars = ["WBOARD_TASK", "WBOARD_SESSION", "WBOARD_HARNESS", "WBOARD_AGENT"]
-# `codex exec`, which the runner starts, cannot ask before a tool call, so without this it refuses wboard's tools.
+# `codex exec`, which the host starts, cannot ask before a tool call, so without this it refuses wboard's tools.
 default_tools_approval_mode = "approve"
 ```
 
@@ -441,7 +441,7 @@ session cookie. An access token lasts at most an hour. GitHub sign-in returns th
 `/auth/callback`.
 
 For heartbeats that do not depend on the model, add `wboard hook` to the harness's hooks. It sends heartbeats only when
-`WBOARD_TASK` is set (the runner sets it) or the session is attached, always exits 0, and gives up after 5 seconds.
+`WBOARD_TASK` is set (the host sets it) or the session is attached, always exits 0, and gives up after 5 seconds.
 Claude Code reads this from `.claude/settings.json`, and Codex reads the same shape from `~/.codex/hooks.json`:
 
 ```json
@@ -476,11 +476,11 @@ session it attached, or else the person's. Codex hooks get heartbeats only.
 | `poll` | Everything else, such as MCP-only sessions   | when the agent next calls a wboard tool                     |
 
 A session with only the connector can check without reading: `wboard_inbox` with `count_only` counts waiting messages
-and marks none seen. A runner session with hooks installed is labeled `poll`, though its hooks check too.
+and marks none seen. A host-started session with hooks installed is labeled `poll`, though its hooks check too.
 
 Codex asks you to trust new hooks before it runs them. Its older `notify = ["wboard", "hook"]` also works, but fires only
 at the end of each turn. `wboard hook` tells a Codex hook from a Claude Code one by its `turn_id` or its `rollout-`
-transcript, so the board shows the right harness even outside the runner.
+transcript, so the board shows the right harness even outside the host.
 
 What has been checked for Codex: codex-cli 0.162.1 on Windows, run against a local stand-in for the model API and a
 local `wboard serve`. SessionStart claimed the task as `codex`, UserPromptSubmit and PostToolUse renewed it,
@@ -501,14 +501,14 @@ wboard attach --clear --session <session-id>              # forget it
 
 This claims the task and records the session in `~/.config/wboard/sessions.json`, which stays on the machine. When
 `WBOARD_TASK` is unset, `wboard hook` looks up the hook's `session_id` there, so the attached session sends heartbeats
-like one the runner started. The record outlives the session, so a resumed session claims the task again.
+like one the host started. The record outlives the session, so a resumed session claims the task again.
 
 ### Start
 
-Run `wboard runner` on each machine that should start sessions, with a `runner:` section in its `wboard.yml`:
+Run `wboard host` on each machine that should start sessions, with a `host:` section in its `wboard.yml`:
 
 ```yaml
-runner:
+host:
   root: C:/Users/me/workspaces/acme # holds repos/<repo> checkouts; worktrees go to worktrees/<repo>/
   harnesses:
     claude-code: [wt, -d, "{cwd}", claude, "{prompt}"] # a new Windows Terminal tab
@@ -518,7 +518,7 @@ runner:
 On macOS and Linux, `root` is a normal path, and a harness either opens a terminal or runs in the background:
 
 ```yaml
-runner:
+host:
   root: /Users/me/workspaces/acme
   harnesses:
     # macOS: a new WezTerm window
@@ -538,7 +538,7 @@ write the folder it starts in, without lifting the sandbox.
 
 Each command is an argument array, never a shell line. On Windows, an npm `.cmd` shim such as `codex` runs as
 `node <script>`, so cmd.exe never parses the arguments. `{prompt}`, `{cwd}` and `{task}` are replaced. The web view then
-shows a Start control on each unheld todo card. Pressing it asks your runner to:
+shows a Start control on each unheld todo card. Pressing it asks your host to:
 
 1. check the task is in the config's org and has a checkout under `root/repos/`;
 2. claim it and assign it on GitHub if nobody is assigned;
@@ -546,7 +546,12 @@ shows a Start control on each unheld todo card. Pressing it asks your runner to:
 4. launch the harness there with `WBOARD_TASK` and `WBOARD_SESSION` set, so its MCP calls and hooks renew the same
    claim.
 
-A runner takes starts only from its own GitHub login, and builds the prompt itself.
+A host takes starts only from its own GitHub login, and builds the prompt itself.
+
+The daemon used to be called the runner. `wboard runner` and a `runner:` section still work for one release as aliases of
+`wboard host` and `host:`, and the host logs a line each time either is used. In wboard, a host is the machine's
+daemon; "runner" is reserved for the Open Factory Spec's sandbox environment definition, which wboard will import as an
+environment.
 
 ### Past sessions
 
@@ -588,8 +593,8 @@ Codex has no such link.
 - **Sessions report on themselves.** Any harness that speaks MCP uses `wboard mcp` (`claim`, `update`, `release`,
   `next`). Claude Code and Codex hooks call `wboard hook` for heartbeats that do not depend on the model. People and
   other tools use the CLI: `wboard claim owner/repo#123`.
-- **Start launches a session.** `wboard runner` registers a machine and the harnesses it has. Start on a card asks one
-  of your own runners to create a worktree and launch the harness with "work on owner/repo#123". The runner builds the
+- **Start launches a session.** `wboard host` registers a machine and the harnesses it has. Start on a card asks one
+  of your own hosts to create a worktree and launch the harness with "work on owner/repo#123". The host builds the
   prompt itself and only accepts starts from its own GitHub login.
 
 ## What wboard is not
@@ -614,5 +619,5 @@ wboard and [wtop](https://github.com/wazootech/wtop) are separate tools. Neither
 
 1. Read-only board: sources, cards, columns from GitHub.
 2. Presence: the shared server, `claim` / `update` / `release`, the MCP server, hooks, live cards.
-3. Runners and the Start button.
+3. Hosts and the Start button.
 4. Suggested next tasks.

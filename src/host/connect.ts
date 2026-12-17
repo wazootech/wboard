@@ -1,13 +1,13 @@
 import type { StartMessage } from "@/presence/runners.ts";
 
-/** RunnerHello is what a runner announces when it connects. */
-export interface RunnerHello {
+/** HostHello is what a host announces when it connects. */
+export interface HostHello {
   machine: string;
   harnesses: string[];
 }
 
-/** RunnerEvents are the callbacks a runner connection reports to. */
-export interface RunnerEvents {
+/** HostEvents are the callbacks a host connection reports to. */
+export interface HostEvents {
   onRegistered(id: string): void;
   onStart(message: StartMessage): void;
   onClosed(reason: string): void;
@@ -34,8 +34,8 @@ export function parseRegistered(text: string): string | undefined {
   }
 }
 
-/** connectRunner keeps a runner connected to the server, reconnecting after 5 seconds, until stopped. */
-export function connectRunner(base: string, token: string, hello: RunnerHello, events: RunnerEvents): () => void {
+/** connectHost keeps a host connected to the server, reconnecting after 5 seconds, until stopped. */
+export function connectHost(base: string, token: string, hello: HostHello, events: HostEvents): () => void {
   let stopped = false;
   let socket: WebSocket | undefined;
   const open = () => {

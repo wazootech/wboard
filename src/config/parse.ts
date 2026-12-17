@@ -1,4 +1,4 @@
-import { parseRunner } from "@/config/runner.ts";
+import { parseHost } from "@/config/host.ts";
 import { DEFAULT_LIMIT, type Config, type ModelsConfig, type Source } from "@/config/types.ts";
 
 type Record_ = Record<string, unknown>;
@@ -58,6 +58,15 @@ function models(value: unknown): ModelsConfig | undefined {
   return { allow: [...new Set(allow)], default: chosen };
 }
 
+/** hostSection reads `host:`, or the old `runner:` key, which stays an alias for one release (#190). */
+function hostSection(document: Record<string, unknown>): Pick<Config, "host" | "hostFromAlias"> {
+  if (document.host !== undefined && document.runner !== undefined) {
+    throw new ConfigError("wboard.yml: use host:, not both host: and its old name runner:");
+  }
+  if (document.runner !== undefined) return { host: parseHost(document.runner, "runner"), hostFromAlias: true };
+  return { host: parseHost(document.host) };
+}
+
 /** parseConfig checks a parsed YAML document and returns the config it describes. */
 export function parseConfig(document: unknown): Config {
   if (!isRecord(document)) throw new ConfigError("wboard.yml must be a map");
@@ -76,7 +85,7 @@ export function parseConfig(document: unknown): Config {
       status: text(fields, "status", "fields") ?? "Status",
       priority: text(fields, "priority", "fields") ?? "Priority",
     },
-    runner: parseRunner(document.runner),
+    ...hostSection(document),
     models: models(document.models),
   };
 }
