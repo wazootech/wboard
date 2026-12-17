@@ -22,3 +22,25 @@ in `src/core/log/`: `enums.ts` and `types.ts` (the envelope), `canonical.ts`, `h
   and the sequence, and returns the first broken `seq`, with a reason: `sequence` (the `seq` that was expected, so a
   removed event reports its own number), `prev_hash`, `event_hash`, or `malformed` (an event that cannot be hashed).
   It never throws on its input.
+
+## Storage
+
+The store is `src/worker/event-log.ts`, in the org's `PresenceObject` beside `sessions`, `spend`, and `messages` (#234).
+
+- **Append.** `EventLog.append(draft)` checks the draft, then in one `transactionSync` reads the tail, sets `seq = tail + 1`,
+  chains and hashes (synchronously), and inserts. Called inside a store's own transaction, a throw rolls that write back.
+  A restart reads the tail from SQLite, so a sequence is never reused. `run_seq` counts per `run_id`.
+- **Append-only.** `EventLog` has no update or delete method. Triggers on `events` refuse both at the database, and
+  Miniflare's Durable Object SQLite runs them (checked on 2026-12-17), so a test only also greps `src/` for
+  `UPDATE events` and `DELETE FROM events`. Redaction (a later slice) deletes from `event_sensitive` only.
+- **Sensitive fields** (`why`, labels, decision, result, evidence) sit in `event_sensitive` with their salt, never in the
+  `events` envelope; a read joins them back.
+- **Draft check** (`src/core/log/schema.ts`). `append` refuses, before writing, any `detail` key named `body`, `text`,
+  `prompt`, `transcript`, `summary`, `note`, or `reason`, any `detail` key off its kind's list (a kind with no list
+  carries none), a `detail` string over 200 characters, a float, an actor that is not a `prof_` profile ID, and any key
+  the envelope does not name. `why` is capped at 200 characters and is **metadata-visible**: anyone who can read events
+  sees it, so it never holds a body. Heartbeats, lease renewals, and usage readings have no kind, so they cannot be
+  appended.
+- **Stats.** `GET /internal/events/stats` (Worker-only) returns `{ count, last24h, databaseSize }`. The log never refuses
+  an append to stay under a limit. Workers Free allows 100,000 rows written and 5 million rows read a day and 5 GB
+  stored for SQLite Durable Objects (rechecked 2026-12-17 against Cloudflare's docs); an event writes about 3 rows.

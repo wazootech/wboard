@@ -112,6 +112,16 @@ async function driveSpend(mf: Miniflare): Promise<void> {
   if (tasks["acme/app#7"]?.cents !== 42) throw new Error("the recorded spend did not read back");
 }
 
+/** driveEvents reads the event log's stats, which creates its tables and triggers in a real SQLite Durable Object. */
+async function driveEvents(mf: Miniflare): Promise<void> {
+  const namespace = await mf.getDurableObjectNamespace("PRESENCE");
+  const stub = namespace.get(namespace.idFromName("acme"));
+  const stats = (await (await stub.fetch("https://presence.internal/internal/events/stats")).json()) as {
+    count: number;
+  };
+  if (stats.count !== 0) throw new Error("a new org's event log is not empty");
+}
+
 const outdir = await mkdtemp(join(tmpdir(), "wboard-worker-"));
 let mf: Miniflare | undefined;
 try {
@@ -136,6 +146,7 @@ try {
   await driveHosted(url.origin, within);
   await driveMcp(url.origin);
   await driveSpend(mf);
+  await driveEvents(mf);
   await driveMessages(mf, url.origin);
   await driveMessageApi(new URL("acme", url).toString());
   await driveSessionToken(mf, url.origin, HOSTED_BINDINGS.SESSION_SECRET);

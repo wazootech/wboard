@@ -17,6 +17,8 @@ import { AS_SESSION_PATH, handleSessionAccess } from "@/worker/session-access.ts
 import { SessionStore } from "@/worker/sessions.ts";
 import { handleSessions, SESSIONS_PATH } from "@/worker/sessions-route.ts";
 import { handleSpend, SPEND_PATH, SpendStore } from "@/worker/spend.ts";
+import { durableLogSql, EventLog } from "@/worker/event-log.ts";
+import { EVENTS_PATH, handleEvents } from "@/worker/events-route.ts";
 import { handleVault, VAULT_PATH } from "@/worker/vault.ts";
 import { BINDINGS_PATH, handleBindings } from "@/worker/bindings.ts";
 
@@ -71,6 +73,7 @@ export class PresenceObject {
   private codeStore?: CodeStore;
   private sessionStore?: SessionStore;
   private messageStore?: MessageStore;
+  private eventLog?: EventLog;
 
   // Every verified token records its login's account ID, so a send can stamp lease holders and people by ID (#160), and
   // mints or refreshes the person's profile (#221).
@@ -104,6 +107,10 @@ export class PresenceObject {
     return (this.messageStore ??= new MessageStore(this.ctx.storage.sql));
   }
 
+  private events(): EventLog {
+    return (this.eventLog ??= new EventLog(durableLogSql(this.ctx.storage), this.org));
+  }
+
   /** fetch serves a request the Worker routed here, which names the org in a header. */
   fetch(request: Request): Promise<Response> {
     this.org = request.headers.get(ORG_HEADER) ?? this.org;
@@ -116,6 +123,7 @@ export class PresenceObject {
       this.codeStore ??= new CodeStore(this.ctx.storage.sql);
       return Promise.resolve(handleCodes(request, this.codeStore));
     }
+    if (path.startsWith(EVENTS_PATH)) return Promise.resolve(handleEvents(request, this.events()));
     if (path.startsWith(SESSIONS_PATH)) return handleSessions(request, this.sessions());
     if (path.startsWith(MESSAGES_PATH)) return handleMessages(request, this.messages());
     const registry = () => ({ held: this.hub.held(), live: this.sessions().live() });
