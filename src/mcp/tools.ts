@@ -53,6 +53,7 @@ export function createTools(deps: ToolDeps): Tool[] {
     const who = identify(deps.client(), deps.names);
     const fields: HoldFields = { ...who, session: deps.session, machine: deps.machine, note: text(args.note) };
     // `phase` is the old name of `activity`.
+    if (args.phase !== undefined) console.error("wboard: phase is now activity; phase still works for one release");
     const activity = args.activity ?? args.phase;
     if (activity !== undefined) fields.activity = text(activity);
     return holdBody(text(args.task) ?? "", fields, defaultActivity);

@@ -10,7 +10,7 @@ Owner: [@EthanThatOneKid](https://github.com/EthanThatOneKid). Status: design, p
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/web-light.png" />
-  <img alt="The wboard web view: GitHub tasks in stage columns from todo to review, with who holds each one and a Start control." src="docs/screenshots/web-dark.png" />
+  <img alt="The wboard web view: GitHub tasks in columns from todo to review, with who holds each one and a Start control." src="docs/screenshots/web-dark.png" />
 </picture>
 
 The picture uses a made-up board. To draw it again after changing the web view, run `bun run screenshots` (it needs
@@ -95,7 +95,7 @@ your sources. `--config` or `WBOARD_CONFIG` points at another file. Then:
 
 ```sh
 wboard ls              # the board once, grouped by column
-wboard ls --json       # the same, as JSON
+wboard ls --json       # the same, as JSON (since #189 the old keys are renamed: card.column, column.name, holder.activity)
 wboard web             # the board at http://127.0.0.1:4800, or the next free port
 wboard next            # what to pick up: open, unheld, unassigned or yours, by priority
 wboard ls --watch      # redraw on presence changes, and refetch GitHub every 60 seconds (--interval S)

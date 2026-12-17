@@ -1,3 +1,4 @@
+import type { Activity } from "@/core/activity.ts";
 import type { Task } from "@/core/task.ts";
 
 /** ColumnName is where a task stands. `claimed` and `coding` come from presence; the rest come from GitHub. */
@@ -16,9 +17,6 @@ export function githubColumn(task: Task): ColumnName {
   if (pull.checks === "pending") return "ci";
   return "review";
 }
-
-/** Activity is the activity a holder reports. */
-export type Activity = "claimed" | "coding";
 
 /** boardColumn combines GitHub and presence. A held task with no pull request yet shows the holder's activity. */
 export function boardColumn(task: Task, activity?: Activity): ColumnName {

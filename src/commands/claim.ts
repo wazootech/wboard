@@ -2,7 +2,7 @@ import { hostname } from "node:os";
 import { loadConfig } from "@/config/load.ts";
 import { ConfigError } from "@/config/parse.ts";
 import { holdBody } from "@/core/hold.ts";
-import type { Activity } from "@/core/column.ts";
+import type { Activity } from "@/core/activity.ts";
 import { parseTaskId } from "@/core/task.ts";
 import { githubToken } from "@/github/client.ts";
 import { createPresenceClient, type PresenceClient } from "@/presence/client.ts";

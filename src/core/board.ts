@@ -1,6 +1,7 @@
 import { type CardReview, current } from "@/backend/review-policy/card.ts";
 import type { TaskSpend } from "@/core/spend.ts";
-import { boardColumn, COLUMNS, type Activity, type ColumnName } from "@/core/column.ts";
+import type { Activity } from "@/core/activity.ts";
+import { boardColumn, COLUMNS, type ColumnName } from "@/core/column.ts";
 import type { Task } from "@/core/task.ts";
 
 /** Holder is who holds a task, as the board shows it. */

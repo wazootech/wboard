@@ -132,6 +132,10 @@ test("an authorized member initializes, lists the shared tools, and claims as th
   expect(await text(await tool(token, "wboard_update", { task: "mcpco/app#1", note: "coding" }, session))).toBe(
     "mcpco/app#1: coding - coding",
   );
+  // The old name still reports activity.
+  expect(
+    await text(await tool(token, "wboard_update", { task: "mcpco/app#1", note: "old", phase: "claimed" }, session)),
+  ).toBe("mcpco/app#1: claimed - old");
   const bob = await tokenFor(grant("bob", "t-bob"));
   const stolen = await tool(bob, "wboard_release", { task: "mcpco/app#1" });
   expect(((await stolen.json()) as { result: { isError?: boolean } }).result.isError).toBe(true);

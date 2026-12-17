@@ -63,7 +63,10 @@ export function createPresenceClient(base: string, token: string, fetcher: Fetch
   };
   return {
     list: async () => ((await (await call("GET", "/v1/presence")).json()) as PresenceRecord[]).map(readRecord),
-    put: async (input) => readRecord((await (await call("PUT", taskPath(input.task), input)).json()) as PresenceRecord),
+    put: async (input) =>
+      readRecord(
+        (await (await call("PUT", taskPath(input.task), { ...input, phase: input.activity })).json()) as PresenceRecord,
+      ),
     release: async (task) => void (await call("DELETE", taskPath(task))),
     whoami: async () => (await (await call("GET", "/v1/whoami")).json()) as { login: string },
     runners: async () => (await (await call("GET", "/v1/runners")).json()) as RunnerInfo[],

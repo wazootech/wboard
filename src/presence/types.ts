@@ -1,4 +1,4 @@
-import type { Activity } from "@/core/column.ts";
+import type { Activity } from "@/core/activity.ts";
 
 /** LEASE_MS is how long a claim lasts without a heartbeat before anyone may take the task. */
 export const LEASE_MS = 10 * 60_000;
@@ -47,6 +47,21 @@ export function readRecord(raw: PresenceRecord): PresenceRecord {
 export function readEvent(event: PresenceEvent): PresenceEvent {
   if (event.type === "snapshot") return { ...event, records: event.records.map(readRecord) };
   if (event.type === "put") return { ...event, record: readRecord(event.record) };
+  return event;
+}
+
+/**
+ * onWire returns a record as the server sends it: `phase` repeats `activity` for one release, so a client older than
+ * #189 still reads the activity of a held task.
+ */
+export function onWire(record: PresenceRecord): PresenceRecord & { phase: Activity } {
+  return { ...record, phase: record.activity };
+}
+
+/** eventOnWire returns an event as the server broadcasts it, with its records in the shape onWire gives. */
+export function eventOnWire(event: PresenceEvent): unknown {
+  if (event.type === "snapshot") return { ...event, records: event.records.map(onWire) };
+  if (event.type === "put") return { ...event, record: onWire(event.record) };
   return event;
 }
 

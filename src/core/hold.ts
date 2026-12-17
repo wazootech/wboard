@@ -1,5 +1,5 @@
 import { ConfigError } from "@/config/parse.ts";
-import type { Activity } from "@/core/column.ts";
+import type { Activity } from "@/core/activity.ts";
 import { parseTaskId } from "@/core/task.ts";
 import { isSessionUrl } from "@/github/sessions.ts";
 import type { PresenceInput } from "@/presence/types.ts";
@@ -24,7 +24,8 @@ export function holdBody(task: string, fields: HoldFields, defaultActivity: Acti
   const id = parseTaskId(task)?.id;
   if (!id) throw new ConfigError(`not a task id: ${task} (expected owner/repo#123)`);
   const activity = fields.activity ?? defaultActivity;
-  if (activity !== "claimed" && activity !== "coding") throw new ConfigError("--activity must be claimed or coding");
+  if (activity !== "claimed" && activity !== "coding")
+    throw new ConfigError("activity must be claimed or coding (--activity, or the old --phase)");
   const url = fields.url || undefined;
   if (url && !isSessionUrl(url)) throw new ConfigError("--url must be a claude.ai/code/session_… link");
   const { harness, agent, session, machine, note } = fields;
