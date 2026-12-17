@@ -9,8 +9,9 @@ import type { SessionSpend } from "@/core/spend.ts";
  */
 export function spendFrom(record: SessionRecord, usage: Usage | undefined, endedAt?: number): SessionSpend {
   const ended = endedAt ? { endedAt } : {};
-  if (!usage) return { ...openingSpend(record, record.nativeId), ...ended };
+  if (!usage) return { ...openingSpend(record, record.nativeId), unknown: "usage", ...ended };
   const { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, activeSeconds } = usage;
   const counts = { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, activeSeconds };
-  return { ...openingSpend(record, record.nativeId), ...counts, cents: usage.cents ?? 0, ...ended };
+  const cost = usage.cents === undefined ? { cents: 0, unknown: "cents" as const } : { cents: usage.cents };
+  return { ...openingSpend(record, record.nativeId), ...counts, ...cost, ...ended };
 }

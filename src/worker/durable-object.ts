@@ -7,7 +7,7 @@ import { CODES_PATH, CodeStore, handleCodes } from "@/worker/codes.ts";
 import { ORG_HEADER } from "@/worker/route.ts";
 import { rememberUser } from "@/worker/known-users.ts";
 import { adoptOnce } from "@/worker/message-adopt.ts";
-import { handleProfile, PROFILE_PATH, profileFor, profileOfAccount } from "@/worker/profile.ts";
+import { handleProfile, PROFILE_PATH, profileFor } from "@/worker/profile.ts";
 import { kvProfiles } from "@/worker/profiles.ts";
 import { handleLeases, LEASES_PATH } from "@/worker/leases.ts";
 import { MessageStore } from "@/worker/messages.ts";
@@ -70,7 +70,11 @@ export class PresenceObject {
   private runLog(): RunEvents {
     const kv = this.ctx.storage.kv;
     const runOf = (nativeId: string) => this.sessions().byNativeId(nativeId)?.id;
-    return (this.runEvents ??= new RunEvents(this.events(), (userId) => profileOfAccount(kv, userId), runOf));
+    return (this.runEvents ??= new RunEvents(
+      this.events(),
+      (userId, login) => profileFor(kv, { login, userId }, Date.now, { refreshLogin: false }).id,
+      runOf,
+    ));
   }
 
   private messages(): MessageStore {

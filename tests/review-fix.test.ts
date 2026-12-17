@@ -52,6 +52,7 @@ describe("a fixer never stays stuck (#158)", () => {
     expect(r.store.get(r.fixer.id)).toMatchObject({
       state: "failed",
       reason: "the fix ran out of budget; raise the budget or take over",
+      cause: "budget_reached",
     });
   });
 

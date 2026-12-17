@@ -75,7 +75,12 @@ export async function syncOrg(given: SyncDeps): Promise<number> {
     if (record.adapter !== deps.adapter.id) continue;
     if (!record.nativeId) {
       if (deps.now() - record.startedAt < NEVER_STARTED_MS) continue;
-      const move = { state: "failed" as const, endedBy: "adapter" as const, reason: "the session never started" };
+      const move = {
+        state: "failed" as const,
+        endedBy: "adapter" as const,
+        reason: "the session never started",
+        cause: "timeout" as const,
+      };
       await deps.internal.update(record.id, { move });
       await deps.internal.lease("release", { task: record.task, session: record.id });
       continue;

@@ -140,7 +140,11 @@ describe("cloud sync", () => {
     await Bun.sleep(0);
     now.at += NEVER_STARTED_MS;
     await syncOrg(deps);
-    expect(store.forTask("acme/app#7")[0]).toMatchObject({ state: "failed", reason: "the session never started" });
+    expect(store.forTask("acme/app#7")[0]).toMatchObject({
+      state: "failed",
+      reason: "the session never started",
+      cause: "timeout",
+    });
     expect(leases).toEqual(["release acme/app#7"]);
   });
 });

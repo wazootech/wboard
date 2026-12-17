@@ -32,6 +32,7 @@ export class SessionStore {
       id TEXT PRIMARY KEY, task TEXT NOT NULL, user_id INTEGER NOT NULL, state TEXT NOT NULL,
       intent_key TEXT NOT NULL UNIQUE, started_at INTEGER NOT NULL, detail TEXT NOT NULL)`);
     sql.exec("CREATE INDEX IF NOT EXISTS sessions_task ON sessions (task, state)");
+    sql.exec("CREATE INDEX IF NOT EXISTS sessions_native ON sessions (json_extract(detail, '$.nativeId'))");
   }
 
   private rows(where: string, ...bindings: (string | number)[]): SessionRecord[] {

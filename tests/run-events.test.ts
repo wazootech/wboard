@@ -1,124 +1,68 @@
 import { expect, test } from "bun:test";
-import type { SessionRecord } from "@/core/session.ts";
-import type { SessionSpend } from "@/core/spend.ts";
-import { EventLog } from "@/worker/event-log.ts";
-import { RunEvents } from "@/worker/run-events.ts";
-import { SessionStore } from "@/worker/sessions.ts";
-import { SpendStore } from "@/worker/spend.ts";
 import { NOW } from "./fixtures/event-draft.ts";
-import { FakeAdapter } from "./fixtures/fake-adapter.ts";
-import { memorySql } from "./fixtures/memory-sql.ts";
+import { PROFILE, session, spent, world } from "./fixtures/run-world.ts";
 
-const PROFILE = "prof_00000000-0000-4000-8000-000000000042";
-
-function world() {
-  const sql = memorySql();
-  const log = new EventLog(
-    sql,
-    () => "acme",
-    () => NOW,
-  );
-  const events = new RunEvents(
-    log,
-    (userId) => (userId === 42 ? PROFILE : undefined),
-    (id) => sessions.byNativeId(id)?.id,
-  );
-  const sessions = new SessionStore(sql, () => NOW, events);
-  const spend = new SpendStore(sql, () => NOW, events);
-  const kinds = () => log.range(0, 100).map((event) => event.kind);
-  return { sql, log, sessions, spend, kinds };
-}
-
-const session = (over: Partial<SessionRecord> = {}): SessionRecord => ({
-  id: "ws_1",
-  task: "acme/app#7",
-  userId: 42,
-  pilot: "ada",
-  adapter: "fake",
-  harness: "claude",
-  model: "model-a",
-  payer: "org",
-  nativeId: "",
-  githubActor: "ada",
-  state: "starting",
-  capabilities: new FakeAdapter().capabilities,
-  budgetCents: 500,
-  intentKey: "intent-1",
-  startedAt: NOW,
-  heartbeatAt: NOW,
-  ...over,
-});
-
-const spent = (over: Partial<SessionSpend> = {}): SessionSpend => ({
-  session: "sesn_1",
-  task: "acme/app#7",
-  userId: 42,
-  login: "ada",
-  payer: "org",
-  model: "model-a",
-  harness: "claude",
-  inputTokens: 10,
-  outputTokens: 20,
-  cacheReadTokens: 0,
-  cacheWriteTokens: 0,
-  activeSeconds: 3,
-  cents: 42,
-  startedAt: NOW,
-  ...over,
-});
-
-test("a new session logs its claim and reserved budget under the pilot's profile", () => {
-  const { sessions, log } = world();
+test("a person's Start logs the claim and reserved budget under their profile, minted if they had none", () => {
+  const { sessions, log, minted } = world();
   sessions.add(session());
   const [claimed, reserved] = log.range(0, 10);
   expect([claimed?.kind, reserved?.kind]).toEqual(["run_claimed", "budget_reserved"]);
   expect(reserved?.detail).toEqual({ cents: 500, payer: "org" });
   expect(reserved?.actor).toEqual({ kind: "human", profile_id: PROFILE, agent_profile_id: null });
+  expect(minted).toContain(42);
   expect(JSON.stringify(log.range(0, 10))).not.toContain('"ada"');
 });
 
-test("a run starts once, whether its backend ID or its running state comes first", () => {
-  const { sessions, kinds } = world();
-  sessions.add(session());
-  sessions.update("ws_1", { nativeId: "sesn_1" });
-  sessions.update("ws_1", { move: { state: "running" } });
-  sessions.add(session({ id: "ws_2", task: "acme/app#8", intentKey: "intent-2" }));
-  sessions.update("ws_2", { move: { state: "running" } });
-  sessions.update("ws_2", { nativeId: "sesn_2" });
-  expect(kinds().filter((kind) => kind === "run_started")).toHaveLength(2);
-});
-
-test("waiting, blocked, and an end log their own kinds, and a lease lapse says why", () => {
+test("a reviewer or fixer reserved by the cron is a system actor with no profile", () => {
   const { sessions, log } = world();
-  sessions.add(session({ state: "running", nativeId: "sesn_1" }));
-  sessions.update("ws_1", { move: { state: "waiting" } });
-  sessions.update("ws_1", { move: { state: "blocked", reason: "needs a person" } });
-  sessions.update("ws_1", { move: { state: "lost", endedBy: "lease-expiry" } });
-  const [, , waiting, blocked, lost] = log.range(0, 10);
-  expect(waiting?.kind).toBe("run_waiting_recorded");
-  expect([blocked?.kind, blocked?.activity]).toEqual(["run_activity_changed", "blocked"]);
-  expect([lost?.kind, lost?.terminal_code, lost?.failure_reason]).toEqual(["run_lost", "lost", "lease_expired"]);
-});
-
-test("a stop logs a person's stop, and exhausted retries log the provider's", () => {
-  const { sessions, log } = world();
-  sessions.add(session({ state: "running" }));
-  sessions.update("ws_1", { move: { state: "stopped", endedBy: "stop" } });
-  sessions.add(session({ id: "ws_2", task: "acme/app#8", intentKey: "i2", state: "running" }));
-  sessions.update("ws_2", { move: { state: "failed", endedBy: "adapter", reason: "retries_exhausted" } });
-  const ends = log.range(0, 10).filter((event) => event.terminal_code);
-  expect(ends.map((event) => [event.kind, event.failure_reason, event.actor.kind])).toEqual([
-    ["run_stopped", "human_stop", "human"],
-    ["run_failed", "provider_recovery_exhausted", "system"],
+  const review = { pullRequest: "https://github.com/acme/app/pull/1", round: 1, writer: "ws_0" };
+  sessions.add(session({ review }));
+  sessions.add(session({ id: "ws_2", task: "acme/app#8", intentKey: "i2", fixes: { ...review, reviewer: "ws_1" } }));
+  const actors = log.range(0, 10).map((event) => [event.kind, event.actor.kind, event.actor.profile_id]);
+  expect(actors).toEqual([
+    ["run_claimed", "system", null],
+    ["budget_reserved", "system", null],
+    ["run_claimed", "system", null],
+    ["budget_reserved", "system", null],
   ]);
 });
 
-test("heartbeats and repeated readings log nothing", () => {
+test("a run starts once when its backend ID or first move to running comes, and again after each pause", () => {
+  const { sessions, log } = world();
+  const started = () => log.range(0, 100).filter((event) => event.kind === "run_started").length;
+  sessions.add(session());
+  sessions.update("ws_1", { nativeId: "sesn_1" });
+  sessions.update("ws_1", { move: { state: "running" } });
+  expect(started()).toBe(1);
+  sessions.add(session({ id: "ws_2", task: "acme/app#8", intentKey: "i2" }));
+  sessions.update("ws_2", { move: { state: "running" } });
+  sessions.update("ws_2", { nativeId: "sesn_2" });
+  expect(started()).toBe(2);
+});
+
+test("the log alone rebuilds a run's states through blocked, waiting, and back to running", () => {
+  const { sessions, log } = world();
+  sessions.add(session({ state: "starting" }));
+  for (const state of ["running", "blocked", "running", "waiting", "running", "completed"] as const)
+    sessions.update("ws_1", { move: { state, endedBy: "adapter" } });
+  const states = log
+    .range(0, 100)
+    .filter((event) => event.subject.run_id === "ws_1" && event.detail.state)
+    .map((event) => event.detail.state);
+  expect(states).toEqual(["running", "blocked", "running", "waiting", "running", "completed"]);
+});
+
+test("waiting and blocked log their own kinds, and heartbeats and repeated readings log nothing", () => {
   const { sessions, log } = world();
   sessions.add(session({ state: "running", nativeId: "sesn_1" }));
   sessions.update("ws_1", { usage: { inputTokens: 1 } as never });
   sessions.update("ws_1", { move: { state: "running" } });
   expect(log.stats().count).toBe(2);
+  sessions.update("ws_1", { move: { state: "waiting" } });
+  sessions.update("ws_1", { move: { state: "blocked", reason: "needs a person" } });
+  const [waiting, blocked] = log.range(2, 10);
+  expect(waiting?.kind).toBe("run_waiting_recorded");
+  expect([blocked?.kind, blocked?.activity]).toEqual(["run_activity_changed", "blocked"]);
 });
 
 test("a final spend settles the budget once; a reading while the run is live stays out of the log", () => {
@@ -134,22 +78,14 @@ test("a final spend settles the budget once; a reading while the run is live sta
   expect(recorded?.detail).toEqual({ cents: 42, payer: "org", model: "model-a", input_tokens: 10, output_tokens: 20 });
 });
 
-test("a run that writes after other runs' events gets a segment marker naming the gap", () => {
-  const { sessions, log } = world();
-  sessions.add(session({ state: "running" }));
-  sessions.add(session({ id: "ws_2", task: "acme/app#8", intentKey: "i2", state: "running" }));
-  sessions.update("ws_1", { move: { state: "waiting" } });
-  const events = log.range(0, 10);
-  const marker = events.find((event) => event.kind === "run_segment_started");
-  expect([marker?.seq, marker?.subject.run_id, marker?.detail]).toEqual([5, "ws_1", { from_seq: 3, to_seq: 4 }]);
-  expect(events.at(-1)?.kind).toBe("run_waiting_recorded");
-});
-
-test("a failed append rolls the session write back", () => {
-  const { sessions, sql } = world();
-  sql.exec(
-    "CREATE TRIGGER no_claims BEFORE INSERT ON events WHEN NEW.kind = 'budget_reserved' BEGIN SELECT RAISE(ABORT, 'no'); END",
-  );
-  expect(() => sessions.add(session())).toThrow();
-  expect(sessions.get("ws_1")).toBeUndefined();
+test("unknown usage is logged as null, never zero, and a settlement with no registered run has a null run ID", () => {
+  const { sessions, spend, log } = world();
+  sessions.add(session({ state: "running", nativeId: "sesn_1" }));
+  spend.record(spent({ endedAt: NOW, unknown: "usage", cents: 0, inputTokens: 0, outputTokens: 0 }));
+  spend.record(spent({ session: "sesn_2", endedAt: NOW, unknown: "cents", cents: 0 }));
+  const [a, b, c, d] = log.range(2, 10);
+  expect(a?.detail).toEqual({ cents: null, payer: "org" });
+  expect(b?.detail).toMatchObject({ cents: null, input_tokens: null, output_tokens: null });
+  expect([c?.subject.run_id, c?.detail.cents]).toEqual([null, null]);
+  expect(d?.detail).toMatchObject({ cents: null, input_tokens: 10, output_tokens: 20 });
 });

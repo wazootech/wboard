@@ -30,6 +30,8 @@ export interface SessionSpend {
   startedAt: number;
   /** When the session ended; absent while it runs. */
   endedAt?: number;
+  /** What the harness did not report: `usage` when it sent none, `cents` when it sent counts but no cost. Never zero (#195). */
+  unknown?: "usage" | "cents";
 }
 
 /** SpendLine is one session's spend as a card shows it. */
@@ -52,16 +54,18 @@ const COUNTS = [
 ] as const;
 
 const count = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value >= 0;
+const UNKNOWN = ["usage", "cents"];
 const name = (value: unknown): value is string => typeof value === "string" && NAME.test(value);
 
 /** parseSpend checks a recorded session's shape, so only counts and short names are ever stored. */
 export function parseSpend(value: unknown): SessionSpend | undefined {
   const record = (value ?? {}) as Record<string, unknown>;
-  const { session, task, userId, login, payer, model, harness, capCents, startedAt, endedAt } = record;
+  const { session, task, userId, login, payer, model, harness, capCents, startedAt, endedAt, unknown } = record;
   if (![session, task, login, model, harness].every(name)) return undefined;
   if (payer !== "org" && payer !== "personal") return undefined;
   if (!count(userId) || !count(startedAt) || !COUNTS.every((key) => count(record[key]))) return undefined;
   if ((capCents !== undefined && !count(capCents)) || (endedAt !== undefined && !count(endedAt))) return undefined;
+  if (unknown !== undefined && !UNKNOWN.includes(String(unknown))) return undefined;
   const counts = Object.fromEntries(COUNTS.map((key) => [key, record[key]])) as Record<(typeof COUNTS)[number], number>;
   return {
     session,
@@ -74,6 +78,7 @@ export function parseSpend(value: unknown): SessionSpend | undefined {
     startedAt,
     capCents,
     endedAt,
+    ...(unknown !== undefined && { unknown }),
     ...counts,
   } as SessionSpend;
 }

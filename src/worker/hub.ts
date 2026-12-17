@@ -47,18 +47,23 @@ export interface HubHost {
   profileOf?(token: string | undefined): Promise<ProfileId | undefined>;
 }
 
+/** RETRY_ENDING_MS is how long the hub waits before telling the registry again of a lease that lapsed. */
+const RETRY_ENDING_MS = 30_000;
+
 /**
  * PresenceHub serves one org's presence API on a runtime whose memory can be dropped between requests, as a hibernating
  * Durable Object's is. Records survive through `save` and `load`; hosts survive in their sockets' tags.
  */
 export class PresenceHub {
   private readonly store: PresenceStore;
+  /** The tasks whose lapsed lease the registry has not yet heard of, because its ending threw. */
+  private readonly unended: string[] = [];
   private readonly runners = new RunnerRegistry(() => `r-${crypto.randomUUID()}`);
 
   constructor(
     private readonly host: HubHost,
     private readonly verify: Verify,
-    now: () => number = Date.now,
+    private readonly now: () => number = Date.now,
   ) {
     this.store = new PresenceStore(now);
     this.store.load(host.load());
@@ -162,9 +167,19 @@ export class PresenceHub {
 
   /** alarm drops lapsed leases, tells watchers, and asks to wake again for the next lease to lapse. */
   alarm(): void {
-    for (const task of this.store.expire()) {
-      this.broadcast({ type: "release", task });
-      this.host.ended?.(task, "lease-expiry");
+    const lapsed = this.store.expire();
+    for (const task of lapsed) this.broadcast({ type: "release", task });
+    // The lapse is saved before the registry hears of it: an ending that throws (a refused log append) must not leave
+    // the lease dropped in memory but live in storage. The ending is retried at the next alarm.
+    this.persist();
+    const pending = this.unended.splice(0);
+    for (const task of [...pending, ...lapsed]) {
+      try {
+        this.host.ended?.(task, "lease-expiry");
+      } catch (error) {
+        console.error("wboard lease end:", task, error instanceof Error ? error.message : String(error));
+        this.unended.push(task);
+      }
     }
     this.persist();
   }
@@ -172,6 +187,8 @@ export class PresenceHub {
   private persist(): void {
     const records = this.store.list();
     this.host.save(records);
-    this.host.wakeAt(records.length ? Math.min(...records.map((record) => record.expiresAt)) : undefined);
+    const next = records.length ? Math.min(...records.map((record) => record.expiresAt)) : undefined;
+    const retry = this.unended.length ? this.now() + RETRY_ENDING_MS : undefined;
+    this.host.wakeAt(next === undefined || retry === undefined ? (next ?? retry) : Math.min(next, retry));
   }
 }

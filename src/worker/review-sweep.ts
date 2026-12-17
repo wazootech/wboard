@@ -62,7 +62,10 @@ export async function expireReviewer(deps: SyncDeps, record: SessionRecord, lost
   const reason = expiry(limits, age, !failure, lost || (failure !== undefined && isNotFound(failure.error)));
   if (!reason) return void console.warn("wboard expire:", record.id, `could not stop the ${limits.name}; retrying`);
   const usage = (await deps.adapter.usage?.(record.nativeId).catch(() => undefined)) ?? record.usage;
-  await deps.internal.update(record.id, { move: { state: "failed", endedBy: "adapter", reason }, usage });
+  await deps.internal.update(record.id, {
+    move: { state: "failed", endedBy: "adapter", reason, cause: "timeout" },
+    usage,
+  });
   await deps.internal.recordSpend(spendFrom(record, usage, deps.now()));
 }
 

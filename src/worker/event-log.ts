@@ -80,55 +80,68 @@ export class EventLog {
     const mine = this.sql.exec("SELECT MAX(seq) AS n FROM events WHERE run_id = ?", run).toArray()[0]?.n;
     const tail = this.sql.exec("SELECT MAX(seq) AS n FROM events").toArray()[0]?.n;
     if (mine === null || mine === undefined || Number(mine) >= Number(tail)) return;
-    const system = { kind: "system" as const, profile_id: null, agent_profile_id: null };
-    const detail = { from_seq: Number(mine) + 1, to_seq: Number(tail) };
-    this.insert({ ...draft, kind: "run_segment_started", actor: system, detail, content_hashes: [], sensitive: null });
+    // Built from scratch: a marker never inherits the triggering event's terminal code, failure reason, or activity.
+    const { work_item, run_id } = draft.subject;
+    const none = { attempt_id: null, delegation_id: null, message_id: null, verdict_id: null, checkpoint_id: null };
+    const marker: EventDraft = {
+      kind: "run_segment_started",
+      actor: { kind: "system", profile_id: null, agent_profile_id: null },
+      subject: { work_item, run_id, ...none, target_run_id: null, supersedes_seq: null },
+      terminal_code: null,
+      failure_reason: null,
+      activity: null,
+      definition_hash: null,
+      observed_at: draft.observed_at,
+      detail: { from_seq: Number(mine) + 1, to_seq: Number(tail) },
+      content_hashes: [],
+      sensitive: null,
+    };
+    checkDraft(marker);
+    this.insert(marker);
   }
 
   private insert(draft: EventDraft): LogEvent {
     const org = this.org();
-    {
-      const tail = this.sql.exec("SELECT seq, event_hash FROM events ORDER BY seq DESC LIMIT 1").toArray()[0];
-      const seq = tail ? Number(tail.seq) + 1 : 1;
-      const run = draft.subject.run_id;
-      const last =
-        run === null ? [] : this.sql.exec("SELECT MAX(run_seq) AS n FROM events WHERE run_id = ?", run).toArray();
-      const salt = draft.sensitive ? newSalt() : null;
-      const event: LogEvent = {
-        ...draft,
-        schema_version: EVENT_SCHEMA_VERSION,
-        org,
-        seq,
-        id: `evt_${seq}`,
-        run_seq: run === null ? null : Number(last[0]?.n ?? 0) + 1,
-        recorded_at: this.now(),
-        sensitive_digest: salt && draft.sensitive ? sensitiveDigest(salt, draft.sensitive) : null,
-        prev_hash: tail ? String(tail.event_hash) : genesisHash(org),
-        event_hash: "",
-      };
-      event.event_hash = eventHash(event);
-      const { sensitive, ...envelope } = event;
+    const tail = this.sql.exec("SELECT seq, event_hash FROM events ORDER BY seq DESC LIMIT 1").toArray()[0];
+    const seq = tail ? Number(tail.seq) + 1 : 1;
+    const run = draft.subject.run_id;
+    const last =
+      run === null ? [] : this.sql.exec("SELECT MAX(run_seq) AS n FROM events WHERE run_id = ?", run).toArray();
+    const salt = draft.sensitive ? newSalt() : null;
+    const event: LogEvent = {
+      ...draft,
+      schema_version: EVENT_SCHEMA_VERSION,
+      org,
+      seq,
+      id: `evt_${seq}`,
+      run_seq: run === null ? null : Number(last[0]?.n ?? 0) + 1,
+      recorded_at: this.now(),
+      sensitive_digest: salt && draft.sensitive ? sensitiveDigest(salt, draft.sensitive) : null,
+      prev_hash: tail ? String(tail.event_hash) : genesisHash(org),
+      event_hash: "",
+    };
+    event.event_hash = eventHash(event);
+    const { sensitive, ...envelope } = event;
+    this.sql.exec(
+      "INSERT INTO events (seq, kind, run_id, run_seq, work_item, recorded_at, prev_hash, event_hash, envelope) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      seq,
+      event.kind,
+      run,
+      event.run_seq,
+      event.subject.work_item,
+      event.recorded_at,
+      event.prev_hash,
+      event.event_hash,
+      JSON.stringify(envelope),
+    );
+    if (salt && sensitive)
       this.sql.exec(
-        "INSERT INTO events (seq, kind, run_id, run_seq, work_item, recorded_at, prev_hash, event_hash, envelope) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO event_sensitive (seq, salt, fields) VALUES (?, ?, ?)",
         seq,
-        event.kind,
-        run,
-        event.run_seq,
-        event.subject.work_item,
-        event.recorded_at,
-        event.prev_hash,
-        event.event_hash,
-        JSON.stringify(envelope),
+        salt,
+        JSON.stringify(sensitive),
       );
-      if (salt && sensitive)
-        this.sql.exec(
-          "INSERT INTO event_sensitive (seq, salt, fields) VALUES (?, ?, ?)",
-          seq,
-          salt,
-          JSON.stringify(sensitive),
-        );
-      return event;
-    }
+    return event;
   }
 
   /** range reads up to `limit` (1 to 1000) events after sequence `after`, with their sensitive fields joined in. */

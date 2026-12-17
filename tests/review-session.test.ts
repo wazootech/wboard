@@ -252,7 +252,11 @@ describe("capturing the verdict", () => {
     const { deps, store, reviewer, set } = await reviewing();
     set({ state: "idle", reason: "budget_reached" });
     await syncOrg(deps);
-    expect(store.get(reviewer.id)).toMatchObject({ state: "failed", reason: "the review stopped: budget_reached" });
+    expect(store.get(reviewer.id)).toMatchObject({
+      state: "failed",
+      reason: "the review stopped: budget_reached",
+      cause: "budget_reached",
+    });
   });
 });
 

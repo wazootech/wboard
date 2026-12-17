@@ -1,14 +1,20 @@
 import type { FailureReason } from "@/core/log/enums.ts";
-import type { EndedBy, SessionState } from "@/core/lifecycle.ts";
+import type { Cause, EndedBy } from "@/core/lifecycle.ts";
+
+const BY_CAUSE: Record<Cause, FailureReason> = {
+  timeout: "timeout",
+  retries_exhausted: "provider_recovery_exhausted",
+  budget_reached: "budget_exhausted",
+  session_death: "session_death",
+};
 
 /**
- * failureReasonOf says why a run ended adversely, in the log's words (#195). A run that completed has none, and a
- * release is a holder finishing, so it has none either. A wboard stop is a `timeout` when its reason says so, else a
- * person's `human_stop`.
+ * failureReasonOf says why a run ended adversely, in the log's words (#195), from the machine codes the moving code
+ * set, never from prose. A lapsed lease is `lease_expired`; a run with no cause has no reason, unless a person stopped
+ * it (`human_stop`).
  */
-export function failureReasonOf(state: SessionState, endedBy?: EndedBy, reason?: string): FailureReason | null {
+export function failureReasonOf(endedBy?: EndedBy, cause?: Cause): FailureReason | null {
   if (endedBy === "lease-expiry") return "lease_expired";
-  if (endedBy === "stop") return /time(d)?[ -]?out/i.test(reason ?? "") ? "timeout" : "human_stop";
-  if (state !== "failed") return null;
-  return reason === "retries_exhausted" ? "provider_recovery_exhausted" : "session_death";
+  if (cause) return BY_CAUSE[cause];
+  return endedBy === "stop" ? "human_stop" : null;
 }
