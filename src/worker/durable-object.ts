@@ -6,6 +6,7 @@ import { CONNECTED_PATH, handleConnected, markConnected } from "@/worker/connect
 import { CODES_PATH, CodeStore, handleCodes } from "@/worker/codes.ts";
 import { ORG_HEADER } from "@/worker/route.ts";
 import { knownUserId, rememberUser } from "@/worker/known-users.ts";
+import { profileFor } from "@/worker/profile.ts";
 import { handleLeases, LEASES_PATH } from "@/worker/leases.ts";
 import { MessageStore } from "@/worker/messages.ts";
 import { handleMessagesApi, isMessagesApi } from "@/worker/messages-api.ts";
@@ -68,10 +69,14 @@ export class PresenceObject {
   private sessionStore?: SessionStore;
   private messageStore?: MessageStore;
 
-  // Every verified token records its login's account ID, so a send can stamp lease holders and people by ID (#160).
+  // Every verified token records its login's account ID, so a send can stamp lease holders and people by ID (#160), and
+  // mints or refreshes the person's profile (#221).
   private readonly identify: Identify = async (token) => {
     const who = await (this.identifier ??= githubIdentifier(this.org))(token);
-    if (who) rememberUser(this.ctx.storage.kv, who);
+    if (who) {
+      rememberUser(this.ctx.storage.kv, who);
+      profileFor(this.ctx.storage.kv, who);
+    }
     return who;
   };
 
@@ -111,6 +116,9 @@ export class PresenceObject {
       (who: Identity): Identify =>
       async () => {
         rememberUser(this.ctx.storage.kv, who);
+        // The session's pilot is the login at its start, so it may be older than the stored one; only a verified token
+        // refreshes the login.
+        profileFor(this.ctx.storage.kv, who, Date.now, { refreshLogin: false });
         return who;
       };
     if (path.startsWith(AS_SESSION_PATH)) {

@@ -176,7 +176,9 @@ session. The server refuses any other link.
 The presence server also runs on Cloudflare Workers, with one Durable Object per org. Its WebSockets hibernate, claims
 are kept in the object's storage, and an alarm drops lapsed leases. The object also keeps, per login, the time of that
 person's first check-in (`connected:<login>`), which only the Settings Connect panel reads; keying by login is fine for
-a hint, since a renamed member just reads "not connected" until their next check-in. One Worker can serve several orgs: list them in
+a hint, since a renamed member just reads "not connected" until their next check-in. It also keeps a wboard-minted
+profile per person (`profile:<id>`), linked from the GitHub account ID (`github-profile:<accountId>`), so a rename keeps
+the profile. One Worker can serve several orgs: list them in
 `ORGS` in [`wrangler.jsonc`](wrangler.jsonc), and each org's `server:` is `https://<host>/<org>`.
 
 It is live at `https://wboard.wazoo.dev/<org>` on the Wazoo Cloudflare account, serving `wazootech`:
