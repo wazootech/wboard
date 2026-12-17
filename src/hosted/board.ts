@@ -54,7 +54,7 @@ export interface CloudBackend {
 }
 
 /**
- * cloudActions adds the cloud to Start's runners, and sends a cloud Start to cloudStart instead of a runner, once
+ * cloudActions adds the cloud to Start's hosts, and sends a cloud Start to cloudStart instead of a host, once
  * paidStart has settled who pays (#93).
  */
 function cloudActions(deps: BoardDeps, presence: PresenceClient): Pick<Actions, "runners" | "start"> {
@@ -112,7 +112,7 @@ function liveFeed(deps: BoardDeps): NonNullable<WebDeps["subscribe"]> {
 
 /**
  * hostedBoard is the web view's data for one signed-in person. Tasks come from their BoardObject, which reads GitHub
- * with their own token, so they see only what GitHub lets them see and use their own rate limit; holders and runners
+ * with their own token, so they see only what GitHub lets them see and use their own rate limit; holders and hosts
  * come from the org's PresenceObject, called with the same token.
  */
 export function hostedBoard(deps: BoardDeps): WebDeps {

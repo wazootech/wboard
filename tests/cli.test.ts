@@ -140,3 +140,56 @@ describe("WBOARD_CONFIG", () => {
     expect(out.stderr.toString()).toContain(`no config found; looked in ${missing}`);
   });
 });
+
+describe("host and runner", () => {
+  const server = startPresenceServer({
+    org: "acme",
+    hostname: "127.0.0.1",
+    port: 0,
+    verify: async (token) => (token === "t-ada" ? "ada" : undefined),
+  });
+  const dir = mkdtempSync(join(tmpdir(), "wboard-host-"));
+  afterAll(() => {
+    server.stop();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  /** start runs `wboard <command>` with a config using `key:` for the host section, and returns stdout up to "registered as". */
+  async function start(command: string, key: string) {
+    const config = join(dir, `${command}-${key}.yml`);
+    const section = `${key}:\n  root: ${dir}\n  harnesses:\n    codex: [codex, "{prompt}"]\n`;
+    writeFileSync(config, `org: acme\nserver: ${server.url}\nsources:\n  - search: is:open\n${section}`);
+    const env = { ...process.env, WBOARD_CONFIG: config, GITHUB_TOKEN: "t-ada" };
+    const proc = Bun.spawn([process.execPath, CLI, command], { env, stdout: "pipe", stderr: "pipe" });
+    const reader = proc.stdout.getReader();
+    let text = "";
+    while (!text.includes("registered as")) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      text += new TextDecoder().decode(value);
+    }
+    proc.kill();
+    await proc.exited;
+    return text;
+  }
+
+  test("the old command and the old config key are each logged when used", async () => {
+    const text = await start("runner", "runner");
+    expect(text).toContain("registered as");
+    expect(text).toContain("`wboard runner` is now `wboard host`");
+    expect(text).toContain("the `runner:` section of wboard.yml is now `host:`");
+  });
+  test("host with host: logs no alias line", async () => {
+    const text = await start("host", "host");
+    expect(text).toContain("registered as");
+    expect(text).not.toContain("alias used");
+  });
+  test("the old command is logged even when the config fails", () => {
+    const out = Bun.spawnSync([process.execPath, CLI, "runner", "--config", join(dir, "missing.yml")], {
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    expect(out.exitCode).toBe(1);
+    expect(out.stdout.toString()).toContain("alias used: `wboard runner`");
+  });
+});

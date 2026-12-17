@@ -1,6 +1,6 @@
 /**
  * smoke_hosted.ts drives the hosted dashboard through the Worker in Miniflare: GitHub sign-in against a fake GitHub,
- * the board and runner APIs with the session cookie, and a live change pushed from the PresenceObject.
+ * the board and host APIs with the session cookie, and a live change pushed from the PresenceObject.
  */
 
 import { createPresenceClient } from "@/presence/client.ts";

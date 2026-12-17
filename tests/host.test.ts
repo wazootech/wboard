@@ -25,8 +25,10 @@ describe("the host config section", () => {
     expect(viaAlias.hostFromAlias).toBe(true);
   });
 
-  test("both keys at once, or a bad old section, fail loudly and name the key written", () => {
-    expect(() => parseConfig({ ...document, host: hostConfig, runner: hostConfig })).toThrow("not both");
+  test("a bad old section fails loudly and names the key written; with both keys, host: wins", () => {
+    const both = parseConfig({ ...document, host: hostConfig, runner: { harnesses: {} } });
+    expect(both.host).toEqual(parseConfig({ ...document, host: hostConfig }).host);
+    expect(both.hostFromAlias).toBe(true);
     expect(() => parseConfig({ ...document, runner: { harnesses: {} } })).toThrow("runner.root");
     expect(() => parseConfig({ ...document, host: { harnesses: {} } })).toThrow("host.root");
   });
@@ -39,7 +41,7 @@ describe("the host config section", () => {
 });
 
 describe("RunnerRegistry", () => {
-  test("lists and starts only your own runners", () => {
+  test("lists and starts only your own hosts", () => {
     const registry = new RunnerRegistry();
     const sent: string[] = [];
     const id = registry.add("ada", { machine: "box", harnesses: ["codex"] }, (text) => sent.push(text)) ?? "";

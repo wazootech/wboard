@@ -37,10 +37,15 @@ export function aliasNotices(command?: boolean, key?: boolean): string[] {
 /** handleStart claims the task, prepares its worktree, and launches the harness. It returns what happened. */
 export async function handleStart(message: StartMessage, deps: StartDeps): Promise<string> {
   if (message.by !== deps.login) return `refused a start from ${message.by || "someone else"}`;
-  const host = deps.config.host;
-  if (!host) return "refused: this machine has no host config";
+  const section = deps.config.host;
+  if (!section) return "refused: this machine has no host config";
   try {
-    const launch = planLaunch({ org: deps.config.org, host, machine: deps.machine }, message, deps.exists, Date.now());
+    const launch = planLaunch(
+      { org: deps.config.org, host: section, machine: deps.machine },
+      message,
+      deps.exists,
+      Date.now(),
+    );
     await deps.presence.put({
       task: launch.task,
       session: launch.session,
@@ -63,18 +68,20 @@ export async function handleStart(message: StartMessage, deps: StartDeps): Promi
 /**
  * host registers this machine with the presence server and starts sessions when asked, until stopped. `alias` is true
  * when it was started as the old `wboard runner`; that and a `runner:` config section are logged so removing them
- * after one release is measurable (#190).
+ * after one release is measurable (#190). The command's notice comes before the config is read, so a service unit that
+ * fails on its config or its server is still counted; the notices go to stdout, so the machine's service log holds them.
  */
 export async function host(options: { config?: string; alias?: boolean }): Promise<void> {
+  const log = (line: string) => process.stdout.write(`${new Date().toISOString()} ${line}\n`);
+  for (const line of aliasNotices(options.alias, false)) log(line);
   const { config } = loadConfig(options.config);
+  for (const line of aliasNotices(false, config.hostFromAlias)) log(line);
   if (!config.server) throw new ConfigError("wboard.yml has no server; a host needs one");
   if (!config.host) throw new ConfigError("wboard.yml has no host section");
   const token = githubToken();
   const presence = createPresenceClient(config.server, token);
   const login = (await presence.whoami()).login;
   const machine = machineName();
-  const log = (line: string) => process.stdout.write(`${new Date().toISOString()} ${line}\n`);
-  for (const line of aliasNotices(options.alias, config.hostFromAlias)) log(line);
   const deps: StartDeps = {
     config,
     machine,

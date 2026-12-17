@@ -214,7 +214,7 @@ GitHub user token and refresh token with their expiry times, and a CSRF token; n
 the page's script. GitHub App user tokens last eight hours; the Worker renews them with the refresh token, so
 people stay signed in. The board's sources come from `<org>/.github/wboard.yml`, in the same format as a local
 `wboard.yml` (see [`wboard.example.yml`](wboard.example.yml)), read with the person's token and cached for a minute.
-`org` defaults to the board's org; `server`, `host`, and its old name `runner` are ignored.
+`org` defaults to the board's org; `server`, `host`, and its old name `runner` are not used there.
 
 Each person's tasks are cached in their own BoardObject (a Durable Object named `<org>/<login>`), which stores the
 task list but no token. A request gets the cache at once; when it is over 30 seconds old, the object refreshes in the
@@ -505,7 +505,9 @@ like one the host started. The record outlives the session, so a resumed session
 
 ### Start
 
-Run `wboard host` on each machine that should start sessions, with a `host:` section in its `wboard.yml`:
+Run `wboard host` on each machine that should start sessions, with a `host:` section in its `wboard.yml`. Three
+words look alike: `wboard host` is this daemon, `serve --host H` is the address a presence server listens on, and the
+hosted board's code lives in `src/hosted/`.
 
 ```yaml
 host:
@@ -549,7 +551,8 @@ shows a Start control on each unheld todo card. Pressing it asks your host to:
 A host takes starts only from its own GitHub login, and builds the prompt itself.
 
 The daemon used to be called the runner. `wboard runner` and a `runner:` section still work for one release as aliases of
-`wboard host` and `host:`, and the host logs a line each time either is used. In wboard, a host is the machine's
+`wboard host` and `host:`, and the host writes a line to its stdout each time either is used (in a service unit, its log), so removal after one
+release can be counted from those logs. In wboard, a host is the machine's
 daemon; "runner" is reserved for the Open Factory Spec's sandbox environment definition, which wboard will import as an
 environment.
 

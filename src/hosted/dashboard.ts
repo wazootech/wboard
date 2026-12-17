@@ -32,7 +32,7 @@ export interface DashboardDeps {
   anthropicKey?: string;
   /** anthropic replaces the fetch the Anthropic SDK uses, for tests. */
   anthropic?: Fetch;
-  /** cloudAdapter starts cloud sessions, paid for by anthropicKey. Without both, Start offers only local runners. */
+  /** cloudAdapter starts cloud sessions, paid for by anthropicKey. Without both, Start offers only local hosts. */
   cloudAdapter?: BackendAdapter;
 }
 

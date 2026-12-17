@@ -30,9 +30,9 @@ export interface PresenceClient {
   release(task: string): Promise<void>;
   /** whoami returns the login the server verified for this token. */
   whoami(): Promise<{ login: string }>;
-  /** runners lists your own connected runners. */
+  /** runners lists your own connected hosts (wire name: runners). */
   runners(): Promise<RunnerInfo[]>;
-  /** start asks one of your runners to start a harness on a task. */
+  /** start asks one of your hosts to start a harness on a task. */
   start(request: { runner: string; task: string; harness: string }): Promise<void>;
   /** watch calls `onEvent` for each change until the returned function is called. */
   watch(onEvent: (event: PresenceEvent) => void): () => void;

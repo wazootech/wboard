@@ -58,13 +58,11 @@ function models(value: unknown): ModelsConfig | undefined {
   return { allow: [...new Set(allow)], default: chosen };
 }
 
-/** hostSection reads `host:`, or the old `runner:` key, which stays an alias for one release (#190). */
+/** hostSection reads `host:`, or the old `runner:` key, which stays an alias for one release (#190). `host:` wins when both are written. */
 function hostSection(document: Record<string, unknown>): Pick<Config, "host" | "hostFromAlias"> {
-  if (document.host !== undefined && document.runner !== undefined) {
-    throw new ConfigError("wboard.yml: use host:, not both host: and its old name runner:");
-  }
-  if (document.runner !== undefined) return { host: parseHost(document.runner, "runner"), hostFromAlias: true };
-  return { host: parseHost(document.host) };
+  if (document.runner === undefined) return { host: parseHost(document.host) };
+  if (document.host !== undefined) return { host: parseHost(document.host), hostFromAlias: true };
+  return { host: parseHost(document.runner, "runner"), hostFromAlias: true };
 }
 
 /** parseConfig checks a parsed YAML document and returns the config it describes. */

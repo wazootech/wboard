@@ -13,7 +13,7 @@ import type { Payer } from "@/core/spend.ts";
 import type { Internal } from "@/worker/internal.ts";
 import type { IssueSessionToken } from "@/worker/session-token.ts";
 
-/** CLOUD_RUNNER is the runner ID Start uses for a cloud session. Its harnesses are the models the org allows. */
+/** CLOUD_RUNNER is the host ID Start uses for a cloud session. Its harnesses are the models the org allows. */
 export const CLOUD_RUNNER = "cloud";
 
 /** CloudDeps is what starting a cloud session for one signed-in person needs. */
@@ -30,7 +30,7 @@ export interface CloudDeps {
   tools?: { url: string; issue: IssueSessionToken };
 }
 
-/** cloudRunner is the cloud as a runner on the Start menu, offering each allowed model. */
+/** cloudRunner is the cloud as an entry on the Start menu, offering each allowed model. */
 export async function cloudRunner(deps: CloudDeps): Promise<RunnerInfo> {
   const { models } = await deps.models();
   return { id: CLOUD_RUNNER, login: deps.session.login, machine: "cloud", harnesses: models.map((model) => model.id) };

@@ -6,7 +6,7 @@ import type { PresenceClient } from "@/presence/client.ts";
 import { createMessageClient, type MessageClient } from "@/presence/messages.ts";
 
 /**
- * mcp runs wboard as an MCP server on stdio until stdin closes. The session is WBOARD_SESSION when a runner set it,
+ * mcp runs wboard as an MCP server on stdio until stdin closes. The session is WBOARD_SESSION when a host set it,
  * else one per server process, which is one per harness session.
  */
 export async function mcp(options: { config?: string }): Promise<void> {

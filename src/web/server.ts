@@ -27,7 +27,7 @@ export interface WebDeps {
   /** stream sends the board a band at a time, for a request that accepts JSON lines. Without it, one line is sent. */
   stream?: BoardStream;
   subscribe?: Subscribe;
-  /** Start and runner listing; absent without a presence server. */
+  /** Start and host listing; absent without a presence server. */
   actions?: Actions;
   /** Where the page's Sign out link goes; absent when there is nothing to sign out of, as in wboard web. */
   signOut?: string;

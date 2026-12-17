@@ -9,7 +9,7 @@ const TRAILER = new RegExp(String.raw`^Claude-Session:[ \t]*(${SESSION_URL})[ \t
 
 const WHOLE = new RegExp(`^${SESSION_URL}$`);
 
-// A Claude Console link to a Managed Agents session, as the cloud runner records it (#78).
+// A Claude Console link to a Managed Agents session, as a cloud session records it (#78).
 const CONSOLE_URL =
   /^https:\/\/platform\.claude\.com\/workspaces\/[A-Za-z0-9_-]+\/agents\/sessions\/sesn_[A-Za-z0-9]+$/;
 
