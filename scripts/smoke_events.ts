@@ -61,4 +61,17 @@ export async function driveEvents(mf: Miniflare): Promise<void> {
   const record = { ...spend, ...counts, harness: "h", cents: 9, startedAt: Date.now(), endedAt: Date.now() };
   await send("PUT", "spend/sessions", record, 204);
   if ((await count()) !== 6) throw new Error("a settled spend did not log its settlement");
+  const message = {
+    from: { kind: "person", id: "prof_00000000-0000-4000-8000-000000000007" },
+    to: { kind: "task", id: "acme/app#9" },
+    kind: "note",
+    body: "hello",
+    idempotencyKey: "smoke",
+  };
+  await send("POST", "messages/", message, 201);
+  const sent = (await (await stub.fetch(`${BASE}/messages/?to=task:acme/app%239&all`)).json()) as { id: string }[];
+  await send("PATCH", `messages/${sent[0]?.id}`, { state: "acknowledged" }, 200);
+  if ((await count()) !== 8) throw new Error("a sent and acknowledged message did not log two events");
+  await send("POST", "messages/", { ...message, idempotencyKey: "cut", body: "cut \ud800" }, 400);
+  if ((await count()) !== 8) throw new Error("an ill-formed message body left an event behind");
 }

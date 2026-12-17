@@ -89,14 +89,20 @@ Worker's caller sees an error, not an HTTP 500), and a retried cron call finds n
 
 - `MessageStore.send` (created, never a repeat) appends `message_sent` in the transaction of its write: `from` and `to` as
   profile or `ws_` refs, `message_kind`, `priority`, and one `message_body` content hash. A task address, or an older
-  address that is not a profile or run ID, has no ref and is left out; a task is the `work_item`. A person sender is
-  `human` under their profile; a session is `agent_run` under its stamped owner. `move` to `acknowledged` appends
-  `message_acknowledged` as the recipient. Other moves, expiry, and the sweep never emit.
+  address that is not a profile or run ID, has no ref and is left out; a task is the `work_item`. A session is named
+  only when it is a registered run, so a local lease called `ws_...` or an unknown recipient is left out too, and a
+  session's message with no task address takes its run's task as the `work_item`. A person sender is `human` under
+  their profile; a registered session is `agent_run` under its stamped owner.
+- `move` to `acknowledged` appends `message_acknowledged` as whoever acknowledged: the API passes in the authenticated
+  caller (a session is `agent_run` with its run, a person is `human`). A move with no caller is `system`. Other moves,
+  expiry, and the sweep never emit.
 - **Salt.** Each message gets a 32-byte salt in `message_salts`, beside the body and apart from the record, so no board
-  response or log event carries it. `MessageStore.salt(id)` reads it. The sweep deletes it with the message, so a
-  `message_sent` hash can be checked only while the body is kept (30 days). A body with a lone surrogate cannot be hashed,
-  so its send is refused and rolled back.
-- `SessionStore.update`: `verdict_recorded` (verdict, round, head SHA; `verdict_id` null until #199) when
-  `review.verdict` first appears; `gate_decided` (outcome; `merge_gate_blocked` when the outcome is `human`) when
-  `act.stage` becomes `done`; `merge_recorded` (merge SHA) when `act.mergeSha` first appears. These are `system` events on
-  the reviewer's run. A repeated reading, or a deploy check settling, adds nothing.
+  response or log event carries it. The spec put the salt in the record; it stays outside because a record is shown on
+  the board. `MessageStore.salt(id)` reads it, and no route exposes it until the export and verify slice does. The sweep
+  deletes it with the message, so a `message_sent` hash can be checked only while the body is kept (30 days). A body with
+  a lone surrogate cannot be hashed, so the API answers 400 with the reason and writes nothing.
+- `SessionStore.update`: `verdict_recorded` (verdict, round, head SHA; `verdict_id` null until #199) whenever
+  `review.verdict` changes; `gate_decided` (outcome; `merge_gate_blocked` when the outcome is `human`,
+  `review_send_back` when it is `iterate`) when `act.stage` becomes `done`; `merge_recorded` (merge SHA) when
+  `act.mergeSha` first appears. These are `system` events on the reviewer's run, stamped when the update happened, not
+  when the reviewer ended. A repeated reading, or a deploy check settling, adds nothing.
