@@ -15,12 +15,27 @@ export async function driveEvents(mf: Miniflare): Promise<void> {
     if (response.status !== status) throw new Error(`${method} ${path} got HTTP ${response.status}, not ${status}`);
   };
   if ((await count()) !== 0) throw new Error("a new org's event log is not empty");
-  const refused = { id: "ws_refused", payer: "nobody", task: "acme/app#9", userId: 7, intentKey: "refused" };
+  // A valid shape, so run_claimed appends and budget_reserved is then refused for its payer.
+  const refused = {
+    id: "ws_refused",
+    payer: "nobody",
+    task: "acme/app#9",
+    userId: 7,
+    adapter: "fake",
+    nativeId: "",
+    state: "starting",
+    budgetCents: 500,
+    intentKey: "refused",
+    startedAt: Date.now(),
+    heartbeatAt: Date.now(),
+  };
   const refusal = await stub.fetch(`${BASE}/sessions/reserve`, { method: "POST", body: JSON.stringify(refused) }).then(
     (response) => response.status,
     () => "threw",
   );
-  if (refusal === 201 || (await count()) !== 0) throw new Error("a refused append did not refuse the reserve");
+  if (typeof refusal === "number" && refusal < 500)
+    throw new Error(`a refused append answered ${refusal}, not a throw or 5xx`);
+  if ((await count()) !== 0) throw new Error("a refused append left events behind");
   const missing = await stub.fetch(`${BASE}/sessions/ws_refused`);
   if (missing.status !== 404) throw new Error("a refused append left its session behind");
   const session = {
