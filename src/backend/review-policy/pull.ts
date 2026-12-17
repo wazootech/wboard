@@ -53,11 +53,12 @@ export function reviewKey(task: string, pullRequest: string, round: number): str
   return `review|${target}|${round}`;
 }
 
-/** GitHubError is an answer from GitHub other than 2xx, with its HTTP status. */
+/** GitHubError is an answer from GitHub other than 2xx, with its HTTP status and, for a 403, the start of its body. */
 export class GitHubError extends Error {
   constructor(
     readonly status: number,
     path: string,
+    readonly detail = "",
   ) {
     super(`GitHub returned HTTP ${status} for ${path}`);
   }
@@ -79,7 +80,11 @@ export async function githubGet(read: GitHubRead, ref: TaskRef, path: string, ac
   if (read.token) headers.authorization = `bearer ${read.token}`;
   const url = `https://api.github.com/repos/${ref.owner}/${ref.repo}${path}`;
   const response = await read.fetch(url, { method: "GET", headers, signal: AbortSignal.timeout(GITHUB_TIMEOUT_MS) });
-  if (!response.ok) throw new GitHubError(response.status, path);
+  if (!response.ok) {
+    // A 403 says why in its body: a rate limit, or a plan that lacks a feature (#170).
+    const detail = response.status === 403 ? (await response.text().catch(() => "")).slice(0, 300) : "";
+    throw new GitHubError(response.status, path, detail);
+  }
   return response;
 }
 

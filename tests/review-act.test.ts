@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { syncOrg } from "@/worker/cloud-sync.ts";
 import { CI_WAIT_MS } from "@/worker/review-act.ts";
-import { ACT_STALE_MS, DEPLOY_WAIT_MS } from "@/worker/review-followup.ts";
+import { ACT_STALE_MS, DEPLOY_SETTLE_MS, DEPLOY_WAIT_MS } from "@/worker/review-followup.ts";
 import { type FakeGitHubOptions, HEAD_SHA, MERGE_SHA } from "./fixtures/fake-github.ts";
 import { CREDENTIALS, FINDINGS, MERGING, reviewed } from "./fixtures/review-acting.ts";
 import { PR, TASK } from "./fixtures/review-world.ts";
@@ -18,6 +18,10 @@ describe("merging what the gate passes (#158)", () => {
     expect(put?.headers.authorization).toBe("bearer merge-token");
     expect(put?.timed).toBe(true);
     r.gh.options.deployRuns = undefined;
+    await syncOrg(r.deps);
+    // Green checks count as passed only once the merge commit is DEPLOY_SETTLE_MS old (#170).
+    expect(r.action()?.deploy).toBe("pending");
+    r.now.at += DEPLOY_SETTLE_MS;
     await syncOrg(r.deps);
     expect(r.action()?.deploy).toBe("passed");
     expect(r.store.reviews()[TASK]).toMatchObject({ status: "merged", deploy: "passed", round: 1 });

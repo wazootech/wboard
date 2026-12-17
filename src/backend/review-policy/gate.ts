@@ -19,6 +19,11 @@ export interface PullFacts {
    * green nor a failure, so they never merge and never send the writer to iterate (#170).
    */
   ci?: CheckState;
+  /**
+   * requiredChecks is how many checks the base branch requires, when read. Only a positive count lets a merge through:
+   * without required checks wboard cannot tell the set of checks is complete (#170).
+   */
+  requiredChecks?: number;
   /** mergeable is true when GitHub would merge it now: no conflicts and no failing branch rules. */
   mergeable: boolean;
   /**
@@ -60,6 +65,9 @@ export const GATE_WORK_BUDGET = 2_000_000;
 /** CHECKS_UNAVAILABLE starts the reason for checks that never all ran and passed, the failure reason of #170. */
 export const CHECKS_UNAVAILABLE = "checks_unavailable";
 
+/** NO_REQUIRED_CHECKS is why a passed review on a base branch that requires no checks goes to a person. */
+export const NO_REQUIRED_CHECKS = `${CHECKS_UNAVAILABLE}: the base branch requires no checks, so wboard cannot tell the set is complete`;
+
 const SHA = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
 const human = (reason: string): GateResult => ({ outcome: "human", reason });
 const isObject = (value: unknown): value is object => typeof value === "object" && value !== null;
@@ -98,6 +106,8 @@ function notGreen(facts: PullFacts, failed: string): string {
 
 function mergeBlocker(facts: PullFacts, policy: ReviewPolicy): string | undefined {
   if (facts.ciGreen !== true) return notGreen(facts, "the reviewer passed it, but CI is not green");
+  const required = facts.requiredChecks;
+  if (typeof required !== "number" || !(required > 0)) return NO_REQUIRED_CHECKS;
   if (facts.mergeable !== true) return "the reviewer passed it, but GitHub cannot merge it";
   if (policy.autoMerge !== true) return "the reviewer passed it; auto-merge is off";
   if (facts.deploys !== false && policy.deploys !== true)

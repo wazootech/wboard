@@ -291,16 +291,21 @@ token, or, without that, only public repositories, anonymously.
 Once a verdict is in ([#158](https://github.com/wazootech/wboard/issues/158)), the Worker reads the pull request again:
 its CI, whether GitHub can merge it, every changed path (both sides of a rename), each file's mode, and whether it
 bumps a version. CI is green only when every check the base branch requires (its rulesets and legacy protection, by
-name and, where a rule names one, by App) is present and passed, no check run or status failed or is still running,
-and no check suite is still running. A queued suite counts when it comes from GitHub Actions, has runs, or comes from
-an App a required check names; other Apps leave an empty queued suite on every commit, which is ignored
-([#170](https://github.com/wazootech/wboard/issues/170)). Cancelled checks, or none at all, are `checks_unavailable`:
-neither green nor a failure. If the required checks cannot be read, CI is unknown, never green. Before a merge it waits
-up to 30 minutes for running, missing or unavailable checks and for GitHub to work out mergeability; past that, a
-person decides, with the reason `checks_unavailable`, and cancelled checks never start a fixer. For any verdict it
-retries GitHub rate limits, server errors and timeouts in that window. Then it asks the review gate. A merge takes only
-the reviewed head commit, squashed, and the Worker then watches the merge commit's checks and suites for up to 60
-minutes: a failure is `failed`, and checks that never all ran and passed are `unavailable`. A request
+name and, where a rule names one, by App) is present and passed, no check run, status or finished check suite failed,
+and nothing is still running ([#170](https://github.com/wazootech/wboard/issues/170)). A queued suite counts when it
+comes from GitHub Actions, has runs, or comes from an App a required check names; other Apps leave an empty queued
+suite on every commit, which is ignored. Cancelled checks or suites, or none at all, are `checks_unavailable`: neither
+green nor a failure. If the checks or the required checks cannot be read in full, CI is unknown, never green. On a
+private repository whose plan has no rulesets, GitHub refuses the rulesets read, which counts as no rulesets; legacy
+branch protection is still read. **An org must require its checks on the base branch before wboard can ever merge:**
+with none required, wboard cannot tell the set of checks is complete, so a passed review goes to a person with the
+reason `checks_unavailable`, while a request for changes still starts a fixer. Before a merge it waits up to 30
+minutes for running, missing or unavailable checks and for GitHub to work out mergeability; past that, a person
+decides, with the reason `checks_unavailable`, and cancelled checks never start a fixer. For any verdict it retries
+GitHub rate limits, server errors and timeouts in that window. Then it asks the review gate. A merge takes only the
+reviewed head commit, squashed, and the Worker then watches the merge commit's checks and suites for up to 60 minutes.
+Green counts as `passed` only once the merge is 2 minutes old, so a late App's check is not missed; a failure is
+`failed`, and checks that never all ran and passed are `unavailable`. A request
 for changes, within the round cap, starts a fixer session on the same task, branch, payer, and writer's model, with the
 reviewer's findings, read again from its last message, as untrusted data; its `DONE` starts the next round's review.
 A fixer that reports `BLOCKED`, ends its turn without `DONE`, or runs past 2 hours is stopped and failed. Anything
@@ -313,7 +318,7 @@ each job, scoped to one repository and only the permissions it needs:
 
 - the org's model allowlist: `.github`, Contents read;
 - review reads, facts, and CI: the pull request's repository, Contents, Pull requests, Issues, Checks, and Commit
-  statuses read; branch rules need only the Metadata read every installation token has;
+  statuses read. Branch rulesets need Metadata read, which every installation token has, and legacy branch protection comes from the branch answer, under Contents read;
 - a fixer: the task's repository, Contents and Pull requests write, for an hour. The Worker gives a running fixer a
   new token 15 minutes before its token expires.
 

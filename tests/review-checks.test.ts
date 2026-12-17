@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { ACTIONS_APP_ID, type CheckInput, type CheckRunJson, checkState } from "@/backend/review-policy/ci.ts";
+import {
+  ACTIONS_APP_ID,
+  type CheckInput,
+  type CheckRunJson,
+  checkState,
+  ChecksUnreadable,
+} from "@/backend/review-policy/ci.ts";
 import { readRequired, type RequiredCheck } from "@/backend/review-policy/required-checks.ts";
 import { fakeGitHub } from "./fixtures/fake-github.ts";
 
@@ -10,8 +16,9 @@ const run = (status: string, conclusion: string | null = null, name = "ci", app 
   status,
   conclusion,
 });
-const suite = (status: string, app: number, runs: number) => ({
+const suite = (status: string, app: number, runs: number, conclusion = status === "completed" ? "success" : null) => ({
   status,
+  conclusion,
   app: { id: app },
   latest_check_runs_count: runs,
 });
@@ -48,15 +55,18 @@ describe("checkState", () => {
     expect(state([run("completed", "failure"), run("in_progress", null, "b")])).toBe("red");
     expect(state([run("completed", "cancelled"), run("completed", "timed_out", "b")])).toBe("red");
     expect(state([], { statuses: [{ context: "ci", state: "error" }] })).toBe("red");
-    const ok = { runs: { total_count: 0, check_runs: [] }, status: { total_count: 0 }, required: [] };
+  });
+
+  test("a list cut short or of the wrong shape is unknown and throws, never green or red", () => {
+    const ok = { runs: { total_count: 0, check_runs: [] }, status: { total_count: 0, statuses: [] }, required: [] };
     const suites = { total_count: 0, check_suites: [] };
     expect(checkState({ ...ok, suites })).toBe("unavailable");
-    expect(checkState({ ...ok, runs: { total_count: 101, check_runs: [run("completed", "success")] }, suites })).toBe(
-      "red",
-    );
-    expect(checkState({ ...ok, runs: {}, suites })).toBe("red");
-    expect(checkState({ ...ok, status: { total_count: 2, statuses: [] }, suites })).toBe("red");
-    expect(checkState({ ...ok, suites: {} })).toBe("red");
+    const cut = { total_count: 101, check_runs: [run("completed", "success")] };
+    expect(() => checkState({ ...ok, runs: cut, suites })).toThrow("could not read every check");
+    expect(() => checkState({ ...ok, runs: {}, suites })).toThrow(ChecksUnreadable);
+    expect(() => checkState({ ...ok, status: { total_count: 2, statuses: [] }, suites })).toThrow(ChecksUnreadable);
+    expect(() => checkState({ ...ok, status: { state: "pending", total_count: 0 }, suites })).toThrow(ChecksUnreadable);
+    expect(() => checkState({ ...ok, suites: {} })).toThrow(ChecksUnreadable);
   });
 
   test("a required check not created yet is pending, not green (#170)", () => {
@@ -92,6 +102,17 @@ describe("checkState", () => {
     expect(state([...done, run("completed", "success", "late", APP)], { required })).toBe("green");
     expect(state(done, { required: [{ context: "ci" }], suites: [suite("queued", APP, 0)] })).toBe("green");
     expect(state(done, { required, suites: [suite("queued", APP, 0)] })).toBe("pending");
+    const lateDone = [...done, run("completed", "success", "late", APP)];
+    expect(state(lateDone, { required, suites: [suite("queued", APP, 2)] })).toBe("pending");
+  });
+
+  test("a completed suite's conclusion counts even with no runs", () => {
+    const done = [run("completed", "success")];
+    expect(state(done, { suites: [suite("completed", ACTIONS_APP_ID, 0, "cancelled")] })).toBe("unavailable");
+    expect(state(done, { suites: [suite("completed", ACTIONS_APP_ID, 0, "stale")] })).toBe("unavailable");
+    expect(state(done, { suites: [suite("completed", ACTIONS_APP_ID, 0, "startup_failure")] })).toBe("red");
+    expect(state(done, { suites: [suite("completed", 7, 0, "action_required")] })).toBe("red");
+    expect(state(done, { suites: [suite("completed", 7, 0, "neutral"), suite("queued", 7, 0)] })).toBe("green");
   });
 
   test("cancelled checks are unavailable, neither green nor red, unless another check is red or running", () => {
@@ -140,7 +161,7 @@ describe("readRequired", () => {
   });
 
   test("an unprotected branch, or protection with checks off, requires nothing", async () => {
-    expect(await readRequired(read({}), ref, "main")).toEqual([]);
+    expect(await readRequired(read({ rules: [] }), ref, "main")).toEqual([]);
     // wazootech/wboard's main as GitHub answered it on 2026-12-17: a ruleset, legacy protection off.
     const protection = {
       enabled: false,
@@ -148,6 +169,21 @@ describe("readRequired", () => {
     };
     const rules = [{ type: "pull_request", parameters: { required_approving_review_count: 1 } }];
     expect(await readRequired(read({ rules, branch: { protected: true, protection } }), ref, "main")).toEqual([]);
+  });
+
+  test("reads every page of rules", async () => {
+    const filler = Array.from({ length: 100 }, () => ({ type: "pull_request", parameters: {} }));
+    expect(await readRequired(read({ rules: [...filler, rule([{ context: "late" }])] }), ref, "main")).toEqual([
+      { context: "late" },
+    ]);
+  });
+
+  test("rulesets refused for the plan read as none; any other 403 throws", async () => {
+    const body = JSON.stringify({
+      message: "Upgrade to GitHub Pro or make this repository public to enable this feature.",
+    });
+    expect(await readRequired(read({ rulesStatus: 403, rulesBody: body }), ref, "main")).toEqual([]);
+    await expect(readRequired(read({ rulesStatus: 403 }), ref, "main")).rejects.toThrow("HTTP 403");
   });
 
   test("refused, malformed or unexplained rules are unknown and throw, never none", async () => {

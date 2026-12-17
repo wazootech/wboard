@@ -78,7 +78,7 @@ export async function readFacts(read: GitHubRead, task: string, review: ReviewRe
   if (count === undefined || !Number.isInteger(count) || count < 1) throw new Error("GitHub gave no count of files");
   if (count > MAX_PATHS) throw new Error(`the pull request changes more than ${MAX_PATHS} files`);
   const diffType = "application/vnd.github.diff";
-  const [paths, diff, ci] = await Promise.all([
+  const [paths, diff, checks] = await Promise.all([
     listPaths(read, ref, pull, count),
     githubGet(read, ref, `/compare/${live.baseSha}...${live.headSha}`, diffType).then((r) => r.text()),
     readChecks(read, ref, live.headSha, live.baseRef),
@@ -89,5 +89,7 @@ export async function readFacts(read: GitHubRead, task: string, review: ReviewRe
   const truncated = review.truncated !== false;
   const mergeable = live.mergeable === true;
   const base = { mergeable, mergeKnown: live.mergeable !== undefined, paths, versionBump, deploys: true };
-  return { ...base, round: review.round, ciGreen: ci === "green", ci, head: review.head, truncated };
+  const { state: ci, required } = checks;
+  const facts = { ...base, round: review.round, ciGreen: ci === "green", ci, head: review.head, truncated };
+  return required === undefined ? facts : { ...facts, requiredChecks: required };
 }

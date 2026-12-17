@@ -1,5 +1,5 @@
 import type { TaskRef } from "@/backend/managed-agents-map.ts";
-import { type GitHubRead, githubGet } from "@/backend/review-policy/pull.ts";
+import { GitHubError, type GitHubRead, githubGet } from "@/backend/review-policy/pull.ts";
 
 /**
  * The checks a branch requires (#170): read from the rules that apply to it, and from its legacy branch protection, so
@@ -42,12 +42,22 @@ function toCheck(json: unknown, appKey: "integration_id" | "app_id"): RequiredCh
   return typeof app === "number" && app > 0 ? { context: item.context, integrationId: app } : { context: item.context };
 }
 
+/**
+ * planLimit is true for GitHub's 403 on rulesets for a private repository on a plan without them: no ruleset can apply,
+ * so there are none. Any other 403 is a refusal or a rate limit, never "none".
+ */
+const planLimit = (error: unknown) =>
+  error instanceof GitHubError && error.status === 403 && /upgrade to github pro/i.test(error.detail);
+
 /** rulesChecks reads the required checks every active ruleset puts on a branch. */
 async function rulesChecks(read: GitHubRead, ref: TaskRef, branch: string): Promise<RequiredCheck[]> {
   const checks: RequiredCheck[] = [];
   for (let page = 1; page <= RULES_PAGES; page++) {
     const path = `/rules/branches/${encodeURIComponent(branch)}?per_page=${PAGE}&page=${page}`;
-    const rules: unknown = await (await githubGet(read, ref, path, JSON_TYPE)).json();
+    const rules: unknown = await githubGet(read, ref, path, JSON_TYPE).then(
+      (r) => r.json(),
+      (error: unknown) => (planLimit(error) ? [] : Promise.reject(error)),
+    );
     if (!Array.isArray(rules)) throw new Error("GitHub gave the branch rules in an unknown shape");
     for (const rule of rules as RuleJson[]) {
       if (rule?.type !== "required_status_checks") continue;

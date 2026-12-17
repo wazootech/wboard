@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { GATE_WORK_BUDGET, gate, MAX_PATHS, type PullFacts } from "@/backend/review-policy/gate.ts";
+import { GATE_WORK_BUDGET, gate, MAX_PATHS, NO_REQUIRED_CHECKS, type PullFacts } from "@/backend/review-policy/gate.ts";
 import { BudgetSpent, compileGlob, splitPath } from "@/backend/review-policy/glob.ts";
 import { MAX_PATH_DEPTH, MAX_PATH_LENGTH } from "@/backend/review-policy/path.ts";
 import { DEFAULT_REVIEW_POLICY, MAX_ORG_GLOBS, type ReviewPolicy } from "@/backend/review-policy/policy.ts";
@@ -7,6 +7,7 @@ import type { Verdict } from "@/backend/review-policy/verdict.ts";
 
 const facts = (over: Partial<PullFacts> = {}): PullFacts => ({
   ciGreen: true,
+  requiredChecks: 1,
   mergeable: true,
   paths: ["src/core/board.ts"],
   versionBump: false,
@@ -95,10 +96,19 @@ describe("gate", () => {
     expect(gate("iterate", facts({ round: 2 }), policy({ maxRounds: 3 })).outcome).toBe("iterate");
   });
 
+  test("no required checks on the base branch never merge, but still iterate (#170)", () => {
+    expect(gate("merge", facts({ requiredChecks: 0 }), open)).toEqual({ outcome: "human", reason: NO_REQUIRED_CHECKS });
+    expect(gate("iterate", facts({ requiredChecks: 0 }), open).outcome).toBe("iterate");
+  });
+
   test("MERGE goes to a person, saying why, when a fact or permission is missing", () => {
     const cases: [PullFacts, ReviewPolicy, string][] = [
       [facts({ ciGreen: false }), open, "the reviewer passed it, but CI is not green"],
       [facts({ ciGreen: loose("yes") }), open, "the reviewer passed it, but CI is not green"],
+      [facts({ requiredChecks: 0 }), open, NO_REQUIRED_CHECKS],
+      [facts({ requiredChecks: undefined }), open, NO_REQUIRED_CHECKS],
+      [facts({ requiredChecks: loose(Number.NaN) }), open, NO_REQUIRED_CHECKS],
+      [facts({ ciGreen: false, ci: "unavailable" }), open, expect.stringContaining("checks_unavailable") as never],
       [facts({ mergeable: false }), open, "the reviewer passed it, but GitHub cannot merge it"],
       [facts({ mergeable: loose(undefined) }), open, "the reviewer passed it, but GitHub cannot merge it"],
       [facts(), policy(), "the reviewer passed it; auto-merge is off"],

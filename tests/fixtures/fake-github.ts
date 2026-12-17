@@ -30,9 +30,13 @@ export interface FakeGitHubOptions {
   /** suites are the check suites on the head, and deploySuites those on the merge commit; none by default. */
   suites?: CheckSuite[];
   deploySuites?: CheckSuite[];
-  /** rules are main's branch rules, and rulesStatus answers them with this HTTP status instead; none by default. */
+  /**
+   * rules are main's branch rules, 100 a page; by default one rule requires `ci`. rulesStatus answers them with this
+   * HTTP status, and rulesBody, instead.
+   */
   rules?: unknown[];
   rulesStatus?: number;
+  rulesBody?: string;
   /** branch is merged into main's branch answer, which is unprotected by default. */
   branch?: Record<string, unknown>;
   /** mergeStatus answers a merge with this HTTP status instead of merging. */
@@ -60,9 +64,15 @@ export interface CheckRun {
   app?: { id: number };
 }
 
+/** REQUIRE_CI is a ruleset rule that requires the check `ci`. */
+export const REQUIRE_CI = [
+  { type: "required_status_checks", parameters: { required_status_checks: [{ context: "ci" }] } },
+];
+
 /** CheckSuite is one check suite the fake GitHub reports on a commit. */
 export interface CheckSuite {
   status: string;
+  conclusion?: string | null;
   app: { id: number };
   latest_check_runs_count: number;
 }
@@ -113,8 +123,9 @@ export function fakeGitHub(options: FakeGitHubOptions = {}) {
       return Response.json({ total_count: suites.length, check_suites: suites });
     }
     if (path.endsWith("/rules/branches/main")) {
-      if (options.rulesStatus) return new Response("no", { status: options.rulesStatus });
-      return Response.json(options.rules ?? []);
+      if (options.rulesStatus) return new Response(options.rulesBody ?? "no", { status: options.rulesStatus });
+      const start = (Number(page ?? 1) - 1) * 100;
+      return Response.json((options.rules ?? REQUIRE_CI).slice(start, start + 100));
     }
     if (path.endsWith("/branches/main")) return Response.json({ name: "main", protected: false, ...options.branch });
     if (path.includes("/compare/")) return new Response(options.diff ?? DIFF);
