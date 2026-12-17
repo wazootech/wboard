@@ -1,7 +1,7 @@
 import { assignIfFree, holdInput, type HoldOptions, presenceFor } from "@/commands/claim.ts";
 import type { PresenceClient } from "@/presence/client.ts";
 import type { PresenceInput, PresenceRecord } from "@/presence/types.ts";
-import { resolveShim } from "@/runner/shim.ts";
+import { resolveShim } from "@/host/shim.ts";
 
 /** RENEW_MS is how often `wboard run` renews its hold: well inside the ten-minute lease. */
 export const RENEW_MS = 2 * 60_000;

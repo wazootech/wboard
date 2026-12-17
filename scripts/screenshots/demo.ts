@@ -86,7 +86,7 @@ export function demoBoard(now: number): Column[] {
   return buildBoard(tasks, holders, spend);
 }
 
-/** DEMO_RUNNERS is one runner, so the Start control shows. */
+/** DEMO_RUNNERS is one host, so the Start control shows. */
 export const DEMO_RUNNERS: RunnerInfo[] = [
   { id: "runner-1", login: "river", machine: "studio", harnesses: ["claude", "codex"] },
 ];

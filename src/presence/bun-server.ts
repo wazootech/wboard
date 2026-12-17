@@ -16,11 +16,11 @@ export interface ServeOptions {
   store?: PresenceStore;
 }
 
-/** Socket is a watcher, or a runner that has not yet sent its hello (no id) or has (id). */
+/** Socket is a watcher, or a host that has not yet sent its hello (no id) or has (id). */
 type Socket = ServerWebSocket<{ kind: "watch" } | { kind: "runner"; login: string; id?: string }>;
 
 /**
- * startPresenceServer runs the presence API on Bun, with `/v1/events` for watchers and `/v1/runner` for runners.
+ * startPresenceServer runs the presence API on Bun, with `/v1/events` for watchers and `/v1/runner` (the old wire name) for hosts.
  * State lives in memory.
  */
 export function startPresenceServer(options: ServeOptions): { url: string; stop: () => void } {

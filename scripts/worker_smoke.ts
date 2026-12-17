@@ -1,7 +1,7 @@
 /**
  * worker_smoke.ts bundles the Worker with Wrangler (a dry run, no upload) and runs it in Miniflare, on this machine
  * only. A fake GitHub answers the token check, so nothing leaves the machine. It then drives the real presence client
- * and runner connection through the Worker and its Durable Object.
+ * and host connection through the Worker and its Durable Object.
  *
  * Run with `bun run worker:smoke` from the repository root.
  */
@@ -13,7 +13,7 @@ import process from "node:process";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { createPresenceClient } from "@/presence/client.ts";
 import type { PresenceEvent } from "@/presence/types.ts";
-import { connectRunner } from "@/runner/connect.ts";
+import { connectHost } from "@/host/connect.ts";
 import { driveHosted, fakeOAuth, HOSTED_BINDINGS } from "./smoke_hosted.ts";
 import { driveMcp } from "./smoke_mcp.ts";
 import { driveMessageApi, driveMessages } from "./smoke_messages.ts";
@@ -77,7 +77,7 @@ async function drive(base: string): Promise<void> {
   if ((await bob.list()).length !== 1) throw new Error("bob does not see ada's claim");
   const registered = Promise.withResolvers<string>();
   const started = Promise.withResolvers<string>();
-  const stopRunner = connectRunner(
+  const stopHost = connectHost(
     base,
     "t-ada",
     { machine: "smoke", harnesses: ["codex"] },
@@ -87,12 +87,12 @@ async function drive(base: string): Promise<void> {
       onClosed: () => {},
     },
   );
-  const runner = await within(registered.promise, "runner registration");
-  await ada.start({ runner, task: "acme/app#8", harness: "codex" });
-  if ((await within(started.promise, "start")) !== "acme/app#8") throw new Error("runner got the wrong task");
+  const hostId = await within(registered.promise, "host registration");
+  await ada.start({ runner: hostId, task: "acme/app#8", harness: "codex" });
+  if ((await within(started.promise, "start")) !== "acme/app#8") throw new Error("host got the wrong task");
   await ada.release("acme/app#7");
   await within(released.promise, "release event");
-  stopRunner();
+  stopHost();
   stopWatch();
   const order = events.map((event) => event.type).join(",");
   if (order !== "snapshot,put,release") throw new Error(`unexpected events: ${order}`);
@@ -142,7 +142,7 @@ try {
   const outside = await fetch(new URL("other/v1/presence", url));
   if (outside.status !== 404) throw new Error(`an unlisted org got HTTP ${outside.status}`);
   console.log(
-    "OK: the Worker served claims, events, a runner start, spend, messages, the message API, a session token, the signed-in dashboard, and MCP in Miniflare",
+    "OK: the Worker served claims, events, a host start, spend, messages, the message API, a session token, the signed-in dashboard, and MCP in Miniflare",
   );
 } catch (caught) {
   console.error(caught);

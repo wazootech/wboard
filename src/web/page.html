@@ -425,7 +425,7 @@
       function startControl(task) {
         const { options, selected } = startOptions(runners, plan);
         if (options.length === 0) return undefined;
-        const title = plan ? `Runner and harness (cloud: ${plan.backend})` : "Runner and harness";
+        const title = plan ? `Host and harness (cloud: ${plan.backend})` : "Host and harness";
         const select = el(
           "select",
           { title },

@@ -76,8 +76,8 @@ async function run(command: string, args: string[], values: Values, rest?: strin
     const limit = Number(values.limit);
     if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new ConfigError("--limit must be from 1 to 50");
     return (await import("@/commands/next.ts")).next({ config, json: values.json, limit });
-  } else if (command === "runner") {
-    await (await import("@/commands/runner.ts")).runner({ config });
+  } else if (command === "host" || command === "runner") {
+    await (await import("@/commands/host.ts")).host({ config, alias: command === "runner" });
     return -1;
   } else if (command === "mcp") {
     await (await import("@/commands/mcp.ts")).mcp({ config });

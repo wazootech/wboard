@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
-import { PlanError, type Launch } from "@/runner/plan.ts";
-import { resolveShim } from "@/runner/shim.ts";
+import { PlanError, type Launch } from "@/host/plan.ts";
+import { resolveShim } from "@/host/shim.ts";
 
 /** Exec runs a program to completion with an argument array and returns its exit code and stderr. */
 export type Exec = (argv: string[]) => { code: number; stderr: string };
@@ -14,11 +14,11 @@ export const execSync: Exec = (argv) => {
   return { code: result.exitCode ?? 1, stderr: result.stderr.toString().trim() };
 };
 
-// Variables that name the session the runner itself was started from. A started session must not inherit them, or
+// Variables that name the session the host itself was started from. A started session must not inherit them, or
 // `wboard hook` would link its claim to that other session.
 const PARENT_SESSION = ["CLAUDE_CODE_BRIDGE_SESSION_ID"];
 
-/** childEnv is the environment a started session gets: the runner's, minus its parent session's, plus `extra`. */
+/** childEnv is the environment a started session gets: the host's, minus its parent session's, plus `extra`. */
 export function childEnv(
   parent: Record<string, string | undefined>,
   extra: Record<string, string>,
@@ -30,7 +30,7 @@ export function childEnv(
   return { ...env, ...extra };
 }
 
-/** spawnDetached is the real Spawn. The child keeps running after the runner exits. npm shims run without cmd.exe. */
+/** spawnDetached is the real Spawn. The child keeps running after the host exits. npm shims run without cmd.exe. */
 export const spawnDetached: Spawn = (argv, cwd, env) => {
   const child = Bun.spawn(resolveShim(argv), {
     cwd,

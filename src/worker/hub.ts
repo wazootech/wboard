@@ -6,7 +6,7 @@ import { PresenceStore } from "@/presence/store.ts";
 import { eventOnWire, type PresenceEvent, type PresenceRecord } from "@/presence/types.ts";
 
 /**
- * SocketTag is what a hibernating socket remembers about itself: a watcher, or a runner with its login and, once its
+ * SocketTag is what a hibernating socket remembers about itself: a watcher, or a host with its login and, once its
  * hello is accepted, its registration.
  */
 export type SocketTag = { kind: "watch" } | { kind: "runner"; login: string; runner?: RunnerInfo };
@@ -21,13 +21,13 @@ export interface HubSocket {
   retag(tag: SocketTag): void;
 }
 
-/** Accepted is a socket the host just accepted and the response that completes the upgrade. */
+/** Accepted is a socket the runtime just accepted and the response that completes the upgrade. */
 export interface Accepted {
   socket: HubSocket;
   response: Response;
 }
 
-/** HubHost is what a presence hub needs from the runtime that hosts it. */
+/** HubHost is what a presence hub needs from the runtime it runs in. */
 export interface HubHost {
   /** sockets returns every open socket, including those accepted before the hub last left memory. */
   sockets(): HubSocket[];
@@ -45,8 +45,8 @@ export interface HubHost {
 }
 
 /**
- * PresenceHub serves one org's presence API on a host whose memory can be dropped between requests, as a hibernating
- * Durable Object's is. Records survive through `save` and `load`; runners survive in their sockets' tags.
+ * PresenceHub serves one org's presence API on a runtime whose memory can be dropped between requests, as a hibernating
+ * Durable Object's is. Records survive through `save` and `load`; hosts survive in their sockets' tags.
  */
 export class PresenceHub {
   private readonly store: PresenceStore;
@@ -72,7 +72,7 @@ export class PresenceHub {
     for (const socket of this.host.sockets()) if (socket.tag()?.kind === "watch") socket.send(text);
   };
 
-  /** fetch answers one HTTP request, or upgrades it to a watcher or runner socket. */
+  /** fetch answers one HTTP request, or upgrades it to a watcher or host socket. */
   async fetch(request: Request): Promise<Response> {
     const kind = SOCKET_PATHS[new URL(request.url).pathname];
     if (!kind) return this.serve(request, this.verify);
@@ -111,7 +111,7 @@ export class PresenceHub {
     return this.store.list();
   }
 
-  /** message handles text from a socket. Only a runner's first message, its hello, means anything. */
+  /** message handles text from a socket. Only a host's first message, its hello, means anything. */
   message(socket: HubSocket, text: string): void {
     const tag = socket.tag();
     if (tag?.kind !== "runner" || tag.runner) return;
@@ -122,7 +122,7 @@ export class PresenceHub {
     socket.send(registeredText(result.id));
   }
 
-  /** close forgets a runner whose socket closed. */
+  /** close forgets a host whose socket closed. */
   close(socket: HubSocket): void {
     const tag = socket.tag();
     if (tag?.kind === "runner" && tag.runner) this.runners.remove(tag.runner.id);

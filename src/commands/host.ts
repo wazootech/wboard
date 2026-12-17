@@ -6,15 +6,15 @@ import type { Config } from "@/config/types.ts";
 import { githubToken } from "@/github/client.ts";
 import { createPresenceClient, type PresenceClient } from "@/presence/client.ts";
 import type { StartMessage } from "@/presence/runners.ts";
-import { connectRunner } from "@/runner/connect.ts";
-import { ensureWorktree, execSync, spawnDetached, type Exec, type Spawn } from "@/runner/launch.ts";
-import { planLaunch } from "@/runner/plan.ts";
+import { connectHost } from "@/host/connect.ts";
+import { ensureWorktree, execSync, spawnDetached, type Exec, type Spawn } from "@/host/launch.ts";
+import { planLaunch } from "@/host/plan.ts";
 
 /** StartDeps is what handling a start touches, replaceable in tests. */
 export interface StartDeps {
   config: Config;
   machine: string;
-  /** The login this runner signed in as; starts from anyone else are refused. */
+  /** The login this host signed in as; starts from anyone else are refused. */
   login: string;
   presence: PresenceClient;
   exec: Exec;
@@ -24,14 +24,24 @@ export interface StartDeps {
   log: (line: string) => void;
 }
 
+/** aliasNotices says which old names a host was started with, so their use can be counted before they are removed. */
+export function aliasNotices(command?: boolean, key?: boolean): string[] {
+  const notices: string[] = [];
+  if (command)
+    notices.push("alias used: `wboard runner` is now `wboard host`; the old command goes in a later release");
+  if (key)
+    notices.push("alias used: the `runner:` section of wboard.yml is now `host:`; the old key goes in a later release");
+  return notices;
+}
+
 /** handleStart claims the task, prepares its worktree, and launches the harness. It returns what happened. */
 export async function handleStart(message: StartMessage, deps: StartDeps): Promise<string> {
   if (message.by !== deps.login) return `refused a start from ${message.by || "someone else"}`;
-  const runner = deps.config.runner;
-  if (!runner) return "refused: this machine has no runner config";
+  const section = deps.config.host;
+  if (!section) return "refused: this machine has no host config";
   try {
     const launch = planLaunch(
-      { org: deps.config.org, runner, machine: deps.machine },
+      { org: deps.config.org, host: section, machine: deps.machine },
       message,
       deps.exists,
       Date.now(),
@@ -55,16 +65,23 @@ export async function handleStart(message: StartMessage, deps: StartDeps): Promi
   }
 }
 
-/** runner registers this machine with the presence server and starts sessions when asked, until stopped. */
-export async function runner(options: { config?: string }): Promise<void> {
+/**
+ * host registers this machine with the presence server and starts sessions when asked, until stopped. `alias` is true
+ * when it was started as the old `wboard runner`; that and a `runner:` config section are logged so removing them
+ * after one release is measurable (#190). The command's notice comes before the config is read, so a service unit that
+ * fails on its config or its server is still counted; the notices go to stdout, so the machine's service log holds them.
+ */
+export async function host(options: { config?: string; alias?: boolean }): Promise<void> {
+  const log = (line: string) => process.stdout.write(`${new Date().toISOString()} ${line}\n`);
+  for (const line of aliasNotices(options.alias, false)) log(line);
   const { config } = loadConfig(options.config);
-  if (!config.server) throw new ConfigError("wboard.yml has no server; a runner needs one");
-  if (!config.runner) throw new ConfigError("wboard.yml has no runner section");
+  for (const line of aliasNotices(false, config.hostFromAlias)) log(line);
+  if (!config.server) throw new ConfigError("wboard.yml has no server; a host needs one");
+  if (!config.host) throw new ConfigError("wboard.yml has no host section");
   const token = githubToken();
   const presence = createPresenceClient(config.server, token);
   const login = (await presence.whoami()).login;
   const machine = machineName();
-  const log = (line: string) => process.stdout.write(`${new Date().toISOString()} ${line}\n`);
   const deps: StartDeps = {
     config,
     machine,
@@ -76,8 +93,8 @@ export async function runner(options: { config?: string }): Promise<void> {
     assign: (task) => assignIfFree(token, task, login),
     log,
   };
-  const harnesses = Object.keys(config.runner.harnesses);
-  connectRunner(
+  const harnesses = Object.keys(config.host.harnesses);
+  connectHost(
     config.server,
     token,
     { machine, harnesses },
