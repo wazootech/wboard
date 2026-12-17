@@ -20,6 +20,8 @@ export interface GitHubRead {
 /** PullHead is the pull request a review is bound to: the base and head commits the diff runs between. */
 export interface PullHead {
   baseSha: string;
+  /** baseRef is the branch the pull request merges into, whose rules say which checks it needs (#170). */
+  baseRef: string;
   headSha: string;
   /**
    * mergeable is true only when GitHub says it can merge now: no conflicts, and no branch rule blocks it (#158). It is
@@ -51,11 +53,12 @@ export function reviewKey(task: string, pullRequest: string, round: number): str
   return `review|${target}|${round}`;
 }
 
-/** GitHubError is an answer from GitHub other than 2xx, with its HTTP status. */
+/** GitHubError is an answer from GitHub other than 2xx, with its HTTP status and, for a 403, the start of its body. */
 export class GitHubError extends Error {
   constructor(
     readonly status: number,
     path: string,
+    readonly detail = "",
   ) {
     super(`GitHub returned HTTP ${status} for ${path}`);
   }
@@ -77,7 +80,11 @@ export async function githubGet(read: GitHubRead, ref: TaskRef, path: string, ac
   if (read.token) headers.authorization = `bearer ${read.token}`;
   const url = `https://api.github.com/repos/${ref.owner}/${ref.repo}${path}`;
   const response = await read.fetch(url, { method: "GET", headers, signal: AbortSignal.timeout(GITHUB_TIMEOUT_MS) });
-  if (!response.ok) throw new GitHubError(response.status, path);
+  if (!response.ok) {
+    // A 403 says why in its body: a rate limit, or a plan that lacks a feature (#170).
+    const detail = response.status === 403 ? (await response.text().catch(() => "")).slice(0, 300) : "";
+    throw new GitHubError(response.status, path, detail);
+  }
   return response;
 }
 
@@ -111,5 +118,11 @@ export async function readPull(read: GitHubRead, ref: TaskRef, task: string, pul
   const unknown = json.mergeable === null || json.mergeable === undefined || json.mergeable_state === "unknown";
   const mergeable = json.mergeable === true && MERGEABLE_STATES.includes(json.mergeable_state);
   const changedFiles = typeof json.changed_files === "number" ? json.changed_files : undefined;
-  return { baseSha, headSha, ...(!unknown && { mergeable }), ...(changedFiles !== undefined && { changedFiles }) };
+  return {
+    baseSha,
+    baseRef: defaultBranch,
+    headSha,
+    ...(!unknown && { mergeable }),
+    ...(changedFiles !== undefined && { changedFiles }),
+  };
 }

@@ -67,6 +67,8 @@ export function cardReview(record: SessionRecord): CardReview | undefined {
   if (action.outcome === "human") return needsYou(shown, action.reason);
   if (action.outcome === "iterate") return { ...shown, status: "fixing" };
   if (action.deploy === "failed") return needsYou(shown, "merged, but the checks on the merge commit failed");
+  if (action.deploy === "unavailable")
+    return needsYou(shown, "merged, but checks_unavailable: the merge commit's checks never all ran and passed");
   return { ...shown, status: "merged" };
 }
 

@@ -82,11 +82,13 @@ function carryOut(deps: SyncDeps, reviewer: SessionRecord, decision: GateResult,
 
 /**
  * mustWait is true while there is still reason to wait: a GitHub failure worth retrying, or, before a merge only, CI
- * still running or GitHub still working out whether it can merge.
+ * still running, a required check not created yet, checks cancelled or not started (a re-run may follow), or GitHub
+ * still working out whether it can merge. Past the window, such checks are checks_unavailable and go to a person.
  */
 function mustWait(verdict: Verdict, reading: Reading): boolean {
   if ("error" in reading) return isTransient(reading.error);
-  return verdict === "merge" && (reading.facts.ci === "pending" || !reading.facts.mergeKnown);
+  const { ci, mergeKnown } = reading.facts;
+  return verdict === "merge" && (ci === "pending" || ci === "unavailable" || !mergeKnown);
 }
 
 /** fixAccess gets the org's fix credential for a task, or why it could not. */

@@ -1,3 +1,4 @@
+import type { CheckState } from "@/backend/review-policy/ci.ts";
 import { DEFAULT_ALWAYS_HUMAN } from "@/backend/review-policy/defaults.ts";
 import { BudgetSpent, compileGlob, splitPath, type WorkBudget } from "@/backend/review-policy/glob.ts";
 import { unsafePath } from "@/backend/review-policy/path.ts";
@@ -13,6 +14,16 @@ import type { Verdict } from "@/backend/review-policy/verdict.ts";
 export interface PullFacts {
   /** ciGreen is true when every required check passed. */
   ciGreen: boolean;
+  /**
+   * ci is how the checks went, when known. Pending or unavailable checks give the reason `checks_unavailable`: neither
+   * green nor a failure, so they never merge and never send the writer to iterate (#170).
+   */
+  ci?: CheckState;
+  /**
+   * requiredChecks is how many checks the base branch requires, when read. Only a positive count lets a merge through:
+   * without required checks wboard cannot tell the set of checks is complete (#170).
+   */
+  requiredChecks?: number;
   /** mergeable is true when GitHub would merge it now: no conflicts and no failing branch rules. */
   mergeable: boolean;
   /**
@@ -51,6 +62,12 @@ export const MAX_PATHS = 300;
  */
 export const GATE_WORK_BUDGET = 2_000_000;
 
+/** CHECKS_UNAVAILABLE starts the reason for checks that never all ran and passed, the failure reason of #170. */
+export const CHECKS_UNAVAILABLE = "checks_unavailable";
+
+/** NO_REQUIRED_CHECKS is why a passed review on a base branch that requires no checks goes to a person. */
+export const NO_REQUIRED_CHECKS = `${CHECKS_UNAVAILABLE}: the base branch requires no checks, so wboard cannot tell the set is complete`;
+
 const SHA = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
 const human = (reason: string): GateResult => ({ outcome: "human", reason });
 const isObject = (value: unknown): value is object => typeof value === "object" && value !== null;
@@ -81,8 +98,16 @@ function pathProblem(facts: PullFacts, policy: ReviewPolicy, budget: WorkBudget)
   return index === -1 ? undefined : `${String(facts.paths[index])} always needs a person`;
 }
 
+/** notGreen says why checks that are not green block a merge: a failure, or checks that never all ran. */
+function notGreen(facts: PullFacts, failed: string): string {
+  const unavailable = facts.ci === "pending" || facts.ci === "unavailable";
+  return unavailable ? `${CHECKS_UNAVAILABLE}: the checks were cancelled, missing or never finished` : failed;
+}
+
 function mergeBlocker(facts: PullFacts, policy: ReviewPolicy): string | undefined {
-  if (facts.ciGreen !== true) return "the reviewer passed it, but CI is not green";
+  if (facts.ciGreen !== true) return notGreen(facts, "the reviewer passed it, but CI is not green");
+  const required = facts.requiredChecks;
+  if (typeof required !== "number" || !(required > 0)) return NO_REQUIRED_CHECKS;
   if (facts.mergeable !== true) return "the reviewer passed it, but GitHub cannot merge it";
   if (policy.autoMerge !== true) return "the reviewer passed it; auto-merge is off";
   if (facts.deploys !== false && policy.deploys !== true)
@@ -116,7 +141,7 @@ function decide(verdict: Verdict | undefined, facts: PullFacts, policy: ReviewPo
   const maxRounds = Math.min(policy.maxRounds, MAX_ROUNDS);
   if (round > maxRounds) return human(`round ${round} is past the last round, ${maxRounds}`);
   const lastRound = round === maxRounds;
-  if (lastRound && facts.ciGreen !== true) return human(`CI is still not green after round ${round}`);
+  if (lastRound && facts.ciGreen !== true) return human(notGreen(facts, `CI is still not green after round ${round}`));
   if (verdict === "iterate") {
     if (!lastRound) return { outcome: "iterate", reason: `the reviewer asked for changes in round ${round}` };
     return human(`the reviewer still wants changes after ${maxRounds} rounds`);

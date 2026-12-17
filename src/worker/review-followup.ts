@@ -11,10 +11,16 @@ import { actOnReview } from "@/worker/review-act.ts";
  * checks the deploy of what wboard merged.
  */
 
+/**
+ * DEPLOY_SETTLE_MS is how long after the merge green checks on the merge commit do not yet count as passed: a late App
+ * (Workers Builds, say) may not have created its check yet, and its empty queued suite looks like an idle App's (#170).
+ */
+export const DEPLOY_SETTLE_MS = 2 * 60_000;
+
 /** ACT_STALE_MS is how long a claim may stay unfinished before a person takes over. */
 export const ACT_STALE_MS = 10 * 60_000;
 
-/** DEPLOY_WAIT_MS is how long the checks on a merge commit may run before wboard calls the deploy failed. */
+/** DEPLOY_WAIT_MS is how long wboard waits for the checks on a merge commit before it calls them unavailable. */
 export const DEPLOY_WAIT_MS = 60 * 60_000;
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -24,8 +30,9 @@ const finish = (deps: SyncDeps, reviewer: SessionRecord, action: ReviewAction, c
   deps.internal.update(reviewer.id, { act: { ...action, stage: "done", ...change } });
 
 /**
- * checkDeploy reads the checks on a merge commit: passed once all pass, failed once one fails or they run past
- * DEPLOY_WAIT_MS, and otherwise still pending.
+ * checkDeploy reads the checks on a merge commit, suites included (#170): passed once all pass and none is still to
+ * come, no sooner than DEPLOY_SETTLE_MS after the merge, and failed once one fails. Checks still running, cancelled,
+ * or not there at all wait; past DEPLOY_WAIT_MS they are unavailable, neither passed nor failed, and a person looks.
  */
 async function checkDeploy(deps: SyncDeps, reviewer: SessionRecord, action: ReviewAction): Promise<void> {
   const ref = parseTask(reviewer.task);
@@ -34,10 +41,12 @@ async function checkDeploy(deps: SyncDeps, reviewer: SessionRecord, action: Revi
   const sha = action.mergeSha;
   const state = await readerFor(deps.review, ref.repo)
     .then((read) => readChecks(read, ref, sha))
+    .then((checks) => checks.state)
     .catch(() => "pending" as const);
-  if (state === "green") await finish(deps, reviewer, action, { deploy: "passed" });
-  else if (state === "red" || deps.now() - action.at > DEPLOY_WAIT_MS)
-    await finish(deps, reviewer, action, { deploy: "failed" });
+  const settling = deps.now() - action.at < DEPLOY_SETTLE_MS;
+  if (state === "green" && !settling) await finish(deps, reviewer, action, { deploy: "passed" });
+  else if (state === "red") await finish(deps, reviewer, action, { deploy: "failed" });
+  else if (deps.now() - action.at > DEPLOY_WAIT_MS) await finish(deps, reviewer, action, { deploy: "unavailable" });
 }
 
 async function followUp(deps: SyncDeps, reviewer: SessionRecord): Promise<void> {
