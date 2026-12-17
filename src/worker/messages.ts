@@ -10,8 +10,9 @@ import {
   OPEN_STATES,
   REASON_MAX,
 } from "@/core/message.ts";
+import { newSalt } from "@/core/log/hash.ts";
 import { buildMessage } from "@/worker/message-build.ts";
-import { newMessageSalt, type MessageLog, quietMessageLog } from "@/worker/message-events.ts";
+import { type Acker, type MessageLog, quietMessageLog } from "@/worker/message-events.ts";
 import type { Cursor, Move, Sent } from "@/worker/message-store-types.ts";
 import type { SpendSql } from "@/worker/spend.ts";
 
@@ -110,7 +111,7 @@ export class MessageStore {
     const id = this.newId();
     const parent = draft.replyTo ? this.get(draft.replyTo) : undefined;
     const message = buildMessage(draft, { id, now, parent, owners });
-    const salt = newMessageSalt();
+    const salt = newSalt();
     this.log.atomically(() => {
       this.save(message);
       this.sql.exec("INSERT INTO message_salts (id, salt) VALUES (?, ?)", id, salt);
@@ -135,8 +136,8 @@ export class MessageStore {
     return this.query(`${where} ${order}`, after.createdAt, after.createdAt, after.id, size);
   }
 
-  /** move takes a message to a new delivery state, or undefined if there is no such message. */
-  move(id: string, state: MessageState, reason?: string): Move | undefined {
+  /** move takes a message to a new delivery state, or undefined if there is no such message. `by` is who acknowledged. */
+  move(id: string, state: MessageState, reason?: string, by?: Acker): Move | undefined {
     const message = this.get(id);
     if (!message) return undefined;
     if (message.state === state) return { kind: "same", message };
@@ -152,7 +153,7 @@ export class MessageStore {
     };
     this.log.atomically(() => {
       this.save(next);
-      if (state === "acknowledged") this.log.acknowledged(next);
+      if (state === "acknowledged") this.log.acknowledged(next, by);
     });
     return { kind: "moved", message: next };
   }
@@ -162,11 +163,9 @@ export class MessageStore {
     const now = this.now();
     const due = this.rows(`${UNDELIVERED} AND expires_at <= ?`, now);
     for (const message of due) this.move(message.id, "expired", "it expired before delivery");
-    this.sql.exec(
-      `DELETE FROM messages WHERE state IN (${list(FINAL_STATES)}) AND updated_at < ?`,
-      now - KEEP_FINAL_MS,
-    );
-    this.sql.exec("DELETE FROM message_salts WHERE id NOT IN (SELECT id FROM messages)");
+    const dropped = `DELETE FROM messages WHERE state IN (${list(FINAL_STATES)}) AND updated_at < ? RETURNING id`;
+    for (const row of this.sql.exec(dropped, now - KEEP_FINAL_MS).toArray())
+      this.sql.exec("DELETE FROM message_salts WHERE id = ?", row.id as string);
     return due.length;
   }
 }

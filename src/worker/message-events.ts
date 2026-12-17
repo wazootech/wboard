@@ -1,9 +1,16 @@
-import { bodyHash, newSalt } from "@/core/log/hash.ts";
+import { bodyHash } from "@/core/log/hash.ts";
 import type { EventKind } from "@/core/log/enums.ts";
 import type { Actor, EventDraft } from "@/core/log/types.ts";
-import { PROFILE, RUN } from "@/core/log/values.ts";
+import { PROFILE } from "@/core/log/values.ts";
 import type { Address, MessageRecord } from "@/core/message.ts";
+import type { SessionRecord } from "@/core/session.ts";
 import type { EventLog } from "@/worker/event-log.ts";
+
+/** Acker is the authenticated side of an acknowledgement: the address the caller speaks as, and its verified profile. */
+export interface Acker {
+  address: Address;
+  profile?: string;
+}
 
 /** MessageLog is what the message store tells the log, inside the transaction of the write it records. */
 export interface MessageLog {
@@ -11,48 +18,60 @@ export interface MessageLog {
   atomically<T>(work: () => T): T;
   /** sent records a new message, committing to its body under the salt the store keeps beside it. */
   sent(message: MessageRecord, salt: string): void;
-  /** acknowledged records that the recipient answered for a message. */
-  acknowledged(message: MessageRecord): void;
+  /** acknowledged records that `by` answered for a message; with no `by`, nobody did and the log says `system`. */
+  acknowledged(message: MessageRecord, by?: Acker): void;
 }
 
 /** quietMessageLog records nothing, for a store with no log. */
 export const quietMessageLog: MessageLog = { atomically: (work) => work(), sent() {}, acknowledged() {} };
 
-/** newMessageSalt is a fresh salt for one message's body hash. */
-export const newMessageSalt = newSalt;
+/** The side of a message an event acts as: its address, and the profile that answers for it. */
+interface Side {
+  address: Address;
+  profile?: string;
+}
 
-/** ref is an address as the log names it: a profile or run ID. A task or an older key has none, and is left out. */
-const ref = (address: Address): string | undefined =>
-  address.kind !== "task" && (PROFILE.test(address.id) || RUN.test(address.id)) ? address.id : undefined;
-
-/** MessageEvents appends `message_sent` and `message_acknowledged` (#195). The body never enters the log, only its salted hash. */
+/**
+ * MessageEvents appends `message_sent` and `message_acknowledged` (#195). The body never enters the log, only its salted
+ * hash. A session is named only when `runOf` finds it registered: a local lease named `ws_...` is no run until #191.
+ */
 export class MessageEvents implements MessageLog {
-  constructor(private readonly log: EventLog) {}
+  constructor(
+    private readonly log: EventLog,
+    /** The registered run of a session ID, if there is one. */
+    private readonly runOf: (id: string) => SessionRecord | undefined,
+  ) {}
 
   atomically<T>(work: () => T): T {
     return this.log.transactionSync(work);
   }
 
-  /** actor is the address's side as an actor: a person is `human`, a session `agent_run` under its first known owner, else `system`. */
-  private actor(address: Address, owners: readonly (string | number)[] = []): Actor {
-    const owner = owners.find((id): id is string => typeof id === "string" && PROFILE.test(id));
-    if (address.kind === "person") return { kind: "human", profile_id: ref(address) ?? null, agent_profile_id: null };
-    const kind = address.kind === "session" ? "agent_run" : "system";
-    return { kind, profile_id: kind === "system" ? null : (owner ?? null), agent_profile_id: null };
+  /** ref is an address as the log names it: a profile, or a registered run. A task or an older key has none. */
+  private ref(address: Address): string | undefined {
+    if (address.kind === "person") return PROFILE.test(address.id) ? address.id : undefined;
+    return address.kind === "session" && this.runOf(address.id) ? address.id : undefined;
   }
 
-  /** draft appends an event about a message, acting as `side`: the sender for a send, the recipient for an acknowledgement. */
-  private draft(kind: EventKind, message: MessageRecord, side: Address, over: Partial<EventDraft> = {}): void {
-    const owners = side === message.from ? message.owners?.from : message.owners?.to;
-    const work_item = [message.from, message.to].find((address) => address.kind === "task")?.id.toLowerCase() ?? null;
-    const actor = this.actor(side, owners);
+  /** actor is a side as an actor: a person is `human`, a session `agent_run` under its profile, nobody `system`. */
+  private actor(side?: Side): Actor {
+    const profile = side?.profile && PROFILE.test(side.profile) ? side.profile : null;
+    if (side?.address.kind === "person")
+      return { kind: "human", profile_id: this.ref(side.address) ?? null, agent_profile_id: null };
+    return { kind: side ? "agent_run" : "system", profile_id: profile, agent_profile_id: null };
+  }
+
+  /** draft appends an event about a message, acting as `side`, or as `system` for none. */
+  private draft(kind: EventKind, message: MessageRecord, side?: Side, over: Partial<EventDraft> = {}): void {
+    const run =
+      side && this.ref(side.address) && side.address.kind === "session" ? this.runOf(side.address.id) : undefined;
+    const task = [message.from, message.to].find((address) => address.kind === "task")?.id ?? run?.task;
     const none = { attempt_id: null, delegation_id: null, verdict_id: null, checkpoint_id: null };
     this.log.append({
       kind,
-      actor,
+      actor: this.actor(side),
       subject: {
-        work_item,
-        run_id: side.kind === "session" ? (ref(side) ?? null) : null,
+        work_item: task?.toLowerCase() ?? null,
+        run_id: run?.id ?? null,
         message_id: message.id,
         ...none,
         target_run_id: null,
@@ -71,14 +90,20 @@ export class MessageEvents implements MessageLog {
   }
 
   sent(message: MessageRecord, salt: string): void {
-    const { from, to, kind, priority } = message;
-    const refs = { from: ref(from), to: ref(to) };
+    const { from, to, kind, priority, owners } = message;
+    const refs = { from: this.ref(from), to: this.ref(to) };
     const present = Object.entries(refs).filter((entry): entry is [string, string] => entry[1] !== undefined);
     const detail = { ...Object.fromEntries(present), message_kind: kind, priority };
-    this.draft("message_sent", message, from, { detail, content_hashes: [bodyHash(salt, message.body)] });
+    const profile = owners?.from.map(String).find((id) => PROFILE.test(id));
+    this.draft(
+      "message_sent",
+      message,
+      { address: from, profile },
+      { detail, content_hashes: [bodyHash(salt, message.body)] },
+    );
   }
 
-  acknowledged(message: MessageRecord): void {
-    this.draft("message_acknowledged", message, message.to);
+  acknowledged(message: MessageRecord, by?: Acker): void {
+    this.draft("message_acknowledged", message, by);
   }
 }

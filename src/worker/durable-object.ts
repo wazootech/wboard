@@ -83,7 +83,7 @@ export class PresenceObject {
       this.ctx.storage.sql,
       Date.now,
       undefined,
-      new MessageEvents(this.events()),
+      new MessageEvents(this.events(), (id) => this.sessions().get(id)),
     ));
   }
 

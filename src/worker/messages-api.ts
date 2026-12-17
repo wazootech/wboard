@@ -120,10 +120,10 @@ function read(caller: Caller, store: MessageStore, name: Viewer["name"]): Respon
   return json(200, messages);
 }
 
-function ack(id: string, caller: Caller, store: MessageStore): Response {
+function ack(id: string, caller: Caller, store: MessageStore, profile: string): Response {
   const message = store.get(id);
   if (!message || !reaches(caller, message.to)) return json(404, { error: "no such message in your inbox" });
-  const move = store.move(id, "acknowledged", "acknowledged by its recipient");
+  const move = store.move(id, "acknowledged", "acknowledged by its recipient", { address: caller.from, profile });
   if (move?.kind === "illegal") return json(409, { error: `a ${message.state} message cannot be acknowledged` });
   return json(200, move?.message ?? message);
 }
@@ -171,6 +171,6 @@ export async function handleMessagesApi(request: Request, deps: MessagesApiDeps)
   const id = shown === undefined ? undefined : decodePart(shown);
   if (shown !== undefined && id === undefined) return json(400, { error: "the message ID in the path is malformed" });
   if (id && SHOW_PATH.test(path) && request.method === "GET") return one(id, viewer, store);
-  if (id && ACK_PATH.test(path) && request.method === "POST") return ack(id, caller, store);
+  if (id && ACK_PATH.test(path) && request.method === "POST") return ack(id, caller, store, profile);
   return json(404, { error: "not found" });
 }

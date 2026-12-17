@@ -28,6 +28,7 @@ function lineError(name: string, value: string | undefined, max: number): string
  */
 export function fieldError(out: Outgoing): string | undefined {
   if (out.body.length > BODY_MAX) return `a message body is at most ${BODY_MAX} characters`;
+  if (!out.body.isWellFormed()) return "a message body must be well-formed Unicode";
   const kind = normalizeKind(out.kind);
   if (kind.length > KIND_MAX) return `a message kind is at most ${KIND_MAX} characters`;
   if (!KIND.test(kind)) return "a message kind is letters a to z, digits, _ and - only";

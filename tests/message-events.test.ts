@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { bodyMatches } from "@/core/log/hash.ts";
+import type { SessionRecord } from "@/core/session.ts";
 import { KEEP_FINAL_MS, MessageStore } from "@/worker/messages.ts";
 import { MessageEvents } from "@/worker/message-events.ts";
 import { EventLog } from "@/worker/event-log.ts";
@@ -21,7 +22,7 @@ function setup() {
     sql,
     () => NOW,
     () => `msg_${++n}`,
-    new MessageEvents(log),
+    new MessageEvents(log, (id) => (id === "ws_2" ? ({ id, task: "acme/app#8" } as SessionRecord) : undefined)),
   );
   return { sql, log, store };
 }
@@ -84,8 +85,9 @@ test("only a move to acknowledged logs, as the recipient, and only once", () => 
   store.move("msg_1", "pushed");
   store.move("msg_1", "seen");
   expect(log.stats().count).toBe(1);
-  store.move("msg_1", "acknowledged");
-  store.move("msg_1", "acknowledged");
+  const by = { address: { kind: "person" as const, id: OTHER }, profile: OTHER };
+  store.move("msg_1", "acknowledged", undefined, by);
+  store.move("msg_1", "acknowledged", undefined, by);
   const [, ack] = log.range(0, 10);
   expect(log.stats().count).toBe(2);
   expect([ack?.kind, ack?.actor.profile_id, ack?.subject.message_id]).toEqual(["message_acknowledged", OTHER, "msg_1"]);
@@ -98,7 +100,66 @@ test("a failed append rolls the send back, and a swept message takes its salt", 
   expect(sql.exec("SELECT COUNT(*) AS n FROM message_salts").toArray()[0]?.n).toBe(0);
   store.send(draft());
   store.move("msg_2", "failed");
+  store.send(draft({ idempotencyKey: "k3" }));
   const late = new MessageStore(sql, () => NOW + KEEP_FINAL_MS + 1);
   late.sweep();
   expect(late.salt("msg_2")).toBeUndefined();
+  expect(late.salt("msg_3")).toMatch(/^[0-9a-f]{64}$/);
+});
+
+const kinds = (log: ReturnType<typeof setup>["log"]) => log.range(0, 10).map((event) => event.kind);
+
+test("a session is named only when it is registered: an unknown recipient or a lease named ws_ is left out", () => {
+  const { log, store } = setup();
+  store.send(draft({ to: { kind: "session", id: `ws_${"a".repeat(190)}` } }));
+  store.send(draft({ from: { kind: "session", id: "ws_local-lease" }, idempotencyKey: "k2" }), {
+    from: [PROFILE],
+    to: [],
+  });
+  const [first, second] = log.range(0, 10);
+  expect(first?.detail).toEqual({ from: PROFILE, message_kind: "question", priority: "normal" });
+  expect(second?.subject.run_id).toBeNull();
+  expect(second?.detail).toEqual({ to: "ws_2", message_kind: "question", priority: "normal" });
+  expect(kinds(log)).toEqual(["message_sent", "message_sent"]);
+});
+
+test("a registered session sends as agent_run under its owner, with its task as the work item", () => {
+  const { log, store } = setup();
+  const from = { kind: "session" as const, id: "ws_2" };
+  store.send(draft({ from, to: { kind: "person", id: OTHER } }), { from: [OTHER], to: [] });
+  const event = log.range(0, 10).find((entry) => entry.kind === "message_sent");
+  expect(event?.actor).toEqual({ kind: "agent_run", profile_id: OTHER, agent_profile_id: null });
+  expect([event?.subject.run_id, event?.subject.work_item]).toEqual(["ws_2", "acme/app#8"]);
+  expect(event?.detail.from).toBe("ws_2");
+});
+
+test("a legacy numeric owner gives a session actor no profile", () => {
+  const { log, store } = setup();
+  store.send(draft({ from: { kind: "session", id: "ws_2" } }), { from: [42], to: [] });
+  expect(log.range(0, 10).find((entry) => entry.kind === "message_sent")?.actor.profile_id).toBeNull();
+});
+
+test("an acknowledgement is by whoever acknowledged, not by the stored recipient", () => {
+  const { log, store } = setup();
+  const to = { kind: "task" as const, id: "acme/app#8" };
+  store.send(draft({ to }));
+  store.send(draft({ to, idempotencyKey: "k2" }));
+  store.move("msg_1", "acknowledged", undefined, { address: { kind: "session", id: "ws_2" }, profile: OTHER });
+  store.move("msg_2", "acknowledged", undefined, { address: { kind: "person", id: OTHER }, profile: OTHER });
+  const acks = log.range(0, 10).filter((event) => event.kind === "message_acknowledged");
+  expect(acks.map((event) => event.actor)).toEqual([
+    { kind: "agent_run", profile_id: OTHER, agent_profile_id: null },
+    { kind: "human", profile_id: OTHER, agent_profile_id: null },
+  ]);
+  expect(acks.map((event) => event.subject.run_id)).toEqual(["ws_2", null]);
+  store.send(draft({ to, idempotencyKey: "k3" }));
+  store.move("msg_3", "acknowledged", undefined, { address: { kind: "session", id: "ws_2" }, profile: OTHER });
+  expect(kinds(log)).toContain("run_segment_started");
+});
+
+test("a move with no caller acknowledges as system", () => {
+  const { log, store } = setup();
+  store.send(draft({ to: { kind: "task", id: "acme/app#8" } }));
+  store.move("msg_1", "acknowledged");
+  expect(log.range(1, 5)[0]?.actor).toEqual({ kind: "system", profile_id: null, agent_profile_id: null });
 });

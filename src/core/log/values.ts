@@ -11,8 +11,9 @@ export const BODY_KEYS = ["body", "text", "prompt", "transcript", "summary", "no
 const MAX_LABELS = 32;
 const MAX_HASHES = 8;
 
+/** PROFILE is the shape of a profile ID, which is how the log names a person. */
 export const PROFILE = /^prof_[0-9a-f-]{36}$/;
-export const RUN = /^ws_[0-9a-zA-Z_-]+$/;
+const RUN = /^ws_[0-9a-zA-Z_-]+$/;
 const HEX = /^[0-9a-f]{64}$/;
 
 /** text requires a string of at most MAX_TEXT characters, or null when `nullable`. */
