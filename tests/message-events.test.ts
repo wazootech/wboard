@@ -1,0 +1,104 @@
+import { expect, test } from "bun:test";
+import { bodyMatches } from "@/core/log/hash.ts";
+import { KEEP_FINAL_MS, MessageStore } from "@/worker/messages.ts";
+import { MessageEvents } from "@/worker/message-events.ts";
+import { EventLog } from "@/worker/event-log.ts";
+import { NOW } from "./fixtures/event-draft.ts";
+import { memorySql } from "./fixtures/memory-sql.ts";
+
+const PROFILE = "prof_00000000-0000-4000-8000-000000000042";
+const OTHER = "prof_00000000-0000-4000-8000-000000000043";
+
+function setup() {
+  const sql = memorySql();
+  const log = new EventLog(
+    sql,
+    () => "acme",
+    () => NOW,
+  );
+  let n = 0;
+  const store = new MessageStore(
+    sql,
+    () => NOW,
+    () => `msg_${++n}`,
+    new MessageEvents(log),
+  );
+  return { sql, log, store };
+}
+
+const draft = (over = {}) => ({
+  from: { kind: "person" as const, id: PROFILE },
+  to: { kind: "session" as const, id: "ws_2" },
+  kind: "question",
+  body: "Which branch?",
+  idempotencyKey: "k1",
+  ...over,
+});
+
+test("a send logs who, what kind, priority, and a salted body hash, never the body", () => {
+  const { log, store } = setup();
+  const { message } = store.send(draft({ priority: "urgent" }));
+  const [event] = log.range(0, 10);
+  expect(event?.kind).toBe("message_sent");
+  expect(event?.actor).toEqual({ kind: "human", profile_id: PROFILE, agent_profile_id: null });
+  expect(event?.subject.message_id).toBe("msg_1");
+  expect(event?.detail).toEqual({ from: PROFILE, to: "ws_2", message_kind: "question", priority: "urgent" });
+  expect(JSON.stringify(event)).not.toContain("Which branch?");
+  const salt = store.salt(message.id) ?? "";
+  expect(salt).toMatch(/^[0-9a-f]{64}$/);
+  expect(JSON.stringify(event)).not.toContain(salt);
+  const [hash] = event?.content_hashes ?? [];
+  expect(hash && bodyMatches(salt, "Which branch?", hash)).toBe(true);
+  expect(hash && bodyMatches(salt, "Another body", hash)).toBe(false);
+  expect(JSON.stringify(message)).not.toContain(salt);
+});
+
+test("a repeated send logs nothing, and each message has its own salt", () => {
+  const { log, store } = setup();
+  const first = store.send(draft()).message;
+  store.send(draft());
+  expect(log.stats().count).toBe(1);
+  const second = store.send(draft({ idempotencyKey: "k2" })).message;
+  expect(store.salt(first.id)).not.toBe(store.salt(second.id));
+});
+
+test("a task address has no ref; the task is the work item", () => {
+  const { log, store } = setup();
+  store.send(draft({ to: { kind: "task", id: "Acme/App#7" } }));
+  const [event] = log.range(0, 10);
+  expect(event?.detail).toEqual({ from: PROFILE, message_kind: "question", priority: "normal" });
+  expect(event?.subject.work_item).toBe("acme/app#7");
+});
+
+test("an older, login-keyed address is left out rather than failing the send", () => {
+  const { log, store } = setup();
+  store.send(draft({ from: { kind: "person", id: "ada" } }));
+  const [event] = log.range(0, 10);
+  expect(event?.actor.profile_id).toBeNull();
+  expect(event?.detail).toEqual({ to: "ws_2", message_kind: "question", priority: "normal" });
+});
+
+test("only a move to acknowledged logs, as the recipient, and only once", () => {
+  const { log, store } = setup();
+  store.send(draft({ to: { kind: "person", id: OTHER } }));
+  store.move("msg_1", "pushed");
+  store.move("msg_1", "seen");
+  expect(log.stats().count).toBe(1);
+  store.move("msg_1", "acknowledged");
+  store.move("msg_1", "acknowledged");
+  const [, ack] = log.range(0, 10);
+  expect(log.stats().count).toBe(2);
+  expect([ack?.kind, ack?.actor.profile_id, ack?.subject.message_id]).toEqual(["message_acknowledged", OTHER, "msg_1"]);
+});
+
+test("a failed append rolls the send back, and a swept message takes its salt", () => {
+  const { sql, store } = setup();
+  expect(() => store.send(draft({ body: "bad \ud800" }))).toThrow();
+  expect(store.get("msg_1")).toBeUndefined();
+  expect(sql.exec("SELECT COUNT(*) AS n FROM message_salts").toArray()[0]?.n).toBe(0);
+  store.send(draft());
+  store.move("msg_2", "failed");
+  const late = new MessageStore(sql, () => NOW + KEEP_FINAL_MS + 1);
+  late.sweep();
+  expect(late.salt("msg_2")).toBeUndefined();
+});

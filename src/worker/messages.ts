@@ -10,6 +10,7 @@ import {
   OPEN_STATES,
   REASON_MAX,
 } from "@/core/message.ts";
+import { newMessageSalt, type MessageLog, quietMessageLog } from "@/worker/message-events.ts";
 import type { Cursor, Move, Sent } from "@/worker/message-store-types.ts";
 import type { SpendSql } from "@/worker/spend.ts";
 
@@ -36,12 +37,20 @@ export class MessageStore {
     private readonly sql: SpendSql,
     private readonly now: () => number = Date.now,
     private readonly newId: () => string = () => `msg_${crypto.randomUUID()}`,
+    private readonly log: MessageLog = quietMessageLog,
   ) {
     sql.exec(`CREATE TABLE IF NOT EXISTS messages (
       id TEXT PRIMARY KEY, sender TEXT NOT NULL, recipient TEXT NOT NULL, state TEXT NOT NULL,
       idempotency_key TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
       expires_at INTEGER NOT NULL, detail TEXT NOT NULL, UNIQUE (sender, idempotency_key))`);
     sql.exec("CREATE INDEX IF NOT EXISTS messages_inbox ON messages (recipient, state)");
+    sql.exec("CREATE TABLE IF NOT EXISTS message_salts (id TEXT PRIMARY KEY, salt TEXT NOT NULL)");
+  }
+
+  /** salt returns the salt of a message's body hash, kept beside the body and never in a record or the log. */
+  salt(id: string): string | undefined {
+    const row = this.sql.exec("SELECT salt FROM message_salts WHERE id = ?", id).toArray()[0];
+    return row ? String(row.salt) : undefined;
   }
 
   private rows(where: string, ...bindings: (string | number)[]): MessageRecord[] {
@@ -115,7 +124,12 @@ export class MessageStore {
       updatedAt: now,
       ...(owners && { owners }),
     };
-    this.save(message);
+    const salt = newMessageSalt();
+    this.log.atomically(() => {
+      this.save(message);
+      this.sql.exec("INSERT INTO message_salts (id, salt) VALUES (?, ?)", id, salt);
+      this.log.sent(message, salt);
+    });
     return { created: true, message };
   }
 
@@ -150,7 +164,10 @@ export class MessageStore {
       updatedAt: now,
       ...(reason && { reason: reason.slice(0, REASON_MAX) }),
     };
-    this.save(next);
+    this.log.atomically(() => {
+      this.save(next);
+      if (state === "acknowledged") this.log.acknowledged(next);
+    });
     return { kind: "moved", message: next };
   }
 
@@ -163,6 +180,7 @@ export class MessageStore {
       `DELETE FROM messages WHERE state IN (${list(FINAL_STATES)}) AND updated_at < ?`,
       now - KEEP_FINAL_MS,
     );
+    this.sql.exec("DELETE FROM message_salts WHERE id NOT IN (SELECT id FROM messages)");
     return due.length;
   }
 }

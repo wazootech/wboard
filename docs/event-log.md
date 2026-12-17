@@ -83,4 +83,20 @@ Worker's caller sees an error, not an HTTP 500), and a retried cron call finds n
   only the work item and run, and its terminal code, failure reason, activity, and definition hash are null.
 - **Alarm.** The hub saves a lapsed lease before it tells the registry, and retries an ending that threw at the next alarm
   (30 seconds on; the pending list is in memory, so an evicted object relies on the cron's sync of live sessions).
-- Lease renewals, heartbeats, and usage readings never emit. Messages, verdicts, gates, and merges emit in later slices.
+- Lease renewals, heartbeats, and usage readings never emit.
+
+## Message, verdict, gate, and merge emission (#236)
+
+- `MessageStore.send` (created, never a repeat) appends `message_sent` in the transaction of its write: `from` and `to` as
+  profile or `ws_` refs, `message_kind`, `priority`, and one `message_body` content hash. A task address, or an older
+  address that is not a profile or run ID, has no ref and is left out; a task is the `work_item`. A person sender is
+  `human` under their profile; a session is `agent_run` under its stamped owner. `move` to `acknowledged` appends
+  `message_acknowledged` as the recipient. Other moves, expiry, and the sweep never emit.
+- **Salt.** Each message gets a 32-byte salt in `message_salts`, beside the body and apart from the record, so no board
+  response or log event carries it. `MessageStore.salt(id)` reads it. The sweep deletes it with the message, so a
+  `message_sent` hash can be checked only while the body is kept (30 days). A body with a lone surrogate cannot be hashed,
+  so its send is refused and rolled back.
+- `SessionStore.update`: `verdict_recorded` (verdict, round, head SHA; `verdict_id` null until #199) when
+  `review.verdict` first appears; `gate_decided` (outcome; `merge_gate_blocked` when the outcome is `human`) when
+  `act.stage` becomes `done`; `merge_recorded` (merge SHA) when `act.mergeSha` first appears. These are `system` events on
+  the reviewer's run. A repeated reading, or a deploy check settling, adds nothing.

@@ -10,6 +10,7 @@ import { adoptOnce } from "@/worker/message-adopt.ts";
 import { handleProfile, PROFILE_PATH, profileFor } from "@/worker/profile.ts";
 import { kvProfiles } from "@/worker/profiles.ts";
 import { handleLeases, LEASES_PATH } from "@/worker/leases.ts";
+import { MessageEvents } from "@/worker/message-events.ts";
 import { MessageStore } from "@/worker/messages.ts";
 import { handleMessagesApi, isMessagesApi } from "@/worker/messages-api.ts";
 import { handleMessages, MESSAGES_PATH } from "@/worker/messages-route.ts";
@@ -78,7 +79,12 @@ export class PresenceObject {
   }
 
   private messages(): MessageStore {
-    return (this.messageStore ??= new MessageStore(this.ctx.storage.sql));
+    return (this.messageStore ??= new MessageStore(
+      this.ctx.storage.sql,
+      Date.now,
+      undefined,
+      new MessageEvents(this.events()),
+    ));
   }
 
   private events(): EventLog {
