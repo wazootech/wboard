@@ -33,6 +33,7 @@ async function world(capabilities?: Capabilities) {
     update: async (id, change) => sessions.update(id, change),
     live: async () => sessions.live(),
     get: async (id) => sessions.get(id),
+    forTask: async (task) => sessions.forTask(task),
     unreviewed: async (adapter) => sessions.unreviewed(adapter),
     unacted: async (adapter) => sessions.unacted(adapter),
     lease: async () => true,

@@ -1,7 +1,9 @@
 import type { NativeStatus } from "@/backend/contract.ts";
 import type { GateOutcome } from "@/backend/review-policy/gate.ts";
 import type { Verdict } from "@/backend/review-policy/verdict.ts";
-import { type Transition, transitionFor } from "@/core/lifecycle.ts";
+import { pullKey } from "@/backend/review-policy/pull.ts";
+import { isFinal, type Transition, transitionFor } from "@/core/lifecycle.ts";
+import type { SessionRecord } from "@/core/session.ts";
 
 /**
  * What wboard records about a reviewer session (#140). It keeps the verdict and its one-line summary, never the
@@ -91,14 +93,28 @@ export function awaitsAction(review: ReviewRecord | undefined): boolean {
 /** FixRecord marks a writer session started to fix a pull request after a review asked for changes (#158). */
 export interface FixRecord {
   pullRequest: string;
-  /** round is the review round that asked for the fix; the fixer's done report starts round + 1. */
+  /** round is the review round that asked for the fix; the pull request's next round starts after the fixer's done report. */
   round: number;
   /** reviewer is wboard's ID for the reviewer session whose findings the fixer was given. */
   reviewer: string;
 }
 
-/** nextRound is the review round a writer's done report starts: 1 for a first writer, and one past a fixer's round. */
-export const nextRound = (writer: { fixes?: FixRecord }): number => (writer.fixes?.round ?? 0) + 1;
+/**
+ * roundAfter is the review round a writer's done report on a pull request starts: one past the highest round of any
+ * ended reviewer on that pull request, failed ones too, whichever writer it ran for, so a later writer or a person's
+ * push gets a new round. It is undefined when a reviewer started after the writer ended, which read the writer's head.
+ * `sessions` are the task's.
+ */
+export function roundAfter(
+  writer: SessionRecord,
+  pullRequest: string,
+  sessions: readonly SessionRecord[],
+): number | undefined {
+  const key = pullKey(writer.task, pullRequest);
+  const reviews = sessions.flatMap((s) => (s.review && pullKey(writer.task, s.review.pullRequest) === key ? [s] : []));
+  if (reviews.some((s) => s.startedAt >= (writer.endedAt ?? writer.startedAt))) return undefined;
+  return Math.max(0, ...reviews.filter((s) => isFinal(s.state)).map((s) => s.review?.round ?? 0)) + 1;
+}
 
 /**
  * readFixer reads a fixer session's status (#158). Like a reviewer, a fixer never waits for more work: once its turn

@@ -1,4 +1,3 @@
-import { nextRound } from "@/backend/review-policy/record.ts";
 import { startReview, stopSession } from "@/backend/review-policy/reviewer.ts";
 import type { SessionRecord } from "@/core/session.ts";
 import type { SyncDeps } from "@/worker/cloud-sync.ts";
@@ -68,14 +67,14 @@ export async function expireReviewer(deps: SyncDeps, record: SessionRecord, lost
 }
 
 /**
- * sweepMissedReviews starts the review for each recent writer, or fixer, that completed with a done link but has none for its round, as when a
- * sync ended between the writer's end and its reviewer's start. startReview reserves by pull request and round, so a
- * review already started, or failed, is never started again.
+ * sweepMissedReviews starts the review for each recent writer, or fixer, that completed with a done link but has none for the pull request's
+ * next round, as when a sync ended between the writer's end and its reviewer's start. startReview reserves by pull
+ * request and round, so a review already started, or failed, is never started again.
  */
 export async function sweepMissedReviews(deps: SyncDeps): Promise<void> {
   if (!deps.review) return;
   for (const writer of await deps.internal.unreviewed(deps.adapter.id)) {
     if (writer.adapter !== deps.adapter.id || writer.review || !writer.done) continue;
-    await startReview(deps, writer, writer.done, nextRound(writer));
+    await startReview(deps, writer, writer.done);
   }
 }

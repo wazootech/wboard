@@ -296,7 +296,7 @@ writer's budget, on a model the org's `models.allow` permits. Only the writer's 
 task's repository, from its `wboard-<number>` branch, not a fork, into the default branch. The reviewer gets the issue and the diff at that pull request's head commit in its goal, fetched
 with GET requests, and no GitHub credential at all, so it cannot push, comment, or merge. The Worker records its `WBOARD: REVIEW` verdict and summary on
 its session. A reviewer still live after 30 minutes is stopped and failed; if the stop fails, sync retries it each run and fails the reviewer anyway once its session is gone or after 60 minutes. A review a
-sync missed starts at a later sync, once per pull request and round. To stop reviews, set `WBOARD_REVIEW` to `off` under `vars` in `wrangler.jsonc` and
+sync missed starts at a later sync, once per pull request and round; a later writer's `DONE` on a reviewed pull request starts the next round, and past the round cap the card goes to "needs you". To stop reviews, set `WBOARD_REVIEW` to `off` under `vars` in `wrangler.jsonc` and
 merge it; a value set in the Cloudflare dashboard is reset by the next deploy. The Worker reads GitHub with tokens from
 the wboard GitHub App (below). Without the App, it reads with the optional secret `GITHUB_REVIEW_TOKEN`, a read-only
 token, or, without that, only public repositories, anonymously.
@@ -319,7 +319,7 @@ reviewed head commit, squashed, and the Worker then watches the merge commit's c
 Green counts as `passed` only once the merge is 2 minutes old, so a late App's check is not missed; a failure is
 `failed`, and checks that never all ran and passed are `unavailable`. A request
 for changes, within the round cap, starts a fixer session on the same task, branch, payer, and writer's model, with the
-reviewer's findings, read again from its last message, as untrusted data; its `DONE` starts the next round's review.
+reviewer's findings, read again from its last message, as untrusted data; its `DONE`, or any later writer's, starts the next round's review.
 A fixer that reports `BLOCKED`, ends its turn without `DONE`, or runs past 2 hours is stopped and failed. Anything
 else, or any doubt, puts the card in "needs you" with the reason, until a new commit lands on the pull request.
 Auto-merge, deploys, and publishes are off by default.

@@ -46,11 +46,15 @@ export function pullIn(task: string, pullRequest: string): number | undefined {
   return same ? Number(match[3]) : undefined;
 }
 
+/** pullKey names a pull request the same way for every spelling of its link. */
+export function pullKey(task: string, pullRequest: string): string {
+  const pull = pullIn(task, pullRequest);
+  return pull === undefined ? pullRequest.toLowerCase() : `${task.split("#")[0]}/pull/${pull}`;
+}
+
 /** reviewKey is a review's intent key, the same for every spelling of one pull request's link. */
 export function reviewKey(task: string, pullRequest: string, round: number): string {
-  const pull = pullIn(task, pullRequest);
-  const target = pull === undefined ? pullRequest.toLowerCase() : `${task.split("#")[0]}/pull/${pull}`;
-  return `review|${target}|${round}`;
+  return `review|${pullKey(task, pullRequest)}|${round}`;
 }
 
 /** GitHubError is an answer from GitHub other than 2xx, with its HTTP status and, for a 403, the start of its body. */

@@ -1,5 +1,5 @@
 import type { BackendAdapter } from "@/backend/contract.ts";
-import { nextRound, readFixer, readReviewer } from "@/backend/review-policy/record.ts";
+import { readFixer, readReviewer } from "@/backend/review-policy/record.ts";
 import { type ReviewSettings, startReview } from "@/backend/review-policy/reviewer.ts";
 import { isFinal, transitionFor } from "@/core/lifecycle.ts";
 import type { SessionRecord } from "@/core/session.ts";
@@ -33,7 +33,7 @@ export interface SyncDeps {
 /**
  * syncSession reads one session at its backend and records what it found: its state, its usage and spend, and its
  * lease, renewed while it lives and released once it ends. An ended session is also stopped, which removes its vault.
- * A session that ends with a done report keeps its link and gets a reviewer for its round; a reviewer ends with its
+ * A session that ends with a done report keeps its link and gets a reviewer for the pull request's next round; a reviewer ends with its
  * turn, its verdict is recorded, and wboard acts on it (#158). It says whether the session has ended.
  */
 export async function syncSession(deps: SyncDeps, record: SessionRecord): Promise<boolean> {
@@ -57,7 +57,7 @@ export async function syncSession(deps: SyncDeps, record: SessionRecord): Promis
   }
   await internal.lease("release", lease);
   await adapter.stop(record.nativeId).catch(() => {});
-  if (done && updated.state === "completed") await startReview(deps, updated, done, nextRound(updated));
+  if (done && updated.state === "completed") await startReview(deps, updated, done);
   // A failure to act leaves the review unacted, and the next sync's sweep tries again.
   if (updated.review?.verdict && updated.state === "completed")
     await actOnReview(deps, updated).catch((error) => console.error("wboard act:", errorText(error)));

@@ -5,9 +5,9 @@ import { reviewKey } from "@/backend/review-policy/pull.ts";
 import {
   applyAction,
   awaitsAction,
-  nextRound,
   type ReviewAction,
   type ReviewRecord,
+  roundAfter,
 } from "@/backend/review-policy/record.ts";
 import type { SessionRecord } from "@/core/session.ts";
 import type { SpendSql } from "@/worker/spend.ts";
@@ -97,20 +97,26 @@ export class SessionStore {
   }
 
   /**
-   * unreviewed returns an adapter's recent writers that completed with a done link but have no review for its round yet,
+   * unreviewed returns an adapter's recent writers that completed with a done link but have no reviewer of their own yet,
    * as a sync that ended before starting one leaves them (#150). It skips a writer whose task has a live session,
-   * since its review could not start yet. Starting a review reserves its key, so each comes back at most until then.
+   * since its review could not start yet, and one whose next round's key is held or that a later reviewer covers.
+   * Starting a review reserves its key, so each comes back at most until then.
    */
   unreviewed(adapter: string): SessionRecord[] {
     const since = this.now() - REVIEW_SWEEP_MS;
     const done = "state = 'completed' AND started_at >= ? AND json_extract(detail, '$.done') IS NOT NULL";
     const busy = new Set(this.live().map((record) => record.task));
-    const missed = (record: SessionRecord) =>
-      record.adapter === adapter &&
-      !record.review &&
-      record.done !== undefined &&
-      !busy.has(record.task) &&
-      !this.byIntent(reviewKey(record.task, record.done, nextRound(record)));
+    const missed = (record: SessionRecord) => {
+      const { done } = record;
+      if (record.adapter !== adapter || record.review || done === undefined || busy.has(record.task)) return false;
+      const sessions = this.forTask(record.task);
+      const round = roundAfter(record, done, sessions);
+      return (
+        round !== undefined &&
+        !sessions.some((session) => session.review?.writer === record.id) &&
+        !this.byIntent(reviewKey(record.task, done, round))
+      );
+    };
     return this.rows(done, since).filter(missed).slice(0, REVIEW_SWEEP_MAX);
   }
 
