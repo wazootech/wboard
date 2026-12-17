@@ -7,11 +7,9 @@ import {
   type MessageOwners,
   type MessageRecord,
   type MessageState,
-  type Owner,
   OPEN_STATES,
   REASON_MAX,
 } from "@/core/message.ts";
-import type { ProfileId } from "@/core/profile.ts";
 import type { SpendSql } from "@/worker/spend.ts";
 
 /** MESSAGE_TTL_MS is how long an undelivered message waits when its sender sets no expiry. */
@@ -65,12 +63,14 @@ export class MessageStore {
     return this.query(`WHERE ${where} ORDER BY created_at, id`, ...bindings);
   }
 
-  private query(clauses: string, ...bindings: (string | number)[]): MessageRecord[] {
+  /** query reads the records a SQL clause selects, for the store's own reads and for adoptMessages. */
+  query(clauses: string, ...bindings: (string | number)[]): MessageRecord[] {
     const rows = this.sql.exec(`SELECT detail FROM messages ${clauses}`, ...bindings);
     return rows.toArray().map((row) => JSON.parse(String(row.detail)) as MessageRecord);
   }
 
-  private save(record: MessageRecord): void {
+  /** save writes a record back, indexed by its sender, recipient, and state. */
+  save(record: MessageRecord): void {
     const { id, from, to, state, idempotencyKey, createdAt, updatedAt, expiresAt } = record;
     const values = [id, addressKey(from), addressKey(to), state, idempotencyKey, createdAt, updatedAt, expiresAt];
     this.sql.exec(
@@ -80,32 +80,6 @@ export class MessageStore {
       ...values,
       JSON.stringify(record),
     );
-  }
-
-  /**
-   * adopt rewrites one person's legacy keys on stored messages to their profile (#222): the account ID in owners, and
-   * the login in person addresses. It reads each old record and writes it under the new key, so none becomes
-   * unreadable. It returns how many messages it rewrote.
-   */
-  adopt(profile: ProfileId, userId: number, login: string): number {
-    const old = addressKey({ kind: "person", id: login.toLowerCase() });
-    const swapOwners = (side: Owner[]) => side.map((owner) => (owner === userId ? profile : owner));
-    const swapAddress = (address: Address): Address =>
-      addressKey(address) === old ? { kind: "person", id: profile } : address;
-    let rewritten = 0;
-    for (const message of this.query("WHERE sender = ? OR recipient = ? OR detail LIKE '%\"owners\"%'", old, old)) {
-      const { owners } = message;
-      const next: MessageRecord = {
-        ...message,
-        from: swapAddress(message.from),
-        to: swapAddress(message.to),
-        ...(owners && { owners: { from: swapOwners(owners.from), to: swapOwners(owners.to) } }),
-      };
-      if (JSON.stringify(next) === JSON.stringify(message)) continue;
-      this.save(next);
-      rewritten++;
-    }
-    return rewritten;
   }
 
   /** get returns one message by ID. */

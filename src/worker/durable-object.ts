@@ -6,6 +6,7 @@ import { CONNECTED_PATH, handleConnected, markConnected } from "@/worker/connect
 import { CODES_PATH, CodeStore, handleCodes } from "@/worker/codes.ts";
 import { ORG_HEADER } from "@/worker/route.ts";
 import { rememberUser } from "@/worker/known-users.ts";
+import { adoptMessages } from "@/worker/message-adopt.ts";
 import type { Profile } from "@/core/profile.ts";
 import { profileFor, profileOfAccount, profileOfLogin } from "@/worker/profile.ts";
 import { handleLeases, LEASES_PATH } from "@/worker/leases.ts";
@@ -88,7 +89,7 @@ export class PresenceObject {
     const kv = this.ctx.storage.kv;
     const marker = `adopted:${profile.id}`;
     if (kv.get(marker)) return;
-    this.messages().adopt(profile.id, profile.github.accountId, profile.github.login);
+    adoptMessages(this.messages(), profile.id, profile.github.accountId, profile.github.login);
     kv.put(marker, true);
   }
 

@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import type { MessageRecord } from "@/core/message.ts";
 import { PresenceStore } from "@/presence/store.ts";
+import { adoptMessages } from "@/worker/message-adopt.ts";
 import { MessageStore } from "@/worker/messages.ts";
 import { profileFor } from "@/worker/profile.ts";
 import { handleVault, LOGIN_HEADER } from "@/worker/vault.ts";
@@ -68,12 +69,12 @@ test("adopt rewrites a person's account ID owners and login addresses to their p
   const person = (id: string) => ({ kind: "person" as const, id });
   store.send({ ...draft, from: person("grace"), to: person("ada") }, { from: [3], to: [7] });
   store.send({ ...draft, idempotencyKey: "k2", from: person("grace"), to: person("cy") }, { from: [3], to: [9] });
-  expect(store.adopt("prof_a", 7, "Ada")).toBe(1);
+  expect(adoptMessages(store, "prof_a", 7, "Ada")).toBe(1);
   const [first, second] = [store.get("msg_1"), store.get("msg_2")] as MessageRecord[];
   expect(first.to).toEqual(person("prof_a"));
   expect(first.owners).toEqual({ from: [3], to: ["prof_a"] });
   expect(second.to).toEqual(person("cy"));
   expect(store.inbox([person("prof_a")]).map((message) => message.id)).toEqual(["msg_1"]);
   expect(store.inbox([person("ada")])).toEqual([]);
-  expect(store.adopt("prof_a", 7, "Ada")).toBe(0);
+  expect(adoptMessages(store, "prof_a", 7, "Ada")).toBe(0);
 });
