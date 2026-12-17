@@ -10,12 +10,12 @@ import {
   OPEN_STATES,
   REASON_MAX,
 } from "@/core/message.ts";
+import { buildMessage } from "@/worker/message-build.ts";
 import { newMessageSalt, type MessageLog, quietMessageLog } from "@/worker/message-events.ts";
 import type { Cursor, Move, Sent } from "@/worker/message-store-types.ts";
 import type { SpendSql } from "@/worker/spend.ts";
 
-/** MESSAGE_TTL_MS is how long an undelivered message waits when its sender sets no expiry. */
-export const MESSAGE_TTL_MS = 7 * 86_400_000;
+export { MESSAGE_TTL_MS } from "@/worker/message-build.ts";
 
 /** KEEP_FINAL_MS is how long a message is kept after it was acknowledged, failed, or expired. */
 export const KEEP_FINAL_MS = 30 * 86_400_000;
@@ -109,21 +109,7 @@ export class MessageStore {
     const now = this.now();
     const id = this.newId();
     const parent = draft.replyTo ? this.get(draft.replyTo) : undefined;
-    // Only `owners` stamps owners: a draft that carries its own is ignored.
-    const { owners: _claimed, ...fields } = draft as MessageDraft & { owners?: unknown };
-    const message: MessageRecord = {
-      ...fields,
-      id,
-      thread: parent?.thread ?? draft.thread ?? id,
-      priority: draft.priority ?? "normal",
-      expiresAt: draft.expiresAt ?? now + MESSAGE_TTL_MS,
-      state: "queued",
-      attempts: 0,
-      at: { queued: now },
-      createdAt: now,
-      updatedAt: now,
-      ...(owners && { owners }),
-    };
+    const message = buildMessage(draft, { id, now, parent, owners });
     const salt = newMessageSalt();
     this.log.atomically(() => {
       this.save(message);
