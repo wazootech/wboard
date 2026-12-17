@@ -90,11 +90,12 @@ There is no foreman primitive, and orchestration is deterministic runtime code. 
 one exists, is a run under a delegation, may only subdivide granted authority, and can never widen
 authority, approve its own gates, or merge its own work (#192, #33).
 
-Runtime assumptions are stated as assumptions, never as promises. Version 1 is Bun-only: the
-published CLI and the host run on Bun, which is also the development toolchain. New shared and core
-code is written against Node APIs and web standards, with no Bun-only APIs outside a named adapter,
-so Node support stays cheap to add. Node support for the CLI and the host is deferred (section 13)
-and owned by #84, and Deno has no separate target or CI gate. The board runs on Cloudflare with
+Runtime assumptions are stated as assumptions, never as promises. Node support is part of
+version 1: the published CLI and the host run on Node and on Bun, which remains a supported
+runtime and the development toolchain. Shared and core code is written against Node APIs and web
+standards as the common denominator, with no Bun-only APIs outside a named adapter, so wboard stays
+cross-compatible across JavaScript runtimes and Deno works where that discipline makes it free,
+with no separate Deno target or CI gate. Node support is owned by #84. The board runs on Cloudflare with
 a Durable Object per org. Fitting the free plan was true of board, presence, and messages alone, and
 whether a self-hosted org still fits with the indefinite event log, verdicts, seals, and receipts in
 that Durable Object is an assumption to verify against real log growth, revisited at the first
@@ -619,8 +620,6 @@ nullable fields, and enters when its trigger fires.
   than a human.
 - Linked identities beyond GitHub (#192, #197). Trigger: the first surface needing a Slack or Vercel
   principal. Profile IDs and key migration are v1 work, not deferred.
-- Node support for the published CLI and the host (#84). Trigger: the first user who cannot run
-  Bun, or a v1 surface that needs Node. Struck from v1 on December 17, 2026.
 - Deno as a separately supported and CI-tested runtime (#84). Trigger: the portable Node and
   web-standard replacements landing in a shape where Deno support is already free, so the CI
   matrix entry is the whole cost.
@@ -662,7 +661,7 @@ nullable fields, and enters when its trigger fires.
 | Delegation object and no orphan runs, definition pinning, log and messaging shape                 | #192, #197, #194, #195, #198 |
 | Checkpoint seal, context-transfer receipt deferred, thin OFS import v0.2.0                        | #200, #201, #33              |
 | Automated review and auto-merge in the MVP proof, Zo shelved with trigger                         | #140, #36                    |
-| Bun-only v1, portable core on Node APIs and web standards, Node CLI and host deferred             | #84                          |
+| Node support in v1, portable core on Node APIs and web standards, Bun supported, Deno where free  | #84                          |
 | Cloudflare free plan as assumption, terminology sweep                                             | #196, #177, #189, #190       |
 
 ## 15. Maintenance rule
