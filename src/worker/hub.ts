@@ -43,8 +43,8 @@ export interface HubHost {
   ended?(task: string, by: "release" | "lease-expiry"): void;
   /** checkedIn hears that a login claimed or renewed a task, so the board can tell its first session connected. */
   checkedIn?(login: string): void;
-  /** profileOf names the profile of a login that just verified, to stamp the leases it claims. */
-  profileOf?(login: string): ProfileId | undefined;
+  /** profileOf names the profile of the account behind a token that just verified, to stamp the leases it claims. */
+  profileOf?(token: string | undefined): Promise<ProfileId | undefined>;
 }
 
 /**
@@ -91,19 +91,27 @@ export class PresenceHub {
 
   /**
    * fetchAs answers a presence request as `login`, which the Worker already verified, such as a cloud session's pilot
-   * behind a session token. The caller decides which requests it may make; this checks no token.
+   * behind a session token, and the profile of the account the Worker verified. The caller decides which requests it
+   * may make; this checks no token.
    */
-  fetchAs(request: Request, login: string): Promise<Response> {
-    return this.serve(request, async () => login);
+  fetchAs(request: Request, login: string, profile?: ProfileId): Promise<Response> {
+    return this.serve(
+      request,
+      async () => login,
+      async () => profile,
+    );
   }
 
-  private async serve(request: Request, verify: Verify): Promise<Response> {
+  private async serve(
+    request: Request,
+    verify: Verify,
+    profileOf: RouterDeps["profileOf"] = this.host.profileOf?.bind(this.host),
+  ): Promise<Response> {
     const broadcast = (event: PresenceEvent) => {
       this.broadcast(event);
       if (event.type === "release") this.host.ended?.(event.task, "release");
       if (event.type === "put") this.host.checkedIn?.(event.record.login);
     };
-    const profileOf = this.host.profileOf?.bind(this.host);
     const deps: RouterDeps = { store: this.store, runners: this.runners, verify, broadcast, profileOf };
     const response = await handlePresence(request, deps);
     if (request.method === "PUT" || request.method === "DELETE") this.persist();

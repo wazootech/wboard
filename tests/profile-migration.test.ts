@@ -3,7 +3,8 @@ import type { MessageRecord } from "@/core/message.ts";
 import { PresenceStore } from "@/presence/store.ts";
 import { adoptMessages } from "@/worker/message-adopt.ts";
 import { MessageStore } from "@/worker/messages.ts";
-import { profileFor } from "@/worker/profile.ts";
+import { rememberUser } from "@/worker/known-users.ts";
+import { profileFor, profileOfAccount, profileOfLogin } from "@/worker/profile.ts";
 import { handleVault, LOGIN_HEADER } from "@/worker/vault.ts";
 import { memorySql } from "./fixtures/memory-sql.ts";
 import { memoryKv } from "./fixtures/memory-kv.ts";
@@ -58,23 +59,70 @@ test("a lease claimed before profiles is compared by login alone", () => {
   expect(store.put("ada", input, "prof_a").ok).toBe(true);
 });
 
-test("adopt rewrites a person's account ID owners and login addresses to their profile, once readable under it", () => {
+const person = (id: string) => ({ kind: "person" as const, id });
+const draft = { kind: "note", body: "hi", idempotencyKey: "k" };
+
+function store() {
   let n = 0;
-  const store = new MessageStore(
+  return new MessageStore(
     memorySql(),
     () => 1,
     () => `msg_${++n}`,
   );
-  const draft = { kind: "note", body: "hi", idempotencyKey: "k" };
-  const person = (id: string) => ({ kind: "person" as const, id });
-  store.send({ ...draft, from: person("grace"), to: person("ada") }, { from: [3], to: [7] });
-  store.send({ ...draft, idempotencyKey: "k2", from: person("grace"), to: person("cy") }, { from: [3], to: [9] });
-  expect(adoptMessages(store, "prof_a", 7, "Ada")).toBe(1);
-  const [first, second] = [store.get("msg_1"), store.get("msg_2")] as MessageRecord[];
+}
+
+test("adopt rewrites the owners and person addresses of the account that holds them, and only that account", () => {
+  const messages = store();
+  messages.send({ ...draft, from: person("grace"), to: person("ada") }, { from: [3], to: [7] });
+  messages.send({ ...draft, idempotencyKey: "k2", from: person("grace"), to: person("cy") }, { from: [3], to: [9] });
+  expect(adoptMessages(messages, "prof_a", 7)).toBe(1);
+  const [first, second] = [messages.get("msg_1"), messages.get("msg_2")] as MessageRecord[];
   expect(first.to).toEqual(person("prof_a"));
   expect(first.owners).toEqual({ from: [3], to: ["prof_a"] });
   expect(second.to).toEqual(person("cy"));
-  expect(store.inbox([person("prof_a")]).map((message) => message.id)).toEqual(["msg_1"]);
-  expect(store.inbox([person("ada")])).toEqual([]);
-  expect(adoptMessages(store, "prof_a", 7, "Ada")).toBe(0);
+  expect(messages.inbox([person("prof_a")]).map((message) => message.id)).toEqual(["msg_1"]);
+  expect(messages.inbox([person("ada")])).toEqual([]);
+  expect(adoptMessages(messages, "prof_a", 7)).toBe(0);
+});
+
+test("an account that takes a login adopts none of the previous holder's mail, whoever verifies first", () => {
+  const messages = store();
+  messages.send({ ...draft, from: person("grace"), to: person("ada") }, { from: [3], to: [7] });
+  expect(adoptMessages(messages, "prof_new", 8)).toBe(0);
+  expect(messages.inbox([person("prof_new")])).toEqual([]);
+  expect(messages.get("msg_1")!.to).toEqual(person("ada"));
+  expect(adoptMessages(messages, "prof_old", 7)).toBe(1);
+  expect(messages.inbox([person("prof_old")]).map((message) => message.id)).toEqual(["msg_1"]);
+});
+
+test("a holder who renamed before first verifying still adopts the mail to their old login", () => {
+  const messages = store();
+  messages.send({ ...draft, from: person("grace"), to: person("old-login") }, { from: [3], to: [7] });
+  expect(adoptMessages(messages, "prof_a", 7)).toBe(1);
+  expect(messages.inbox([person("prof_a")]).map((message) => message.id)).toEqual(["msg_1"]);
+});
+
+test("mail sent with no owners names no account, so no one adopts it", () => {
+  const messages = store();
+  messages.send({ ...draft, from: person("grace"), to: person("ada") });
+  expect(adoptMessages(messages, "prof_a", 7)).toBe(0);
+  expect(messages.get("msg_1")!.to).toEqual(person("ada"));
+});
+
+test("a lease with a profile is never reached by a caller without one, or by another account's", () => {
+  const leases = new PresenceStore(() => 0);
+  leases.put("ada", input, "prof_a");
+  expect(leases.put("ada", input).ok).toBe(false);
+  expect(leases.release("ada", input.task)).toBe("forbidden");
+  expect(leases.put("ada", input, "prof_a").ok).toBe(true);
+});
+
+test("a login known before profiles, with no profile yet, gets one when it is looked up", () => {
+  const kv = memoryKv();
+  rememberUser(kv, { login: "Ada", userId: 7 });
+  expect(profileOfAccount(kv, 7)).toBeUndefined();
+  const id = profileOfLogin(kv, "ada");
+  expect(id).toMatch(/^prof_/);
+  expect(profileOfAccount(kv, 7)).toBe(id);
+  expect(profileOfLogin(kv, "nobody")).toBeUndefined();
 });

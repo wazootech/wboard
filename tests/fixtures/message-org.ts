@@ -21,6 +21,7 @@ export const lease = (login: string, session: string, task: string): PresenceRec
   task,
   harness: "codex",
   activity: "coding",
+  profile: profileOf(login),
   claimedAt: 0,
   seenAt: 0,
   expiresAt: 1e15,
@@ -73,6 +74,8 @@ export function messageOrg() {
         return userId === undefined ? undefined : accounts.get(userId);
       },
       account: (userId) => accounts.get(userId),
+      has: (id) => [...accounts.values()].includes(id as ProfileId),
+      name: (id) => [...people.values()].find((who) => accounts.get(who.userId) === id)?.login,
     },
   };
   const call = (token: string, method: string, path: string, body?: unknown, session?: string) => {

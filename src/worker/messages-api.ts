@@ -6,7 +6,7 @@ import { type Caller, identifyCaller, liveSessions, reaches, type Registry } fro
 import { humanRefusal } from "@/worker/human-kind.ts";
 import { board, one } from "@/worker/message-board.ts";
 import { fieldError, normalizeKind } from "@/worker/message-fields.ts";
-import { type Profiles, stampOwners } from "@/worker/message-owners.ts";
+import { labelled, type Profiles, stampOwners, type Viewer } from "@/worker/message-owners.ts";
 import type { MessageStore } from "@/worker/messages.ts";
 
 /**
@@ -56,12 +56,16 @@ const isOutgoing = (value: unknown): value is Outgoing => {
 
 /**
  * normalize lower-cases task addresses, and keys a person address on a profile ID: a login is looked up, and a profile ID
- * stays as it is. A bad task ID, or a login no one verified under here, is undefined.
+ * stays as it is. A bad task ID, a profile ID not minted here, or a login with no account on record here, is undefined.
  */
 function normalize(to: Address, profiles: Profiles): Address | undefined {
-  if (to.kind === "session") return to;
+  if (to.kind === "session") return { kind: to.kind, id: to.id };
   if (to.kind === "person") {
-    const id = to.id.startsWith("prof_") ? to.id : profiles.login(to.id);
+    const id = to.id.startsWith("prof_")
+      ? profiles.has(to.id.toLowerCase())
+        ? to.id
+        : undefined
+      : profiles.login(to.id);
     return id === undefined ? undefined : { kind: to.kind, id: id.toLowerCase() };
   }
   const task = parseTaskId(to.id);
@@ -111,10 +115,10 @@ function waiting(caller: Caller, store: MessageStore): Waiting {
 }
 
 /** read returns the caller's open messages and marks the undelivered ones seen, as reading them is. */
-function read(caller: Caller, store: MessageStore): Response {
+function read(caller: Caller, store: MessageStore, name: Viewer["name"]): Response {
   const messages = store.inbox(caller.inbox).map((message) => {
-    if (message.state !== "queued" && message.state !== "pushed") return message;
-    return store.move(message.id, "seen", "read in the inbox")?.message ?? message;
+    if (message.state !== "queued" && message.state !== "pushed") return labelled(message, name);
+    return labelled(store.move(message.id, "seen", "read in the inbox")?.message ?? message, name);
   });
   return json(200, messages);
 }
@@ -154,17 +158,17 @@ export async function handleMessagesApi(request: Request, deps: MessagesApiDeps)
   const named = request.headers.has(SESSION_HEADER);
   const session = request.headers.get(SESSION_HEADER)?.trim() ?? "";
   const profile = deps.profiles.of(who);
-  const caller = identifyCaller(who.login, profile, session, registry);
+  const caller = identifyCaller(who.login, profile, session, registry, deps.profiles.account);
   if (!caller) return json(403, { error: "that session belongs to someone else" });
   const store = deps.store();
   store.sweep();
-  const viewer = { who, profile, caller };
+  const viewer = { who, profile, caller, name: deps.profiles.name };
   const stamp = (to: Address) => stampOwners(profile, to, registry, deps.profiles);
   if (path === "/v1/messages" && request.method === "POST") {
     return send(request, { caller, named, registry }, store, stamp, deps.profiles);
   }
   if (path === "/v1/messages/waiting" && request.method === "GET") return json(200, waiting(caller, store));
-  if (path === "/v1/messages/read" && request.method === "POST") return read(caller, store);
+  if (path === "/v1/messages/read" && request.method === "POST") return read(caller, store, viewer.name);
   if (path === "/v1/messages/board" && request.method === "GET") return board(url, viewer, store);
   const shown = SHOW_PATH.exec(path)?.[1] ?? ACK_PATH.exec(path)?.[1];
   const id = shown === undefined ? undefined : decodePart(shown);

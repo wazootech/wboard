@@ -11,6 +11,10 @@ export interface Profiles {
   login(login: string): ProfileId | undefined;
   /** account finds the profile of a GitHub account, or undefined when it never reached this board. */
   account(userId: number): ProfileId | undefined;
+  /** has says whether a profile with this ID was minted on this board. */
+  has(id: string): boolean;
+  /** name is the login a profile last linked, to show beside its ID; a display label, never a key. */
+  name(id: string): string | undefined;
 }
 
 /** Viewer is who reads a message: the verified account, its profile, and the address it speaks as (a person or one session). */
@@ -18,6 +22,18 @@ export interface Viewer {
   who: Identity;
   profile: ProfileId;
   caller: Caller;
+  /** name finds the login to show beside a profile ID, when the message is shown. */
+  name?: (id: string) => string | undefined;
+}
+
+/** labelled adds the login of each person it names, so a reader can tell who wrote. It changes no key. */
+export function labelled(message: MessageRecord, name?: Viewer["name"]): MessageRecord {
+  if (!name) return message;
+  const tag = (address: Address): Address => {
+    const label = address.kind === "person" ? name(address.id) : undefined;
+    return label === undefined ? address : { ...address, label };
+  };
+  return { ...message, from: tag(message.from), to: tag(message.to) };
 }
 
 const same = (a: Address, b: Address) => a.kind === b.kind && a.id === b.id;
@@ -31,7 +47,8 @@ function holders(to: Address, registry: Registry, profiles: Profiles): (ProfileI
   const ofCloud = cloud.map((record) => profiles.account(record.userId));
   if (bySession && cloud.length > 0) return ofCloud;
   const leases = registry.held.filter((record) => (bySession ? record.session : record.task) === to.id);
-  return [...ofCloud, ...leases.map((record) => record.profile ?? profiles.login(record.login))];
+  // A lease owns by the profile stamped when it was claimed, never by its login: a lease claimed before profiles has none.
+  return [...ofCloud, ...leases.map((record) => record.profile)];
 }
 
 /**

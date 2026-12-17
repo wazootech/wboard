@@ -12,6 +12,8 @@ export type AddressKind = "session" | "task" | "person";
 export interface Address {
   kind: AddressKind;
   id: string;
+  /** label is the login a person's profile last linked, set only when a message is shown; a display hint, never a key. */
+  label?: string;
 }
 
 /** Priority says how soon a message should reach its recipient; `urgent` asks for prompt delivery (#109). */
@@ -99,6 +101,10 @@ export const canMove = (from: MessageState, to: MessageState): boolean => NEXT[f
 /** isMessageState says whether a value names a delivery state. */
 export const isMessageState = (value: unknown): value is MessageState =>
   typeof value === "string" && Object.hasOwn(NEXT, value);
+
+/** addressText writes an address for a reader: its key, and beside it the login its profile linked, when shown. */
+export const addressText = (address: Address): string =>
+  address.label === undefined ? addressKey(address) : `${addressKey(address)} (${address.label})`;
 
 /** addressKey writes an address as `<kind>:<id>`, the form the store indexes and the inbox route takes. */
 export const addressKey = (address: Address): string => `${address.kind}:${address.id}`;

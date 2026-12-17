@@ -1,29 +1,30 @@
-import { type Address, addressKey, type MessageRecord, type Owner } from "@/core/message.ts";
+import type { Address, MessageRecord, Owner } from "@/core/message.ts";
 import type { ProfileId } from "@/core/profile.ts";
 import type { MessageStore } from "@/worker/messages.ts";
 
+const holds = (side: "from" | "to") => `EXISTS (SELECT 1 FROM json_each(detail, '$.owners.${side}') WHERE value = ?)`;
+
+const isLegacyPerson = (address: Address) => address.kind === "person" && !address.id.startsWith("prof_");
+
 /**
- * adoptMessages rewrites one person's legacy keys on stored messages to their profile (#222): the account ID in owners,
- * and the login in person addresses. It reads each old record and writes it under the new key, so none becomes
- * unreadable. It returns how many messages it rewrote.
+ * adoptMessages rewrites one account's legacy keys on stored messages to its profile (#222). It keys on the account ID
+ * alone, never on a login: a side whose stamped owners hold `userId` has that owner swapped for the profile, and a
+ * person address on that side (the old login) becomes the profile. So a login another account has since taken, or one
+ * its holder renamed away from, reaches nothing it did not own. A message stamped with no owners (before #160) names
+ * no account, so no one adopts it: it stays under its login address, which no profile reads. Each record is read, then
+ * written under its new key. It returns how many messages it rewrote.
  */
-export function adoptMessages(store: MessageStore, profile: ProfileId, userId: number, login: string): number {
-  const old = addressKey({ kind: "person", id: login.toLowerCase() });
-  const swapOwners = (side: Owner[]) => side.map((owner) => (owner === userId ? profile : owner));
-  const swapAddress = (address: Address): Address =>
-    addressKey(address) === old ? { kind: "person", id: profile } : address;
-  let rewritten = 0;
-  for (const message of store.query("WHERE sender = ? OR recipient = ? OR detail LIKE '%\"owners\"%'", old, old)) {
+export function adoptMessages(store: MessageStore, profile: ProfileId, userId: number): number {
+  const swap = (owners: Owner[]) => owners.map((owner) => (owner === userId ? profile : owner));
+  const side = (owners: Owner[], address: Address): [Owner[], Address] =>
+    owners.includes(userId)
+      ? [swap(owners), isLegacyPerson(address) ? { kind: "person", id: profile } : address]
+      : [owners, address];
+  return store.rewrite(`WHERE ${holds("from")} OR ${holds("to")}`, [userId, userId], (message): MessageRecord => {
     const { owners } = message;
-    const next: MessageRecord = {
-      ...message,
-      from: swapAddress(message.from),
-      to: swapAddress(message.to),
-      ...(owners && { owners: { from: swapOwners(owners.from), to: swapOwners(owners.to) } }),
-    };
-    if (JSON.stringify(next) === JSON.stringify(message)) continue;
-    store.save(next);
-    rewritten++;
-  }
-  return rewritten;
+    if (!owners) return message;
+    const [from, fromAddress] = side(owners.from, message.from);
+    const [to, toAddress] = side(owners.to, message.to);
+    return { ...message, from: fromAddress, to: toAddress, owners: { from, to } };
+  });
 }

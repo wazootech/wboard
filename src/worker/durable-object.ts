@@ -8,7 +8,15 @@ import { ORG_HEADER } from "@/worker/route.ts";
 import { rememberUser } from "@/worker/known-users.ts";
 import { adoptMessages } from "@/worker/message-adopt.ts";
 import type { Profile } from "@/core/profile.ts";
-import { profileFor, profileOfAccount, profileOfLogin } from "@/worker/profile.ts";
+import {
+  handleProfile,
+  PROFILE_PATH,
+  profileFor,
+  profileHas,
+  profileName,
+  profileOfAccount,
+  profileOfLogin,
+} from "@/worker/profile.ts";
 import { handleLeases, LEASES_PATH } from "@/worker/leases.ts";
 import { MessageStore } from "@/worker/messages.ts";
 import { handleMessagesApi, isMessagesApi } from "@/worker/messages-api.ts";
@@ -39,7 +47,7 @@ function hubSocket(ws: CfWebSocket): HubSocket {
   };
 }
 
-function stateHost(ctx: DurableObjectState, sessions: () => SessionStore): HubHost {
+function stateHost(ctx: DurableObjectState, sessions: () => SessionStore, profileOf: HubHost["profileOf"]): HubHost {
   return {
     sockets: () => ctx.getWebSockets().map(hubSocket),
     accept(tag) {
@@ -55,7 +63,7 @@ function stateHost(ctx: DurableObjectState, sessions: () => SessionStore): HubHo
     wakeAt: (time) => void (time === undefined ? ctx.storage.deleteAlarm() : ctx.storage.setAlarm(time)),
     ended: (task, by) => void sessions().endForTask(task, by),
     checkedIn: (login) => markConnected(ctx.storage.kv, login, Date.now()),
-    profileOf: (login) => profileOfLogin(ctx.storage.kv, login),
+    profileOf,
   };
 }
 
@@ -83,20 +91,27 @@ export class PresenceObject {
     return who;
   };
 
-  // A person's messages stored under their account ID or login, before profiles, are rewritten under their profile the
-  // first time it verifies here (#222).
+  // A person's messages stored under their account ID, before profiles, are rewritten under their profile the first
+  // time it verifies here (#222).
   private adopt(profile: Profile): void {
     const kv = this.ctx.storage.kv;
     const marker = `adopted:${profile.id}`;
     if (kv.get(marker)) return;
-    adoptMessages(this.messages(), profile.id, profile.github.accountId, profile.github.login);
+    adoptMessages(this.messages(), profile.id, profile.github.accountId);
     kv.put(marker, true);
   }
 
   private readonly verify: Verify = async (token) => (await this.identify(token))?.login;
 
   constructor(private readonly ctx: DurableObjectState) {
-    const host = stateHost(ctx, () => this.sessions());
+    const host = stateHost(
+      ctx,
+      () => this.sessions(),
+      async (token) => {
+        const who = token ? await this.identify(token) : undefined;
+        return who && profileFor(this.ctx.storage.kv, who, Date.now, { refreshLogin: false }).id;
+      },
+    );
     this.hub = new PresenceHub(host, this.verify);
   }
 
@@ -112,6 +127,7 @@ export class PresenceObject {
   fetch(request: Request): Promise<Response> {
     this.org = request.headers.get(ORG_HEADER) ?? this.org;
     const path = new URL(request.url).pathname;
+    if (path.startsWith(PROFILE_PATH)) return Promise.resolve(handleProfile(request, this.ctx.storage.kv));
     if (path.startsWith(VAULT_PATH)) return handleVault(request, this.ctx.storage.kv);
     if (path.startsWith(CONNECTED_PATH)) return Promise.resolve(handleConnected(request, this.ctx.storage.kv));
     if (path.startsWith(BINDINGS_PATH)) return handleBindings(request, this.ctx.storage.kv);
@@ -128,6 +144,8 @@ export class PresenceObject {
       of: (who: Identity) => profileFor(kv, who, Date.now, { refreshLogin: false }).id,
       login: (login: string) => profileOfLogin(kv, login),
       account: (userId: number) => profileOfAccount(kv, userId),
+      has: (id: string) => profileHas(kv, id),
+      name: (id: string) => profileName(kv, id),
     };
     const api = (identify: Identify) => ({ identify, registry, store, profiles });
     const as =
@@ -143,7 +161,8 @@ export class PresenceObject {
       return handleSessionAccess(request, {
         session: (id) => this.sessions().get(id),
         messagesApi: (inner, who) => handleMessagesApi(inner, api(as(who))),
-        presence: (inner, login) => this.hub.fetchAs(inner, login),
+        presence: (inner, who) =>
+          this.hub.fetchAs(inner, who.login, profileFor(kv, who, Date.now, { refreshLogin: false }).id),
       });
     }
     if (isMessagesApi(path)) return handleMessagesApi(request, api(this.identify));

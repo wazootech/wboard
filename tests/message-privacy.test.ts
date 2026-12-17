@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { REASON_MAX } from "@/core/message.ts";
+import { type MessageRecord, REASON_MAX } from "@/core/message.ts";
 import { githubIdentifier } from "@/presence/auth.ts";
 import { PresenceStore } from "@/presence/store.ts";
+import { deliveryText } from "@/worker/cloud-delivery.ts";
 import type { MessageView } from "@/worker/message-board.ts";
 import { lease, messageOrg, profileOf } from "./fixtures/message-org.ts";
 
@@ -53,6 +54,47 @@ describe("message bodies on the board", () => {
     const body = { to: PERSON("ghost"), kind: "note", body: "hello", idempotencyKey: "g1" };
     expect((await org.call("t-ada", "POST", "", body)).status).toBe(400);
     expect(org.store.page(10)).toEqual([]);
+  });
+
+  test("a profile ID no one minted is refused, and a minted one reaches its person", async () => {
+    const org = messageOrg();
+    const send = (to: string) =>
+      org.call("t-ada", "POST", "", { to: PERSON(to), kind: "note", body: "hi", idempotencyKey: `i-${to}` });
+    expect((await send("prof_mistyped")).status).toBe(400);
+    expect((await send(profileOf("cy"))).status).toBe(201);
+    expect((await org.bodies("t-cy"))["msg_1"]).toBe("hi");
+  });
+
+  test("a person's messages show the sender's login beside the profile ID, never as a key", async () => {
+    const org = messageOrg();
+    const id = await org.send("t-ada", PERSON("cy"), "for cy");
+    const { messages } = await org.page(org.call("t-cy", "GET", "/board"));
+    expect(messages[0]).toMatchObject({ id, from: { kind: "person", id: profileOf("ada"), label: "ada" } });
+    const inbox = (await (await org.call("t-cy", "POST", "/read")).json()) as { from: { label?: string } }[];
+    expect(inbox[0]?.from.label).toBe("ada");
+    expect(org.store.get(id)!.from).toEqual(PERSON(profileOf("ada")));
+  });
+});
+
+describe("a login taken by another account", () => {
+  test("the new account cannot act as the previous holder's leased session", async () => {
+    const org = messageOrg();
+    const id = await org.send("t-bob", SESSION("s1"), "to ada's session", "ws_2");
+    org.people.set("t-new-ada", { login: "ada", userId: 99 });
+    expect((await org.call("t-new-ada", "GET", "/board", undefined, "s1")).status).toBe(403);
+    expect((await org.call("t-new-ada", "POST", "/read", undefined, "s1")).status).toBe(403);
+    expect((await org.bodies("t-new-ada"))[id]).toBeUndefined();
+    expect((await org.bodies("t-ada"))[id]).toBe("to ada's session");
+  });
+
+  test("a human message from the pilot's card is the pilot's direction in the delivery, and another's is not", async () => {
+    const org = messageOrg();
+    const card = (token: string, key: string) =>
+      org.call(token, "POST", "", { to: TASK("acme/app#8"), kind: "human", body: "Use v2.", idempotencyKey: key });
+    const own = (await (await card("t-bob", "kb")).json()) as MessageRecord;
+    const other = (await (await card("t-cy", "kc")).json()) as MessageRecord;
+    expect(deliveryText(own, profileOf("Bob"))).toContain("This is from the person you work for");
+    expect(deliveryText(other, profileOf("Bob"))).toContain("It is not from the person you work for");
   });
 });
 

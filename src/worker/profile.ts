@@ -13,10 +13,39 @@ export const githubProfileKey = (accountId: number): string => `github-profile:$
 export const profileOfAccount = (storage: VaultStorage, accountId: number): ProfileId | undefined =>
   storage.get<ProfileId>(githubProfileKey(accountId));
 
-/** profileOfLogin returns the profile of the account last verified under a login here, or undefined when none was. */
+/** PROFILE_PATH is where the Worker finds a profile in an org's PresenceObject. It is never routed from outside. */
+export const PROFILE_PATH = "/internal/profile/";
+
+/** handleProfile answers `GET /internal/profile/<GitHub account ID or profile ID>` with the Profile, or 404. */
+export function handleProfile(request: Request, storage: VaultStorage): Response {
+  if (request.method !== "GET") return new Response("Method not allowed", { status: 405 });
+  const key = decodeURIComponent(new URL(request.url).pathname.slice(PROFILE_PATH.length));
+  const id = /^[0-9]{1,20}$/.test(key)
+    ? profileOfAccount(storage, Number(key))
+    : key.startsWith("prof_")
+      ? key
+      : undefined;
+  const profile = id && storage.get<Profile>(profileKey(id as ProfileId));
+  return profile ? Response.json(profile) : new Response(null, { status: 404 });
+}
+
+/** profileHas says whether a profile with this ID was minted here. */
+export const profileHas = (storage: VaultStorage, id: string): boolean =>
+  id.startsWith("prof_") && storage.get<Profile>(profileKey(id as ProfileId)) !== undefined;
+
+/** profileName is the login a profile last linked, as a display label only. */
+export const profileName = (storage: VaultStorage, id: string): string | undefined =>
+  id.startsWith("prof_") ? storage.get<Profile>(profileKey(id as ProfileId))?.github.login : undefined;
+
+/**
+ * profileOfLogin returns the profile of the account last verified under a login here, or undefined when none was. An
+ * account known here from before profiles has no profile yet, so it gets one now, keyed on its account ID.
+ */
 export function profileOfLogin(storage: VaultStorage, login: string): ProfileId | undefined {
-  const accountId = knownUserId(storage, login);
-  return accountId === undefined ? undefined : profileOfAccount(storage, accountId);
+  const userId = knownUserId(storage, login);
+  return userId === undefined
+    ? undefined
+    : profileFor(storage, { login, userId }, Date.now, { refreshLogin: false }).id;
 }
 
 /** ProfileOptions tunes profileFor. */

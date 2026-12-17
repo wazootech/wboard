@@ -20,6 +20,7 @@ const lease = (login: string, session: string, task: string): PresenceRecord => 
   task,
   harness: "codex",
   activity: "coding",
+  profile: profileOf(login),
   claimedAt: 0,
   seenAt: 0,
   expiresAt: 1e15,
@@ -48,6 +49,8 @@ function org() {
       const who = Object.values(PEOPLE).find((person) => person.userId === userId);
       return who && profileOf(who.login);
     },
+    has: (id: string) => Object.values(PEOPLE).some((who) => profileOf(who.login) === id),
+    name: (id: string) => Object.values(PEOPLE).find((who) => profileOf(who.login) === id)?.login,
   };
   const fetcher = (input: string, init: RequestInit) =>
     handleMessagesApi(new Request(input, init), { identify, registry: () => registry, store: () => store, profiles });

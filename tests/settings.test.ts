@@ -7,6 +7,7 @@ import { deriveKey, importKey, seal, unseal } from "@/hosted/crypto.ts";
 import { handleSettings, type SettingsDeps } from "@/hosted/settings.ts";
 import { PersonBindings } from "@/hosted/person-bindings.ts";
 import { personVault, type Vault } from "@/hosted/vault.ts";
+import { profileFor } from "@/worker/profile.ts";
 import { routeToOrg } from "@/worker/route.ts";
 import { handleVault, VAULT_PATH } from "@/worker/vault.ts";
 import { kvPresence, memoryKv as memory } from "./fixtures/memory-kv.ts";
@@ -63,19 +64,27 @@ test("the credential key is derived apart from the cookie key", async () => {
   expect(await deriveKey("short", "x")).toBeUndefined();
 });
 
-test("the vault stores only sealed text, per kind and account ID, and reads back only for its owner", async () => {
+test("the vault stores only sealed text, per kind and profile, and reads back only for its owner", async () => {
   const storage = memory();
   const presence = { fetch: (request: Request) => handleVault(request, storage) };
   const key = (await deriveKey(SECRET, "wboard credentials"))!;
   const ada = personVault({ org: "acme", userId: 101, login: "user", presence, key });
   await ada.put("anthropic", GOOD);
   expect(await ada.get("anthropic")).toBe(GOOD);
-  expect(String(storage.map.get("vault:anthropic/101"))).not.toContain(GOOD);
-  // A value copied to another account's slot, as a reused login might hope for, does not open there.
-  storage.map.set("vault:anthropic/202", storage.map.get("vault:anthropic/101"));
-  expect(
-    await personVault({ org: "acme", userId: 202, login: "user", presence, key }).get("anthropic"),
-  ).toBeUndefined();
+  const slots = [...storage.map.keys()].filter((name) => name.startsWith("vault:anthropic/"));
+  expect(slots).toHaveLength(1);
+  const sealed = storage.map.get(slots[0]!);
+  expect(typeof sealed).toBe("string");
+  expect(String(sealed)).not.toContain(GOOD);
+  // A value copied to another account's profile slot or its legacy account-ID slot, as a reused login might hope for,
+  // does not open there.
+  const other = personVault({ org: "acme", userId: 202, login: "user", presence, key });
+  const otherProfile = profileFor(storage, { login: "user", userId: 202 });
+  storage.map.set(`vault:anthropic/${otherProfile.id}`, sealed);
+  expect(await other.get("anthropic")).toBeUndefined();
+  storage.map.delete(`vault:anthropic/${otherProfile.id}`);
+  storage.map.set("vault:anthropic/202", sealed);
+  expect(await other.get("anthropic")).toBeUndefined();
   await ada.remove("anthropic");
   expect(await ada.get("anthropic")).toBeUndefined();
   for (const name of ["../x", "anthropic/ada", "anthropic/1/2"]) {

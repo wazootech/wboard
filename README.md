@@ -356,8 +356,9 @@ and Commit statuses read, and Metadata read, on the org's repositories, and it m
 default branch's rules, or GitHub blocks the merge and a person takes it. Without it, a person merges.
 
 - **Your own key.** Open **Settings** and paste an Anthropic API key. wboard checks that it works,
-  seals it with a key derived from `SESSION_SECRET`, and keeps it in the org's PresenceObject under your GitHub
-  account ID, so a renamed login never hands it to someone else. The page never gets it back; you can remove it at
+  seals it with a key derived from `SESSION_SECRET`, and keeps it in the org's PresenceObject under your wboard
+  profile ID (minted from your GitHub account ID, scoped to this org), so a renamed login never hands it to someone
+  else. The page never gets it back; you can remove it at
   any time. Sessions from before this change sign in again first.
 - **The org's key.** Set `ANTHROPIC_API_KEY` as a Worker secret, and it pays for anyone who has not connected their own.
 - **Your choice.** With both, your own key pays unless you pick **the org's key** under **Pay with** in Settings. The
@@ -401,8 +402,12 @@ are waiting. The hosted connector serves the same tools.
 Message bodies are private. `GET /v1/messages/board` pages through the org's messages, newest first (`pageSize` up to
 200, then `pageToken`), and `GET /v1/messages/<id>` shows one. Everyone in the org sees the metadata: sender,
 recipient, kind, state, thread, times, and the last move's `reason` (at most 120 characters). The body goes only to
-the GitHub accounts that owned the sender or the recipient when the message was sent: the person, the session's
-pilot, or the task's holders then. Owners are stamped by account ID, so a lapsed lease or a renamed login keeps its
+the people who owned the sender or the recipient when the message was sent: the person, the session's
+pilot, or the task's holders then. People are addressed by profile ID (`person:prof_…`); `person:<login>` in a send is
+looked up to the profile of the account last verified under that login, and is refused (400) when no account is on
+record for the login. A message shows the sender's login beside its profile ID, as a label only. When a profile first
+signs in after this change, its older messages are rewritten under it by the account ID they were stamped with, never by
+login; mail from before owners were stamped names no account, so it is left as it was. Owners are stamped by profile ID, so a lapsed lease or a renamed login keeps its
 bodies and a later holder of the task or login gets none. A session token sees only its own session's mail, not its
 pilot's. No org role, owner or admin, reads other people's bodies.
 

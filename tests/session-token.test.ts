@@ -1,11 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import type { DurableObjectState } from "@cloudflare/workers-types";
+import type { ProfileId } from "@/core/profile.ts";
 import type { MessageRecord } from "@/core/message.ts";
 import type { SessionRecord } from "@/core/session.ts";
 import { createHosted } from "@/hosted/index.ts";
 import { SESSION_TOOLS } from "@/hosted/mcp-session.ts";
 import { SESSION_HEADER } from "@/presence/messages.ts";
 import type { PresenceRecord } from "@/presence/types.ts";
+import { MessageStore } from "@/worker/messages.ts";
 import { PresenceObject } from "@/worker/durable-object.ts";
 import { internalFor } from "@/worker/internal.ts";
 import { type PresenceStub, routeToOrg } from "@/worker/route.ts";
@@ -26,9 +28,9 @@ const orgs = new Set(["acme", "other"]);
 const key = (await sessionTokenKey(SECRET))!;
 
 /** fakeState is the part of a Durable Object's state a PresenceObject uses, in memory and with no sockets. */
-function fakeState(kv: Map<string, unknown>): DurableObjectState {
+function fakeState(kv: Map<string, unknown>, sql = memorySql()): DurableObjectState {
   const storage = {
-    sql: memorySql(),
+    sql,
     kv: { get: (name: string) => kv.get(name), put: (name: string, value: unknown) => kv.set(name, value) },
     setAlarm() {},
     deleteAlarm() {},
@@ -288,6 +290,63 @@ describe("the person's profile", () => {
       expect((await waiting()).status).toBe(200);
       expect(kvOf("other").get("github-profile:88")).toBe(id);
       expect(kvOf("other").get(`profile:${id}`)).toMatchObject({ github: { accountId: 88, login: "linus-t" } });
+    } finally {
+      globalThis.fetch = real;
+    }
+  });
+});
+
+describe("keys on the verified account", () => {
+  const kvOf = (org: string) => storage.get(org)!;
+
+  test("a lease a session token claims holds its pilot's profile, whoever the stored login now names", async () => {
+    const record = await register("acme", { userId: 91, pilot: "heidi" });
+    // Another account verified under the same login since: the login must not choose the lease's profile.
+    kvOf("acme").set("user:heidi", 92);
+    const token = await tokenFor(record);
+    expect((await callTool(token, "wboard_claim", { task: record.task })).isError).toBeUndefined();
+    const held = leases("acme").find((lease) => lease.task === record.task);
+    expect(held?.profile).toBe(kvOf("acme").get("github-profile:91") as ProfileId);
+    expect(held?.profile).not.toBe(kvOf("acme").get("github-profile:92"));
+  });
+
+  test("a legacy message is adopted once, on the owning account's first verified request", async () => {
+    const sql = memorySql();
+    const kv = new Map<string, unknown>();
+    let n = 0;
+    const legacy = new MessageStore(
+      sql,
+      () => 1,
+      () => `msg_${++n}`,
+    );
+    const person = (id: string) => ({ kind: "person" as const, id });
+    const draft = { kind: "note", body: "hi", idempotencyKey: "k" };
+    legacy.send({ ...draft, from: person("grace"), to: person("ada") }, { from: [3], to: [93] });
+    const object = new PresenceObject(fakeState(kv, sql));
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (url: string) =>
+      String(url).endsWith("/user")
+        ? Response.json({ login: "ada", id: 93 })
+        : new Response(null, { status: 204 })) as typeof fetch;
+    try {
+      const waiting = () =>
+        object.fetch(
+          new Request("https://p.test/v1/messages/waiting", {
+            headers: { authorization: "Bearer gh-ada", "x-wboard-org": "x" },
+          }),
+        );
+      expect((await waiting()).status).toBe(200);
+      const profile = kv.get("github-profile:93") as ProfileId;
+      expect(legacy.get("msg_1")).toMatchObject({ to: person(profile), owners: { from: [3], to: [profile] } });
+      expect(kv.get(`adopted:${profile}`)).toBe(true);
+      // A record that turns up legacy-keyed later is left alone: adoption ran once.
+      legacy.send(
+        { ...draft, idempotencyKey: "k2", from: person("grace"), to: person("ada") },
+        { from: [3], to: [93] },
+      );
+      expect((await waiting()).status).toBe(200);
+      expect(legacy.get("msg_2")!.to).toEqual(person("ada"));
+      expect(legacy.get("msg_2")!.owners!.to).toEqual([93]);
     } finally {
       globalThis.fetch = real;
     }

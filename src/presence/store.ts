@@ -7,10 +7,11 @@ export type PutResult = { ok: true; record: PresenceRecord } | { ok: false; hold
 /** ReleaseResult says whether a release took. */
 export type ReleaseResult = "released" | "not-held" | "forbidden";
 
-// A login taken over by another account names a different profile, so it does not reach the old holder's lease. A lease or
-// a caller without a profile is compared by login alone, as before profiles.
+// A login taken over by another account names a different profile, so it does not reach the old holder's lease. A lease
+// without a profile, claimed before profiles, is compared by login alone; a lease with one is never reached by a caller
+// without it.
 const sameProfile = (record: PresenceRecord, profile: ProfileId | undefined) =>
-  !record.profile || !profile || record.profile === profile;
+  !record.profile || record.profile === profile;
 
 /** PresenceStore keeps held tasks in memory. A claim is a lease: one holder per task until it lapses. */
 export class PresenceStore {

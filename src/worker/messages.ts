@@ -63,14 +63,27 @@ export class MessageStore {
     return this.query(`WHERE ${where} ORDER BY created_at, id`, ...bindings);
   }
 
-  /** query reads the records a SQL clause selects, for the store's own reads and for adoptMessages. */
-  query(clauses: string, ...bindings: (string | number)[]): MessageRecord[] {
+  private query(clauses: string, ...bindings: (string | number)[]): MessageRecord[] {
     const rows = this.sql.exec(`SELECT detail FROM messages ${clauses}`, ...bindings);
     return rows.toArray().map((row) => JSON.parse(String(row.detail)) as MessageRecord);
   }
 
-  /** save writes a record back, indexed by its sender, recipient, and state. */
-  save(record: MessageRecord): void {
+  /**
+   * rewrite replaces each message a `WHERE` clause selects with what `change` makes of it, saving only those that
+   * changed, and returns how many it saved. It is how adoptMessages moves legacy keys to a profile.
+   */
+  rewrite(where: string, bindings: (string | number)[], change: (message: MessageRecord) => MessageRecord): number {
+    let saved = 0;
+    for (const message of this.query(where, ...bindings)) {
+      const next = change(message);
+      if (JSON.stringify(next) === JSON.stringify(message)) continue;
+      this.save(next);
+      saved++;
+    }
+    return saved;
+  }
+
+  private save(record: MessageRecord): void {
     const { id, from, to, state, idempotencyKey, createdAt, updatedAt, expiresAt } = record;
     const values = [id, addressKey(from), addressKey(to), state, idempotencyKey, createdAt, updatedAt, expiresAt];
     this.sql.exec(
