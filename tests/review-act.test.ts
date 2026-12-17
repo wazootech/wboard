@@ -222,7 +222,7 @@ describe("iterating on findings (#158)", () => {
     const poor = await reviewed();
     poor.say("fake_2", "iterate", "x must be 2", 300);
     await syncOrg(poor.deps);
-    expect(poor.action()?.reason).toBe("too little budget is left for a fix");
+    expect(poor.action()?.reason).toMatch(/^not enough budget left for a fix \(\$\d+(\.\d\d)? of \$5\)$/);
     expect(poor.fixers()).toEqual([]);
   });
 
