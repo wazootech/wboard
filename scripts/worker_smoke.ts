@@ -15,6 +15,7 @@ import { createPresenceClient } from "@/presence/client.ts";
 import type { PresenceEvent } from "@/presence/types.ts";
 import { connectHost } from "@/host/connect.ts";
 import { driveHosted, fakeOAuth, HOSTED_BINDINGS } from "./smoke_hosted.ts";
+import { driveEvents } from "./smoke_events.ts";
 import { driveMcp } from "./smoke_mcp.ts";
 import { driveMessageApi, driveMessages } from "./smoke_messages.ts";
 import { driveSessionToken } from "./smoke_session_token.ts";
@@ -110,16 +111,6 @@ async function driveSpend(mf: Miniflare): Promise<void> {
   if (put.status !== 204) throw new Error(`recording spend got HTTP ${put.status}`);
   const tasks = (await (await stub.fetch(url)).json()) as Record<string, { cents: number }>;
   if (tasks["acme/app#7"]?.cents !== 42) throw new Error("the recorded spend did not read back");
-}
-
-/** driveEvents reads the event log's stats, which creates its tables and triggers in a real SQLite Durable Object. */
-async function driveEvents(mf: Miniflare): Promise<void> {
-  const namespace = await mf.getDurableObjectNamespace("PRESENCE");
-  const stub = namespace.get(namespace.idFromName("acme"));
-  const stats = (await (await stub.fetch("https://presence.internal/internal/events/stats")).json()) as {
-    count: number;
-  };
-  if (stats.count !== 0) throw new Error("a new org's event log is not empty");
 }
 
 const outdir = await mkdtemp(join(tmpdir(), "wboard-worker-"));
