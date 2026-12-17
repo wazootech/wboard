@@ -10,10 +10,13 @@ export const REGULAR_MODES: readonly string[] = ["100644", "100755"];
 export interface DiffFile {
   names: string;
   modes: string[];
+  /** renamedTo is the new path a rename or a copy gives, which a pure one never gives a mode for. */
+  renamedTo?: string;
 }
 
 const START = "diff --git ";
 const MODE = /^(?:new file mode|deleted file mode|old mode|new mode) ([0-7]{6})$/;
+const RENAMED_TO = /^(?:rename|copy) to (.+)$/;
 const INDEX = /^index [0-9a-f]+\.\.[0-9a-f]+(?: ([0-7]{6}))?$/;
 /** HEADER_END is the first line past a file's header. Every content line starts with a space, `+`, `-` or `\`. */
 const HEADER_END = /^(?:@@|--- |\+\+\+ |Binary files )/;
@@ -31,21 +34,33 @@ export function diffFiles(diff: string): DiffFile[] {
     else if (header) {
       const mode = MODE.exec(line)?.[1] ?? INDEX.exec(line)?.[1];
       if (mode) header.modes.push(mode);
+      const renamedTo = RENAMED_TO.exec(line)?.[1];
+      if (renamedTo) header.renamedTo = renamedTo;
     }
   }
   return files;
 }
 
+/** modeless lists the files whose header gives no mode, such as a pure rename. */
+export function modeless(diff: string): DiffFile[] {
+  return diffFiles(diff).filter((file) => file.modes.length === 0);
+}
+
 /**
- * modeProblem says why a diff needs a person, or undefined when it lists exactly `count` files and each is a plain
- * file or an executable. A file whose header gives no mode, such as a pure rename, needs a person too: its mode is
- * unknown.
+ * modeProblem says why a diff cannot merge without a person, or undefined when it lists exactly `count` files and each
+ * is a plain file or an executable. A file whose header gives no mode, such as a pure rename, takes its mode from
+ * `headModes`, the head tree's modes by path; without one its mode is unknown.
  */
-export function modeProblem(diff: string, count: number): string | undefined {
+export function modeProblem(diff: string, count: number, headModes: Record<string, string> = {}): string | undefined {
   const files = diffFiles(diff);
   if (files.length !== count) return "the diff does not list every changed file";
-  const unknown = files.find((file) => file.modes.length === 0);
+  const modesOf = (file: DiffFile) => {
+    if (file.modes.length > 0) return file.modes;
+    const mode = file.renamedTo === undefined ? undefined : headModes[file.renamedTo];
+    return mode === undefined ? [] : [mode];
+  };
+  const unknown = files.find((file) => modesOf(file).length === 0);
   if (unknown) return `the file mode of ${unknown.names.slice(0, 120)} is unknown`;
-  const odd = files.find((file) => file.modes.some((mode) => !REGULAR_MODES.includes(mode)));
+  const odd = files.find((file) => modesOf(file).some((mode) => !REGULAR_MODES.includes(mode)));
   return odd ? `${odd.names.slice(0, 120)} is a symlink or a submodule` : undefined;
 }

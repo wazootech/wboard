@@ -31,6 +31,11 @@ export interface PullFacts {
    * and its new path, so moving a file out of an always-human folder still needs a person.
    */
   paths: string[];
+  /**
+   * modeProblem says why a file's mode, a symlink, a submodule or an unknown one, blocks a merge. Only a merge reads it:
+   * a fixer can still start (#219).
+   */
+  modeProblem?: string;
   /** versionBump is true when it changes a published version, so merging publishes. Only false means it does not. */
   versionBump: boolean;
   /** deploys is true when merging it deploys. Only false means it does not. */
@@ -150,6 +155,7 @@ function decide(verdict: Verdict | undefined, facts: PullFacts, policy: ReviewPo
   // An always-human path stops the merge, not the fixer (#212): only a MERGE verdict reads the paths.
   const pathBlocker = pathProblem(facts, policy, { left: GATE_WORK_BUDGET });
   if (pathBlocker) return human(pathBlocker);
+  if (facts.modeProblem !== undefined) return human(String(facts.modeProblem));
   const blocker = mergeBlocker(facts, policy);
   if (blocker) return human(blocker);
   return { outcome: "merge", reason: "the reviewer passed it, CI is green, and the policy allows the merge" };

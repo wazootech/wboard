@@ -45,6 +45,12 @@ describe("gate", () => {
     expect(gate("iterate", facts({ paths: ["README.md"], round: 2 }), open).outcome).toBe("human");
   });
 
+  test("a mode problem stops the merge, not the fixer (#219)", () => {
+    const odd = facts({ modeProblem: "the file mode of a/a b/b is unknown" });
+    expect(gate("merge", odd, open)).toEqual({ outcome: "human", reason: "the file mode of a/a b/b is unknown" });
+    expect(gate("iterate", odd, open).outcome).toBe("iterate");
+  });
+
   test("the default globs apply even when a policy leaves them out", () => {
     const stripped = policy({ ...open, alwaysHuman: [] });
     expect(gate("merge", facts({ paths: ["src/backend/review-policy/gate.ts"] }), stripped).outcome).toBe("human");

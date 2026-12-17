@@ -1,7 +1,7 @@
 import { parseTask, type TaskRef } from "@/backend/managed-agents-map.ts";
 import { type CheckState, readChecks } from "@/backend/review-policy/ci.ts";
 import { MAX_PATHS, type PullFacts } from "@/backend/review-policy/gate.ts";
-import { modeProblem } from "@/backend/review-policy/modes.ts";
+import { modeless, modeProblem } from "@/backend/review-policy/modes.ts";
 import { type GitHubRead, githubGet, pullIn, readPull } from "@/backend/review-policy/pull.ts";
 import type { ReviewRecord } from "@/backend/review-policy/record.ts";
 
@@ -62,10 +62,36 @@ async function listPaths(read: GitHubRead, ref: TaskRef, pull: number, count: nu
   return paths;
 }
 
+interface TreeJson {
+  tree?: { path?: unknown; mode?: unknown }[];
+  truncated?: unknown;
+}
+
+/**
+ * headModes reads the modes of the paths a pure rename or copy moves to, from the head tree, since its diff header
+ * gives none. It reads nothing when every header has a mode, and gives no modes when the read fails or the tree is cut
+ * short, so those paths stay unknown.
+ */
+async function headModes(read: GitHubRead, ref: TaskRef, head: string, diff: string): Promise<Record<string, string>> {
+  const wanted = new Set(modeless(diff).flatMap((file) => (file.renamedTo === undefined ? [] : [file.renamedTo])));
+  const modes: Record<string, string> = {};
+  if (wanted.size === 0) return modes;
+  try {
+    const json = (await (await githubGet(read, ref, `/git/trees/${head}?recursive=1`, JSON_TYPE)).json()) as TreeJson;
+    if (json.truncated !== false || !Array.isArray(json.tree)) return modes;
+    for (const entry of json.tree)
+      if (typeof entry.path === "string" && typeof entry.mode === "string" && wanted.has(entry.path))
+        modes[entry.path] = entry.mode;
+  } catch {
+    return {};
+  }
+  return modes;
+}
+
 /**
  * readFacts reads a reviewed pull request's facts: it must still be the writer's own, open, aimed at the default
- * branch, and at the head the reviewer read. It lists every changed path, both sides of a rename, refuses a symlink, a
- * submodule or a file of unknown mode, and refuses more than MAX_PATHS files, well under the API's 3,000-file cap. A
+ * branch, and at the head the reviewer read. It lists every changed path, both sides of a rename, reports a symlink, a
+ * submodule or a file of unknown mode as a merge blocker, and refuses more than MAX_PATHS files, well under the API's 3,000-file cap. A
  * merge is assumed to deploy, since wboard cannot tell that it does not.
  */
 export async function readFacts(read: GitHubRead, task: string, review: ReviewRecord): Promise<ReviewFacts> {
@@ -83,13 +109,21 @@ export async function readFacts(read: GitHubRead, task: string, review: ReviewRe
     githubGet(read, ref, `/compare/${live.baseSha}...${live.headSha}`, diffType).then((r) => r.text()),
     readChecks(read, ref, live.headSha, live.baseRef),
   ]);
-  const modes = modeProblem(diff, count);
-  if (modes) throw new Error(modes);
+  const modes = modeProblem(diff, count, await headModes(read, ref, live.headSha, diff));
   const versionBump = paths.some((path) => VERSION_FILES.includes(path.split("/").at(-1) ?? ""));
   const truncated = review.truncated !== false;
   const mergeable = live.mergeable === true;
   const base = { mergeable, mergeKnown: live.mergeable !== undefined, paths, versionBump, deploys: true };
+  const modeFact = modes === undefined ? {} : { modeProblem: modes };
   const { state: ci, required } = checks;
-  const facts = { ...base, round: review.round, ciGreen: ci === "green", ci, head: review.head, truncated };
+  const facts = {
+    ...base,
+    ...modeFact,
+    round: review.round,
+    ciGreen: ci === "green",
+    ci,
+    head: review.head,
+    truncated,
+  };
   return required === undefined ? facts : { ...facts, requiredChecks: required };
 }

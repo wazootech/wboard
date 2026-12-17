@@ -117,6 +117,27 @@ describe("facts wboard cannot read or trust go to a person", () => {
       expect(r.merges()).toEqual([]);
     });
 
+  const RENAME = "diff --git a/a b/b\nsimilarity index 100%\nrename from a\nrename to b\n";
+  const RENAMED = [{ filename: "b", previous_filename: "a", status: "renamed" }];
+
+  test("a pure rename takes its mode from the head tree: a plain file merges, a symlink goes to a person", async () => {
+    const plain = await reviewed({ files: RENAMED, diff: RENAME, tree: [{ path: "b", mode: "100644" }] }, CREDENTIALS);
+    plain.say("fake_2", "merge");
+    await syncOrg(plain.deps);
+    expect(plain.action()?.reason).toBe("the reviewer passed it; auto-merge is off");
+    const link = await reviewed({ files: RENAMED, diff: RENAME, tree: [{ path: "b", mode: "120000" }] });
+    link.say("fake_2", "merge");
+    await syncOrg(link.deps);
+    expect(link.action()).toMatchObject({ outcome: "human", reason: expect.stringContaining("symlink") });
+  });
+
+  test("a mode that cannot be read stops a merge, not a fixer", async () => {
+    const r = await reviewed({ files: RENAMED, diff: RENAME, treeStatus: 404 });
+    r.say("fake_2", "iterate", "x must be 2");
+    await syncOrg(r.deps);
+    expect(r.action()).toMatchObject({ outcome: "iterate", fixer: expect.any(String) });
+  });
+
   test("a rename lists both its paths, so moving a file out of an always-human folder needs a person", async () => {
     const files = [{ filename: "src/ci.yml", previous_filename: ".github/workflows/ci.yml", status: "renamed" }];
     const diff = "diff --git a/.github/workflows/ci.yml b/src/ci.yml\nindex 1111111..2222222 100644\n";
