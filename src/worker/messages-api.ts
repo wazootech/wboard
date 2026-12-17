@@ -61,12 +61,9 @@ const isOutgoing = (value: unknown): value is Outgoing => {
 function normalize(to: Address, profiles: Profiles): Address | undefined {
   if (to.kind === "session") return { kind: to.kind, id: to.id };
   if (to.kind === "person") {
-    const id = to.id.startsWith("prof_")
-      ? profiles.has(to.id.toLowerCase())
-        ? to.id
-        : undefined
-      : profiles.login(to.id);
-    return id === undefined ? undefined : { kind: to.kind, id: id.toLowerCase() };
+    const lower = to.id.toLowerCase();
+    const id = lower.startsWith("prof_") ? lower : profiles.login(to.id);
+    return id !== undefined && profiles.has(id) ? { kind: to.kind, id } : undefined;
   }
   const task = parseTaskId(to.id);
   return task && { kind: to.kind, id: task.id };

@@ -10,6 +10,7 @@ import {
   OPEN_STATES,
   REASON_MAX,
 } from "@/core/message.ts";
+import type { Cursor, Move, Sent } from "@/worker/message-store-types.ts";
 import type { SpendSql } from "@/worker/spend.ts";
 
 /** MESSAGE_TTL_MS is how long an undelivered message waits when its sender sets no expiry. */
@@ -18,23 +19,7 @@ export const MESSAGE_TTL_MS = 7 * 86_400_000;
 /** KEEP_FINAL_MS is how long a message is kept after it was acknowledged, failed, or expired. */
 export const KEEP_FINAL_MS = 30 * 86_400_000;
 
-/** Sent is the result of a send: the message, and whether this send created it or repeated an earlier one. */
-export interface Sent {
-  created: boolean;
-  message: MessageRecord;
-}
-
-/** Cursor marks where a page of the board stopped: the last message it showed. */
-export interface Cursor {
-  createdAt: number;
-  id: string;
-}
-
-/** Move is the result of moving a message: moved, already there, or refused because the move is not allowed. */
-export interface Move {
-  kind: "moved" | "same" | "illegal";
-  message: MessageRecord;
-}
+export type { Cursor, Move, Sent } from "@/worker/message-store-types.ts";
 
 const list = (states: readonly MessageState[]) => states.map((state) => `'${state}'`).join(", ");
 const UNDELIVERED = "state IN ('queued', 'pushed')";

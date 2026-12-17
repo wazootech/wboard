@@ -1,10 +1,21 @@
 import type { Address, MessageRecord, Owner } from "@/core/message.ts";
-import type { ProfileId } from "@/core/profile.ts";
+import type { Profile, ProfileId } from "@/core/profile.ts";
+import type { VaultStorage } from "@/worker/vault.ts";
 import type { MessageStore } from "@/worker/messages.ts";
 
 const holds = (side: "from" | "to") => `EXISTS (SELECT 1 FROM json_each(detail, '$.owners.${side}') WHERE value = ?)`;
 
 const isLegacyPerson = (address: Address) => address.kind === "person" && !address.id.startsWith("prof_");
+
+/**
+ * adoptOnce adopts a profile's legacy messages the first time it verifies here, and never again (#222).
+ */
+export function adoptOnce(kv: VaultStorage, store: MessageStore, profile: Profile): void {
+  const marker = `adopted:${profile.id}`;
+  if (kv.get(marker)) return;
+  adoptMessages(store, profile.id, profile.github.accountId);
+  kv.put(marker, true);
+}
 
 /**
  * adoptMessages rewrites one account's legacy keys on stored messages to its profile (#222). It keys on the account ID

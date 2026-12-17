@@ -95,11 +95,8 @@ export class PresenceHub {
    * may make; this checks no token.
    */
   fetchAs(request: Request, login: string, profile?: ProfileId): Promise<Response> {
-    return this.serve(
-      request,
-      async () => login,
-      async () => profile,
-    );
+    const verify = async () => login;
+    return this.serve(request, verify, async () => profile);
   }
 
   private async serve(
