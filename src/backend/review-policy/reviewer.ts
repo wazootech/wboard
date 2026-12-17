@@ -8,9 +8,9 @@ import { materialText, readMaterial } from "@/backend/review-policy/material.ts"
 import { credentialsFor, type ReviewCredentials } from "@/backend/review-policy/credentials.ts";
 import { allowlistRefusal, reviewRead } from "@/backend/review-policy/retry.ts";
 import { reviewerFor } from "@/backend/review-policy/pairing.ts";
-import { DEFAULT_REVIEW_POLICY, type ReviewPolicy } from "@/backend/review-policy/policy.ts";
+import { DEFAULT_REVIEW_POLICY, MAX_ROUNDS, type ReviewPolicy } from "@/backend/review-policy/policy.ts";
 import { pullIn, reviewKey } from "@/backend/review-policy/pull.ts";
-import { nextRound, type ReviewRecord } from "@/backend/review-policy/record.ts";
+import { type ReviewRecord, roundAfter } from "@/backend/review-policy/record.ts";
 import { reviewGoalFor } from "@/backend/review-policy/verdict.ts";
 import { stateFromNative } from "@/core/lifecycle.ts";
 import type { SessionRecord } from "@/core/session.ts";
@@ -79,7 +79,7 @@ function refusal(
   model?: string,
   pull?: number,
 ): string | undefined {
-  const last = settings.policy.maxRounds;
+  const last = Math.min(settings.policy.maxRounds, MAX_ROUNDS);
   if (round > last) return `round ${round} is past the last round, ${last}, so a person reviews`;
   if (writer.payer !== settings.payer) return `reviews cannot bill ${PAYER_LABEL[writer.payer]} yet`;
   if (!model) return `no reviewer model pairs with ${writer.model}`;
@@ -94,8 +94,9 @@ const errorText = (error: unknown) => (error instanceof Error ? error.message : 
 
 /**
  * startReview starts one reviewer session for a pull request a cloud session reported done, for the round after the
- * pull request's last completed review. Past the policy's last round it records a failed review instead, so the card
- * sends it to a person. It reads the org's model allowlist, then reserves the review by pull request and round, so a repeated or racing sync starts nothing new. If
+ * pull request's last ended review, unless a reviewer started after the writer ended. Past the policy's last round it
+ * records a failed review instead, so the card sends it to a person. It reads the org's model allowlist, then reserves
+ * the review by pull request and round, so a repeated or racing sync starts nothing new. If
  * GitHub could not be asked yet (a rate limit, a server error, a timeout), it reserves nothing, so the sweep tries
  * again until REVIEW_RETRY_MS after the writer ended. When it cannot start one for good, it leaves the reservation
  * failed with the reason, so the card can say a person reviews. The reviewer bills the writer's
@@ -111,7 +112,8 @@ export async function startReview(
   const settings = deps.review;
   if (!settings || settings.policy.mechanism !== "wboard") return undefined;
   const { adapter, internal } = deps;
-  const round = nextRound(writer.task, pullRequest, await internal.forTask(writer.task));
+  const round = roundAfter(writer, pullRequest, await internal.forTask(writer.task));
+  if (round === undefined) return undefined;
   const model = reviewerFor(writer.model, settings.policy);
   const pilot = { userId: writer.userId, login: writer.pilot };
   const intent = { pilot, task: writer.task, model: model ?? "none", payer: writer.payer };

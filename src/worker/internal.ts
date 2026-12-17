@@ -51,8 +51,11 @@ export function internalFor(org: string, presence: PresenceStub): Internal {
       const response = await call("GET", `${SESSIONS_PATH}${encodeURIComponent(id)}`);
       return response.ok ? ((await response.json()) as SessionRecord) : undefined;
     },
-    forTask: async (task) =>
-      (await (await call("GET", `${SESSIONS_PATH}?task=${encodeURIComponent(task)}`)).json()) as SessionRecord[],
+    async forTask(task) {
+      const response = await call("GET", `${SESSIONS_PATH}?task=${encodeURIComponent(task)}`);
+      if (!response.ok) throw new Error(`GET ${SESSIONS_PATH}?task: HTTP ${response.status}`);
+      return (await response.json()) as SessionRecord[];
+    },
     unreviewed: async (adapter) =>
       (await (
         await call("GET", `${SESSIONS_PATH}?unreviewed=${encodeURIComponent(adapter)}`)

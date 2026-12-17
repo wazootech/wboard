@@ -1,8 +1,8 @@
 import type { NativeStatus } from "@/backend/contract.ts";
 import type { GateOutcome } from "@/backend/review-policy/gate.ts";
 import type { Verdict } from "@/backend/review-policy/verdict.ts";
-import { reviewKey } from "@/backend/review-policy/pull.ts";
-import { type Transition, transitionFor } from "@/core/lifecycle.ts";
+import { pullKey } from "@/backend/review-policy/pull.ts";
+import { isFinal, type Transition, transitionFor } from "@/core/lifecycle.ts";
 import type { SessionRecord } from "@/core/session.ts";
 
 /**
@@ -93,24 +93,27 @@ export function awaitsAction(review: ReviewRecord | undefined): boolean {
 /** FixRecord marks a writer session started to fix a pull request after a review asked for changes (#158). */
 export interface FixRecord {
   pullRequest: string;
-  /** round is the review round that asked for the fix; the fixer's done report starts round + 1. */
+  /** round is the review round that asked for the fix; the pull request's next round starts after the fixer's done report. */
   round: number;
   /** reviewer is wboard's ID for the reviewer session whose findings the fixer was given. */
   reviewer: string;
 }
 
 /**
- * nextRound is the review round a done report on a pull request starts: one past the highest round of any completed
- * reviewer on that pull request, whichever writer it ran for, so a later writer or a person's push gets a new round.
+ * roundAfter is the review round a writer's done report on a pull request starts: one past the highest round of any
+ * ended reviewer on that pull request, failed ones too, whichever writer it ran for, so a later writer or a person's
+ * push gets a new round. It is undefined when a reviewer started after the writer ended, which read the writer's head.
+ * `sessions` are the task's.
  */
-export function nextRound(task: string, pullRequest: string, sessions: readonly SessionRecord[]): number {
-  const key = reviewKey(task, pullRequest, 0);
-  const rounds = sessions.flatMap((s) =>
-    s.task === task && s.state === "completed" && s.review && reviewKey(task, s.review.pullRequest, 0) === key
-      ? [s.review.round]
-      : [],
-  );
-  return Math.max(0, ...rounds) + 1;
+export function roundAfter(
+  writer: SessionRecord,
+  pullRequest: string,
+  sessions: readonly SessionRecord[],
+): number | undefined {
+  const key = pullKey(writer.task, pullRequest);
+  const reviews = sessions.flatMap((s) => (s.review && pullKey(writer.task, s.review.pullRequest) === key ? [s] : []));
+  if (reviews.some((s) => s.startedAt >= (writer.endedAt ?? writer.startedAt))) return undefined;
+  return Math.max(0, ...reviews.filter((s) => isFinal(s.state)).map((s) => s.review?.round ?? 0)) + 1;
 }
 
 /**

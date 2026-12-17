@@ -33,7 +33,7 @@ export interface SyncDeps {
 /**
  * syncSession reads one session at its backend and records what it found: its state, its usage and spend, and its
  * lease, renewed while it lives and released once it ends. An ended session is also stopped, which removes its vault.
- * A session that ends with a done report keeps its link and gets a reviewer for its round; a reviewer ends with its
+ * A session that ends with a done report keeps its link and gets a reviewer for the pull request's next round; a reviewer ends with its
  * turn, its verdict is recorded, and wboard acts on it (#158). It says whether the session has ended.
  */
 export async function syncSession(deps: SyncDeps, record: SessionRecord): Promise<boolean> {
