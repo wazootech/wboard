@@ -77,6 +77,9 @@ export const FAILURE_REASONS = [
   "escape_hatch",
 ] as const;
 
+/** ACTIVITIES is the holder activity this reader knows (#189). A newer writer's other value reads as Raw. */
+export const ACTIVITIES = ["claimed", "coding", "blocked"] as const;
+
 /** ACTOR_KINDS is where an event came from. */
 export const ACTOR_KINDS = ["human", "agent_run", "notification", "system"] as const;
 

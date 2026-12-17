@@ -78,7 +78,7 @@ export interface LogEvent extends EventDraft {
   run_seq: number | null;
   /** The object's clock when the event was appended, in ms. */
   recorded_at: number;
-  /** Salted SHA-256 over `sensitive`, so redacting it leaves the chain intact. Null when there is none. */
+  /** HMAC-SHA-256 under a per-event salt over `sensitive`, so redacting it leaves the chain intact. Null when there is none. */
   sensitive_digest: string | null;
   /** The previous event's `event_hash`, or the org's genesis hash for seq 1. */
   prev_hash: string;
@@ -86,8 +86,9 @@ export interface LogEvent extends EventDraft {
 }
 
 /** ReadEvent is a LogEvent as a reader sees it: `kind`, `terminal_code`, `failure_reason`, and `activity` may be Raw. */
-export type ReadEvent = Omit<LogEvent, "kind" | "terminal_code" | "failure_reason"> & {
+export type ReadEvent = Omit<LogEvent, "kind" | "terminal_code" | "failure_reason" | "activity"> & {
   kind: EventKind | Raw;
   terminal_code: TerminalCode | Raw | null;
   failure_reason: FailureReason | Raw | null;
+  activity: string | Raw | null;
 };

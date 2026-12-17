@@ -4,19 +4,31 @@ export type Canonical = string | number | boolean | null | Canonical[] | { [key:
 /**
  * canonicalize writes a value as RFC 8785 JSON: keys sorted by UTF-16 code unit, no whitespace. The envelope holds
  * only strings, integers, booleans, null, arrays, and objects, so a number that is not a safe integer throws
- * rather than being written in a form two runtimes could disagree on.
+ * rather than being written in a form two runtimes could disagree on. An ill-formed string, an array hole, and a value
+ * that is not a plain object also throw.
  */
 export function canonicalize(value: Canonical): string {
   if (value === null || typeof value === "boolean") return JSON.stringify(value);
-  if (typeof value === "string") return JSON.stringify(value);
+  if (typeof value === "string") {
+    if (!value.isWellFormed()) throw new Error("canonical form cannot hold an ill-formed string");
+    return JSON.stringify(value);
+  }
   if (typeof value === "number") {
     if (!Number.isSafeInteger(value)) throw new Error(`canonical form holds integers only, got ${value}`);
     return JSON.stringify(value);
   }
-  if (Array.isArray(value)) return `[${value.map(canonicalize).join(",")}]`;
+  if (Array.isArray(value)) {
+    const items = Array.from(value, (item, i) => {
+      if (!(i in value)) throw new Error("canonical form cannot hold an array hole");
+      return canonicalize(item);
+    });
+    return `[${items.join(",")}]`;
+  }
   if (typeof value === "object") {
+    const proto = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) throw new Error("canonical form holds plain objects only");
     const keys = Object.keys(value).sort();
-    return `{${keys.map((key) => `${JSON.stringify(key)}:${canonicalize(value[key])}`).join(",")}}`;
+    return `{${keys.map((key) => `${canonicalize(key)}:${canonicalize(value[key])}`).join(",")}}`;
   }
   throw new Error(`canonical form cannot hold a ${typeof value}`);
 }

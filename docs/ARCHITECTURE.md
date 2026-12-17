@@ -452,7 +452,8 @@ from the log alone, while liveness and lease-expiry endings also need the lease 
 
 Each event carries a previous-hash over the prior event hash plus this event's metadata and content
 hashes. Verification recomputes a cursor range and reports the first sequence where the chain
-breaks, detecting silent deletion, insertion, and reordering from an export. The hash function and
+breaks, detecting silent deletion, insertion, and reordering from an export. The hashed field list is in
+[`event-log.md`](event-log.md). The hash function and
 field list follow #194 canonicalization, and heartbeats never enter the chain (#195, #194). The log
 carries metadata and content hashes, not full bodies, and dense session data stays with the session
 under its hash. Body hashes are salted per message with the salt beside the private body and never
