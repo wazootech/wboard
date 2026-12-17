@@ -16,8 +16,11 @@ export const REPORT_MAX = 200;
 const MARKER = /^WBOARD:\s*(DONE|BLOCKED)\b[ \t]*(.*)$/gm;
 const PULL = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/;
 
-/** dollars writes cents as dollars, such as 141 as `$1.41` and 500 as `$5`. */
-export const dollars = (cents: number): string => `$${(cents / 100).toFixed(2).replace(/\.00$/, "")}`;
+/**
+ * dollars writes cents as dollars, such as 141 as `$1.41` and 500 as `$5`, never below `$0`. Whole dollars drop the
+ * cents, unlike the web view's `$5.00`.
+ */
+export const dollars = (cents: number): string => `$${(Math.max(0, cents) / 100).toFixed(2).replace(/\.00$/, "")}`;
 
 /**
  * budgetLines tells a session what it has to spend and to push working commits before about 80% of it is gone, since
@@ -26,6 +29,7 @@ export const dollars = (cents: number): string => `$${(cents / 100).toFixed(2).r
 export const budgetLines = (budgetCents: number): string[] => [
   `Your budget is ${dollars(budgetCents)}. Commit and push working changes to the branch before about 80% of it`,
   `(${dollars(Math.floor(budgetCents * 0.8))}) is spent: the session is stopped at the cap, and unpushed work is lost.`,
+  "Commit and push after each working fix; do not hold changes until the end.",
 ];
 
 /** goalFor is the goal for one task: the outcome and how to report it, never step-by-step instructions. */

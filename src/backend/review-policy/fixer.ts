@@ -59,13 +59,21 @@ export function fixGoalFor(input: FixInput, boundary: string = crypto.randomUUID
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-function refusal(deps: ReviewDeps, reviewer: SessionRecord, writer?: SessionRecord): string | undefined {
+/** leftCents is what is left of the reviewer's budget for a fixer, or undefined while the reviewer's cost is unknown. */
+const leftCents = (reviewer: SessionRecord): number | undefined =>
+  reviewer.usage?.cents === undefined ? undefined : reviewer.budgetCents - reviewer.usage.cents;
+
+function refusal(
+  deps: ReviewDeps,
+  reviewer: SessionRecord,
+  left: number | undefined,
+  writer?: SessionRecord,
+): string | undefined {
   if (!writer) return "the writer's session is not on record";
   if (writer.payer !== deps.review?.payer) return `fixes cannot bill ${PAYER_LABEL[writer.payer]} yet`;
-  if (reviewer.usage?.cents === undefined) return "the reviewer's cost is unknown";
-  const left = reviewer.budgetCents - reviewer.usage.cents;
+  if (left === undefined) return "the reviewer's cost is unknown";
   if (left < MIN_FIX_CENTS)
-    return `not enough budget left for a fix (${dollars(Math.max(0, left))} of ${dollars(SESSION_CAP_CENTS)})`;
+    return `not enough budget left for a fix (${dollars(left)} of ${dollars(SESSION_CAP_CENTS)}); raise the budget or take over`;
   return undefined;
 }
 
@@ -84,8 +92,9 @@ export async function startFixer(
   const review = reviewer.review;
   if (!settings || !review) return "review is off";
   const writer = await internal.get(review.writer);
-  const refused = refusal(deps, reviewer, writer);
-  if (refused || !writer) return refused ?? "the fix cannot start";
+  const budgetCents = leftCents(reviewer);
+  const refused = refusal(deps, reviewer, budgetCents, writer);
+  if (refused || !writer || budgetCents === undefined) return refused ?? "the fix cannot start";
   const disallowed = await modelRefusal(writer.model, settings.allowedModels);
   if (disallowed) return disallowed;
   const { task, pullRequest, round } = { task: reviewer.task, ...review };
@@ -96,7 +105,6 @@ export async function startFixer(
     payer: writer.payer,
   };
   const fixes: FixRecord = { pullRequest, round, reviewer: reviewer.id };
-  const budgetCents = reviewer.budgetCents - (reviewer.usage?.cents ?? reviewer.budgetCents);
   const intentKey = fixKey(task, pullRequest, round);
   const reservation = await internal.reserve({
     ...newRecord(intent, adapter, deps.now()),

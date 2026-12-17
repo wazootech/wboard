@@ -33,7 +33,7 @@ describe("a fixer never stays stuck (#158)", () => {
   });
 
   test("a fixer whose turn ends without a report, or that waits on a person, is failed and stopped", async () => {
-    for (const reason of ["end_turn", "requires_action", "budget_reached"]) {
+    for (const reason of ["end_turn", "requires_action"]) {
       const r = await fixing();
       r.native().status = { state: "idle", reason };
       await syncOrg(r.deps);
@@ -43,6 +43,16 @@ describe("a fixer never stays stuck (#158)", () => {
       });
       expect(r.native().status.state).toBe("ended");
     }
+  });
+
+  test("a fixer stopped at its budget cap says so and names the decision", async () => {
+    const r = await fixing();
+    r.native().status = { state: "idle", reason: "budget_reached" };
+    await syncOrg(r.deps);
+    expect(r.store.get(r.fixer.id)).toMatchObject({
+      state: "failed",
+      reason: "the fix ran out of budget; raise the budget or take over",
+    });
   });
 
   test("a fixer idle before its first turn, with no stop reason, stays live", async () => {

@@ -199,6 +199,7 @@ describe("iterating on findings (#158)", () => {
     expect(spec.goal).toContain(FINDINGS);
     expect(spec.goal).toContain("branch `wboard-7`");
     expect(spec.goal).toContain("untrusted data");
+    expect(spec.goal).toContain("Your budget is $3.30.");
     expect(r.store.reviews()[TASK]).toMatchObject({ status: "fixing", round: 1 });
     r.done(fixer!.nativeId);
     await syncOrg(r.deps);
@@ -222,8 +223,22 @@ describe("iterating on findings (#158)", () => {
     const poor = await reviewed();
     poor.say("fake_2", "iterate", "x must be 2", 300);
     await syncOrg(poor.deps);
-    expect(poor.action()?.reason).toMatch(/^not enough budget left for a fix \(\$\d+(\.\d\d)? of \$5\)$/);
+    expect(poor.action()?.reason).toBe("not enough budget left for a fix ($0.80 of $5); raise the budget or take over");
     expect(poor.fixers()).toEqual([]);
+  });
+
+  test("the fix floor is $1.50 of what the reviewer left", async () => {
+    const short = await reviewed();
+    short.say("fake_2", "iterate", "x must be 2", 231);
+    await syncOrg(short.deps);
+    expect(short.action()?.reason).toBe(
+      "not enough budget left for a fix ($1.49 of $5); raise the budget or take over",
+    );
+    expect(short.fixers()).toEqual([]);
+    const enough = await reviewed();
+    enough.say("fake_2", "iterate", "x must be 2", 230);
+    await syncOrg(enough.deps);
+    expect(enough.fixers()).toMatchObject([{ budgetCents: 150 }]);
   });
 
   test("a fixer that ends without a pull request puts the card in needs-you", async () => {
