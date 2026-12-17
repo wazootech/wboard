@@ -91,9 +91,11 @@ one exists, is a run under a delegation, may only subdivide granted authority, a
 authority, approve its own gates, or merge its own work (#192, #33).
 
 Runtime assumptions are stated as assumptions, never as promises. The published CLI is Bun-only
-today, and Bun-only is the supported runtime for v1. Node support is deferred work in
-#84, returning when a user or distribution channel needs the CLI on a machine without Bun,
-and no other issue may assume Node support until then (#84, #196). The board runs on Cloudflare with
+today, and that is a defect to remove in v1 rather than the supported shape. Shared and core code
+is written against Node APIs and web standards, with no Bun-only APIs outside a named adapter, and
+Node support for the CLI and the host is a v1 requirement owned by #84. Bun remains a supported
+runner and the development toolchain, and Deno compatibility is welcome where the same discipline
+makes it free, without a separate v1 target or CI gate (#84). The board runs on Cloudflare with
 a Durable Object per org. Fitting the free plan was true of board, presence, and messages alone, and
 whether a self-hosted org still fits with the indefinite event log, verdicts, seals, and receipts in
 that Durable Object is an assumption to verify against real log growth, revisited at the first
@@ -597,8 +599,9 @@ nullable fields, and enters when its trigger fires.
   than a human.
 - Linked identities beyond GitHub (#192, #197). Trigger: the first surface needing a Slack or Vercel
   principal. Profile IDs and key migration are v1 work, not deferred.
-- Node support for the CLI (#84). Trigger: a user or distribution channel needing the CLI without
-  Bun.
+- Deno as a separately supported and CI-tested runtime (#84). Trigger: the portable Node and
+  web-standard replacements landing in a shape where Deno support is already free, so the CI
+  matrix entry is the whole cost.
 
 ## 14. Decision index
 
@@ -636,7 +639,8 @@ nullable fields, and enters when its trigger fires.
 | Delegation object and no orphan runs, definition pinning, log and messaging shape                 | #192, #197, #194, #195, #198 |
 | Checkpoint seal, context-transfer receipt deferred, thin OFS import v0.2.0                        | #200, #201, #33              |
 | Automated review and auto-merge in the MVP proof, Zo shelved with trigger                         | #140, #36                    |
-| Bun-only v1, Node deferred, Cloudflare free plan as assumption, terminology sweep                 | #84, #196, #177, #189, #190  |
+| Portable core on Node APIs and web standards, Node CLI and host in v1, Bun toolchain, Deno where free | #84                          |
+| Cloudflare free plan as assumption, terminology sweep                                             | #196, #177, #189, #190       |
 
 ## 15. Maintenance rule
 
