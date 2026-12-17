@@ -56,6 +56,11 @@ function requireSalt(saltHex: string): void {
   if (!/^[0-9a-f]{64}$/i.test(saltHex)) throw new Error("a salt is 32 bytes as 64 hex characters");
 }
 
+/** requireWellFormed throws on a lone surrogate, which UTF-8 encoding would silently turn into U+FFFD. */
+function requireWellFormed(body: string): void {
+  if (!body.isWellFormed()) throw new Error("a message body must be well-formed Unicode");
+}
+
 /** newSalt is a fresh 32-byte salt as hex. */
 export function newSalt(): string {
   return bytesToHex(crypto.getRandomValues(new Uint8Array(32)));
@@ -71,11 +76,13 @@ export function sensitiveDigest(saltHex: string, fields: SensitiveFields): strin
 /** bodyHash commits to a message body under the message's own salt. */
 export function bodyHash(saltHex: string, body: string): ContentHash {
   requireSalt(saltHex);
+  requireWellFormed(body);
   return { field: "message_body", alg: "hmac-sha256", hex: hmacHex(saltHex, body) };
 }
 
 /** bodyMatches checks a body and its salt against a logged content hash. */
 export function bodyMatches(saltHex: string, body: string, logged: ContentHash): boolean {
   requireSalt(saltHex);
+  requireWellFormed(body);
   return logged.field === "message_body" && logged.alg === "hmac-sha256" && hmacHex(saltHex, body) === logged.hex;
 }

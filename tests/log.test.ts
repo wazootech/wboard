@@ -132,6 +132,8 @@ describe("hashing", () => {
 
   test("a body hash needs its salt, and differs per salt", () => {
     const salt = newSalt();
+    expect(() => bodyHash(salt, "\uD800")).toThrow();
+    expect(() => bodyMatches(salt, "\uD800", bodyHash(salt, "\uFFFD"))).toThrow();
     const logged = bodyHash(salt, "ship it");
     expect(bodyMatches(salt, "ship it", logged)).toBe(true);
     expect(bodyMatches(salt, "ship it!", logged)).toBe(false);
@@ -207,6 +209,16 @@ describe("verifyRange", () => {
     const events = chain(3);
     events[1] = null as never;
     expect(verifyRange(events, anchor)).toMatchObject({ ok: false, brokenSeq: 2, why: "malformed" });
+  });
+
+  test("reports a numeric brokenSeq when the first event's seq is malformed", () => {
+    for (const seq of ["1", 1.5, Number.NaN, {}, [1], true, "\u001b[31mred"]) {
+      const events = chain(2);
+      events[0] = { ...events[0]!, seq } as never;
+      const result = verifyRange(events, anchor);
+      expect(result).toMatchObject({ ok: false, why: "malformed" });
+      expect(typeof (result as { brokenSeq: unknown }).brokenSeq).toBe("number");
+    }
   });
 
   test("reports a self-consistent forged event inserted after event 2", () => {

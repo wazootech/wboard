@@ -15,11 +15,12 @@ export type BreakReason = "event_hash" | "prev_hash" | "sequence" | "malformed";
  */
 export function verifyRange(events: ReadonlyArray<LogEvent | ReadEvent>, anchorPrevHash: string): Verification {
   let prev = anchorPrevHash;
-  let expectedSeq = events[0]?.seq;
+  let expectedSeq: number | null = null;
   for (const event of events) {
     if (event === null || typeof event !== "object" || !Number.isSafeInteger(event.seq))
       return { ok: false, brokenSeq: expectedSeq ?? 0, why: "malformed" };
-    if (event.seq !== expectedSeq) return { ok: false, brokenSeq: expectedSeq ?? 0, why: "sequence" };
+    expectedSeq ??= event.seq;
+    if (event.seq !== expectedSeq) return { ok: false, brokenSeq: expectedSeq, why: "sequence" };
     if (event.prev_hash !== prev) return { ok: false, brokenSeq: event.seq, why: "prev_hash" };
     let hash: string;
     try {
