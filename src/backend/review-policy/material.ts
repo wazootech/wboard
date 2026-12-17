@@ -10,7 +10,7 @@ import { type GitHubRead, githubGet, readPull } from "@/backend/review-policy/pu
 export const DIFF_MAX = 80_000;
 
 /** ISSUE_MAX caps the issue body a reviewer is given, in characters. */
-export const ISSUE_MAX = 8_000;
+export const ISSUE_MAX = 24_000;
 
 /** Material is the issue and the diff a reviewer reads instead of GitHub, and the head commit the diff ends at. */
 export interface Material {
