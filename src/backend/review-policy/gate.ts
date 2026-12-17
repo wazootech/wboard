@@ -132,7 +132,7 @@ export function gate(verdict: Verdict | undefined, facts: PullFacts, policy: Rev
 }
 
 function decide(verdict: Verdict | undefined, facts: PullFacts, policy: ReviewPolicy): GateResult {
-  const problem = inputProblem(facts, policy) ?? pathProblem(facts, policy, { left: GATE_WORK_BUDGET });
+  const problem = inputProblem(facts, policy);
   if (problem) return human(problem);
   if (verdict === "human") return human("the reviewer asked for a person");
   const { round } = facts;
@@ -147,6 +147,9 @@ function decide(verdict: Verdict | undefined, facts: PullFacts, policy: ReviewPo
     return human(`the reviewer still wants changes after ${maxRounds} rounds`);
   }
   if (verdict !== "merge") return human("the reviewer gave no verdict wboard can read");
+  // An always-human path stops the merge, not the fixer (#212): only a MERGE verdict reads the paths.
+  const pathBlocker = pathProblem(facts, policy, { left: GATE_WORK_BUDGET });
+  if (pathBlocker) return human(pathBlocker);
   const blocker = mergeBlocker(facts, policy);
   if (blocker) return human(blocker);
   return { outcome: "merge", reason: "the reviewer passed it, CI is green, and the policy allows the merge" };

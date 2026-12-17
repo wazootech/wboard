@@ -32,14 +32,17 @@ describe("gate", () => {
     expect(gate("merge", facts({ deploys: true, versionBump: true }), open).outcome).toBe("merge");
   });
 
-  test("an always-human path goes to a person, whatever the verdict", () => {
+  test("an always-human path stops the merge, not the fixer (#212)", () => {
     const touched = facts({ paths: ["src/core/board.ts", ".github/workflows/ci.yml"] });
-    for (const verdict of ["merge", "iterate", "human"] as const) {
-      expect(gate(verdict, touched, open)).toEqual({
-        outcome: "human",
-        reason: ".github/workflows/ci.yml always needs a person",
-      });
+    for (const verdict of ["merge", "human"] as const) {
+      expect(gate(verdict, touched, open).outcome).toBe("human");
     }
+    expect(gate("merge", touched, open).reason).toBe(".github/workflows/ci.yml always needs a person");
+    expect(gate("iterate", touched, open).outcome).toBe("iterate");
+    const readme = facts({ paths: ["README.md"] });
+    expect(gate("iterate", readme, open).outcome).toBe("iterate");
+    expect(gate("merge", readme, open)).toEqual({ outcome: "human", reason: "README.md always needs a person" });
+    expect(gate("iterate", facts({ paths: ["README.md"], round: 2 }), open).outcome).toBe("human");
   });
 
   test("the default globs apply even when a policy leaves them out", () => {
