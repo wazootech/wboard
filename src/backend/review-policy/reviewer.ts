@@ -3,7 +3,7 @@ import { parseTask } from "@/backend/managed-agents-map.ts";
 import { PAYER_LABEL } from "@/backend/payer.ts";
 import { newRecord, openingSpend } from "@/backend/records.ts";
 import { orgAllowlist } from "@/backend/review-policy/allowlist.ts";
-import { type AppEnv, appAllowlist, appFrom, appReadToken } from "@/backend/review-policy/app-access.ts";
+import { type AppEnv, appAllowlist, appFrom, appReadToken, mergeAppFrom } from "@/backend/review-policy/app-access.ts";
 import { materialText, readMaterial } from "@/backend/review-policy/material.ts";
 import { credentialsFor, type ReviewCredentials } from "@/backend/review-policy/credentials.ts";
 import { allowlistRefusal, reviewRead } from "@/backend/review-policy/retry.ts";
@@ -44,7 +44,7 @@ export interface ReviewDeps {
 }
 
 /**
- * ReviewEnv is the Worker's review switch, `WBOARD_REVIEW=off`, its GitHub App, and its optional read-only GitHub
+ * ReviewEnv is the Worker's review switch, `WBOARD_REVIEW=off`, its GitHub Apps, and its optional read-only GitHub
  * token, used only without the App. The per-org merge secrets are read by name; see credentials.ts.
  */
 export interface ReviewEnv extends AppEnv {
@@ -67,7 +67,8 @@ export function reviewSettingsFor(env: ReviewEnv, fetcher: Fetch, org: string): 
   const allowedModels = app
     ? () => appAllowlist(app, org, fetcher)
     : () => orgAllowlist(org, { fetch: fetcher, token });
-  const credentials = credentialsFor(env as unknown as Readonly<Record<string, unknown>>, org, app);
+  const mergeApp = mergeAppFrom(env, fetcher);
+  const credentials = credentialsFor(env as unknown as Readonly<Record<string, unknown>>, org, app, mergeApp);
   const base = { policy: DEFAULT_REVIEW_POLICY, payer: "org" as const, fetch: fetcher, allowedModels };
   return { ...base, ...(token && { token }), ...(app && { readToken: appReadToken(app, org) }), ...credentials };
 }
