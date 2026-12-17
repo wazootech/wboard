@@ -150,12 +150,12 @@ and maximum write-run count snapshotted at grant. Permissions are stored as orth
 edit, shell, network, external write, and merge, and the bits are the terms. A mode is a named
 preset mapping to one exact bit set, never a second storage shape (#192).
 
-| Preset | Edit | Shell | Network | External write | Merge |
-| --- | --- | --- | --- | --- | --- |
-| observe | no | no | no | no | no |
-| edit | yes | no | no | no | no |
-| supervised | yes | no | no | yes | no |
-| autonomous | yes | yes | yes | yes | yes |
+| Preset     | Edit | Shell | Network | External write | Merge |
+| ---------- | ---- | ----- | ------- | -------------- | ----- |
+| observe    | no   | no    | no      | no             | no    |
+| edit       | yes  | no    | no      | no             | no    |
+| supervised | yes  | no    | no      | yes            | no    |
+| autonomous | yes  | yes   | yes     | yes            | yes   |
 
 The default preset follows the work and is shown in the terms either way. A Start expected to open a
 pull request defaults to supervised, edit-only work defaults to edit, and review or verification
@@ -355,16 +355,11 @@ retry and never a guessed landed or failed record. Uncertainty clears only by ap
 compensation, or settling read-back (#193).
 
 A settled run's failure record uses three aligned axes: terminal state from #90, termination and
-failure reason, and blocker kind, with a null failure reason where no blocker applied. The single
-canonical failure-reason value list is owned by #195, because #195 owns the event taxonomy every
-failure reason is recorded through, and #193 records those same values on the retry chain with no
-parallel spelling set. The canonical values are `merge_conflict`, `review_thread_unresolved`,
-`checks_failing`, `merge_gate_blocked`, `checks_unavailable`, `timeout`, `session_death`,
-`provider_recovery_exhausted`, `review_send_back`, `stuck_replacement`, `budget_exhausted`,
-`human_stop`, `lease_expired`, `evidence_unsettled`, `verifier_unavailable`, `definition_stale`,
-`retraction`, and `escape_hatch`. An unknown axis value is a retryable error at write time, and no
-free-text reason stands in for a closed value. Each retry links its predecessor reason and blocker
-both ways (#195, #193, #90).
+failure reason, and blocker kind or explicit none where no blocker applied. This document states the
+invariant, #193 owns the reason and blocker enumeration for the retry chain, and #195 owns the event
+kind list and shared failure reason values. An unknown axis value is a retryable error at write
+time, and no free-text reason stands in for a closed value. Each retry links its predecessor reason
+and blocker both ways (#193, #195, #90).
 
 ## 9. Verdict and merge gate
 
@@ -607,48 +602,48 @@ nullable fields, and enters when its trigger fires.
 
 ## 14. Decision index
 
-| Decision | Owner issue |
-| --- | --- |
-| Profile identity, internal IDs, GitHub first linked identity, inbox and lease keying | #192, #185 |
-| One work item and repo scope, inert drafts, Start grant, batch aggregate | #192, #42 |
-| Permission bits, presets, custom bits, subset ceiling, harness fallback, defaults, derived labels | #192 |
-| Envelope cascade, refusal naming the envelope term, layer provenance, leaving org-paid approval | #192, #194 |
-| Narrowing never supersedes, widening always supersedes, retraction and expiry | #192 |
-| Signed record grant, minting order and binding, attenuation, transport resume | #192 |
-| Reserve and settle, park, fallback chain, buckets, price-table, unknown totals, child rollup | #192 |
-| Cap precedence and defaults, $5 session, $20 person month, wazootech org $90 | #192, #81 |
-| Write classes, one holder per class, irreversible approval, credential-less workers | #192 |
-| Lifecycle, settlement, four run axes, blocked activity with required reason | #90, #191, #79 |
-| Attempt boundary and sessions, in-policy swap binds next attempt | #191, #193 |
-| Fencing token, claim, fixer lease, merger after settle or fence, hold and attach | #191 |
-| Claim paths, prompt evidence boundary, human message, host steering, Start delivery ack | #197, #70, #104, #190 |
-| Write-run maximum, round cap default two, retry reconciliation, failure taxonomy | #193, #140, #195 |
-| Log truth, projection inputs, hash chain, heartbeats, tombstone, export, why and labels | #195 |
-| Event taxonomy, unknown enums, server-side projections, hidden counts | #195, #199 |
-| Bodies private, prospective share and consent, no GitHub body mirror in v1 | #107, #198 |
-| Governing factory.yaml, hash partition, envelope and resolved stamps, absence receipt, validity | #33, #194 |
-| Fail-closed import, bare versus routing foreman, spawnableBy metadata rule | #33 |
-| Claude-only execution and workers, other-harness presence labels | #33 |
-| Reviewer and fixer placement, scoped runs, separation, countersign | #140, #192, #199 |
-| Diff hash patch identity, display-only head and base, carry receipt | #199, #140 |
-| Sufficiency defaults, opt-in caps, provisional verdict and seal settlement | #199, #200 |
-| Classifier and webhook producers, pass_with_notes, cancelled checks | #140, #199, #195 |
-| Never auto-merge factory, policy, merge policy, or workflow changes | #140 |
-| Auto-merge and deploy proof, five preconditions | #157, #170 |
-| Secrets subset, fail-closed, revocation, payer credential separate | #192, #33 |
-| Structured model identity, vendor exclusion, fallback ladder, inherited evidence | #192, #191 |
-| Column and activity naming, host naming, run naming, wb shorthand | #189, #190, #191, #196 |
-| Delegation object and no orphan runs, definition pinning, log and messaging shape | #192, #197, #194, #195, #198 |
-| Checkpoint seal, context-transfer receipt deferred, thin OFS import v0.2.0 | #200, #201, #33 |
-| Automated review and auto-merge in the MVP proof, Zo shelved with trigger | #140, #36 |
-| Bun-only v1, Node deferred, Cloudflare free plan as assumption, terminology sweep | #84, #196, #177, #189, #190 |
+| Decision                                                                                          | Owner issue                  |
+| ------------------------------------------------------------------------------------------------- | ---------------------------- |
+| Profile identity, internal IDs, GitHub first linked identity, inbox and lease keying              | #192, #185                   |
+| One work item and repo scope, inert drafts, Start grant, batch aggregate                          | #192, #42                    |
+| Permission bits, presets, custom bits, subset ceiling, harness fallback, defaults, derived labels | #192                         |
+| Envelope cascade, refusal naming the envelope term, layer provenance, leaving org-paid approval   | #192, #194                   |
+| Narrowing never supersedes, widening always supersedes, retraction and expiry                     | #192                         |
+| Signed record grant, minting order and binding, attenuation, transport resume                     | #192                         |
+| Reserve and settle, park, fallback chain, buckets, price-table, unknown totals, child rollup      | #192                         |
+| Cap precedence and defaults, $5 session, $20 person month, wazootech org $90                      | #192, #81                    |
+| Write classes, one holder per class, irreversible approval, credential-less workers               | #192                         |
+| Lifecycle, settlement, four run axes, blocked activity with required reason                       | #90, #191, #79               |
+| Attempt boundary and sessions, in-policy swap binds next attempt                                  | #191, #193                   |
+| Fencing token, claim, fixer lease, merger after settle or fence, hold and attach                  | #191                         |
+| Claim paths, prompt evidence boundary, human message, host steering, Start delivery ack           | #197, #70, #104, #190        |
+| Write-run maximum, round cap default two, retry reconciliation, failure taxonomy                  | #193, #140, #195             |
+| Log truth, projection inputs, hash chain, heartbeats, tombstone, export, why and labels           | #195                         |
+| Event taxonomy, unknown enums, server-side projections, hidden counts                             | #195, #199                   |
+| Bodies private, prospective share and consent, no GitHub body mirror in v1                        | #107, #198                   |
+| Governing factory.yaml, hash partition, envelope and resolved stamps, absence receipt, validity   | #33, #194                    |
+| Fail-closed import, bare versus routing foreman, spawnableBy metadata rule                        | #33                          |
+| Claude-only execution and workers, other-harness presence labels                                  | #33                          |
+| Reviewer and fixer placement, scoped runs, separation, countersign                                | #140, #192, #199             |
+| Diff hash patch identity, display-only head and base, carry receipt                               | #199, #140                   |
+| Sufficiency defaults, opt-in caps, provisional verdict and seal settlement                        | #199, #200                   |
+| Classifier and webhook producers, pass_with_notes, cancelled checks                               | #140, #199, #195             |
+| Never auto-merge factory, policy, merge policy, or workflow changes                               | #140                         |
+| Auto-merge and deploy proof, five preconditions                                                   | #157, #170                   |
+| Secrets subset, fail-closed, revocation, payer credential separate                                | #192, #33                    |
+| Structured model identity, vendor exclusion, fallback ladder, inherited evidence                  | #192, #191                   |
+| Column and activity naming, host naming, run naming, wb shorthand                                 | #189, #190, #191, #196       |
+| Delegation object and no orphan runs, definition pinning, log and messaging shape                 | #192, #197, #194, #195, #198 |
+| Checkpoint seal, context-transfer receipt deferred, thin OFS import v0.2.0                        | #200, #201, #33              |
+| Automated review and auto-merge in the MVP proof, Zo shelved with trigger                         | #140, #36                    |
+| Bun-only v1, Node deferred, Cloudflare free plan as assumption, terminology sweep                 | #84, #196, #177, #189, #190  |
 
 ## 15. Maintenance rule
 
 This document stays short enough to read instead of the issue set. A rule that cannot be stated here
 in one or two sentences is not settled yet and belongs in an issue as an open question with a named
 trigger. Enumerated lists may live in the owning issue, as event kinds live in #195, lifecycle
-states and transitions live in #90, and failure taxonomy enumeration lives in #195,
+states and transitions live in #90, and failure taxonomy enumeration lives in #193 and #195,
 provided this document states the invariant and names the owner. When an issue and this document
 disagree, the disagreement is a bug in one of them and is fixed in the open rather than worked
 around in code.
