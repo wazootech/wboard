@@ -132,7 +132,9 @@ export function readFixer(status: NativeStatus): Transition {
   const live = move.state === "starting" || move.state === "running" || move.state === "failed";
   if (!turnEnded && live) return move;
   const why = status.report?.kind === "blocked" ? `the fix is blocked: ${status.report.detail}` : undefined;
-  const reason = why ?? `the fix ended without a done report${status.reason ? ` (${status.reason})` : ""}`;
+  const spent =
+    status.reason === "budget_reached" ? "the fix ran out of budget; raise the budget or take over" : undefined;
+  const reason = why ?? spent ?? `the fix ended without a done report${status.reason ? ` (${status.reason})` : ""}`;
   return { state: "failed", endedBy: "adapter", reason: reason.slice(0, 200) };
 }
 

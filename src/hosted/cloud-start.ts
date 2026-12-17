@@ -71,7 +71,7 @@ export async function cloudStart(deps: CloudDeps, task: string, model: string, p
   try {
     await deps.presence.put(lease(record));
     const github = { token: session.accessToken, expiresAt: session.expiresAt };
-    const goal = goalFor(task, branchFor(task));
+    const goal = goalFor(task, branchFor(task), record.budgetCents);
     const tools = deps.tools && { url: deps.tools.url, token: (await deps.tools.issue(record)).token };
     const spec = {
       task,

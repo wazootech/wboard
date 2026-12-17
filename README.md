@@ -322,6 +322,8 @@ Green counts as `passed` only once the merge is 2 minutes old, so a late App's c
 `failed`, and checks that never all ran and passed are `unavailable`. A request
 for changes, within the round cap, starts a fixer session on the same task, branch, payer, and writer's model, with the
 reviewer's findings, read again from its last message, as untrusted data; its `DONE`, or any later writer's, starts the next round's review.
+A fixer starts only with at least $1.50 left of the reviewer's budget, else the card reads "not enough budget left for
+a fix" with the amounts and a person takes over; every session is told its budget, and to push before 80% of it is spent.
 A fixer that reports `BLOCKED`, ends its turn without `DONE`, or runs past 2 hours is stopped and failed. Anything
 else, or any doubt, puts the card in "needs you" with the reason, until a new commit lands on the pull request.
 Auto-merge, deploys, and publishes are off by default.
