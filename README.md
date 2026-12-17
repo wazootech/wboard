@@ -18,8 +18,13 @@ Chrome or Edge; set `CHROME` to its path if it is somewhere else).
 
 ## Get started
 
-Be on [wboard](https://wboard.wazoo.dev/wazootech/) in about five minutes. You need
+wboard runs per GitHub org. Join a board your org already runs, or run your own. Either way you need
 [Bun](https://bun.com) 1.4.5 or newer and a signed-in [`gh`](https://cli.github.com).
+
+### Join a board
+
+Ask your org for its board's address, `https://<host>/<org>`. You need to be a member of the org; there is nothing
+else to be added to.
 
 1. Install wboard:
 
@@ -27,23 +32,24 @@ Be on [wboard](https://wboard.wazoo.dev/wazootech/) in about five minutes. You n
    bun add -g @wazootech/wboard
    ```
 
-2. Save this as `~/.config/wboard/wboard.yml`:
+2. Save this as `~/.config/wboard/wboard.yml`, with your org, its board's address, and the project board it tracks
+   (see [`wboard.example.yml`](wboard.example.yml) for other sources):
 
    ```yaml
-   org: wazootech
-   server: https://wboard.wazoo.dev/wazootech
+   org: <org>
+   server: https://<host>/<org>
    sources:
-     - project: 2
+     - project: <number>
        status: [Todo, In Progress]
    ```
 
-3. Open [wboard.wazoo.dev/wazootech](https://wboard.wazoo.dev/wazootech/) and sign in with GitHub.
+3. Open `https://<host>/<org>/` and sign in with GitHub.
 4. Pick a task and hold it. Your card shows you within seconds:
 
    ```sh
    wboard next --limit 3
-   wboard claim wazootech/<repo>#<number> --note "trying wboard"
-   wboard release wazootech/<repo>#<number>
+   wboard claim <org>/<repo>#<number> --note "trying wboard"
+   wboard release <org>/<repo>#<number>
    ```
 
 5. Connect Claude Code, so your sessions hold their tasks themselves:
@@ -54,8 +60,17 @@ Be on [wboard](https://wboard.wazoo.dev/wazootech/) in about five minutes. You n
 
    For heartbeats that do not depend on the model, add the hooks in [Agents](#agents).
 
-Next: start a cloud session from a card, with nothing to set up. That is coming in
-[#39](https://github.com/wazootech/wboard/issues/39).
+### Run your own board
+
+To try it alone, `wboard serve --port 4900` runs the presence server on your machine, with no Cloudflare account, and
+`server: http://127.0.0.1:4900` points the CLI at it. See [Presence](#presence).
+
+For a board your whole org shares, an org owner:
+
+1. deploys the Worker to their Cloudflare account ([Hosting on Workers](#hosting-on-workers));
+2. registers a GitHub App for sign-in and sets its secrets ([Hosted dashboard](#hosted-dashboard));
+3. adds `wboard.yml` to the org's `.github` repository, listing the board's sources;
+4. sends members the board's address, so they can follow [Join a board](#join-a-board).
 
 Something wrong or missing? Press **Feedback** on the board or in Settings.
 
