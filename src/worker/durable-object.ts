@@ -69,7 +69,8 @@ export class PresenceObject {
   private sessionStore?: SessionStore;
   private messageStore?: MessageStore;
 
-  // Every verified token records its login's account ID, so a send can stamp lease holders and people by ID (#160).
+  // Every verified token records its login's account ID, so a send can stamp lease holders and people by ID (#160), and
+  // mints or refreshes the person's profile (#221).
   private readonly identify: Identify = async (token) => {
     const who = await (this.identifier ??= githubIdentifier(this.org))(token);
     if (who) {
@@ -115,7 +116,9 @@ export class PresenceObject {
       (who: Identity): Identify =>
       async () => {
         rememberUser(this.ctx.storage.kv, who);
-        profileFor(this.ctx.storage.kv, who);
+        // The session's pilot is the login at its start, so it may be older than the stored one; only a verified token
+        // refreshes the login.
+        profileFor(this.ctx.storage.kv, who, Date.now, { refreshLogin: false });
         return who;
       };
     if (path.startsWith(AS_SESSION_PATH)) {

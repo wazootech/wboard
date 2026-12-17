@@ -247,3 +247,49 @@ describe("the MCP connector", () => {
     expect(other.content[0]?.text).toContain("403");
   });
 });
+
+describe("the person's profile", () => {
+  const kvOf = (org: string) => storage.get(org)!;
+
+  test("a session token request mints its pilot's profile, and leaves a newer stored login alone", async () => {
+    const record = await register("acme", { userId: 77, pilot: "grace" });
+    const token = await tokenFor(record);
+    expect((await api(token, "/acme/v1/messages/waiting")).status).toBe(200);
+    const id = kvOf("acme").get("github-profile:77") as string;
+    expect(id).toMatch(/^prof_/);
+    expect(kvOf("acme").get(`profile:${id}`)).toMatchObject({ github: { accountId: 77, login: "grace" } });
+
+    const renamed = {
+      ...(kvOf("acme").get(`profile:${id}`) as object),
+      github: { accountId: 77, login: "grace-h", linkedAt: 1 },
+    };
+    kvOf("acme").set(`profile:${id}`, renamed);
+    expect((await api(token, "/acme/v1/messages/waiting")).status).toBe(200);
+    expect(kvOf("acme").get(`profile:${id}`)).toEqual(renamed);
+    expect(kvOf("acme").get("github-profile:77")).toBe(id);
+  });
+
+  test("a verified GitHub token mints the profile and refreshes a renamed login", async () => {
+    let login = "linus";
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (url: string) =>
+      String(url).endsWith("/user")
+        ? Response.json({ login, id: 88 })
+        : new Response(null, { status: 204 })) as typeof fetch;
+    try {
+      presence("other");
+      const waiting = () =>
+        send(new Request(`${H}/other/v1/messages/waiting`, { headers: { authorization: `Bearer gh-${login}` } }));
+      expect((await waiting()).status).toBe(200);
+      const id = kvOf("other").get("github-profile:88") as string;
+      expect(kvOf("other").get(`profile:${id}`)).toMatchObject({ github: { accountId: 88, login: "linus" } });
+
+      login = "linus-t";
+      expect((await waiting()).status).toBe(200);
+      expect(kvOf("other").get("github-profile:88")).toBe(id);
+      expect(kvOf("other").get(`profile:${id}`)).toMatchObject({ github: { accountId: 88, login: "linus-t" } });
+    } finally {
+      globalThis.fetch = real;
+    }
+  });
+});

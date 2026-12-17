@@ -31,10 +31,33 @@ test("a login renamed and taken by another account gets that account a new profi
   expect(taker.id).not.toBe(old.id);
   expect(taker.github.accountId).toBe(8);
   expect(profileFor(kv, { login: "ada-l", userId: 7 }).id).toBe(old.id);
+  expect(kv.get(profileKey(old.id))).toMatchObject({ github: { accountId: 7, login: "ada-l" } });
+});
+
+test("a login that may be stale does not overwrite the stored one", () => {
+  const kv = memoryKv();
+  const first = profileFor(kv, { login: "ada", userId: 7 });
+  profileFor(kv, { login: "ada-l", userId: 7 });
+  const stale = profileFor(kv, { login: "ada", userId: 7 }, Date.now, { refreshLogin: false });
+  expect(stale.github.login).toBe("ada-l");
+  expect(kv.get(profileKey(first.id))).toMatchObject({ github: { login: "ada-l" } });
+  const other = profileFor(kv, { login: "bo", userId: 9 }, Date.now, { refreshLogin: false });
+  expect(other.github).toMatchObject({ accountId: 9, login: "bo" });
+});
+
+test("a linked ID whose profile record is missing is rebuilt under the same ID", () => {
+  const kv = memoryKv();
+  const first = profileFor(kv, { login: "ada", userId: 7 }, () => 100);
+  kv.map.delete(profileKey(first.id));
+  const rebuilt = profileFor(kv, { login: "ada", userId: 7 }, () => 200);
+  expect(rebuilt.id).toBe(first.id);
+  expect(rebuilt.github).toEqual({ accountId: 7, login: "ada", linkedAt: 200 });
+  expect(kv.get(githubProfileKey(7))).toBe(first.id);
+  expect(kv.get(profileKey(first.id))).toEqual(rebuilt);
 });
 
 test("no profile record keys a person on a login", () => {
   const kv = memoryKv();
-  profileFor(kv, { login: "ada", userId: 7 });
-  expect([...kv.map.keys()].filter((k) => k.includes("ada"))).toEqual([]);
+  const p = profileFor(kv, { login: "ada", userId: 7 });
+  expect([...kv.map.keys()].sort()).toEqual([githubProfileKey(7), profileKey(p.id)].sort());
 });
