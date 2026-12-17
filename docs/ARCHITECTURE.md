@@ -508,6 +508,22 @@ config and model policy definition fields, the stamp records that no repo defini
 and org policy enters only the envelope hash. Repository declarations are scope checks only (#33,
 #194).
 
+A factory spanning a subset of repositories lives in a home repository. The shared base definition,
+factory.yaml plus its worker files, is checked into the home repository, and each member repository
+keeps its own governing factory.yaml that extends the shared base. The home definition lists the
+member repositories it covers, and listing alone does not govern a member's work items, because
+repository declarations are scope checks only. The member repository's resolved definition governs
+its runs, bounded by org policy as the envelope. Resolution runs from shared base defaults to member
+overrides, and then the envelope constrains the grant. A member override may narrow or specialize,
+and it may not widen past the envelope. The resolved-definition hash covers the shared base at its
+resolved identity plus member overrides, so a receipt proves which base version and which overrides
+produced the work, and changing the base creates a new resolved hash while in-flight delegations
+finish under the version pinned at grant. Extends resolution is deferred past the v1 thin import,
+with the first real second repository wanting the same factory as its trigger, and #33 carries the
+acceptance fixtures the implementation checks against, including distinct resolved hashes per
+member, envelope-widening and unreachable-target failures closing, base changes leaving pinned
+delegations untouched, and absence recorded rather than inherited by proximity (#33, #194).
+
 Delegations and runs stamp three distinct values: source-file hashes naming approved files, the
 canonical resolved-definition hash naming what took effect, and the org-policy envelope hash naming
 the bounding envelope. Every hashed field partitions into exactly one hash, so org policy changes
@@ -577,6 +593,9 @@ nullable fields, and enters when its trigger fires.
   budget or scope. Reserved disjointness and serialization shapes do not authorize them in v1.
 - Triggers and automations (#33), with Start manual in v1. Trigger: the first standing unattended
   automation, arriving with trigger receipts and template caps.
+- Extends resolution for home factories (#33). Trigger: the first real second repository
+  wanting the same factory. The target shape and its acceptance fixtures are recorded in #33
+  now, so the v1 thin import does not paint the pattern into a corner.
 - Definition validity enforcement (#194). Trigger: the first model or harness upgrade under a pinned
   definition in real use, or the second external org. Grant refusal, recorded stale-validity
   acceptance, expiry caps, and revalidation arrive together then.
@@ -625,6 +644,7 @@ nullable fields, and enters when its trigger fires.
 | Event taxonomy, unknown enums, server-side projections, hidden counts                                 | #195, #199                   |
 | Bodies private, prospective share and consent, no GitHub body mirror in v1                            | #107, #198                   |
 | Governing factory.yaml, hash partition, envelope and resolved stamps, absence receipt, validity       | #33, #194                    |
+| Home factory in a home repo, member extends base, listing does not govern, fixtures in #33            | #33, #194                    |
 | Fail-closed import, bare versus routing foreman, spawnableBy metadata rule                            | #33                          |
 | Claude-only execution and workers, other-harness presence labels                                      | #33                          |
 | Reviewer and fixer placement, scoped runs, separation, countersign                                    | #140, #192, #199             |
