@@ -53,3 +53,21 @@ The store is `src/worker/event-log.ts`, in the org's `PresenceObject` beside `se
   sequence and the last day from the `recorded_at` index, so the cron can call it every minute. The log never refuses
   an append to stay under a limit. Workers Free allows 100,000 rows written and 5 million rows read a day and 5 GB
   stored for SQLite Durable Objects (rechecked 2026-12-17 against Cloudflare's docs); an event writes about 3 rows.
+
+## Run and spend emission (#235)
+
+`RunEvents` (`src/worker/run-events.ts`) is what `SessionStore` and `SpendStore` call, inside the transaction of their own
+write, so a failed append rolls the write back and the internal route answers 500. People are named by profile ID only
+(the pilot's profile, read with `profileOfAccount`, never minted by a write); a pilot with no profile is `null`.
+
+- `SessionStore.add` (which `reserveStart` calls): `run_claimed` and `budget_reserved` (cents, payer), by a `human` actor.
+- `SessionStore.update`: `run_started` once, when a starting run first has a backend ID or first runs; `run_waiting_recorded`;
+  `run_activity_changed` with activity `blocked` (until #90 and #191 move it out of lifecycle); and `run_completed`,
+  `run_failed`, `run_stopped`, or `run_lost` with `terminal_code` and a `failure_reason`: `lease_expired` for a lapsed lease,
+  `human_stop` or `timeout` for a stop, `provider_recovery_exhausted` for exhausted retries, else `session_death` for a failed run.
+- `SpendStore.record`: `budget_settled` and `spend_recorded` (cents, payer, model, token counts), once, on the first record
+  with an `endedAt`. Readings while the run is live stay in the spend table. The run ID is found by the backend session ID.
+  Spend is always a count today, so nothing is recorded as unknown yet; the price-table stamp belongs to #192.
+- **Segmentation.** `EventLog.append` first writes `run_segment_started` (`from_seq`, `to_seq`) when a run that already has
+  events appends after other events, naming the range it did not write.
+- Lease renewals, heartbeats, and usage readings never emit. Messages, verdicts, gates, and merges emit in later slices.
