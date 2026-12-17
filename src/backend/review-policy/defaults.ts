@@ -95,6 +95,13 @@ export const DEFAULT_ALWAYS_HUMAN: readonly string[] = Object.freeze([
   "**/SECURITY.md",
   "**/LICENSE*",
   "**/cloud-start.*",
+  // The factory definition and the verdict and gate code are merge policy, never auto-merge eligible (ARCHITECTURE.md
+  // section 9). The gate today lives under review-policy, which "policy" below already covers.
+  "**/factory.yaml",
+  "**/factory.yml",
+  "src/core/verdict/**",
+  "src/worker/review-*",
+  "tests/verdict-*",
   // wboard's own entry and GitHub client. They belong in wboard's org policy, but no org stores a review policy yet
   // (#150), so they stay here until one can.
   "src/worker/index.ts",
