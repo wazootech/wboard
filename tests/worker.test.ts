@@ -139,6 +139,26 @@ test("the alarm releases lapsed leases and tells watchers", async () => {
   expect(host.endings).toEqual([["acme/app#7", "lease-expiry"]]);
 });
 
+test("an ending that throws leaves the lapse saved and is retried at the next alarm", async () => {
+  let now = 0;
+  const host = new FakeHost();
+  const hub = new PresenceHub(host, verify, () => now);
+  await hub.fetch(call("/v1/presence/acme/app/7", "t-ada", { method: "PUT", body: claim() }));
+  const end = host.ended.bind(host);
+  host.ended = () => {
+    throw new Error("the log refused");
+  };
+  now = LEASE_MS + 1;
+  hub.alarm();
+  expect(host.saved).toEqual([]);
+  expect(host.alarmAt).toBeGreaterThan(now);
+  host.ended = end;
+  now = host.alarmAt!;
+  hub.alarm();
+  expect(host.endings).toEqual([["acme/app#7", "lease-expiry"]]);
+  expect(host.alarmAt).toBeUndefined();
+});
+
 test("the Worker routes /<org>/... to that org's hub with the org in a trusted header", async () => {
   const orgs = parseOrgs(" Acme, wazootech ,");
   expect([...orgs]).toEqual(["acme", "wazootech"]);
