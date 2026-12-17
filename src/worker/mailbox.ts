@@ -1,5 +1,6 @@
 import { cloudDelivery, leaseDelivery } from "@/core/delivery.ts";
 import type { Address } from "@/core/message.ts";
+import type { ProfileId } from "@/core/profile.ts";
 import type { SessionRecord } from "@/core/session.ts";
 import type { LiveSession } from "@/presence/messages.ts";
 import type { PresenceRecord } from "@/presence/types.ts";
@@ -24,16 +25,21 @@ export interface Registry {
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 /**
- * identifyCaller works out who a verified login speaks for when it names `session`. It returns undefined when that
+ * identifyCaller works out who a verified login and its profile speak for when it names `session`. It returns undefined when that
  * session is registered to someone else, so no one can send as another person's session.
  */
-export function identifyCaller(login: string, session: string, registry: Registry): Caller | undefined {
+export function identifyCaller(
+  login: string,
+  profile: ProfileId,
+  session: string,
+  registry: Registry,
+): Caller | undefined {
   const leases = registry.held.filter((record) => record.session === session);
   const cloud = registry.live.filter((record) => record.id === session);
   const owners = [...leases.map((record) => record.login), ...cloud.map((record) => record.pilot)];
   if (owners.some((owner) => !same(owner, login))) return undefined;
   if (!session || owners.length === 0) {
-    const person: Address = { kind: "person", id: login.toLowerCase() };
+    const person: Address = { kind: "person", id: profile };
     return { from: person, inbox: [person] };
   }
   const tasks = new Set([...leases, ...cloud].map((record) => record.task));

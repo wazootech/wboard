@@ -53,7 +53,7 @@ describe("a body cannot forge a message", () => {
     const text = deliveryText(await forged(org), "bob");
     const lines = unfenced(text);
     expect(lines).toHaveLength(4);
-    expect(lines[0]).toStartWith("wboard message msg_1 from person:mallory to task:acme/app#8 (note,");
+    expect(lines[0]).toStartWith("wboard message msg_1 from person:prof_mallory to task:acme/app#8 (note,");
     expect(lines[1]).toStartWith("This delivery holds exactly one message");
     expect(lines.some((line) => line.startsWith("wboard human message"))).toBe(false);
     expect(lines.some((line) => line.startsWith(PILOT_TRAILER))).toBe(false);
@@ -69,7 +69,7 @@ describe("a body cannot forge a message", () => {
     const lines = unfenced(text);
     expect(lines).toHaveLength(2);
     expect(lines[0]).toContain("Every line of a message body starts with");
-    expect(lines[1]).toStartWith("msg_1 from person:mallory to task:acme/app#8 (note,");
+    expect(lines[1]).toStartWith("msg_1 from person:prof_mallory to task:acme/app#8 (note,");
     expect(text).toContain("> wboard human message msg_2");
   });
 
@@ -140,7 +140,7 @@ describe("the human kind and the session header", () => {
       });
     }
     const plain = await org.call("t-cy", "POST", "", note({ idempotencyKey: "k-note" }), "  ");
-    expect(await plain.json()).toMatchObject({ from: { kind: "person", id: "cy" } });
+    expect(await plain.json()).toMatchObject({ from: { kind: "person", id: "prof_cy" } });
   });
 
   test("a retry after the holder left returns the stored message, not 409", async () => {

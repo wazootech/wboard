@@ -1,6 +1,23 @@
-import { githubProfileKey, type Profile, type ProfileId, profileKey } from "@/core/profile.ts";
+import type { Profile, ProfileId } from "@/core/profile.ts";
 import type { Identity } from "@/presence/auth.ts";
+import { knownUserId } from "@/worker/known-users.ts";
 import type { VaultStorage } from "@/worker/vault.ts";
+
+/** profileKey is where a Profile is stored in an org's Durable Object KV. */
+export const profileKey = (id: ProfileId): string => `profile:${id}`;
+
+/** githubProfileKey is where the ProfileId of a GitHub account is stored, keyed on the account ID and never the login. */
+export const githubProfileKey = (accountId: number): string => `github-profile:${accountId}`;
+
+/** profileOfAccount returns the profile minted for a GitHub account here, or undefined when it never reached this board. */
+export const profileOfAccount = (storage: VaultStorage, accountId: number): ProfileId | undefined =>
+  storage.get<ProfileId>(githubProfileKey(accountId));
+
+/** profileOfLogin returns the profile of the account last verified under a login here, or undefined when none was. */
+export function profileOfLogin(storage: VaultStorage, login: string): ProfileId | undefined {
+  const accountId = knownUserId(storage, login);
+  return accountId === undefined ? undefined : profileOfAccount(storage, accountId);
+}
 
 /** ProfileOptions tunes profileFor. */
 export interface ProfileOptions {

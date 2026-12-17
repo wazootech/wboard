@@ -67,13 +67,15 @@ test("the vault stores only sealed text, per kind and account ID, and reads back
   const storage = memory();
   const presence = { fetch: (request: Request) => handleVault(request, storage) };
   const key = (await deriveKey(SECRET, "wboard credentials"))!;
-  const ada = personVault({ org: "acme", userId: 101, presence, key });
+  const ada = personVault({ org: "acme", userId: 101, login: "user", presence, key });
   await ada.put("anthropic", GOOD);
   expect(await ada.get("anthropic")).toBe(GOOD);
   expect(String(storage.map.get("vault:anthropic/101"))).not.toContain(GOOD);
   // A value copied to another account's slot, as a reused login might hope for, does not open there.
   storage.map.set("vault:anthropic/202", storage.map.get("vault:anthropic/101"));
-  expect(await personVault({ org: "acme", userId: 202, presence, key }).get("anthropic")).toBeUndefined();
+  expect(
+    await personVault({ org: "acme", userId: 202, login: "user", presence, key }).get("anthropic"),
+  ).toBeUndefined();
   await ada.remove("anthropic");
   expect(await ada.get("anthropic")).toBeUndefined();
   for (const name of ["../x", "anthropic/ada", "anthropic/1/2"]) {
@@ -105,7 +107,7 @@ async function settingsDeps(extra: Partial<SettingsDeps> = {}, vaultFor?: Vault)
   const models = { allow: ["claude-sonnet-5-5", "claude-opus-5-5"], default: "claude-sonnet-5-5" };
   const config = async () => parseConfig({ ...BASE, models });
   const userId = nextId++;
-  const vault = vaultFor ?? personVault({ org: "acme", userId, presence, key });
+  const vault = vaultFor ?? personVault({ org: "acme", userId, login: "user", presence, key });
   const bindings = new PersonBindings({ org: "acme", userId, presence, vault, now: () => 1 });
   return { bindings, config, anthropic, csrf: "t0k", login: "ada", ...extra };
 }
@@ -307,7 +309,7 @@ test("the start plan refuses without a way to pay, without an account, or with a
   // An org that offers only personal keys refuses cloud, since only the org's key can pay for it.
   const presence = kvPresence(memory());
   const key = (await deriveKey(SECRET, "wboard credentials"))!;
-  const vault = personVault({ org: "acme", userId: 99, presence, key });
+  const vault = personVault({ org: "acme", userId: 99, login: "user", presence, key });
   const bindings = new PersonBindings({ org: "acme", userId: 99, presence, vault, now: () => 1 });
   await bindingStore("acme", presence, "org").write(policyBindings({ offers: ["personal"], default: "personal" }, 1));
   const deps = await settingsDeps({ orgKey: GOOD, cloud: true, bindings });

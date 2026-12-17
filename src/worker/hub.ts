@@ -1,3 +1,4 @@
+import type { ProfileId } from "@/core/profile.ts";
 import type { Verify } from "@/presence/auth.ts";
 import { authenticate, handlePresence, type RouterDeps } from "@/presence/router.ts";
 import { RunnerRegistry, type RunnerInfo } from "@/presence/runners.ts";
@@ -42,6 +43,8 @@ export interface HubHost {
   ended?(task: string, by: "release" | "lease-expiry"): void;
   /** checkedIn hears that a login claimed or renewed a task, so the board can tell its first session connected. */
   checkedIn?(login: string): void;
+  /** profileOf names the profile of a login that just verified, to stamp the leases it claims. */
+  profileOf?(login: string): ProfileId | undefined;
 }
 
 /**
@@ -100,7 +103,8 @@ export class PresenceHub {
       if (event.type === "release") this.host.ended?.(event.task, "release");
       if (event.type === "put") this.host.checkedIn?.(event.record.login);
     };
-    const deps: RouterDeps = { store: this.store, runners: this.runners, verify, broadcast };
+    const profileOf = this.host.profileOf?.bind(this.host);
+    const deps: RouterDeps = { store: this.store, runners: this.runners, verify, broadcast, profileOf };
     const response = await handlePresence(request, deps);
     if (request.method === "PUT" || request.method === "DELETE") this.persist();
     return response;
@@ -135,7 +139,7 @@ export class PresenceHub {
   renewHeld(task: string, session: string): boolean {
     const held = this.store.list().find((record) => record.task === task && record.session === session);
     if (!held) return false;
-    const result = this.store.put(held.login, held);
+    const result = this.store.put(held.login, held, held.profile);
     if (result.ok) this.broadcast({ type: "put", record: result.record });
     this.persist();
     return result.ok;
@@ -144,7 +148,7 @@ export class PresenceHub {
   /** releaseHeld lets go of a task a session holds, when its sync sees it end. Like renewHeld, it touches no one else's. */
   releaseHeld(task: string, session: string): boolean {
     const held = this.store.list().find((record) => record.task === task && record.session === session);
-    if (!held || this.store.release(held.login, task) !== "released") return false;
+    if (!held || this.store.release(held.login, task, held.profile) !== "released") return false;
     this.broadcast({ type: "release", task });
     this.host.ended?.(task, "release");
     this.persist();

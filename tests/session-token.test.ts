@@ -89,7 +89,7 @@ function api(token: string, path: string, init: { method?: string; body?: unknow
 }
 
 const note = (idempotencyKey: string) => ({
-  to: { kind: "person", id: "bob" },
+  to: { kind: "person", id: "ada" },
   kind: "note",
   body: "hi",
   idempotencyKey,
@@ -232,7 +232,7 @@ describe("the MCP connector", () => {
   test("tools act as the session, and claim only its own task", async () => {
     const record = await register("acme", { url: "https://claude.ai/code/session_abc" });
     const token = await tokenFor(record);
-    const sent = await callTool(token, "wboard_send", { to: "person:bob", body: "from the cloud" });
+    const sent = await callTool(token, "wboard_send", { to: "person:ada", body: "from the cloud" });
     expect(sent.content[0]?.text).toContain(`as session:${record.id}`);
     const claimed = await callTool(token, "wboard_update", { task: record.task, note: "working" });
     expect(claimed.isError).toBeUndefined();

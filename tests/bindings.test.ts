@@ -23,7 +23,7 @@ interface Person {
 async function person(userId: number, storage = memoryKv()): Promise<Person> {
   const presence = kvPresence(storage);
   const key = (await deriveKey("ef".repeat(32), "wboard credentials"))!;
-  const vault = personVault({ org: "acme", userId, presence, key });
+  const vault = personVault({ org: "acme", userId, login: "user", presence, key });
   return { storage, vault, bindings: new PersonBindings({ org: "acme", userId, presence, vault, now: () => 5 }) };
 }
 

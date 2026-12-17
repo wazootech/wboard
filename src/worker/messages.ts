@@ -7,9 +7,11 @@ import {
   type MessageOwners,
   type MessageRecord,
   type MessageState,
+  type Owner,
   OPEN_STATES,
   REASON_MAX,
 } from "@/core/message.ts";
+import type { ProfileId } from "@/core/profile.ts";
 import type { SpendSql } from "@/worker/spend.ts";
 
 /** MESSAGE_TTL_MS is how long an undelivered message waits when its sender sets no expiry. */
@@ -78,6 +80,32 @@ export class MessageStore {
       ...values,
       JSON.stringify(record),
     );
+  }
+
+  /**
+   * adopt rewrites one person's legacy keys on stored messages to their profile (#222): the account ID in owners, and
+   * the login in person addresses. It reads each old record and writes it under the new key, so none becomes
+   * unreadable. It returns how many messages it rewrote.
+   */
+  adopt(profile: ProfileId, userId: number, login: string): number {
+    const old = addressKey({ kind: "person", id: login.toLowerCase() });
+    const swapOwners = (side: Owner[]) => side.map((owner) => (owner === userId ? profile : owner));
+    const swapAddress = (address: Address): Address =>
+      addressKey(address) === old ? { kind: "person", id: profile } : address;
+    let rewritten = 0;
+    for (const message of this.query("WHERE sender = ? OR recipient = ? OR detail LIKE '%\"owners\"%'", old, old)) {
+      const { owners } = message;
+      const next: MessageRecord = {
+        ...message,
+        from: swapAddress(message.from),
+        to: swapAddress(message.to),
+        ...(owners && { owners: { from: swapOwners(owners.from), to: swapOwners(owners.to) } }),
+      };
+      if (JSON.stringify(next) === JSON.stringify(message)) continue;
+      this.save(next);
+      rewritten++;
+    }
+    return rewritten;
   }
 
   /** get returns one message by ID. */

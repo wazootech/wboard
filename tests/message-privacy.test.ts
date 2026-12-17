@@ -3,7 +3,7 @@ import { REASON_MAX } from "@/core/message.ts";
 import { githubIdentifier } from "@/presence/auth.ts";
 import { PresenceStore } from "@/presence/store.ts";
 import type { MessageView } from "@/worker/message-board.ts";
-import { lease, messageOrg } from "./fixtures/message-org.ts";
+import { lease, messageOrg, profileOf } from "./fixtures/message-org.ts";
 
 const SESSION = (id: string) => ({ kind: "session" as const, id });
 const TASK = (id: string) => ({ kind: "task" as const, id });
@@ -48,12 +48,11 @@ describe("message bodies on the board", () => {
     expect((await org.bodies("t-bob"))[id]).toBeUndefined();
   });
 
-  test("a person nobody has verified gets no owner, so the body fails closed", async () => {
+  test("a person nobody has verified has no profile, so a send to them is refused", async () => {
     const org = messageOrg();
-    const id = await org.send("t-ada", PERSON("ghost"), "hello");
-    org.people.set("t-ghost", { login: "ghost", userId: 77 });
-    expect((await org.bodies("t-ghost"))[id]).toBeUndefined();
-    expect((await org.bodies("t-ada"))[id]).toBe("hello");
+    const body = { to: PERSON("ghost"), kind: "note", body: "hello", idempotencyKey: "g1" };
+    expect((await org.call("t-ada", "POST", "", body)).status).toBe(400);
+    expect(org.store.page(10)).toEqual([]);
   });
 });
 
@@ -156,7 +155,7 @@ describe("ownership is stamped at send time", () => {
   test("a message stored before stamps fails closed except to its own person", async () => {
     const org = messageOrg();
     const draft = { kind: "note", body: "old", idempotencyKey: "old" };
-    const person = org.store.send({ ...draft, from: PERSON("ada"), to: PERSON("cy") }).message.id;
+    const person = org.store.send({ ...draft, from: PERSON(profileOf("ada")), to: PERSON(profileOf("cy")) }).message.id;
     const session = org.store.send({ ...draft, from: SESSION("s1"), to: SESSION("ws_2") }).message.id;
     const forged = { ...draft, idempotencyKey: "forged", owners: { from: [5], to: [5] } };
     const smuggled = org.store.send({ ...forged, from: SESSION("s1"), to: SESSION("ws_2") }).message.id;

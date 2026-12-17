@@ -5,8 +5,9 @@ import { type HubHost, type HubSocket, PresenceHub, type SocketTag } from "@/wor
 import { CONNECTED_PATH, handleConnected, markConnected } from "@/worker/connected.ts";
 import { CODES_PATH, CodeStore, handleCodes } from "@/worker/codes.ts";
 import { ORG_HEADER } from "@/worker/route.ts";
-import { knownUserId, rememberUser } from "@/worker/known-users.ts";
-import { profileFor } from "@/worker/profile.ts";
+import { rememberUser } from "@/worker/known-users.ts";
+import type { Profile } from "@/core/profile.ts";
+import { profileFor, profileOfAccount, profileOfLogin } from "@/worker/profile.ts";
 import { handleLeases, LEASES_PATH } from "@/worker/leases.ts";
 import { MessageStore } from "@/worker/messages.ts";
 import { handleMessagesApi, isMessagesApi } from "@/worker/messages-api.ts";
@@ -53,6 +54,7 @@ function stateHost(ctx: DurableObjectState, sessions: () => SessionStore): HubHo
     wakeAt: (time) => void (time === undefined ? ctx.storage.deleteAlarm() : ctx.storage.setAlarm(time)),
     ended: (task, by) => void sessions().endForTask(task, by),
     checkedIn: (login) => markConnected(ctx.storage.kv, login, Date.now()),
+    profileOf: (login) => profileOfLogin(ctx.storage.kv, login),
   };
 }
 
@@ -75,10 +77,20 @@ export class PresenceObject {
     const who = await (this.identifier ??= githubIdentifier(this.org))(token);
     if (who) {
       rememberUser(this.ctx.storage.kv, who);
-      profileFor(this.ctx.storage.kv, who);
+      this.adopt(profileFor(this.ctx.storage.kv, who));
     }
     return who;
   };
+
+  // A person's messages stored under their account ID or login, before profiles, are rewritten under their profile the
+  // first time it verifies here (#222).
+  private adopt(profile: Profile): void {
+    const kv = this.ctx.storage.kv;
+    const marker = `adopted:${profile.id}`;
+    if (kv.get(marker)) return;
+    this.messages().adopt(profile.id, profile.github.accountId, profile.github.login);
+    kv.put(marker, true);
+  }
 
   private readonly verify: Verify = async (token) => (await this.identify(token))?.login;
 
@@ -110,15 +122,20 @@ export class PresenceObject {
     if (path.startsWith(MESSAGES_PATH)) return handleMessages(request, this.messages());
     const registry = () => ({ held: this.hub.held(), live: this.sessions().live() });
     const store = () => this.messages();
-    const userIdOf = (login: string) => knownUserId(this.ctx.storage.kv, login);
-    const api = (identify: Identify) => ({ identify, registry, store, userIdOf });
+    const kv = this.ctx.storage.kv;
+    const profiles = {
+      of: (who: Identity) => profileFor(kv, who, Date.now, { refreshLogin: false }).id,
+      login: (login: string) => profileOfLogin(kv, login),
+      account: (userId: number) => profileOfAccount(kv, userId),
+    };
+    const api = (identify: Identify) => ({ identify, registry, store, profiles });
     const as =
       (who: Identity): Identify =>
       async () => {
         rememberUser(this.ctx.storage.kv, who);
         // The session's pilot is the login at its start, so it may be older than the stored one; only a verified token
         // refreshes the login.
-        profileFor(this.ctx.storage.kv, who, Date.now, { refreshLogin: false });
+        this.adopt(profileFor(this.ctx.storage.kv, who, Date.now, { refreshLogin: false }));
         return who;
       };
     if (path.startsWith(AS_SESSION_PATH)) {

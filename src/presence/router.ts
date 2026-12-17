@@ -1,3 +1,4 @@
+import type { ProfileId } from "@/core/profile.ts";
 import { bearer, type Verify } from "@/presence/auth.ts";
 import { InputError, parseInput } from "@/presence/input.ts";
 import type { RunnerRegistry } from "@/presence/runners.ts";
@@ -13,6 +14,8 @@ export interface RouterDeps {
   runners: RunnerRegistry;
   verify: Verify;
   broadcast: Broadcast;
+  /** profileOf names the profile of a login just verified, to stamp a lease with its holder. */
+  profileOf?: (login: string) => ProfileId | undefined;
 }
 
 const TASK_PATH = /^\/v1\/presence\/([^/]+)\/([^/]+)\/([0-9]+)$/;
@@ -34,14 +37,14 @@ async function put(request: Request, login: string, task: string, deps: RouterDe
     if (caught instanceof InputError) return error(400, caught.message);
     throw caught;
   }
-  const result = deps.store.put(login, input);
+  const result = deps.store.put(login, input, deps.profileOf?.(login));
   if (!result.ok) return Response.json({ error: "held", holder: onWire(result.holder) }, { status: 409 });
   deps.broadcast({ type: "put", record: result.record });
   return Response.json(onWire(result.record));
 }
 
 function release(login: string, task: string, deps: RouterDeps): Response {
-  const result = deps.store.release(login, task);
+  const result = deps.store.release(login, task, deps.profileOf?.(login));
   if (result === "forbidden") return error(403, "only the holder's login may release this task");
   if (result === "released") deps.broadcast({ type: "release", task });
   return new Response(null, { status: 204 });

@@ -51,7 +51,7 @@ function cloudFor(deps: DashboardDeps, org: string, origin: string, sessionKey: 
 function settingsFor(org: string, session: Session, deps: DashboardDeps, key: CryptoKey): SettingsDeps {
   const { userId } = session;
   const presence = deps.presence(org);
-  const vault = (id: number) => personVault({ org, userId: id, presence, key });
+  const vault = (id: number) => personVault({ org, userId: id, login: session.login, presence, key });
   const bindings =
     userId === undefined
       ? undefined

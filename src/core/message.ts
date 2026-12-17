@@ -1,13 +1,14 @@
+import type { ProfileId } from "@/core/profile.ts";
 /**
  * MessageState is where a message is in its delivery (#102). `pushed` means a backend accepted it, `seen` that the
  * recipient read it, and `acknowledged` that the recipient answered for it. The last three are final.
  */
 export type MessageState = "queued" | "pushed" | "seen" | "acknowledged" | "failed" | "expired";
 
-/** AddressKind says what a message is to or from: a wboard session, a task, or a person by GitHub login. */
+/** AddressKind says what a message is to or from: a wboard session, a task, or a person by profile ID. */
 export type AddressKind = "session" | "task" | "person";
 
-/** Address is a sender or recipient, such as the session `ws_1`, the task `acme/app#7`, or the person `ada`. */
+/** Address is a sender or recipient, such as the session `ws_1`, the task `acme/app#7`, or the person `prof_1f3c…`. */
 export interface Address {
   kind: AddressKind;
   id: string;
@@ -36,13 +37,19 @@ export interface MessageDraft {
 }
 
 /**
- * MessageOwners are the GitHub account IDs that owned each side of a message when it was sent (#160): the sender's
- * account, and for the recipient the person, the session's owner, or the task's holders at that moment. They never
- * change, so a lapsed lease keeps its bodies and a later holder of the task or login does not inherit them.
+ * Owner is one person who owned a side of a message: their profile ID. A number is a GitHub account ID stamped before
+ * profiles (#222); the store rewrites it to the profile ID when that account first verifies.
+ */
+export type Owner = ProfileId | number;
+
+/**
+ * MessageOwners are the people who owned each side of a message when it was sent (#160): the sender, and for the
+ * recipient the person, the session's owner, or the task's holders at that moment. They never change, so a lapsed
+ * lease keeps its bodies and a later holder of the task or login does not inherit them.
  */
 export interface MessageOwners {
-  from: number[];
-  to: number[];
+  from: Owner[];
+  to: Owner[];
 }
 
 /** MessageRecord is one stored message and where its delivery stands. */

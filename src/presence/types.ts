@@ -1,4 +1,5 @@
 import type { Activity } from "@/core/activity.ts";
+import type { ProfileId } from "@/core/profile.ts";
 
 /** LEASE_MS is how long a claim lasts without a heartbeat before anyone may take the task. */
 export const LEASE_MS = 10 * 60_000;
@@ -29,6 +30,8 @@ export interface PresenceInput {
 export interface PresenceRecord extends PresenceInput {
   /** The GitHub login the server verified from the token. */
   login: string;
+  /** The holder's profile, stamped when the lease is claimed. Absent on a lease claimed before profiles. */
+  profile?: ProfileId;
   claimedAt: number;
   seenAt: number;
   expiresAt: number;
