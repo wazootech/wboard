@@ -39,6 +39,9 @@ export interface FakeGitHubOptions {
   rulesBody?: string;
   /** branch is merged into main's branch answer, which is unprotected by default. */
   branch?: Record<string, unknown>;
+  /** tree is the head commit's recursive tree, empty by default; treeStatus answers it with this HTTP status instead. */
+  tree?: { path: string; mode: string }[];
+  treeStatus?: number;
   /** mergeStatus answers a merge with this HTTP status instead of merging. */
   mergeStatus?: number;
 }
@@ -128,6 +131,10 @@ export function fakeGitHub(options: FakeGitHubOptions = {}) {
       return Response.json((options.rules ?? REQUIRE_CI).slice(start, start + 100));
     }
     if (path.endsWith("/branches/main")) return Response.json({ name: "main", protected: false, ...options.branch });
+    if (path.includes("/git/trees/")) {
+      if (options.treeStatus) return new Response("no", { status: options.treeStatus });
+      return Response.json({ tree: options.tree ?? [], truncated: false });
+    }
     if (path.includes("/compare/")) return new Response(options.diff ?? DIFF);
     return new Response("not found", { status: 404 });
   };
