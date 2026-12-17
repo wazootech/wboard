@@ -27,9 +27,6 @@ Be on [wboard](https://wboard.wazoo.dev/wazootech/) in about five minutes. You n
    bun add -g @wazootech/wboard
    ```
 
-   Until [#82](https://github.com/wazootech/wboard/issues/82) puts it on npm, install from a clone (see
-   [Install](#install)).
-
 2. Save this as `~/.config/wboard/wboard.yml`:
 
    ```yaml
