@@ -9,6 +9,7 @@ import type { PresenceRecord } from "@/presence/types.ts";
 import type { Registry } from "@/worker/mailbox.ts";
 import { MessageStore } from "@/worker/messages.ts";
 import { handleMessagesApi } from "@/worker/messages-api.ts";
+import { profileOf } from "./fixtures/message-org.ts";
 import { memorySql } from "./fixtures/memory-sql.ts";
 
 const PEOPLE: Record<string, Identity> = { "t-ada": { login: "ada", userId: 1 }, "t-bob": { login: "Bob", userId: 2 } };
@@ -19,6 +20,7 @@ const lease = (login: string, session: string, task: string): PresenceRecord => 
   task,
   harness: "codex",
   activity: "coding",
+  profile: profileOf(login),
   claimedAt: 0,
   seenAt: 0,
   expiresAt: 1e15,
@@ -39,9 +41,19 @@ function org() {
     ],
   };
   const identify = async (token: string) => PEOPLE[token];
-  const userIdOf = (login: string) => Object.values(PEOPLE).find((who) => who.login === login)?.userId;
+  const known = (login: string) => Object.values(PEOPLE).find((who) => who.login.toLowerCase() === login.toLowerCase());
+  const profiles = {
+    of: (who: Identity) => profileOf(who.login),
+    login: (login: string) => (known(login) ? profileOf(login) : undefined),
+    account: (userId: number) => {
+      const who = Object.values(PEOPLE).find((person) => person.userId === userId);
+      return who && profileOf(who.login);
+    },
+    has: (id: string) => Object.values(PEOPLE).some((who) => profileOf(who.login) === id),
+    name: (id: string) => Object.values(PEOPLE).find((who) => profileOf(who.login) === id)?.login,
+  };
   const fetcher = (input: string, init: RequestInit) =>
-    handleMessagesApi(new Request(input, init), { identify, registry: () => registry, store: () => store, userIdOf });
+    handleMessagesApi(new Request(input, init), { identify, registry: () => registry, store: () => store, profiles });
   const client = (token: string, session: string) => createMessageClient("https://p.test", token, session, fetcher);
   return { store, registry, client };
 }
@@ -76,7 +88,7 @@ describe("the messaging tools", () => {
     expect(await ada("wboard_send", args)).toStartWith("sent msg_1 to session:ws_2 as session:s1");
     expect(store.get("msg_1")?.from).toEqual({ kind: "session", id: "s1" });
     const unregistered = connect(client("t-ada", "mcp-9"), "mcp-9");
-    expect(await unregistered("wboard_send", { to: "person:bob", body: "hi" })).toContain("as person:ada");
+    expect(await unregistered("wboard_send", { to: "person:bob", body: "hi" })).toContain("as person:prof_ada");
     const impostor = connect(client("t-ada", "ws_2"), "ws_2");
     await expect(impostor("wboard_send", { to: "session:s1", body: "hi" })).rejects.toThrow("someone else");
   });

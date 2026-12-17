@@ -1,5 +1,6 @@
 import { cloudDelivery, leaseDelivery } from "@/core/delivery.ts";
 import type { Address } from "@/core/message.ts";
+import type { ProfileId } from "@/core/profile.ts";
 import type { SessionRecord } from "@/core/session.ts";
 import type { LiveSession } from "@/presence/messages.ts";
 import type { PresenceRecord } from "@/presence/types.ts";
@@ -23,17 +24,30 @@ export interface Registry {
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
+/** ProfileOfAccount finds the profile minted for a GitHub account, or undefined when none was. */
+export type ProfileOfAccount = (userId: number) => ProfileId | undefined;
+
 /**
- * identifyCaller works out who a verified login speaks for when it names `session`. It returns undefined when that
- * session is registered to someone else, so no one can send as another person's session.
+ * identifyCaller works out who a verified account speaks for when it names `session`: its login and profile. It returns
+ * undefined when that session is registered to someone else, so no one can send as another person's session. A lease
+ * or cloud session also belongs to a profile when it has one, so an account that took over the holder's login is not
+ * the holder.
  */
-export function identifyCaller(login: string, session: string, registry: Registry): Caller | undefined {
+export function identifyCaller(
+  login: string,
+  profile: ProfileId,
+  session: string,
+  registry: Registry,
+  accountProfile: ProfileOfAccount,
+): Caller | undefined {
   const leases = registry.held.filter((record) => record.session === session);
   const cloud = registry.live.filter((record) => record.id === session);
   const owners = [...leases.map((record) => record.login), ...cloud.map((record) => record.pilot)];
   if (owners.some((owner) => !same(owner, login))) return undefined;
+  const profiles = [...leases.map((record) => record.profile), ...cloud.map((record) => accountProfile(record.userId))];
+  if (profiles.some((owner) => owner !== undefined && owner !== profile)) return undefined;
   if (!session || owners.length === 0) {
-    const person: Address = { kind: "person", id: login.toLowerCase() };
+    const person: Address = { kind: "person", id: profile };
     return { from: person, inbox: [person] };
   }
   const tasks = new Set([...leases, ...cloud].map((record) => record.task));

@@ -22,8 +22,8 @@ export interface SessionAccessDeps {
   session: (id: string) => SessionRecord | undefined;
   /** messagesApi answers the public message API as the verified account `who`: the session's pilot. */
   messagesApi: (request: Request, who: Identity) => Promise<Response>;
-  /** presence answers the presence API as `login`. */
-  presence: (request: Request, login: string) => Promise<Response>;
+  /** presence answers the presence API as the verified account `who`: the session's pilot. */
+  presence: (request: Request, who: Identity) => Promise<Response>;
 }
 
 const TASK_PATH = /^\/v1\/presence\/([^/]+)\/([^/]+)\/([0-9]+)$/;
@@ -67,7 +67,7 @@ async function putOwnTask(request: Request, path: string, record: SessionRecord,
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
   if (typeof body !== "object" || body === null) return error(400, "body must be a JSON object");
   const fixed = { ...body, session: record.id, machine: "cloud", ...(record.url && { url: record.url }) };
-  return deps.presence(inner(request, path, JSON.stringify(fixed)), record.pilot);
+  return deps.presence(inner(request, path, JSON.stringify(fixed)), { login: record.pilot, userId: record.userId });
 }
 
 /**

@@ -1,6 +1,6 @@
 import { seal, unseal } from "@/hosted/crypto.ts";
 import { ORG_HEADER, type PresenceStub } from "@/worker/route.ts";
-import { VAULT_PATH } from "@/worker/vault.ts";
+import { LOGIN_HEADER, VAULT_PATH } from "@/worker/vault.ts";
 
 /** Vault keeps one person's secrets, such as their Anthropic key, sealed in the org's PresenceObject. */
 export interface Vault {
@@ -14,6 +14,8 @@ export interface VaultDeps {
   org: string;
   /** userId is the GitHub account ID. A login can be renamed and claimed by someone else; an ID cannot. */
   userId: number;
+  /** login is the verified signed-in login, which the object uses only to mint the person's profile the first time. */
+  login: string;
   presence: PresenceStub;
   /** key is derived from SESSION_SECRET for credentials only, so changing that secret makes stored values unreadable. */
   key: CryptoKey;
@@ -32,6 +34,7 @@ export function personVault(deps: VaultDeps): Vault {
     const url = `https://presence.internal${VAULT_PATH}${encodeURIComponent(kind)}/${userId}`;
     const request = new Request(url, { method, body });
     request.headers.set(ORG_HEADER, deps.org);
+    request.headers.set(LOGIN_HEADER, deps.login);
     const response = await deps.presence.fetch(request);
     if (!response.ok && response.status !== 404) throw new Error(`vault ${method} failed: HTTP ${response.status}`);
     return response;

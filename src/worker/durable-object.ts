@@ -5,8 +5,10 @@ import { type HubHost, type HubSocket, PresenceHub, type SocketTag } from "@/wor
 import { CONNECTED_PATH, handleConnected, markConnected } from "@/worker/connected.ts";
 import { CODES_PATH, CodeStore, handleCodes } from "@/worker/codes.ts";
 import { ORG_HEADER } from "@/worker/route.ts";
-import { knownUserId, rememberUser } from "@/worker/known-users.ts";
-import { profileFor } from "@/worker/profile.ts";
+import { rememberUser } from "@/worker/known-users.ts";
+import { adoptOnce } from "@/worker/message-adopt.ts";
+import { handleProfile, PROFILE_PATH, profileFor } from "@/worker/profile.ts";
+import { kvProfiles } from "@/worker/profiles.ts";
 import { handleLeases, LEASES_PATH } from "@/worker/leases.ts";
 import { MessageStore } from "@/worker/messages.ts";
 import { handleMessagesApi, isMessagesApi } from "@/worker/messages-api.ts";
@@ -37,7 +39,7 @@ function hubSocket(ws: CfWebSocket): HubSocket {
   };
 }
 
-function stateHost(ctx: DurableObjectState, sessions: () => SessionStore): HubHost {
+function stateHost(ctx: DurableObjectState, sessions: () => SessionStore, profileOf: HubHost["profileOf"]): HubHost {
   return {
     sockets: () => ctx.getWebSockets().map(hubSocket),
     accept(tag) {
@@ -53,6 +55,7 @@ function stateHost(ctx: DurableObjectState, sessions: () => SessionStore): HubHo
     wakeAt: (time) => void (time === undefined ? ctx.storage.deleteAlarm() : ctx.storage.setAlarm(time)),
     ended: (task, by) => void sessions().endForTask(task, by),
     checkedIn: (login) => markConnected(ctx.storage.kv, login, Date.now()),
+    profileOf,
   };
 }
 
@@ -75,15 +78,21 @@ export class PresenceObject {
     const who = await (this.identifier ??= githubIdentifier(this.org))(token);
     if (who) {
       rememberUser(this.ctx.storage.kv, who);
-      profileFor(this.ctx.storage.kv, who);
+      adoptOnce(this.ctx.storage.kv, this.messages(), profileFor(this.ctx.storage.kv, who));
     }
     return who;
+  };
+
+  // The profile of the account behind a token the hub verified, to stamp the leases it claims.
+  private readonly profileOf: HubHost["profileOf"] = async (token) => {
+    const who = token ? await this.identify(token) : undefined;
+    return who && profileFor(this.ctx.storage.kv, who, Date.now, { refreshLogin: false }).id;
   };
 
   private readonly verify: Verify = async (token) => (await this.identify(token))?.login;
 
   constructor(private readonly ctx: DurableObjectState) {
-    const host = stateHost(ctx, () => this.sessions());
+    const host = stateHost(ctx, () => this.sessions(), this.profileOf);
     this.hub = new PresenceHub(host, this.verify);
   }
 
@@ -99,6 +108,7 @@ export class PresenceObject {
   fetch(request: Request): Promise<Response> {
     this.org = request.headers.get(ORG_HEADER) ?? this.org;
     const path = new URL(request.url).pathname;
+    if (path.startsWith(PROFILE_PATH)) return Promise.resolve(handleProfile(request, this.ctx.storage.kv));
     if (path.startsWith(VAULT_PATH)) return handleVault(request, this.ctx.storage.kv);
     if (path.startsWith(CONNECTED_PATH)) return Promise.resolve(handleConnected(request, this.ctx.storage.kv));
     if (path.startsWith(BINDINGS_PATH)) return handleBindings(request, this.ctx.storage.kv);
@@ -110,22 +120,23 @@ export class PresenceObject {
     if (path.startsWith(MESSAGES_PATH)) return handleMessages(request, this.messages());
     const registry = () => ({ held: this.hub.held(), live: this.sessions().live() });
     const store = () => this.messages();
-    const userIdOf = (login: string) => knownUserId(this.ctx.storage.kv, login);
-    const api = (identify: Identify) => ({ identify, registry, store, userIdOf });
+    const kv = this.ctx.storage.kv;
+    const profiles = kvProfiles(kv);
+    const api = (identify: Identify) => ({ identify, registry, store, profiles });
     const as =
       (who: Identity): Identify =>
       async () => {
         rememberUser(this.ctx.storage.kv, who);
         // The session's pilot is the login at its start, so it may be older than the stored one; only a verified token
         // refreshes the login.
-        profileFor(this.ctx.storage.kv, who, Date.now, { refreshLogin: false });
+        adoptOnce(kv, store(), profileFor(kv, who, Date.now, { refreshLogin: false }));
         return who;
       };
     if (path.startsWith(AS_SESSION_PATH)) {
       return handleSessionAccess(request, {
         session: (id) => this.sessions().get(id),
         messagesApi: (inner, who) => handleMessagesApi(inner, api(as(who))),
-        presence: (inner, login) => this.hub.fetchAs(inner, login),
+        presence: (inner, who) => this.hub.fetchAs(inner, who.login, profiles.of(who)),
       });
     }
     if (isMessagesApi(path)) return handleMessagesApi(request, api(this.identify));

@@ -64,7 +64,7 @@ describe("a human message from the card", () => {
     expect(response?.status).toBe(202);
     const inbox = await inboxOf(org, "t-ada", "s1");
     expect(inbox).toHaveLength(1);
-    expect(inbox[0]).toMatchObject({ kind: "human", body: "please stop", from: { kind: "person", id: "cy" } });
+    expect(inbox[0]).toMatchObject({ kind: "human", body: "please stop", from: { kind: "person", id: "prof_cy" } });
     expect(deliveryText(inbox[0]!)).toContain("human message");
   });
 
@@ -72,7 +72,7 @@ describe("a human message from the card", () => {
     const { actions, org } = card("t-cy");
     expect((await post(actions, { task: "acme/app#8", body: "status?", key: "k1" }))?.status).toBe(202);
     const inbox = await inboxOf(org, "t-bob", "ws_2");
-    expect(inbox).toMatchObject([{ kind: "human", body: "status?", from: { kind: "person", id: "cy" } }]);
+    expect(inbox).toMatchObject([{ kind: "human", body: "status?", from: { kind: "person", id: "prof_cy" } }]);
   });
 
   test("sends once when the page retries a draft with its key", async () => {
@@ -128,7 +128,7 @@ describe("the human kind is reserved", () => {
     ).toBe(400);
     const sent = await org.call("t-cy", "POST", "", human("acme/app#7", " Human"));
     expect(sent.status).toBe(201);
-    expect(await sent.json()).toMatchObject({ kind: "human", from: { kind: "person", id: "cy" } });
+    expect(await sent.json()).toMatchObject({ kind: "human", from: { kind: "person", id: "prof_cy" } });
   });
 
   test("wboard_send refuses it, and the server refuses it from an MCP session's client as well", async () => {

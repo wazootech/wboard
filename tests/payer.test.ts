@@ -103,7 +103,7 @@ async function world(owner: boolean) {
   const storage = memoryKv();
   const presence = kvPresence(storage);
   const key = (await deriveKey("ef".repeat(32), "wboard credentials"))!;
-  const vault = personVault({ org: "acme", userId: 7, presence, key });
+  const vault = personVault({ org: "acme", userId: 7, login: "user", presence, key });
   const bindings = new PersonBindings({ org: "acme", userId: 7, presence, vault, now: () => 5 });
   const store = bindingStore("acme", presence, "org");
   const policy = { store, isOwner: async () => owner, csrf: "t0k", now: () => 5 };

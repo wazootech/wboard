@@ -6,18 +6,18 @@ import { type Caller, identifyCaller, liveSessions, reaches, type Registry } fro
 import { humanRefusal } from "@/worker/human-kind.ts";
 import { board, one } from "@/worker/message-board.ts";
 import { fieldError, normalizeKind } from "@/worker/message-fields.ts";
-import { stampOwners, type UserIdOf } from "@/worker/message-owners.ts";
+import { labelled, type Profiles, stampOwners, type Viewer } from "@/worker/message-owners.ts";
 import type { MessageStore } from "@/worker/messages.ts";
 
 /**
  * MessagesApiDeps is what the public message API reads: the token check, which gives the caller's login and account
- * ID, registration, the message store, and the account IDs known for logins, to stamp a message's owners at send.
+ * ID, registration, the message store, and the profiles known here, to key people and stamp a message's owners.
  */
 export interface MessagesApiDeps {
   identify: Identify;
   registry: () => Registry;
   store: () => MessageStore;
-  userIdOf: UserIdOf;
+  profiles: Profiles;
 }
 
 const ACK_PATH = /^\/v1\/messages\/([^/]+)\/ack$/;
@@ -54,10 +54,17 @@ const isOutgoing = (value: unknown): value is Outgoing => {
   );
 };
 
-/** normalize lower-cases task and person addresses, as leases and logins are compared. A bad task ID is undefined. */
-function normalize(to: Address): Address | undefined {
-  if (to.kind === "session") return to;
-  if (to.kind === "person") return { kind: to.kind, id: to.id.toLowerCase() };
+/**
+ * normalize lower-cases task addresses, and keys a person address on a profile ID: a login is looked up, and a profile ID
+ * stays as it is. A bad task ID, a profile ID not minted here, or a login with no account on record here, is undefined.
+ */
+function normalize(to: Address, profiles: Profiles): Address | undefined {
+  if (to.kind === "session") return { kind: to.kind, id: to.id };
+  if (to.kind === "person") {
+    const lower = to.id.toLowerCase();
+    const id = lower.startsWith("prof_") ? lower : profiles.login(to.id);
+    return id !== undefined && profiles.has(id) ? { kind: to.kind, id } : undefined;
+  }
   const task = parseTaskId(to.id);
   return task && { kind: to.kind, id: task.id };
 }
@@ -71,13 +78,19 @@ interface Sender {
   registry: Registry;
 }
 
-async function send(request: Request, sender: Sender, store: MessageStore, stamp: Stamp): Promise<Response> {
+async function send(
+  request: Request,
+  sender: Sender,
+  store: MessageStore,
+  stamp: Stamp,
+  profiles: Profiles,
+): Promise<Response> {
   const out: unknown = await request.json().catch(() => null);
   if (!isOutgoing(out)) return json(400, { error: "bad message" });
   const invalid = fieldError(out);
   if (invalid) return json(400, { error: invalid });
-  const to = normalize(out.to);
-  if (!to) return json(400, { error: "name a task as owner/repo#123" });
+  const to = normalize(out.to, profiles);
+  if (!to) return json(400, { error: "name a task as owner/repo#123, or a person who has signed in to this board" });
   // A retry returns what its key already sent, even if the send would be refused now, as after the holder left.
   const earlier = store.sent(sender.caller.from, out.idempotencyKey);
   if (earlier) return json(200, earlier);
@@ -99,10 +112,10 @@ function waiting(caller: Caller, store: MessageStore): Waiting {
 }
 
 /** read returns the caller's open messages and marks the undelivered ones seen, as reading them is. */
-function read(caller: Caller, store: MessageStore): Response {
+function read(caller: Caller, store: MessageStore, name: Viewer["name"]): Response {
   const messages = store.inbox(caller.inbox).map((message) => {
-    if (message.state !== "queued" && message.state !== "pushed") return message;
-    return store.move(message.id, "seen", "read in the inbox")?.message ?? message;
+    if (message.state !== "queued" && message.state !== "pushed") return labelled(message, name);
+    return labelled(store.move(message.id, "seen", "read in the inbox")?.message ?? message, name);
   });
   return json(200, messages);
 }
@@ -141,21 +154,23 @@ export async function handleMessagesApi(request: Request, deps: MessagesApiDeps)
   if (path === "/v1/sessions" && request.method === "GET") return json(200, liveSessions(registry));
   const named = request.headers.has(SESSION_HEADER);
   const session = request.headers.get(SESSION_HEADER)?.trim() ?? "";
-  const caller = identifyCaller(who.login, session, registry);
+  const profile = deps.profiles.of(who);
+  const caller = identifyCaller(who.login, profile, session, registry, deps.profiles.account);
   if (!caller) return json(403, { error: "that session belongs to someone else" });
   const store = deps.store();
   store.sweep();
-  const stamp = (to: Address) => stampOwners(who, to, registry, deps.userIdOf);
+  const viewer = { who, profile, caller, name: deps.profiles.name };
+  const stamp = (to: Address) => stampOwners(profile, to, registry, deps.profiles);
   if (path === "/v1/messages" && request.method === "POST") {
-    return send(request, { caller, named, registry }, store, stamp);
+    return send(request, { caller, named, registry }, store, stamp, deps.profiles);
   }
   if (path === "/v1/messages/waiting" && request.method === "GET") return json(200, waiting(caller, store));
-  if (path === "/v1/messages/read" && request.method === "POST") return read(caller, store);
-  if (path === "/v1/messages/board" && request.method === "GET") return board(url, { who, caller }, store);
+  if (path === "/v1/messages/read" && request.method === "POST") return read(caller, store, viewer.name);
+  if (path === "/v1/messages/board" && request.method === "GET") return board(url, viewer, store);
   const shown = SHOW_PATH.exec(path)?.[1] ?? ACK_PATH.exec(path)?.[1];
   const id = shown === undefined ? undefined : decodePart(shown);
   if (shown !== undefined && id === undefined) return json(400, { error: "the message ID in the path is malformed" });
-  if (id && SHOW_PATH.test(path) && request.method === "GET") return one(id, { who, caller }, store);
+  if (id && SHOW_PATH.test(path) && request.method === "GET") return one(id, viewer, store);
   if (id && ACK_PATH.test(path) && request.method === "POST") return ack(id, caller, store);
   return json(404, { error: "not found" });
 }

@@ -1,3 +1,4 @@
+import type { ProfileId } from "@/core/profile.ts";
 import { bearer, type Verify } from "@/presence/auth.ts";
 import { InputError, parseInput } from "@/presence/input.ts";
 import type { RunnerRegistry } from "@/presence/runners.ts";
@@ -13,6 +14,8 @@ export interface RouterDeps {
   runners: RunnerRegistry;
   verify: Verify;
   broadcast: Broadcast;
+  /** profileOf names the profile of the account behind a token the host verified, to stamp a lease with its holder. */
+  profileOf?: (token: string | undefined) => Promise<ProfileId | undefined>;
 }
 
 const TASK_PATH = /^\/v1\/presence\/([^/]+)\/([^/]+)\/([0-9]+)$/;
@@ -26,7 +29,13 @@ export async function authenticate(request: Request, verify: Verify): Promise<st
   return login ?? error(401, "send a GitHub token of an org member as Authorization: Bearer");
 }
 
-async function put(request: Request, login: string, task: string, deps: RouterDeps): Promise<Response> {
+async function put(
+  request: Request,
+  login: string,
+  profile: ProfileId | undefined,
+  task: string,
+  deps: RouterDeps,
+): Promise<Response> {
   let input;
   try {
     input = parseInput(task, await request.json().catch(() => null));
@@ -34,14 +43,14 @@ async function put(request: Request, login: string, task: string, deps: RouterDe
     if (caught instanceof InputError) return error(400, caught.message);
     throw caught;
   }
-  const result = deps.store.put(login, input);
+  const result = deps.store.put(login, input, profile);
   if (!result.ok) return Response.json({ error: "held", holder: onWire(result.holder) }, { status: 409 });
   deps.broadcast({ type: "put", record: result.record });
   return Response.json(onWire(result.record));
 }
 
-function release(login: string, task: string, deps: RouterDeps): Response {
-  const result = deps.store.release(login, task);
+function release(login: string, profile: ProfileId | undefined, task: string, deps: RouterDeps): Response {
+  const result = deps.store.release(login, task, profile);
   if (result === "forbidden") return error(403, "only the holder's login may release this task");
   if (result === "released") deps.broadcast({ type: "release", task });
   return new Response(null, { status: 204 });
@@ -63,7 +72,8 @@ export async function handlePresence(request: Request, deps: RouterDeps): Promis
   const match = TASK_PATH.exec(url.pathname);
   if (!match) return error(404, "not found");
   const task = `${decodeURIComponent(match[1] ?? "")}/${decodeURIComponent(match[2] ?? "")}#${match[3]}`.toLowerCase();
-  if (request.method === "PUT") return put(request, login, task, deps);
-  if (request.method === "DELETE") return release(login, task, deps);
-  return error(405, "method not allowed");
+  if (request.method !== "PUT" && request.method !== "DELETE") return error(405, "method not allowed");
+  const profile = await deps.profileOf?.(bearer(request));
+  if (request.method === "PUT") return put(request, login, profile, task, deps);
+  return release(login, profile, task, deps);
 }

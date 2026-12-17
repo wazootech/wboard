@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { githubProfileKey, profileKey } from "@/core/profile.ts";
-import { profileFor } from "@/worker/profile.ts";
+
+import { githubProfileKey, profileFor, profileKey } from "@/worker/profile.ts";
 import { memoryKv } from "./fixtures/memory-kv.ts";
 
 test("the first verified identity mints a profile, once", () => {

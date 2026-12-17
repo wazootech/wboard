@@ -1,4 +1,5 @@
 import type { Address } from "@/core/message.ts";
+import type { ProfileId } from "@/core/profile.ts";
 import type { SessionRecord } from "@/core/session.ts";
 import type { Identity } from "@/presence/auth.ts";
 import { SESSION_HEADER } from "@/presence/messages.ts";
@@ -10,6 +11,9 @@ import { handleMessagesApi, type MessagesApiDeps } from "@/worker/messages-api.t
 import { AS_SESSION_PATH, CLAIM_HEADER, handleSessionAccess } from "@/worker/session-access.ts";
 import { memorySql } from "./memory-sql.ts";
 
+/** profileOf is the fixture's profile ID for a login: `prof_` and the lower-cased login. */
+export const profileOf = (login: string): ProfileId => `prof_${login.toLowerCase()}`;
+
 /** lease is a live lease of `login` on `task` under `session`. */
 export const lease = (login: string, session: string, task: string): PresenceRecord => ({
   login,
@@ -17,6 +21,7 @@ export const lease = (login: string, session: string, task: string): PresenceRec
   task,
   harness: "codex",
   activity: "coding",
+  profile: profileOf(login),
   claimedAt: 0,
   seenAt: 0,
   expiresAt: 1e15,
@@ -47,6 +52,13 @@ export function messageOrg() {
     ["t-mallory", { login: "mallory", userId: 5 }],
   ]);
   const ids = new Map([...people.values()].map((who) => [who.login.toLowerCase(), who.userId]));
+  const accounts = new Map<number, ProfileId>([...people.values()].map((who) => [who.userId, profileOf(who.login)]));
+  /** mint is the profile of an account: the one it had, or a new one for an account that has not been seen. */
+  const mint = (who: Identity): ProfileId => {
+    const id = accounts.get(who.userId) ?? `prof_${who.login.toLowerCase()}-${who.userId}`;
+    accounts.set(who.userId, id);
+    return id;
+  };
   const registry: Registry = {
     held: [lease("ada", "s1", "acme/app#7")],
     live: [cloud("ws_2", "Bob", 2, "acme/app#8"), cloud("ws_3", "Bob", 2, "acme/app#9")],
@@ -55,7 +67,16 @@ export function messageOrg() {
     identify: async (token) => people.get(token),
     registry: () => registry,
     store: () => store,
-    userIdOf: (login) => ids.get(login.toLowerCase()),
+    profiles: {
+      of: mint,
+      login: (login) => {
+        const userId = ids.get(login.toLowerCase());
+        return userId === undefined ? undefined : accounts.get(userId);
+      },
+      account: (userId) => accounts.get(userId),
+      has: (id) => [...accounts.values()].includes(id as ProfileId),
+      name: (id) => [...people.values()].find((who) => accounts.get(who.userId) === id)?.login,
+    },
   };
   const call = (token: string, method: string, path: string, body?: unknown, session?: string) => {
     const headers: Record<string, string> = { authorization: `bearer ${token}` };

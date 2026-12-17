@@ -1,5 +1,5 @@
 import type { MessageRecord } from "@/core/message.ts";
-import { canReadBody, type Viewer } from "@/worker/message-owners.ts";
+import { canReadBody, labelled, type Viewer } from "@/worker/message-owners.ts";
 import type { Cursor, MessageStore } from "@/worker/messages.ts";
 
 /**
@@ -27,7 +27,7 @@ const json = (status: number, body: unknown) => Response.json(body, { status });
 
 /** viewMessage shows a message to a viewer: its metadata, and the body only when canReadBody allows. */
 export function viewMessage(message: MessageRecord, viewer: Viewer): MessageView {
-  const { body, idempotencyKey: _key, owners: _owners, ...metadata } = message;
+  const { body, idempotencyKey: _key, owners: _owners, ...metadata } = labelled(message, viewer.name);
   return canReadBody(message, viewer) ? { ...metadata, body } : { ...metadata, bodyHidden: true };
 }
 

@@ -28,8 +28,8 @@ function fakeGitHub(request: Request): Response {
   if (oauth) return oauth;
   const token = /^bearer (\S+)$/i.exec(request.headers.get("authorization") ?? "")?.[1] ?? "";
   if (url.hostname !== "api.github.com") return new Response("offline", { status: 502 });
-  if (url.pathname === "/user")
-    return LOGINS[token] ? Response.json({ login: LOGINS[token], id: 7 }) : new Response(null, { status: 401 });
+  if (url.pathname === "/user" && !LOGINS[token]) return new Response(null, { status: 401 });
+  if (url.pathname === "/user") return Response.json({ login: LOGINS[token], id: token === "t-bob" ? 8 : 7 });
   const member = /^\/orgs\/acme\/members\/([^/]+)$/.exec(url.pathname)?.[1];
   return new Response(null, { status: member && Object.values(LOGINS).includes(member) ? 204 : 404 });
 }

@@ -1,5 +1,5 @@
 import { DELIVERY_LATENCY } from "@/core/delivery.ts";
-import { addressKey, HUMAN_KIND, isHumanKind, type MessageRecord, parseAddress } from "@/core/message.ts";
+import { addressKey, addressText, HUMAN_KIND, isHumanKind, type MessageRecord, parseAddress } from "@/core/message.ts";
 import { FENCE_NOTE, fenceBody, headerField } from "@/core/message-text.ts";
 import type { Tool } from "@/mcp/protocol.ts";
 import type { LiveSession, MessageClient, Waiting } from "@/presence/messages.ts";
@@ -26,7 +26,7 @@ const sessionLine = (session: LiveSession) => {
 const messageLine = (message: MessageRecord) => {
   const reply = message.replyTo ? ` reply-to ${message.replyTo}` : "";
   const label = message.kind === HUMAN_KIND && message.from.kind === "person" ? `${HUMAN_KIND} message ` : "";
-  const head = `${message.id} from ${addressKey(message.from)} to ${addressKey(message.to)} (${message.kind}`;
+  const head = `${message.id} from ${addressText(message.from)} to ${addressText(message.to)} (${message.kind}`;
   const about = headerField(`${head}, ${message.priority}, thread ${message.thread}${reply}`);
   return `${label}${about}):\n${fenceBody(message.body)}`;
 };

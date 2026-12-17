@@ -1,16 +1,19 @@
+import type { ProfileId } from "@/core/profile.ts";
 /**
  * MessageState is where a message is in its delivery (#102). `pushed` means a backend accepted it, `seen` that the
  * recipient read it, and `acknowledged` that the recipient answered for it. The last three are final.
  */
 export type MessageState = "queued" | "pushed" | "seen" | "acknowledged" | "failed" | "expired";
 
-/** AddressKind says what a message is to or from: a wboard session, a task, or a person by GitHub login. */
+/** AddressKind says what a message is to or from: a wboard session, a task, or a person by profile ID. */
 export type AddressKind = "session" | "task" | "person";
 
-/** Address is a sender or recipient, such as the session `ws_1`, the task `acme/app#7`, or the person `ada`. */
+/** Address is a sender or recipient, such as the session `ws_1`, the task `acme/app#7`, or the person `prof_1f3c…`. */
 export interface Address {
   kind: AddressKind;
   id: string;
+  /** label is the login a person's profile last linked, set only when a message is shown; a display hint, never a key. */
+  label?: string;
 }
 
 /** Priority says how soon a message should reach its recipient; `urgent` asks for prompt delivery (#109). */
@@ -36,13 +39,19 @@ export interface MessageDraft {
 }
 
 /**
- * MessageOwners are the GitHub account IDs that owned each side of a message when it was sent (#160): the sender's
- * account, and for the recipient the person, the session's owner, or the task's holders at that moment. They never
- * change, so a lapsed lease keeps its bodies and a later holder of the task or login does not inherit them.
+ * Owner is one person who owned a side of a message: their profile ID. A number is a GitHub account ID stamped before
+ * profiles (#222); the store rewrites it to the profile ID when that account first verifies.
+ */
+export type Owner = ProfileId | number;
+
+/**
+ * MessageOwners are the people who owned each side of a message when it was sent (#160): the sender, and for the
+ * recipient the person, the session's owner, or the task's holders at that moment. They never change, so a lapsed
+ * lease keeps its bodies and a later holder of the task or login does not inherit them.
  */
 export interface MessageOwners {
-  from: number[];
-  to: number[];
+  from: Owner[];
+  to: Owner[];
 }
 
 /** MessageRecord is one stored message and where its delivery stands. */
@@ -92,6 +101,10 @@ export const canMove = (from: MessageState, to: MessageState): boolean => NEXT[f
 /** isMessageState says whether a value names a delivery state. */
 export const isMessageState = (value: unknown): value is MessageState =>
   typeof value === "string" && Object.hasOwn(NEXT, value);
+
+/** addressText writes an address for a reader: its key, and beside it the login its profile linked, when shown. */
+export const addressText = (address: Address): string =>
+  address.label === undefined ? addressKey(address) : `${addressKey(address)} (${address.label})`;
 
 /** addressKey writes an address as `<kind>:<id>`, the form the store indexes and the inbox route takes. */
 export const addressKey = (address: Address): string => `${address.kind}:${address.id}`;
