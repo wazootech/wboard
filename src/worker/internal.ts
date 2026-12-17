@@ -3,7 +3,7 @@ import type { SessionSpend } from "@/core/spend.ts";
 import { LEASES_PATH, type LeaseRequest } from "@/worker/leases.ts";
 import type { Reservation } from "@/worker/reserve.ts";
 import { ORG_HEADER, type PresenceStub } from "@/worker/route.ts";
-import type { SessionUpdate } from "@/worker/sessions.ts";
+import type { SessionUpdate } from "@/worker/session-update.ts";
 import { SESSIONS_PATH } from "@/worker/sessions-route.ts";
 import { SPEND_PATH } from "@/worker/spend.ts";
 

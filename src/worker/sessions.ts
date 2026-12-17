@@ -1,34 +1,11 @@
-import type { Usage } from "@/backend/contract.ts";
-import { type EndedBy, isFinal, nextState, type Transition } from "@/core/lifecycle.ts";
+import { type EndedBy, isFinal, nextState } from "@/core/lifecycle.ts";
 import { type CardReview, reviewsByTask } from "@/backend/review-policy/card.ts";
 import { reviewKey } from "@/backend/review-policy/pull.ts";
-import {
-  applyAction,
-  awaitsAction,
-  type ReviewAction,
-  type ReviewRecord,
-  roundAfter,
-} from "@/backend/review-policy/record.ts";
+import { applyAction, awaitsAction, roundAfter } from "@/backend/review-policy/record.ts";
 import type { SessionRecord } from "@/core/session.ts";
+import type { SessionUpdate } from "@/worker/session-update.ts";
+import { quietLog, type RunLog } from "@/worker/run-events.ts";
 import type { SpendSql } from "@/worker/spend.ts";
-
-/** SessionUpdate is what a reading of a session can change: its state, usage, and when it was last heard from. */
-export interface SessionUpdate {
-  move?: Transition;
-  usage?: Usage;
-  url?: string;
-  /** The backend's ID, once a reserved session has started there. Set once; later values are ignored. */
-  nativeId?: string;
-  meta?: SessionRecord["meta"];
-  /** A reviewer's record with its verdict, once it gives one (#140). Ignored for a session that has ended. */
-  review?: ReviewRecord;
-  /** The pull request link a writer reported done with (#150). Set once, while the session is live. */
-  done?: string;
-  /** What wboard did with a reviewer's verdict (#158). Applied even once the reviewer ended, under its claim. */
-  act?: ReviewAction;
-  /** When the session's new GitHub token expires, once wboard rotated it (#183). Ignored once the session ended. */
-  githubExpiresAt?: number;
-}
 
 /** REVIEW_SWEEP_MS is how far back the sweep for missed reviews looks: writers that started within it. */
 export const REVIEW_SWEEP_MS = 24 * 60 * 60_000;
@@ -49,6 +26,7 @@ export class SessionStore {
   constructor(
     private readonly sql: SpendSql,
     private readonly now: () => number = Date.now,
+    private readonly log: RunLog = quietLog,
   ) {
     sql.exec(`CREATE TABLE IF NOT EXISTS sessions (
       id TEXT PRIMARY KEY, task TEXT NOT NULL, user_id INTEGER NOT NULL, state TEXT NOT NULL,
@@ -79,6 +57,11 @@ export class SessionStore {
   /** get returns one session by wboard's ID. */
   get(id: string): SessionRecord | undefined {
     return this.rows("id = ?", id)[0];
+  }
+
+  /** byNativeId returns the session a backend knows by this ID, if one is registered. */
+  byNativeId(nativeId: string): SessionRecord | undefined {
+    return this.rows("json_extract(detail, '$.nativeId') = ?", nativeId)[0];
   }
 
   /** byIntent returns the session started for an intent key, if one was. */
@@ -138,9 +121,15 @@ export class SessionStore {
     return reviewsByTask(this.rows(where, this.now() - REVIEW_CARD_MS));
   }
 
-  /** add registers a new session. It throws if the ID or intent key is taken, and never replaces a session. */
+  /**
+   * add registers a new session. It throws if the ID or intent key is taken, and never replaces a session. The run and
+   * its reserved budget are logged in the same transaction.
+   */
   add(record: SessionRecord): void {
-    this.save(record, "INSERT");
+    this.log.atomically(() => {
+      this.save(record, "INSERT");
+      this.log.claimed(record);
+    });
   }
 
   /** update applies one reading to a session and returns it, or undefined if there is no such session. */
@@ -164,7 +153,10 @@ export class SessionStore {
       heartbeatAt: now,
       ...(moved && isFinal(moved.state) && { endedAt: now }),
     };
-    this.save(next);
+    this.log.atomically(() => {
+      this.save(next);
+      this.log.moved(record, next);
+    });
     return next;
   }
 

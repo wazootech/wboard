@@ -1,19 +1,20 @@
 import type { DurableObjectState, WebSocket as CfWebSocket } from "@cloudflare/workers-types";
 import { githubIdentifier, type Identify, type Identity, type Verify } from "@/presence/auth.ts";
-import type { PresenceRecord } from "@/presence/types.ts";
-import { type HubHost, type HubSocket, PresenceHub, type SocketTag } from "@/worker/hub.ts";
-import { CONNECTED_PATH, handleConnected, markConnected } from "@/worker/connected.ts";
+import { type HubHost, PresenceHub } from "@/worker/hub.ts";
+import { hubSocket, stateHost } from "@/worker/presence-host.ts";
+import { CONNECTED_PATH, handleConnected } from "@/worker/connected.ts";
 import { CODES_PATH, CodeStore, handleCodes } from "@/worker/codes.ts";
 import { ORG_HEADER } from "@/worker/route.ts";
 import { rememberUser } from "@/worker/known-users.ts";
 import { adoptOnce } from "@/worker/message-adopt.ts";
-import { handleProfile, PROFILE_PATH, profileFor } from "@/worker/profile.ts";
+import { handleProfile, PROFILE_PATH, profileFor, profileOfAccount } from "@/worker/profile.ts";
 import { kvProfiles } from "@/worker/profiles.ts";
 import { handleLeases, LEASES_PATH } from "@/worker/leases.ts";
 import { MessageStore } from "@/worker/messages.ts";
 import { handleMessagesApi, isMessagesApi } from "@/worker/messages-api.ts";
 import { handleMessages, MESSAGES_PATH } from "@/worker/messages-route.ts";
 import { AS_SESSION_PATH, handleSessionAccess } from "@/worker/session-access.ts";
+import { RunEvents } from "@/worker/run-events.ts";
 import { SessionStore } from "@/worker/sessions.ts";
 import { handleSessions, SESSIONS_PATH } from "@/worker/sessions-route.ts";
 import { handleSpend, SPEND_PATH, SpendStore } from "@/worker/spend.ts";
@@ -21,45 +22,6 @@ import { durableLogSql, EventLog } from "@/worker/event-log.ts";
 import { EVENTS_PATH, handleEvents } from "@/worker/events-route.ts";
 import { handleVault, VAULT_PATH } from "@/worker/vault.ts";
 import { BINDINGS_PATH, handleBindings } from "@/worker/bindings.ts";
-
-const RECORDS = "records";
-
-/** WebSocketPairClass is the Workers runtime's WebSocketPair, which the Bun types this repo checks with lack. */
-type WebSocketPairClass = new () => { 0: CfWebSocket; 1: CfWebSocket };
-
-function hubSocket(ws: CfWebSocket): HubSocket {
-  return {
-    send(text) {
-      // A socket can close between listing and sending; the close event cleans it up.
-      try {
-        ws.send(text);
-      } catch {}
-    },
-    close: (code, reason) => ws.close(code, reason),
-    tag: () => (ws.deserializeAttachment() as SocketTag | null) ?? undefined,
-    retag: (tag) => ws.serializeAttachment(tag),
-  };
-}
-
-function stateHost(ctx: DurableObjectState, sessions: () => SessionStore, profileOf: HubHost["profileOf"]): HubHost {
-  return {
-    sockets: () => ctx.getWebSockets().map(hubSocket),
-    accept(tag) {
-      const Pair = (globalThis as unknown as { WebSocketPair: WebSocketPairClass }).WebSocketPair;
-      const { 0: client, 1: server } = new Pair();
-      ctx.acceptWebSocket(server);
-      server.serializeAttachment(tag);
-      const init = { status: 101, webSocket: client } as ResponseInit;
-      return { socket: hubSocket(server), response: new Response(null, init) };
-    },
-    load: () => ctx.storage.kv.get<PresenceRecord[]>(RECORDS) ?? [],
-    save: (records) => ctx.storage.kv.put(RECORDS, records),
-    wakeAt: (time) => void (time === undefined ? ctx.storage.deleteAlarm() : ctx.storage.setAlarm(time)),
-    ended: (task, by) => void sessions().endForTask(task, by),
-    checkedIn: (login) => markConnected(ctx.storage.kv, login, Date.now()),
-    profileOf,
-  };
-}
 
 /**
  * PresenceObject is one org's presence server as a SQLite-backed Durable Object. Its WebSockets hibernate, so an idle
@@ -74,6 +36,7 @@ export class PresenceObject {
   private sessionStore?: SessionStore;
   private messageStore?: MessageStore;
   private eventLog?: EventLog;
+  private runEvents?: RunEvents;
 
   // Every verified token records its login's account ID, so a send can stamp lease holders and people by ID (#160), and
   // mints or refreshes the person's profile (#221).
@@ -100,7 +63,14 @@ export class PresenceObject {
   }
 
   private sessions(): SessionStore {
-    return (this.sessionStore ??= new SessionStore(this.ctx.storage.sql));
+    return (this.sessionStore ??= new SessionStore(this.ctx.storage.sql, Date.now, this.runLog()));
+  }
+
+  // The run events of #195, which name people by profile and look a backend session up in the registry.
+  private runLog(): RunEvents {
+    const kv = this.ctx.storage.kv;
+    const runOf = (nativeId: string) => this.sessions().byNativeId(nativeId)?.id;
+    return (this.runEvents ??= new RunEvents(this.events(), (userId) => profileOfAccount(kv, userId), runOf));
   }
 
   private messages(): MessageStore {
@@ -150,7 +120,7 @@ export class PresenceObject {
     if (isMessagesApi(path)) return handleMessagesApi(request, api(this.identify));
     if (path.startsWith(LEASES_PATH)) return handleLeases(request, this.hub);
     if (path.startsWith(SPEND_PATH)) {
-      this.spendStore ??= new SpendStore(this.ctx.storage.sql);
+      this.spendStore ??= new SpendStore(this.ctx.storage.sql, Date.now, this.runLog());
       return handleSpend(request, this.spendStore);
     }
     return this.hub.fetch(request);

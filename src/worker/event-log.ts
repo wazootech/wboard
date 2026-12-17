@@ -63,9 +63,31 @@ export class EventLog {
    */
   append(draft: EventDraft): LogEvent {
     checkDraft(draft);
-    const org = this.org();
-    if (!org) throw new Error("the event log does not know its org");
+    if (!this.org()) throw new Error("the event log does not know its org");
     return this.sql.transactionSync(() => {
+      this.segment(draft);
+      return this.insert(draft);
+    });
+  }
+
+  /**
+   * segment writes `run_segment_started` before a run's event when other events came after its last one, naming the
+   * range it did not write (#195), so a reader of one run never mistakes its events for the whole stretch.
+   */
+  private segment(draft: EventDraft): void {
+    const run = draft.subject.run_id;
+    if (run === null) return;
+    const mine = this.sql.exec("SELECT MAX(seq) AS n FROM events WHERE run_id = ?", run).toArray()[0]?.n;
+    const tail = this.sql.exec("SELECT MAX(seq) AS n FROM events").toArray()[0]?.n;
+    if (mine === null || mine === undefined || Number(mine) >= Number(tail)) return;
+    const system = { kind: "system" as const, profile_id: null, agent_profile_id: null };
+    const detail = { from_seq: Number(mine) + 1, to_seq: Number(tail) };
+    this.insert({ ...draft, kind: "run_segment_started", actor: system, detail, content_hashes: [], sensitive: null });
+  }
+
+  private insert(draft: EventDraft): LogEvent {
+    const org = this.org();
+    {
       const tail = this.sql.exec("SELECT seq, event_hash FROM events ORDER BY seq DESC LIMIT 1").toArray()[0];
       const seq = tail ? Number(tail.seq) + 1 : 1;
       const run = draft.subject.run_id;
@@ -106,7 +128,7 @@ export class EventLog {
           JSON.stringify(sensitive),
         );
       return event;
-    });
+    }
   }
 
   /** range reads up to `limit` (1 to 1000) events after sequence `after`, with their sensitive fields joined in. */

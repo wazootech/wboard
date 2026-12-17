@@ -1,4 +1,5 @@
 import { groupByTask, parseSpend, type SessionSpend } from "@/core/spend.ts";
+import { quietLog, type RunLog } from "@/worker/run-events.ts";
 
 /** SPEND_PATH is where the Worker records and reads session spend in an org's PresenceObject. It is never routed from outside. */
 export const SPEND_PATH = "/internal/spend/";
@@ -19,6 +20,7 @@ export class SpendStore {
   constructor(
     private readonly sql: SpendSql,
     private readonly now: () => number = Date.now,
+    private readonly log: RunLog = quietLog,
   ) {
     sql.exec(`CREATE TABLE IF NOT EXISTS spend (
       session TEXT PRIMARY KEY, task TEXT NOT NULL, user_id INTEGER NOT NULL, payer TEXT NOT NULL,
@@ -26,16 +28,23 @@ export class SpendStore {
     sql.exec("CREATE INDEX IF NOT EXISTS spend_started ON spend (started_at)");
   }
 
-  /** record saves a session's spend, replacing what was saved for it before. */
+  /**
+   * record saves a session's spend, replacing what was saved for it before. The first record with an end settles the
+   * budget in the log, in the same transaction; readings while the session runs stay here only.
+   */
   record(spend: SessionSpend): void {
     const { session, task, userId, payer, cents, capCents, startedAt, endedAt } = spend;
     const values = [session, task, userId, payer, cents, capCents ?? null, startedAt, endedAt ?? null];
-    this.sql.exec(
-      `INSERT OR REPLACE INTO spend (session, task, user_id, payer, cents, cap_cents, started_at, ended_at, detail)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ...values,
-      JSON.stringify(spend),
-    );
+    this.log.atomically(() => {
+      const before = this.sql.exec("SELECT ended_at FROM spend WHERE session = ?", session).toArray()[0];
+      this.sql.exec(
+        `INSERT OR REPLACE INTO spend (session, task, user_id, payer, cents, cap_cents, started_at, ended_at, detail)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ...values,
+        JSON.stringify(spend),
+      );
+      if (endedAt !== undefined && before?.ended_at == null) this.log.settled(spend);
+    });
   }
 
   /** recent returns the sessions started in the last BOARD_DAYS days. */

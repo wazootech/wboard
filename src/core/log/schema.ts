@@ -8,6 +8,7 @@ import { BODY_KEYS, checkValues } from "@/core/log/values.ts";
  */
 export const DETAIL_KEYS: Partial<Record<EventKind, readonly string[]>> = {
   run_claimed: ["adapter"],
+  run_segment_started: ["from_seq", "to_seq"],
   budget_reserved: ["cents", "payer"],
   budget_settled: ["cents", "payer"],
   spend_recorded: ["cents", "payer", "model", "input_tokens", "output_tokens"],

@@ -31,6 +31,7 @@ const key = (await sessionTokenKey(SECRET))!;
 function fakeState(kv: Map<string, unknown>, sql = memorySql()): DurableObjectState {
   const storage = {
     sql,
+    transactionSync: sql.transactionSync,
     kv: { get: (name: string) => kv.get(name), put: (name: string, value: unknown) => kv.set(name, value) },
     setAlarm() {},
     deleteAlarm() {},
