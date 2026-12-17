@@ -1,8 +1,6 @@
 import { EVENT_KINDS, type EventKind } from "@/core/log/enums.ts";
 import type { EventDraft } from "@/core/log/types.ts";
-
-/** MAX_TEXT caps every `detail` string and `why`, so a body cannot hide in metadata. `why` is metadata-visible (#195). */
-export const MAX_TEXT = 200;
+import { checkValues } from "@/core/log/values.ts";
 
 /** BODY_KEYS name content the log never holds, whatever the kind (#195). They are refused by name for a clear error. */
 const BODY_KEYS = ["body", "text", "prompt", "transcript", "summary", "note", "reason"];
@@ -65,8 +63,8 @@ function only(value: object, allowed: readonly string[], what: string): void {
 
 /**
  * checkDraft refuses a draft that holds what the log never stores (#195): a message, prompt, transcript, summary, or
- * note body, or a free-text reason; a `detail` key outside its kind's list; a string over MAX_TEXT characters; a
- * float; or a person key that is not a profile ID. Heartbeats and usage readings have no kind, so they are refused as
+ * note body, or a free-text reason; a key outside its list; or a value that is not the type and size its field allows (a
+ * string over 200 characters, a float, a nested value, a person key that is not a profile ID). Heartbeats and usage readings have no kind, so they are refused as
  * unknown kinds. It throws before anything is written.
  */
 export function checkDraft(draft: EventDraft): void {
@@ -75,16 +73,6 @@ export function checkDraft(draft: EventDraft): void {
   only(draft.actor, ACTOR_KEYS, "actor");
   only(draft.subject, SUBJECT_KEYS, "subject");
   only(draft.detail, DETAIL_KEYS[draft.kind] ?? [], `${draft.kind} detail`);
-  for (const [key, value] of Object.entries(draft.detail)) {
-    if (typeof value === "string" && value.length > MAX_TEXT)
-      throw new Error(`detail ${key} is over ${MAX_TEXT} characters`);
-    if (typeof value === "number" && !Number.isSafeInteger(value)) throw new Error(`detail ${key} is not an integer`);
-  }
-  for (const id of [draft.actor.profile_id, draft.actor.agent_profile_id])
-    if (id !== null && !id.startsWith("prof_"))
-      throw new Error("an actor is a profile ID, never a login or account ID");
-  if (draft.sensitive) {
-    only(draft.sensitive, SENSITIVE_KEYS, "sensitive");
-    if ((draft.sensitive.why?.length ?? 0) > MAX_TEXT) throw new Error(`why is over ${MAX_TEXT} characters`);
-  }
+  if (draft.sensitive) only(draft.sensitive, SENSITIVE_KEYS, "sensitive");
+  checkValues(draft);
 }

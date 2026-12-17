@@ -1,6 +1,7 @@
 import { eventHash, genesisHash, newSalt, sensitiveDigest } from "@/core/log/hash.ts";
 import { EVENT_SCHEMA_VERSION } from "@/core/log/enums.ts";
 import { checkDraft } from "@/core/log/schema.ts";
+import { createEventTables } from "@/worker/event-tables.ts";
 import type { EventDraft, LogEvent, SensitiveFields } from "@/core/log/types.ts";
 import type { SpendSql } from "@/worker/spend.ts";
 
@@ -19,6 +20,8 @@ export interface EventStats {
 }
 
 const DAY_MS = 86_400_000;
+/** MAX_RANGE caps one read, so a negative or huge limit cannot return the whole log. */
+const MAX_RANGE = 1000;
 
 /** durableLogSql adapts a Durable Object's storage to LogSql. */
 export function durableLogSql(storage: {
@@ -40,21 +43,18 @@ export function durableLogSql(storage: {
  * stay under a limit; the stats show growth instead.
  */
 export class EventLog {
+  /** `org` is read at each append, not at construction: an object woken by an alarm has not yet seen a routed request. */
   constructor(
-    readonly sql: LogSql,
-    private readonly org: string,
+    private readonly sql: LogSql,
+    private readonly org: () => string,
     private readonly now: () => number = Date.now,
   ) {
-    sql.exec(`CREATE TABLE IF NOT EXISTS events (
-      seq INTEGER PRIMARY KEY, kind TEXT NOT NULL, run_id TEXT, run_seq INTEGER, work_item TEXT,
-      recorded_at INTEGER NOT NULL, prev_hash TEXT NOT NULL, event_hash TEXT NOT NULL, envelope TEXT NOT NULL)`);
-    sql.exec("CREATE INDEX IF NOT EXISTS events_run ON events (run_id, run_seq)");
-    for (const op of ["update", "delete"])
-      sql.exec(`CREATE TRIGGER IF NOT EXISTS events_no_${op} BEFORE ${op.toUpperCase()} ON events
-        BEGIN SELECT RAISE(ABORT, 'append-only'); END`);
-    sql.exec(
-      "CREATE TABLE IF NOT EXISTS event_sensitive (seq INTEGER PRIMARY KEY, salt TEXT NOT NULL, fields TEXT NOT NULL)",
-    );
+    createEventTables(sql);
+  }
+
+  /** transactionSync runs `work` in one transaction, so a store's own write and its append commit or roll back together. */
+  transactionSync<T>(work: () => T): T {
+    return this.sql.transactionSync(work);
   }
 
   /**
@@ -63,6 +63,8 @@ export class EventLog {
    */
   append(draft: EventDraft): LogEvent {
     checkDraft(draft);
+    const org = this.org();
+    if (!org) throw new Error("the event log does not know its org");
     return this.sql.transactionSync(() => {
       const tail = this.sql.exec("SELECT seq, event_hash FROM events ORDER BY seq DESC LIMIT 1").toArray()[0];
       const seq = tail ? Number(tail.seq) + 1 : 1;
@@ -73,13 +75,13 @@ export class EventLog {
       const event: LogEvent = {
         ...draft,
         schema_version: EVENT_SCHEMA_VERSION,
-        org: this.org,
+        org,
         seq,
         id: `evt_${seq}`,
         run_seq: run === null ? null : Number(last[0]?.n ?? 0) + 1,
         recorded_at: this.now(),
         sensitive_digest: salt && draft.sensitive ? sensitiveDigest(salt, draft.sensitive) : null,
-        prev_hash: tail ? String(tail.event_hash) : genesisHash(this.org),
+        prev_hash: tail ? String(tail.event_hash) : genesisHash(org),
         event_hash: "",
       };
       event.event_hash = eventHash(event);
@@ -107,14 +109,14 @@ export class EventLog {
     });
   }
 
-  /** range reads up to `limit` events after sequence `after`, with their sensitive fields joined in. */
+  /** range reads up to `limit` (1 to 1000) events after sequence `after`, with their sensitive fields joined in. */
   range(after: number, limit: number): LogEvent[] {
     const rows = this.sql
       .exec(
         `SELECT e.envelope, s.fields FROM events e LEFT JOIN event_sensitive s ON s.seq = e.seq
          WHERE e.seq > ? ORDER BY e.seq LIMIT ?`,
         after,
-        limit,
+        Math.min(Math.max(1, Math.floor(limit)), MAX_RANGE),
       )
       .toArray();
     return rows.map((row) => ({
@@ -126,9 +128,9 @@ export class EventLog {
   /** stats counts the events, those recorded in the last 24 hours, and the database's size in bytes. */
   stats(): EventStats {
     const since = this.now() - DAY_MS;
-    const row = this.sql
-      .exec("SELECT COUNT(*) AS count, COALESCE(SUM(recorded_at >= ?), 0) AS recent FROM events", since)
-      .toArray()[0];
-    return { count: Number(row?.count ?? 0), last24h: Number(row?.recent ?? 0), databaseSize: this.sql.databaseSize };
+    // The sequence has no gaps, so the tail is the count; the recorded_at index bounds the last day's count to its rows.
+    const tail = this.sql.exec("SELECT MAX(seq) AS n FROM events").toArray()[0];
+    const recent = this.sql.exec("SELECT COUNT(*) AS n FROM events WHERE recorded_at >= ?", since).toArray()[0];
+    return { count: Number(tail?.n ?? 0), last24h: Number(recent?.n ?? 0), databaseSize: this.sql.databaseSize };
   }
 }

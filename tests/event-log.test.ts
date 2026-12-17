@@ -2,41 +2,22 @@ import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { Glob } from "bun";
 import { genesisHash, sensitiveDigest } from "@/core/log/hash.ts";
-import type { EventDraft } from "@/core/log/types.ts";
 import { verifyRange } from "@/core/log/verify.ts";
 import { EventLog } from "@/worker/event-log.ts";
 import { EVENTS_PATH, handleEvents } from "@/worker/events-route.ts";
+import { draft, NOW } from "./fixtures/event-draft.ts";
 import { memorySql } from "./fixtures/memory-sql.ts";
 
 const ORG = "acme";
-const NOW = 10 * 86_400_000;
 
-const draft = (over: Partial<EventDraft> = {}, run: string | null = "ws_1"): EventDraft => ({
-  kind: "run_started",
-  actor: { kind: "system", profile_id: null, agent_profile_id: null },
-  subject: {
-    work_item: "acme/app#7",
-    run_id: run,
-    attempt_id: null,
-    delegation_id: null,
-    message_id: null,
-    verdict_id: null,
-    checkpoint_id: null,
-    target_run_id: null,
-    supersedes_seq: null,
-  },
-  terminal_code: null,
-  failure_reason: null,
-  activity: null,
-  definition_hash: null,
-  observed_at: NOW,
-  detail: { state: "running" },
-  content_hashes: [],
-  sensitive: null,
-  ...over,
+const open = (sql = memorySql()) => ({
+  sql,
+  log: new EventLog(
+    sql,
+    () => ORG,
+    () => NOW,
+  ),
 });
-
-const open = (sql = memorySql()) => ({ sql, log: new EventLog(sql, ORG, () => NOW) });
 
 test("appends chain from the org's genesis hash and verify", () => {
   const { log } = open();
@@ -87,7 +68,7 @@ test("the database refuses an update or a delete of an event", () => {
 test("no source file updates or deletes events", async () => {
   for await (const path of new Glob("src/**/*.ts").scan(".")) {
     const text = await Bun.file(path).text();
-    expect(text).not.toMatch(/UPDATE events|DELETE FROM events/i);
+    expect(text).not.toMatch(/UPDATE events|DELETE FROM events|REPLACE INTO events/i);
   }
 });
 
@@ -104,6 +85,48 @@ test("an append that throws rolls back the state write it was made with", () => 
   expect(log.append(draft()).seq).toBe(1);
 });
 
+test("an append that fails inside its own transaction rolls back the state write too", () => {
+  const { sql, log } = open();
+  sql.exec("CREATE TABLE state (v TEXT)");
+  const write = () =>
+    log.transactionSync(() => {
+      sql.exec("INSERT INTO state VALUES ('x')");
+      log.append(draft({ detail: { state: undefined as unknown as string } }));
+    });
+  expect(write).toThrow();
+  expect(sql.exec("SELECT v FROM state").toArray()).toEqual([]);
+  expect(sql.exec("SELECT seq FROM events").toArray()).toEqual([]);
+});
+
+test("the database refuses an insert over an existing sequence, which REPLACE would rewrite", () => {
+  const { sql, log } = open();
+  log.append(draft());
+  const row = "(seq, kind, recorded_at, prev_hash, event_hash, envelope) VALUES (1, 'run_lost', 0, '', '', '{}')";
+  expect(() => sql.exec("INSERT OR REPLACE INTO events " + row)).toThrow("append-only");
+  expect(() => sql.exec("REPLACE INTO events " + row)).toThrow("append-only");
+  expect(sql.exec("SELECT kind FROM events").toArray()).toEqual([{ kind: "run_started" }]);
+});
+
+test("the org is read at each append, and an empty org is refused", () => {
+  let org = "";
+  const log = new EventLog(
+    memorySql(),
+    () => org,
+    () => NOW,
+  );
+  expect(() => log.append(draft())).toThrow("org");
+  expect(log.range(0, 10)).toEqual([]);
+  org = ORG;
+  expect(log.append(draft()).prev_hash).toBe(genesisHash(ORG));
+});
+
+test("a range read is clamped to a positive limit", () => {
+  const { log } = open();
+  for (let i = 0; i < 3; i++) log.append(draft());
+  expect(log.range(0, -1)).toHaveLength(1);
+  expect(log.range(0, 0)).toHaveLength(1);
+});
+
 test("sensitive fields are stored apart and join back on a read", () => {
   const { sql, log } = open();
   const event = log.append(draft({ sensitive: { why: "needs a person" } }));
@@ -114,32 +137,14 @@ test("sensitive fields are stored apart and join back on a read", () => {
   expect(log.range(0, 1)[0]?.event_hash).toBe(event.event_hash);
 });
 
-test("a draft with a body, prompt, long string, or key off its kind's list is refused and writes nothing", () => {
-  const { log } = open();
-  const refused = [
-    { detail: { body: "hello" } },
-    { detail: { prompt: "do it" } },
-    { detail: { reason: "free text" } },
-    { detail: { state: "x".repeat(201) } },
-    { detail: { state: 1.5 } },
-    { detail: { state: "running", login: "ada" } },
-    { kind: "run_activity_changed", detail: { cents: 5 } },
-    { kind: "export_recorded", detail: { state: "running" } },
-    { actor: { kind: "human", profile_id: "ada", agent_profile_id: null } },
-    { sensitive: { why: "x".repeat(201) } },
-    { sensitive: { body: "hello" } as object },
-    { token: "ghp_x" } as object,
-    { kind: "heartbeat" } as object,
-  ];
-  for (const over of refused) expect(() => log.append(draft(over as Partial<EventDraft>))).toThrow();
-  expect(log.range(0, 10)).toEqual([]);
-  expect(() => log.append(draft({ detail: { state: "x".repeat(200) } }))).not.toThrow();
-});
-
 test("the stats route counts events, the last day's events, and the database size", async () => {
   const { sql } = open();
   let now = NOW - 2 * 86_400_000;
-  const log = new EventLog(sql, ORG, () => now);
+  const log = new EventLog(
+    sql,
+    () => ORG,
+    () => now,
+  );
   log.append(draft());
   now = NOW;
   log.append(draft());

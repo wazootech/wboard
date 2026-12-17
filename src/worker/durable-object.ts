@@ -108,7 +108,7 @@ export class PresenceObject {
   }
 
   private events(): EventLog {
-    return (this.eventLog ??= new EventLog(durableLogSql(this.ctx.storage), this.org));
+    return (this.eventLog ??= new EventLog(durableLogSql(this.ctx.storage), () => this.org || this.ctx.id.name || ""));
   }
 
   /** fetch serves a request the Worker routed here, which names the org in a header. */

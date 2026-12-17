@@ -27,20 +27,29 @@ in `src/core/log/`: `enums.ts` and `types.ts` (the envelope), `canonical.ts`, `h
 
 The store is `src/worker/event-log.ts`, in the org's `PresenceObject` beside `sessions`, `spend`, and `messages` (#234).
 
+- **Org.** The log reads its org at each append (the routed header, else the object's own name), so an alarm or socket
+  message that wakes an evicted object still chains from the right genesis hash. `append` throws on an empty org.
 - **Append.** `EventLog.append(draft)` checks the draft, then in one `transactionSync` reads the tail, sets `seq = tail + 1`,
   chains and hashes (synchronously), and inserts. Called inside a store's own transaction, a throw rolls that write back.
   A restart reads the tail from SQLite, so a sequence is never reused. `run_seq` counts per `run_id`.
 - **Append-only.** `EventLog` has no update or delete method. Triggers on `events` refuse both at the database, and
-  Miniflare's Durable Object SQLite runs them (checked on 2026-12-17), so a test only also greps `src/` for
-  `UPDATE events` and `DELETE FROM events`. Redaction (a later slice) deletes from `event_sensitive` only.
+  Miniflare's Durable Object SQLite runs them (checked by hand on 2026-12-17; CI's smoke only reads the stats until a
+  route can append), and a test also greps `src/` for `UPDATE events`, `DELETE FROM events`, and `REPLACE INTO events`. A
+  third trigger refuses an insert over an existing sequence, because `INSERT OR REPLACE` rewrites a row without firing
+  the delete trigger. Redaction (a later slice) deletes from `event_sensitive` only.
 - **Sensitive fields** (`why`, labels, decision, result, evidence) sit in `event_sensitive` with their salt, never in the
   `events` envelope; a read joins them back.
 - **Draft check** (`src/core/log/schema.ts`). `append` refuses, before writing, any `detail` key named `body`, `text`,
   `prompt`, `transcript`, `summary`, `note`, or `reason`, any `detail` key off its kind's list (a kind with no list
-  carries none), a `detail` string over 200 characters, a float, an actor that is not a `prof_` profile ID, and any key
-  the envelope does not name. `why` is capped at 200 characters and is **metadata-visible**: anyone who can read events
+  carries none), any value that is not its field's type and size: a `detail` value must be a string of 200 characters or fewer, a safe
+  integer, a boolean, or null (never nested), and every other string (activity, subject IDs, definition hash, sensitive
+  fields, labels) is capped the same way; `terminal_code`, `failure_reason`, and actor kind must be on their lists;
+  an actor, and `from` and `to` in a `message_sent`, must be `prof_<uuid>` (or `ws_` for a session); `payer` is `org` or
+  `personal`; each content hash is exactly a `message_body` HMAC-SHA-256 of 64 hex digits; and any key the envelope does not
+  name. `why` is capped at 200 characters and is **metadata-visible**: anyone who can read events
   sees it, so it never holds a body. Heartbeats, lease renewals, and usage readings have no kind, so they cannot be
   appended.
-- **Stats.** `GET /internal/events/stats` (Worker-only) returns `{ count, last24h, databaseSize }`. The log never refuses
+- **Stats.** `GET /internal/events/stats` (Worker-only) returns `{ count, last24h, databaseSize }`. It reads the count from the tail
+  sequence and the last day from the `recorded_at` index, so the cron can call it every minute. The log never refuses
   an append to stay under a limit. Workers Free allows 100,000 rows written and 5 million rows read a day and 5 GB
   stored for SQLite Durable Objects (rechecked 2026-12-17 against Cloudflare's docs); an event writes about 3 rows.
