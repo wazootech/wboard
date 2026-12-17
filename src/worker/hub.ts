@@ -3,6 +3,7 @@ import type { Verify } from "@/presence/auth.ts";
 import { authenticate, handlePresence, type RouterDeps } from "@/presence/router.ts";
 import { RunnerRegistry, type RunnerInfo } from "@/presence/runners.ts";
 import { acceptHello, registeredText, snapshotText, SOCKET_PATHS } from "@/presence/sockets.ts";
+import { LeaseEndings } from "@/worker/lease-endings.ts";
 import { PresenceStore } from "@/presence/store.ts";
 import { eventOnWire, type PresenceEvent, type PresenceRecord } from "@/presence/types.ts";
 
@@ -47,17 +48,13 @@ export interface HubHost {
   profileOf?(token: string | undefined): Promise<ProfileId | undefined>;
 }
 
-/** RETRY_ENDING_MS is how long the hub waits before telling the registry again of a lease that lapsed. */
-const RETRY_ENDING_MS = 30_000;
-
 /**
  * PresenceHub serves one org's presence API on a runtime whose memory can be dropped between requests, as a hibernating
  * Durable Object's is. Records survive through `save` and `load`; hosts survive in their sockets' tags.
  */
 export class PresenceHub {
   private readonly store: PresenceStore;
-  /** The tasks whose lapsed lease the registry has not yet heard of, because its ending threw. */
-  private readonly unended: string[] = [];
+  private readonly endings = new LeaseEndings();
   private readonly runners = new RunnerRegistry(() => `r-${crypto.randomUUID()}`);
 
   constructor(
@@ -172,15 +169,7 @@ export class PresenceHub {
     // The lapse is saved before the registry hears of it: an ending that throws (a refused log append) must not leave
     // the lease dropped in memory but live in storage. The ending is retried at the next alarm.
     this.persist();
-    const pending = this.unended.splice(0);
-    for (const task of [...pending, ...lapsed]) {
-      try {
-        this.host.ended?.(task, "lease-expiry");
-      } catch (error) {
-        console.error("wboard lease end:", task, error instanceof Error ? error.message : String(error));
-        this.unended.push(task);
-      }
-    }
+    this.endings.tell(this.host, lapsed);
     this.persist();
   }
 
@@ -188,7 +177,6 @@ export class PresenceHub {
     const records = this.store.list();
     this.host.save(records);
     const next = records.length ? Math.min(...records.map((record) => record.expiresAt)) : undefined;
-    const retry = this.unended.length ? this.now() + RETRY_ENDING_MS : undefined;
-    this.host.wakeAt(next === undefined || retry === undefined ? (next ?? retry) : Math.min(next, retry));
+    this.host.wakeAt(this.endings.wakeAt(next, this.now()));
   }
 }

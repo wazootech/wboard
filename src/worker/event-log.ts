@@ -1,6 +1,7 @@
 import { eventHash, genesisHash, newSalt, sensitiveDigest } from "@/core/log/hash.ts";
 import { EVENT_SCHEMA_VERSION } from "@/core/log/enums.ts";
 import { checkDraft } from "@/core/log/schema.ts";
+import { segmentMarker } from "@/worker/run-segment.ts";
 import { createEventTables } from "@/worker/event-tables.ts";
 import type { EventDraft, LogEvent, SensitiveFields } from "@/core/log/types.ts";
 import type { SpendSql } from "@/worker/spend.ts";
@@ -80,22 +81,7 @@ export class EventLog {
     const mine = this.sql.exec("SELECT MAX(seq) AS n FROM events WHERE run_id = ?", run).toArray()[0]?.n;
     const tail = this.sql.exec("SELECT MAX(seq) AS n FROM events").toArray()[0]?.n;
     if (mine === null || mine === undefined || Number(mine) >= Number(tail)) return;
-    // Built from scratch: a marker never inherits the triggering event's terminal code, failure reason, or activity.
-    const { work_item, run_id } = draft.subject;
-    const none = { attempt_id: null, delegation_id: null, message_id: null, verdict_id: null, checkpoint_id: null };
-    const marker: EventDraft = {
-      kind: "run_segment_started",
-      actor: { kind: "system", profile_id: null, agent_profile_id: null },
-      subject: { work_item, run_id, ...none, target_run_id: null, supersedes_seq: null },
-      terminal_code: null,
-      failure_reason: null,
-      activity: null,
-      definition_hash: null,
-      observed_at: draft.observed_at,
-      detail: { from_seq: Number(mine) + 1, to_seq: Number(tail) },
-      content_hashes: [],
-      sensitive: null,
-    };
+    const marker = segmentMarker(draft, Number(mine) + 1, Number(tail));
     checkDraft(marker);
     this.insert(marker);
   }
