@@ -1,4 +1,3 @@
-import { nextRound } from "@/backend/review-policy/record.ts";
 import { startReview, stopSession } from "@/backend/review-policy/reviewer.ts";
 import type { SessionRecord } from "@/core/session.ts";
 import type { SyncDeps } from "@/worker/cloud-sync.ts";
@@ -76,6 +75,6 @@ export async function sweepMissedReviews(deps: SyncDeps): Promise<void> {
   if (!deps.review) return;
   for (const writer of await deps.internal.unreviewed(deps.adapter.id)) {
     if (writer.adapter !== deps.adapter.id || writer.review || !writer.done) continue;
-    await startReview(deps, writer, writer.done, nextRound(writer));
+    await startReview(deps, writer, writer.done);
   }
 }

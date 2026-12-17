@@ -1,5 +1,5 @@
 import type { BackendAdapter } from "@/backend/contract.ts";
-import { nextRound, readFixer, readReviewer } from "@/backend/review-policy/record.ts";
+import { readFixer, readReviewer } from "@/backend/review-policy/record.ts";
 import { type ReviewSettings, startReview } from "@/backend/review-policy/reviewer.ts";
 import { isFinal, transitionFor } from "@/core/lifecycle.ts";
 import type { SessionRecord } from "@/core/session.ts";
@@ -57,7 +57,7 @@ export async function syncSession(deps: SyncDeps, record: SessionRecord): Promis
   }
   await internal.lease("release", lease);
   await adapter.stop(record.nativeId).catch(() => {});
-  if (done && updated.state === "completed") await startReview(deps, updated, done, nextRound(updated));
+  if (done && updated.state === "completed") await startReview(deps, updated, done);
   // A failure to act leaves the review unacted, and the next sync's sweep tries again.
   if (updated.review?.verdict && updated.state === "completed")
     await actOnReview(deps, updated).catch((error) => console.error("wboard act:", errorText(error)));

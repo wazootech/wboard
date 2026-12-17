@@ -16,6 +16,8 @@ export interface Internal {
   live(): Promise<SessionRecord[]>;
   /** get reads one session by wboard's ID. */
   get(id: string): Promise<SessionRecord | undefined>;
+  /** forTask lists every session that worked on a task, oldest first. */
+  forTask(task: string): Promise<SessionRecord[]>;
   /** unreviewed lists an adapter's recent writers that reported a pull request done but have no review (#150). */
   unreviewed(adapter: string): Promise<SessionRecord[]>;
   /** unacted lists an adapter's reviewers with a verdict wboard has yet to act on, or whose deploy is pending (#158). */
@@ -49,6 +51,8 @@ export function internalFor(org: string, presence: PresenceStub): Internal {
       const response = await call("GET", `${SESSIONS_PATH}${encodeURIComponent(id)}`);
       return response.ok ? ((await response.json()) as SessionRecord) : undefined;
     },
+    forTask: async (task) =>
+      (await (await call("GET", `${SESSIONS_PATH}?task=${encodeURIComponent(task)}`)).json()) as SessionRecord[],
     unreviewed: async (adapter) =>
       (await (
         await call("GET", `${SESSIONS_PATH}?unreviewed=${encodeURIComponent(adapter)}`)

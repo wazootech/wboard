@@ -1,14 +1,7 @@
 import type { Usage } from "@/backend/contract.ts";
 import { type EndedBy, isFinal, nextState, type Transition } from "@/core/lifecycle.ts";
 import { type CardReview, reviewsByTask } from "@/backend/review-policy/card.ts";
-import { reviewKey } from "@/backend/review-policy/pull.ts";
-import {
-  applyAction,
-  awaitsAction,
-  nextRound,
-  type ReviewAction,
-  type ReviewRecord,
-} from "@/backend/review-policy/record.ts";
+import { applyAction, awaitsAction, type ReviewAction, type ReviewRecord } from "@/backend/review-policy/record.ts";
 import type { SessionRecord } from "@/core/session.ts";
 import type { SpendSql } from "@/worker/spend.ts";
 
@@ -97,7 +90,7 @@ export class SessionStore {
   }
 
   /**
-   * unreviewed returns an adapter's recent writers that completed with a done link but have no review for its round yet,
+   * unreviewed returns an adapter's recent writers that completed with a done link but have no reviewer of their own yet,
    * as a sync that ended before starting one leaves them (#150). It skips a writer whose task has a live session,
    * since its review could not start yet. Starting a review reserves its key, so each comes back at most until then.
    */
@@ -110,7 +103,7 @@ export class SessionStore {
       !record.review &&
       record.done !== undefined &&
       !busy.has(record.task) &&
-      !this.byIntent(reviewKey(record.task, record.done, nextRound(record)));
+      !this.forTask(record.task).some((session) => session.review?.writer === record.id);
     return this.rows(done, since).filter(missed).slice(0, REVIEW_SWEEP_MAX);
   }
 
