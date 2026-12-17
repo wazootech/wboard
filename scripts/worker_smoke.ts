@@ -15,6 +15,7 @@ import { createPresenceClient } from "@/presence/client.ts";
 import type { PresenceEvent } from "@/presence/types.ts";
 import { connectHost } from "@/host/connect.ts";
 import { driveHosted, fakeOAuth, HOSTED_BINDINGS } from "./smoke_hosted.ts";
+import { driveEvents } from "./smoke_events.ts";
 import { driveMcp } from "./smoke_mcp.ts";
 import { driveMessageApi, driveMessages } from "./smoke_messages.ts";
 import { driveSessionToken } from "./smoke_session_token.ts";
@@ -136,6 +137,7 @@ try {
   await driveHosted(url.origin, within);
   await driveMcp(url.origin);
   await driveSpend(mf);
+  await driveEvents(mf);
   await driveMessages(mf, url.origin);
   await driveMessageApi(new URL("acme", url).toString());
   await driveSessionToken(mf, url.origin, HOSTED_BINDINGS.SESSION_SECRET);
