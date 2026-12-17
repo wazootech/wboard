@@ -4,7 +4,7 @@ import { authenticate, handlePresence } from "@/presence/router.ts";
 import { RunnerRegistry } from "@/presence/runners.ts";
 import { acceptHello, registeredText, snapshotText, SOCKET_PATHS } from "@/presence/sockets.ts";
 import { PresenceStore } from "@/presence/store.ts";
-import type { PresenceEvent } from "@/presence/types.ts";
+import { eventOnWire, type PresenceEvent } from "@/presence/types.ts";
 
 /** ServeOptions configure a presence server. */
 export interface ServeOptions {
@@ -29,7 +29,7 @@ export function startPresenceServer(options: ServeOptions): { url: string; stop:
   const verify = options.verify ?? githubVerifier(options.org);
   const watchers = new Set<Socket>();
   const broadcast = (event: PresenceEvent) => {
-    const text = JSON.stringify(event);
+    const text = JSON.stringify(eventOnWire(event));
     for (const socket of watchers) socket.send(text);
   };
   const timer = setInterval(() => {

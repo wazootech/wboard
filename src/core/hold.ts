@@ -1,5 +1,5 @@
 import { ConfigError } from "@/config/parse.ts";
-import type { PresencePhase } from "@/core/stage.ts";
+import type { Activity } from "@/core/activity.ts";
 import { parseTaskId } from "@/core/task.ts";
 import { isSessionUrl } from "@/github/sessions.ts";
 import type { PresenceInput } from "@/presence/types.ts";
@@ -12,7 +12,7 @@ export interface HoldFields {
   machine?: string;
   /** The live session's claude.ai link. */
   url?: string;
-  phase?: string;
+  activity?: string;
   note?: string;
 }
 
@@ -20,13 +20,14 @@ export interface HoldFields {
  * holdBody checks a claim's fields and builds the body presence takes. It reads nothing from the process, so the
  * hosted Worker and the CLI share it.
  */
-export function holdBody(task: string, fields: HoldFields, defaultPhase: PresencePhase): PresenceInput {
+export function holdBody(task: string, fields: HoldFields, defaultActivity: Activity): PresenceInput {
   const id = parseTaskId(task)?.id;
   if (!id) throw new ConfigError(`not a task id: ${task} (expected owner/repo#123)`);
-  const phase = fields.phase ?? defaultPhase;
-  if (phase !== "claimed" && phase !== "coding") throw new ConfigError("--phase must be claimed or coding");
+  const activity = fields.activity ?? defaultActivity;
+  if (activity !== "claimed" && activity !== "coding")
+    throw new ConfigError("activity must be claimed or coding (--activity, or the old --phase)");
   const url = fields.url || undefined;
   if (url && !isSessionUrl(url)) throw new ConfigError("--url must be a claude.ai/code/session_… link");
   const { harness, agent, session, machine, note } = fields;
-  return { task: id, harness, agent, session, machine, url, phase, note };
+  return { task: id, harness, agent, session, machine, url, activity, note };
 }

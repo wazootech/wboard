@@ -7,7 +7,7 @@ export type Checks = "success" | "failure" | "pending";
 /** Review is a pull request's review decision. */
 export type Review = "approved" | "changes" | "required";
 
-/** Pull is the part of a pull request that decides a task's stage. */
+/** Pull is the part of a pull request that decides a task's column. */
 export interface Pull {
   number: number;
   url: string;

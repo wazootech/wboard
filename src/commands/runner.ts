@@ -42,7 +42,7 @@ export async function handleStart(message: StartMessage, deps: StartDeps): Promi
       harness: launch.harness,
       agent: launch.env.WBOARD_AGENT,
       machine: deps.machine,
-      phase: "claimed",
+      activity: "claimed",
       note: `starting ${launch.harness} on ${deps.machine}`,
     });
     const warning = await deps.assign(launch.task);

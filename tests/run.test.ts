@@ -4,7 +4,7 @@ import { type Child, holdWhile, NOT_FOUND, RENEW_MS, type RunDeps } from "@/comm
 import { PresenceError } from "@/presence/client.ts";
 import type { PresenceInput, PresenceRecord } from "@/presence/types.ts";
 
-const INPUT: PresenceInput = { task: "acme/app#7", session: "m:human", harness: "human", phase: "coding" };
+const INPUT: PresenceInput = { task: "acme/app#7", session: "m:human", harness: "human", activity: "coding" };
 
 /** Harness is a fake world for holdWhile: a presence server, a child, a clock and signals that the test drives. */
 interface Harness {

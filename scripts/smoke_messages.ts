@@ -38,7 +38,7 @@ export async function driveMessages(mf: Miniflare, origin: string): Promise<void
 /** driveMessageApi has bob message ada's session through its task, and ada read, acknowledge, and reply. */
 export async function driveMessageApi(base: string): Promise<void> {
   const presence = createPresenceClient(base, "t-ada");
-  await presence.put({ task: "acme/app#9", session: "sm1", harness: "codex", phase: "coding" });
+  await presence.put({ task: "acme/app#9", session: "sm1", harness: "codex", activity: "coding" });
   const ada = createMessageClient(base, "t-ada", "sm1");
   const bob = createMessageClient(base, "t-bob", "bob-cli");
   if (!(await bob.sessions()).some((session) => session.id === "sm1")) throw new Error("sessions did not list sm1");

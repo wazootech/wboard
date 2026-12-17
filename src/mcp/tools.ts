@@ -49,11 +49,14 @@ const text = (value: unknown) => (typeof value === "string" ? value : undefined)
 export function createTools(deps: ToolDeps): Tool[] {
   // A hint that cannot be read, such as from a server with no message API, never fails the claim.
   const hint = async () => (deps.messages ? await Promise.try(deps.messages).then(waitingHint, () => "") : "");
-  const hold = (args: Record<string, unknown>, phase: "claimed" | "coding") => {
+  const hold = (args: Record<string, unknown>, defaultActivity: "claimed" | "coding") => {
     const who = identify(deps.client(), deps.names);
     const fields: HoldFields = { ...who, session: deps.session, machine: deps.machine, note: text(args.note) };
-    if (args.phase !== undefined) fields.phase = text(args.phase);
-    return holdBody(text(args.task) ?? "", fields, phase);
+    // `phase` is the old name of `activity`.
+    if (args.phase !== undefined) console.error("wboard: phase is now activity; phase still works for one release");
+    const activity = args.activity ?? args.phase;
+    if (activity !== undefined) fields.activity = text(activity);
+    return holdBody(text(args.task) ?? "", fields, defaultActivity);
   };
   return [
     {
@@ -73,12 +76,12 @@ export function createTools(deps: ToolDeps): Tool[] {
       description: "Say what you are doing on a claimed task. Call it at each milestone; it also renews the claim.",
       inputSchema: {
         type: "object",
-        properties: { task: TASK, note: NOTE, phase: { type: "string", enum: ["claimed", "coding"] } },
+        properties: { task: TASK, note: NOTE, activity: { type: "string", enum: ["claimed", "coding"] } },
         required: ["task", "note"],
       },
       run: async (args) => {
         const record = await deps.presence().put(hold(args, "coding"));
-        return `${record.task}: ${record.phase}${record.note ? ` - ${record.note}` : ""}${await hint()}`;
+        return `${record.task}: ${record.activity}${record.note ? ` - ${record.note}` : ""}${await hint()}`;
       },
     },
     {

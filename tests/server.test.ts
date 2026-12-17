@@ -28,7 +28,7 @@ test("the client claims, watches, and releases through the Bun server", async ()
   const record = await ada.put(
     holdInput("acme/app#7", { harness: "claude-code", agent: "claude", note: "x" }, "coding"),
   );
-  expect(record).toMatchObject({ login: "ada", task: "acme/app#7", agent: "claude", phase: "coding" });
+  expect(record).toMatchObject({ login: "ada", task: "acme/app#7", agent: "claude", activity: "coding" });
   const refused = await bob.put(holdInput("acme/app#7", {}, "claimed")).catch((error: unknown) => error);
   expect(refused).toBeInstanceOf(PresenceError);
   expect(String(refused)).toContain("claude via ada");

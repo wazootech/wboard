@@ -24,7 +24,7 @@ const makeTitle = new Function(`${titleSource}; return makeTitle;`)() as (
 const pull = (over = {}) => ({ number: 2, url: "https://x/pull/2", state: "open", draft: false, ...over });
 const card = (over: Record<string, unknown> = {}) => ({
   task: { id: "a/b#1", pull: pull() },
-  stage: "review",
+  column: "review",
   ...over,
 });
 const count = (cards: unknown[], login = "Ada", teams: string[] = []) =>
@@ -38,7 +38,7 @@ describe("needsYou", () => {
     expect(count([card({ review: handed })], "bob")).toBe(0);
     expect(count([card({ review: { ...handed, status: "fixing" } })])).toBe(0);
     expect(count([card({ review: handed, holder: holder({ stale: true }) })])).toBe(1);
-    expect(count([card({ review: handed, stage: "done" })])).toBe(0);
+    expect(count([card({ review: handed, column: "done" })])).toBe(0);
   });
 
   test("counts nothing when nothing needs you", () => {
@@ -47,11 +47,11 @@ describe("needsYou", () => {
     );
   });
   test("counts a held task whose CI failed or got changes requested", () => {
-    expect(count([card({ stage: "ci-failed", holder: holder() })])).toBe(1);
+    expect(count([card({ column: "ci-failed", holder: holder() })])).toBe(1);
     expect(
-      count([card({ stage: "pr", task: { id: "a/b#1", pull: pull({ review: "changes" }) }, holder: holder() })]),
+      count([card({ column: "pr", task: { id: "a/b#1", pull: pull({ review: "changes" }) }, holder: holder() })]),
     ).toBe(1);
-    expect(count([card({ stage: "ci-failed", holder: holder({ login: "bob" }) })])).toBe(0);
+    expect(count([card({ column: "ci-failed", holder: holder({ login: "bob" }) })])).toBe(0);
   });
   test("counts a stale hold, but not an active one", () => {
     expect(count([card({ holder: holder({ stale: true }) })])).toBe(1);
@@ -75,24 +75,24 @@ test("counts a pull request waiting on a team you belong to, once", () => {
 });
 
 test("a done task is not counted, and a pull request is counted once", () => {
-  expect(count([card({ stage: "done", holder: holder({ stale: true }) })])).toBe(0);
-  expect(count([card({ stage: "done", task: { id: "a/b#1", pull: pull({ reviewers: ["ada"] }) } })])).toBe(0);
+  expect(count([card({ column: "done", holder: holder({ stale: true }) })])).toBe(0);
+  expect(count([card({ column: "done", task: { id: "a/b#1", pull: pull({ reviewers: ["ada"] }) } })])).toBe(0);
   // Held and stale, failing, and asked for review: the same pull request, so one.
   const same = { id: "a/b#1", pull: pull({ checks: "failure", reviewers: ["ada"] }) };
-  expect(count([card({ stage: "ci-failed", task: same, holder: holder({ stale: true }) })])).toBe(1);
-  expect(count([card({ task: same }), card({ stage: "ci-failed", task: same, holder: holder() })])).toBe(1);
+  expect(count([card({ column: "ci-failed", task: same, holder: holder({ stale: true }) })])).toBe(1);
+  expect(count([card({ task: same }), card({ column: "ci-failed", task: same, holder: holder() })])).toBe(1);
 });
 
 test("a closed pull request is not counted", () => {
   const closed = { id: "a/b#1", pull: pull({ state: "closed", checks: "failure", reviewers: ["ada"] }) };
-  expect(count([card({ stage: "pr", task: closed, holder: holder() })])).toBe(0);
+  expect(count([card({ column: "pr", task: closed, holder: holder() })])).toBe(0);
   expect(count([card({ task: closed })])).toBe(0);
 });
 
-test("counts a held draft whose checks failed, whatever its stage", () => {
+test("counts a held draft whose checks failed, whatever its column", () => {
   const draft = { id: "a/b#1", pull: pull({ draft: true, checks: "failure" }) };
-  expect(count([card({ stage: "pr", task: draft, holder: holder() })])).toBe(1);
-  expect(count([card({ stage: "pr", task: draft, holder: holder({ login: "bob" }) })])).toBe(0);
+  expect(count([card({ column: "pr", task: draft, holder: holder() })])).toBe(1);
+  expect(count([card({ column: "pr", task: draft, holder: holder({ login: "bob" }) })])).toBe(0);
 });
 
 describe("the tab title", () => {

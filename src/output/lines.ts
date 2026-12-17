@@ -14,16 +14,23 @@ export function row(fields: (string | undefined)[]): string {
 
 /** visibleCards lists the cards `ls` shows, in board order. Done is left out unless asked for. */
 export function visibleCards(columns: Column[], done = false): Card[] {
-  return columns.filter((column) => done || column.stage !== "done").flatMap((column) => column.cards);
+  return columns.filter((column) => done || column.name !== "done").flatMap((column) => column.cards);
 }
 
-/** cardLine is one card for scripts: stage, priority or "-", id, holder or empty, title, machine or empty. */
+/** cardLine is one card for scripts: column, priority or "-", id, holder or empty, title, machine or empty. */
 function cardLine(card: Card): string {
-  const { stage, task, holder } = card;
-  return row([stage, task.priority ?? "-", task.id, holderText(card, { machine: false }), task.title, holder?.machine]);
+  const { column, task, holder } = card;
+  return row([
+    column,
+    task.priority ?? "-",
+    task.id,
+    holderText(card, { machine: false }),
+    task.title,
+    holder?.machine,
+  ]);
 }
 
-/** boardLines prints one card per line for scripts: stage, priority or "-", id, holder, title, machine. */
+/** boardLines prints one card per line for scripts: column, priority or "-", id, holder, title, machine. */
 export function boardLines(columns: Column[], done = false): string {
   return visibleCards(columns, done).map(cardLine).join("");
 }

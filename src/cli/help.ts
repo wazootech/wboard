@@ -3,11 +3,11 @@ export const HELP = `wboard: who is working on which GitHub task
 
 Usage:
   wboard ls [--json] [--done]       print the board once: grouped on a terminal, one card per line when piped
-                                    (stage, priority or -, id, holder, title, machine, tab-separated)
+                                    (column, priority or -, id, holder, title, machine, tab-separated)
   wboard ls --watch [--interval S]  redraw the board when presence changes, and refetch GitHub every S seconds
                                     (default 60); piped, prints a fresh block per redraw, then a blank line
   wboard watch [--json]             print one line per presence change until stopped (needs server:): time, event,
-                                    task, holder, phase, note, machine, tab-separated, or JSON lines with --json.
+                                    task, holder, activity, note, machine, tab-separated, or JSON lines with --json.
                                     Events are held (already held when it connects), claim, renew, release
   wboard web [--port N]             serve the board at http://127.0.0.1:4800, or the next free port
   wboard claim <task>... | -        hold tasks (and assign each on GitHub if nobody is); - reads tasks from
@@ -15,7 +15,7 @@ Usage:
   wboard attach <owner/repo#N> --session ID
                                     claim a task for a running session, so \`wboard hook\` sends its heartbeats
   wboard attach --clear --session ID  forget an attached session
-  wboard update <task>... | -       renew your holds with --phase or --note
+  wboard update <task>... | -       renew your holds with --activity or --note
   wboard release <task>... | -      let go of tasks
   wboard run <owner/repo#N> -- CMD  hold a task while CMD runs: renew the hold, release it when CMD ends, and
                                     exit with CMD's exit code (127 if it cannot start); a held task never starts CMD
@@ -28,7 +28,7 @@ Usage:
 Options:
   --config PATH     the config file (default: $WBOARD_CONFIG, then ./wboard.yml, then ~/.config/wboard/wboard.yml)
   --note TEXT       one line on what is happening now
-  --phase P         claimed or coding
+  --activity A      claimed or coding (--phase is the old name, kept for one release)
   --harness NAME    claude-code, codex, human (default: $WBOARD_HARNESS or human)
   --agent NAME      the agent acting for you, such as claude (default: $WBOARD_AGENT)
   --session ID      names this session (default: $WBOARD_SESSION or machine:harness);

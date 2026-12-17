@@ -1,6 +1,7 @@
 import { type CardReview, current } from "@/backend/review-policy/card.ts";
 import type { TaskSpend } from "@/core/spend.ts";
-import { boardStage, STAGES, type PresencePhase, type Stage } from "@/core/stage.ts";
+import type { Activity } from "@/core/activity.ts";
+import { boardColumn, COLUMNS, type ColumnName } from "@/core/column.ts";
 import type { Task } from "@/core/task.ts";
 
 /** Holder is who holds a task, as the board shows it. */
@@ -15,7 +16,7 @@ export interface Holder {
   session?: string;
   /** The live session's claude.ai link, when the holder sent one. */
   url?: string;
-  phase: PresencePhase;
+  activity: Activity;
   note?: string;
   /** When the holder last sent a heartbeat, in milliseconds since the epoch. */
   seenAt: number;
@@ -23,10 +24,10 @@ export interface Holder {
   stale: boolean;
 }
 
-/** Card is one task with its stage and holder. */
+/** Card is one task with its column and holder. */
 export interface Card {
   task: Task;
-  stage: Stage;
+  column: ColumnName;
   holder?: Holder;
   /** What recorded sessions on this task cost, at list price; absent when none were recorded. */
   spend?: TaskSpend;
@@ -34,9 +35,9 @@ export interface Card {
   review?: CardReview;
 }
 
-/** Column is the cards in one stage. */
+/** Column is the cards in one board column. */
 export interface Column {
-  stage: Stage;
+  name: ColumnName;
   cards: Card[];
 }
 
@@ -50,7 +51,7 @@ export function byPriority(a: Task, b: Task): number {
   return rank(a.priority) - rank(b.priority) || b.updatedAt.localeCompare(a.updatedAt);
 }
 
-/** buildBoard groups tasks into stage columns, in board order, applying presence, recorded spend and reviews. */
+/** buildBoard groups tasks into columns, in board order, applying presence, recorded spend and reviews. */
 export function buildBoard(
   tasks: Task[],
   holders: ReadonlyMap<string, Holder> = new Map(),
@@ -63,11 +64,11 @@ export function buildBoard(
     const review = found && current(found, task.pull?.head);
     return {
       task,
-      stage: boardStage(task, holder?.phase),
+      column: boardColumn(task, holder?.activity),
       holder,
       spend: spend.get(task.id),
       ...(review && { review }),
     };
   });
-  return STAGES.map((stage) => ({ stage, cards: cards.filter((card) => card.stage === stage) }));
+  return COLUMNS.map((name) => ({ name, cards: cards.filter((card) => card.column === name) }));
 }

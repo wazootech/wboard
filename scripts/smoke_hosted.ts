@@ -79,7 +79,7 @@ export async function driveHosted(base: string, within: <T>(promise: Promise<T>,
   const events = await get("/api/events");
   expect(events.ok && events.body !== null, "no event stream");
   const ada = createPresenceClient(`${base}/acme`, "t-ada");
-  const claim = () => ada.put({ task: "acme/app#9", session: "s9", harness: "codex", phase: "claimed" });
+  const claim = () => ada.put({ task: "acme/app#9", session: "s9", harness: "codex", activity: "claimed" });
   await within(waitForChange(events.body!, claim), "a live change on the hosted event stream");
   await ada.release("acme/app#9");
 }

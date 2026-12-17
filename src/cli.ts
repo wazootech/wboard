@@ -27,8 +27,13 @@ function needTask(task: string | undefined): string {
 async function run(command: string, args: string[], values: Values, rest?: string[]): Promise<number> {
   const [task] = args;
   const config = values.config;
-  const { note, phase, harness, agent, url } = values;
-  const hold = { config, note, phase, harness, agent, url };
+  const { note, harness, agent, url } = values;
+  if (values.phase !== undefined)
+    process.stderr.write("wboard: --phase is now --activity; --phase still works for one release\n");
+  if (values.activity !== undefined && values.phase !== undefined && values.activity !== values.phase)
+    throw new UsageError("give --activity or --phase, not both");
+  const activity = values.activity ?? values.phase;
+  const hold = { config, note, activity, harness, agent, url };
   if (command === "ls" && values.watch) {
     if (values.json) throw new ConfigError("--watch does not take --json");
     (await import("@/commands/ls-watch.ts")).lsWatch({

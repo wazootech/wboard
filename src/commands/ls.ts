@@ -15,7 +15,7 @@ export interface LsOptions {
 
 /**
  * ls prints the board once: every task from the configured sources, with holders when configured. A terminal gets the
- * view grouped by stage; a pipe gets one tab-separated card per line. It returns 1 when there are no cards to show.
+ * view grouped by column; a pipe gets one tab-separated card per line. It returns 1 when there are no cards to show.
  */
 export async function ls(options: LsOptions, tty = process.stdout.isTTY === true): Promise<number> {
   const { config } = loadConfig(options.config);

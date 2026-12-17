@@ -3,7 +3,7 @@ import { authenticate, handlePresence, type RouterDeps } from "@/presence/router
 import { RunnerRegistry, type RunnerInfo } from "@/presence/runners.ts";
 import { acceptHello, registeredText, snapshotText, SOCKET_PATHS } from "@/presence/sockets.ts";
 import { PresenceStore } from "@/presence/store.ts";
-import type { PresenceEvent, PresenceRecord } from "@/presence/types.ts";
+import { eventOnWire, type PresenceEvent, type PresenceRecord } from "@/presence/types.ts";
 
 /**
  * SocketTag is what a hibernating socket remembers about itself: a watcher, or a runner with its login and, once its
@@ -68,7 +68,7 @@ export class PresenceHub {
   }
 
   private readonly broadcast = (event: PresenceEvent): void => {
-    const text = JSON.stringify(event);
+    const text = JSON.stringify(eventOnWire(event));
     for (const socket of this.host.sockets()) if (socket.tag()?.kind === "watch") socket.send(text);
   };
 

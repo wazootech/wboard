@@ -1,7 +1,10 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { checkOptions, parseCommandLine, UsageError } from "@/cli/options.ts";
 import { configPaths } from "@/config/load.ts";
+import { startPresenceServer } from "@/presence/bun-server.ts";
 
 const CLI = join(import.meta.dir, "..", "src", "cli.ts");
 
@@ -23,6 +26,59 @@ describe("help", () => {
     expect(code).toBe(0);
     expect(stdout).toContain("Usage:");
     expect(stderr).toBe("");
+  });
+});
+
+describe("activity flag", () => {
+  const server = startPresenceServer({
+    org: "acme",
+    hostname: "127.0.0.1",
+    port: 0,
+    verify: async (token) => (token === "t-ada" ? "ada" : undefined),
+  });
+  const dir = mkdtempSync(join(tmpdir(), "wboard-cli-"));
+  const config = join(dir, "wboard.yml");
+  writeFileSync(config, `org: acme\nserver: ${server.url}\nsources:\n  - search: is:open\n`);
+  afterAll(() => {
+    server.stop();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  /** update runs `wboard update` against the test-owned server and config, as ada, then releases the task. */
+  async function update(task: string, flags: string[]) {
+    const env = { ...process.env, WBOARD_CONFIG: config, GITHUB_TOKEN: "t-ada", WBOARD_SESSION: "cli-test" };
+    const spawn = (args: string[]) =>
+      Bun.spawn([process.execPath, CLI, ...args], { env, stdout: "pipe", stderr: "pipe" });
+    const proc = spawn(["update", ...flags, task]);
+    const [stdout, stderr] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
+    const code = await proc.exited;
+    await spawn(["release", task]).exited;
+    return { code, stdout, stderr };
+  }
+
+  test("--phase is still accepted as an alias, reports the activity, and says so", async () => {
+    const old = await update("acme/app#1", ["--phase", "claimed"]);
+    expect(old.code).toBe(0);
+    expect(old.stdout).toBe("acme/app#1: claimed\n");
+    expect(old.stderr).toContain("--phase is now --activity");
+  });
+  test("--activity reports the activity without a warning", async () => {
+    const now = await update("acme/app#2", ["--activity", "claimed"]);
+    expect(now.stdout).toBe("acme/app#2: claimed\n");
+    expect(now.stderr).not.toContain("--phase");
+  });
+  test("update with neither flag defaults to coding", async () => {
+    expect((await update("acme/app#3", [])).stdout).toBe("acme/app#3: coding\n");
+  });
+  test("an unknown activity names both flags", async () => {
+    const bad = await update("acme/app#4", ["--phase", "bogus"]);
+    expect(bad.code).toBe(1);
+    expect(bad.stderr).toContain("(--activity, or the old --phase)");
+  });
+  test("--activity and --phase that disagree are refused", async () => {
+    const both = await update("acme/app#5", ["--activity", "coding", "--phase", "claimed"]);
+    expect(both.code).toBe(2);
+    expect(both.stderr).toContain("give --activity or --phase, not both");
   });
 });
 
