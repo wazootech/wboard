@@ -295,6 +295,13 @@ describe("gate fails closed on malformed input (#150)", () => {
       );
   });
 
+  test("a cut issue or diff stops a merge but not an iterate (#242)", () => {
+    const cut = gate("iterate", facts({ truncated: true }), allow);
+    expect(cut.outcome).toBe("iterate");
+    expect(gate("merge", facts({ truncated: true }), allow).outcome).toBe("human");
+    expect(gate("iterate", facts({ truncated: true, round: 3 }), allow).outcome).toBe("human");
+  });
+
   test("a fact or policy field that throws when read goes to a person", () => {
     const trap = Object.defineProperty(facts(), "ciGreen", {
       get: () => {

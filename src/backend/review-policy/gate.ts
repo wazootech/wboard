@@ -81,7 +81,6 @@ function inputProblem(facts: PullFacts, policy: ReviewPolicy): string | undefine
   if (!isObject(facts)) return "the pull request's facts are missing";
   if (!isObject(policy)) return "the review policy is missing";
   if (typeof facts.head !== "string" || !SHA.test(facts.head)) return "the reviewed head commit is unknown";
-  if (facts.truncated !== false) return "the reviewer saw only part of the issue or the diff";
   return undefined;
 }
 
@@ -110,6 +109,8 @@ function notGreen(facts: PullFacts, failed: string): string {
 }
 
 function mergeBlocker(facts: PullFacts, policy: ReviewPolicy): string | undefined {
+  // A cut review weakens a MERGE, not an ITERATE: a reviewer who saw the start can still send findings back (#242).
+  if (facts.truncated !== false) return "the reviewer saw only part of the issue or the diff";
   if (facts.ciGreen !== true) return notGreen(facts, "the reviewer passed it, but CI is not green");
   const required = facts.requiredChecks;
   if (typeof required !== "number" || !(required > 0)) return NO_REQUIRED_CHECKS;
@@ -124,7 +125,7 @@ function mergeBlocker(facts: PullFacts, policy: ReviewPolicy): string | undefine
 
 /**
  * gate decides what happens to a reviewed pull request. It merges only when every fact and permission allows it, and
- * it trusts none of its input: missing or malformed facts or policy, an unknown head, a cut review, matching that runs
+ * it trusts none of its input: missing or malformed facts or policy, an unknown head, matching that runs
  * past GATE_WORK_BUDGET, or anything that throws goes to a person. It caps maxRounds at MAX_ROUNDS.
  */
 export function gate(verdict: Verdict | undefined, facts: PullFacts, policy: ReviewPolicy): GateResult {
