@@ -1,0 +1,673 @@
+# wboard architecture
+
+Status: settled design for v1, December 17, 2026. This document is canonical for settled design.
+GitHub issues are canonical for work status and scope. When a decision changes, the change lands
+here in the same pull request that changes the behavior, and the superseded rule is struck rather
+than left standing. Deferred items name the trigger that pulls them in, and nothing deferred is
+implied to exist. This document states invariants concisely, and where an enumerated value list is
+long, the owning issue owns the enumeration and this document says so.
+
+wboard is a GitHub execution control plane. GitHub is the source of truth for work items. wboard is
+the source of truth for execution provenance: who authorized work, under what budget and policy, who
+or what ran it, what evidence settled, and who decided the merge (#197, #195).
+
+## 1. The v1 proof loop
+
+Version 1 is one end-to-end proof loop, dogfooded on wboard itself: a GitHub issue, then a thin
+self-delegation whose terms are shown before the Start click that grants it, then a run with
+attempts, then a checkpoint seal, then a verdict by a non-author, then a merge gate decision, all on
+an append-only event log, with the payer named and the budget capped (#197,
+#195, #192). A feature belongs in v1 only if the proof loop cannot run honestly without it,
+or if deferring it would force a breaking change to records v1 already writes. Honestly means no
+orphan runs, author verdicts, unnamed payers, or receiptless merges (#197).
+
+Version 1 ships when wboard has carried at least one real wboard issue through the full loop on
+itself, including one failed or retried run and one verdict that blocked or changed a merge, with
+the whole trail exportable from the log (#197, #195). Automated review and auto-merge belong in the
+MVP proof, including wboard merging and deploying itself, under the gate rules and proof
+preconditions in section 9 (#140, #157).
+
+Implementation follows the slice order in #197: profile identity, then the log envelope, then
+delegation, then run and attempt, then retry, then the definition stamp, then the Open Factory Spec
+import, then the checkpoint seal, then the verdict, then the gate, and then the projection. Each
+slice depends only on earlier slices and reserves later shapes. A cross-reference means composes
+with, not blocking, unless explicitly listed as blocking (#197).
+
+## 2. Primitives and glossary
+
+- **Profile.** The accountable person, keyed by an internal wboard-minted ID, with external
+  identities starting with GitHub linked to it and never keying it. Vault entries, message-owner
+  keys, person inboxes, lease holders, delegator, grantor, payer owner, and countersigner fields all
+  key on the person profile ID (#192, #185).
+- **Agent profile.** A descriptor of the executing agent, not a person key, recording the role acted
+  in, such as writer, reviewer, fixer, merger, classifier, or webhook, plus structured model
+  identity where a model executes. Records name the accountable person profile, the run, and the
+  agent profile as three separate facts (#192, #199).
+- **Delegation.** The primitive of accountability. One delegation covers one work item in one
+  repository write scope and records who authorized the work, under which budget, payer, permission
+  ceiling, definition hash, and expiry (#192, #197).
+- **Run.** The primitive of evidence. One leased, attributed, budgeted execution under a delegation,
+  including thin self-delegations granted at manual Start. There are no orphan runs (#191, #192).
+- **Attempt.** A sub-record inside a run for provider recovery, steering restart, or native-turn
+  reissue before evidence settles, carrying at most one native harness session. Attempt cost and
+  evidence roll up to the run (#191).
+- **Verdict.** A first-class review object bound to exact patch identity, which is the diff hash.
+  Separation compares distinct runs and distinct agent profiles, and the countersigner is a distinct
+  person (#199).
+- **Checkpoint seal.** The record separating provider-completed from evidence-settled, scoped per
+  repository with authored paths and capture status. It differs from the pause and resume
+  checkpoint, and records name the two distinctly (#200, #191).
+- **Event log.** The per-org append-only record of metadata and content hashes and the source of
+  truth for execution provenance. Views projected from it name their non-log inputs (#195).
+- **Write class.** A class of external write with its own holder and credential. Branch and pull
+  request writes are one class, not two (#192).
+- **Column.** Where a work item stands on the board, computed from GitHub state and presence,
+  replacing stage, which is reserved for a declared workflow node (#189).
+- **Activity.** What a holder reports doing, such as claimed, coding, or blocked, replacing phase.
+  It is not a lifecycle state (#189, #90).
+- **Host.** The daemon on a person's machine that registers harnesses and launches local runs,
+  replacing runner for that daemon (#190).
+- **Runner.** Reserved for a sandbox or execution environment definition in the Open Factory Spec
+  sense. It never names the local daemon (#190, #33).
+- **Role.** A named kind of worker: prompt, model and harness selection, declared secret names, and
+  defaults, replacing the imported word worker (#33, #196).
+- **Workflow.** A declared graph of stages, transitions, and human gates, replacing the imported
+  word blueprint. Executing workflows is deferred (section 13) (#33, #196).
+- **Trigger.** A declared event, schedule, or webhook that starts work, replacing the imported word
+  automation. Triggers are deferred (section 13) (#33, #196).
+- **Evaluator.** A measurement definition that scores runs, replacing the imported word scorer.
+  Evaluators are deferred, and measurement is never a merge gate (#33, #196, #199).
+- **Harness.** The program a run executes in, such as Claude Code. The design is harness-agnostic
+  and the v1 implementation is Claude only (#33).
+- **Work item.** A GitHub issue or pull request. The bare word task is avoided in new records
+  (#196).
+- **Channel.** Derived from scope, never chosen by the sender. The system stamps channel from work
+  item, delegation, or run, and labels carry sender intent (#198).
+- **Board.** The org surface and command. The CLI shorthand is wb, and wboard remains the full name
+  (#196).
+
+There is no foreman primitive, and orchestration is deterministic runtime code. A coordinator, if
+one exists, is a run under a delegation, may only subdivide granted authority, and can never widen
+authority, approve its own gates, or merge its own work (#192, #33).
+
+Runtime assumptions are stated as assumptions, never as promises. The published CLI is Bun-only
+today, and that is a defect to remove in v1 rather than the supported shape. Shared and core code
+is written against Node APIs and web standards, with no Bun-only APIs outside a named adapter, and
+Node support for the CLI and the host is a v1 requirement owned by #84. Bun remains a supported
+runner and the development toolchain, and Deno compatibility is welcome where the same discipline
+makes it free, without a separate v1 target or CI gate (#84). The board runs on Cloudflare with
+a Durable Object per org. Fitting the free plan was true of board, presence, and messages alone, and
+whether a self-hosted org still fits with the indefinite event log, verdicts, seals, and receipts in
+that Durable Object is an assumption to verify against real log growth, revisited at the first
+self-hosted org approaching a free-plan limit (#177,
+#195).
+
+## 3. Identity and model identity
+
+Every person record is keyed by an internal wboard-minted profile ID, with GitHub as the first
+linked identity, superseding the December 13, 2026 decision that the GitHub account ID is the
+canonical person. Identity migration, including vault and message-owner key migration, is v1 work,
+and only linked identities beyond GitHub are deferred (#192, #197). Leases store the holder profile
+ID at claim time rather than resolving a login at send time, so a renamed or retaken GitHub login
+cannot reach the previous holder's inbox or lease (#185). Every external write records the
+accountable profile and the GitHub author, and by default the person piloting the board is the
+commit author with any involved bot as co-author (#192).
+
+Model identity is structured from day one. The agent profile and role carry vendor, family, and
+capability fields, the delegation snapshots the structured identity it authorized, and each run
+receipts the resolved model slug that actually executed. Fallback follows only a ladder declared
+before the run starts, with every step disclosed on the receipt with its reason. A vendor exclusion
+declared by org policy or the delegation is checked against the structured vendor field at grant
+time and again when a fallback step would cross it. An undeclared substitution is a recorded
+deviation, or it requires a superseding delegation before the substituted run may write, and it is
+never a silent swap (#192, #191).
+
+## 4. Delegation terms
+
+One work item per delegation, in one repository write scope. Predicate scope is out of v1. An
+accountable person grants the delegation inside the org-policy envelope, and org policy never grants
+by itself. A write outside the delegation repository scope is refused rather than absorbed, and work
+in a second repository needs its own delegation (#192).
+
+Manual Start shows the terms before the click, including the work item, payer, budget ceiling,
+expiry, maximum write-run count, and permission preset with its bits. The Start click, with those
+terms shown, is the accountable grant of the thin self-delegation and records who clicked and when.
+Nothing about the grant is implicit, there is no silent grant before the click, and there is no
+separate confirmation step after a normal Start (#192,
+#191). Spawn auto-drafts the terms, and a draft is inert: it holds no lease, reserves no
+spend, mints no credential, creates no run, and authorizes no external write. Confirming the draft
+on the Start or spawn confirmation surface, with terms shown, is the grant event, and only then may
+a run be created, a lease acquired, spend reserved, or a credential minted. The first external write
+never confirms a draft, and a write attempted under an unconfirmed draft is refused and recorded
+while the draft remains a draft (#192).
+
+A batch Start creates one delegation per work item. The confirmation surface shows each delegation's
+terms and the aggregate budget reserved across the batch before the confirming click, and
+reservations are checked against monthly caps in aggregate. There is no batch delegation and no
+shared ceiling. Cancelling a queued item releases its reservation, and narrowing one delegation does
+not narrow others (#192, #42).
+
+Default terms are conservative org-policy defaults, never unlimited, with finite budget cap, expiry,
+and maximum write-run count snapshotted at grant. Permissions are stored as orthogonal bits for
+edit, shell, network, external write, and merge, and the bits are the terms. A mode is a named
+preset mapping to one exact bit set, never a second storage shape (#192).
+
+| Preset     | Edit | Shell | Network | External write | Merge |
+| ---------- | ---- | ----- | ------- | -------------- | ----- |
+| observe    | no   | no    | no      | no             | no    |
+| edit       | yes  | no    | no      | no             | no    |
+| supervised | yes  | no    | no      | yes            | no    |
+| autonomous | yes  | yes   | yes     | yes            | yes   |
+
+The default preset follows the work and is shown in the terms either way. A Start expected to open a
+pull request defaults to supervised, edit-only work defaults to edit, and review or verification
+defaults to observe. There is no Full-access default, and autonomous requires an explicit choice
+inside the envelope and still does not waive verdict and gate rules. A bit set matching no preset is
+stored as its bits with a custom label listing the bits, and no surface may relabel it with a preset
+name it does not exactly match. Shell and network are granted by adding their bits to the shown
+terms at grant, and adding a bit after grant is widening (#192).
+
+The ceiling is a bit set ceiling, and a requested preset or bit set is allowed exactly when its bits
+are a subset of the ceiling bits. The default ceiling is the supervised bit set unless org policy
+names a lower ceiling. A child ceiling carrying a bit the parent lacks is invalid at grant. A
+harness that cannot enforce a requested preset falls back to the largest supported preset whose bits
+are a subset of the requested bits, or to observe, with the narrowing and its actor recorded on the
+attempt, and missing modes are never emulated upward. Attempts snapshot the requested preset, the
+effective preset or custom bit set, and the bits in force (#192, #191). Autonomy tier and
+reversibility class are derived labels computed from the granted bits and authorized write classes,
+never stored terms. The autonomy label is the preset name on an exact match and a custom label
+listing the bits otherwise, the reversibility label is computed per write class, and a cached label
+disagreeing with the bits is a display bug (#192).
+
+The cascade is an envelope, not a suggestion. Org policy is the envelope, factory and worker values
+are defaults inside it, and person and one-run choices are explicit and recorded. A value outside
+the envelope is refused at grant with the envelope term named, never clamped silently. Resolved
+values are snapshotted with the layer each came from. Leaving org-paid requires logged approval at
+grant naming who approved it and why, superseding the older org-paid-default framing (#192, #194).
+
+Pinning is a ceiling, and terms never widen in place. Narrowing any term, including reducing budget,
+shortening expiry, removing bits, shrinking scope, lowering the maximum write-run count or round
+cap, or restricting the model policy to a subset, takes effect immediately, is logged with who and
+when, and never supersedes. Narrowing binds the next attempt and next minted credential, and an
+in-flight run is fenced from writes the narrowed terms no longer authorize. Widening any term,
+including raising budget, extending expiry, adding a bit, expanding scope, raising the maximum or
+round cap, adding a model or family, loosening the exit predicate, or moving to a payer outside the
+approved terms, always requires a superseding delegation linking the one it replaces, with the #199
+countersign rule where the widening loosens a gate (#192, #193).
+
+Retraction is the emergency stop across the tree. It revokes write and merge authority at once,
+invalidates minted credentials for future writes, refuses new runs and reservations, and signals
+in-flight runs to stop at the next checkpoint. No queued write lands after retraction, and a landed
+write stays landed and labelled as produced under a retracted delegation. Spend already incurred
+settles, the unused reservation remainder is released, and evidence, pull requests, verdicts, and
+the retraction record remain readable. Expiry refuses new runs, reservations, and credentials after
+the expiry time without retroactively revoking landed writes (#192).
+
+The grant is an internal signed record, not a bearer token. Nothing presented externally authorizes
+anything, including a delegation identifier, a copy of the record, an agent profile, or a credential
+minted for another run or class. When a write needs a credential, the runtime mints a short-lived
+scoped credential per write class, bound to the delegation, named holder run, class, scope, fencing
+epoch where a lease applies, and an expiry no later than the delegation expiry. Minting order is
+input validation first, delegator authorization second, and scope checks against write scope,
+budget, and ceiling third, and only then minting. Attenuation is a term rule: a child delegation may
+only carry a subset of parent terms, and no credential under it may exceed them. Transport resume
+re-authenticates and re-checks that the delegation is confirmed, unexpired, and unretracted and that
+the run still holds its lease and fencing epoch before bytes flow. Resume reuses no authorization
+artifact and creates no run, attempt, or retry record (#192).
+
+## 5. Budget
+
+Budget is reserved at grant as an estimate and settled against actuals, including failed attempts.
+Settlement replaces the reservation with actual cost in every counter it touched, releases the
+unused remainder, and records any overrun with its cause. At the hard ceiling work parks as waiting
+on a human with the binding limit named, never killed mid-write and never silently switched to
+another payer, and the parked record names the decision required: supersede with a larger budget,
+narrow, or retract (#192). Every run names its payer, and there is no spend without a named payer
+and no payer switch without a logged decision (#192).
+
+A fallback payer chain is an ordered delegation term named in advance, never improvised at failure.
+Where any step leaves org-paid or changes who pays, the chain requires logged approval at grant, and
+on a self-delegation the accountable person is the recorded approver inside the envelope. Each
+fallback event is logged with payer from, payer to, trigger, and the reservation or settlement
+affected. Falling back raises no ceiling or cap, and the most restrictive limit is recomputed under
+the new payer before further reservation. With no approved chain, the delegation parks instead of
+switching payer (#192).
+
+Cap precedence is most restrictive wins among the delegation ceiling, the session cap, the person
+monthly cap, the org monthly cap, and any bucket rate limit. A reservation counts against the
+ceiling, session cap, and applicable monthly caps at reservation time, and reaching any limit parks
+the delegation with the binding limit named (#192, #81). A personal key is exempt from org caps and
+remains bounded by the finite ceiling, session cap, and any person monthly cap the person chose,
+enforced exactly as org-funded limits are. Org-funded spend counts against both monthly caps, and
+the ceiling is finite in every case (#192, #81). The delegation ceiling is the session-cap
+mechanism, so the configured per-session cap is the default ceiling stamped at grant. Defaults when
+unset are $5 per session and $20 per person per month with no organization cap, and wazootech sets
+its organization cap at $90. Refusals say why and what to do (#81).
+
+Buckets are pacing sub-limits inside the ceiling, spent in a declared order. A refill restores rate
+allowance only, and settled spend plus outstanding reservations never exceeds the ceiling however
+many refills occur. Bucket depletion is a waiting state with a wake time, not a failure, and
+consumes no write run (#192, #193). Unknown usage records as unknown, never zero, and does not
+release its reservation as though nothing was spent. A total including unknown usage states the
+known subtotal and the count of runs or attempts with unknown usage and never presents the subtotal
+as exact. Spend stamps the price-table version used, and child spend rolls up to the parent without
+double-counting (#192, #195).
+
+## 6. External-write authority
+
+Write classes cover at least reversible branch and pull request writes, merge, deploy or publish,
+force-push and other history rewriting, deleting production data, and sending external messages.
+Exactly one named holder run exists per write class per delegation tree at a time, and different
+classes may name different holders, so the writer or fixer holds the branch and pull request class
+while writing and the merger holds the merge class while merging. Handoffs are logged, and a
+non-holder write is refused with the class and current holder named (#192).
+
+Standing approval covers only reversible branch and pull request writes inside scope where the
+external write bit is granted. Irreversible classes need per-write approval or the named bit for
+that class plus a passing verdict where a verdict applies. Approval never becomes ambient descendant
+authority (#192). Workers are credential-less for external writes. The runtime acts for the named
+holder run, minting and using the per-class credential on its behalf and recording the accountable
+profile and GitHub author on every write, and no hosted session holds an ambient pilot token
+spendable outside the holder rule (#192).
+
+Changes to the factory definition, org policy, merge policy, or workflow files are approval-gated
+writes and are never auto-merge eligible, regardless of verdict, checks, or org opt-in. An agent
+must never merge its own authority expansion, and that exclusion is a gate boundary no org can
+configure away in v1. Such changes route to a person, recorded as a gate decision (#33, #140).
+
+## 7. Runs, attempts, leases, and holds
+
+A run carries four separate axes no surface collapses into one status word: lifecycle state, holder
+activity, settlement milestones, and termination reason. Waiting on a human is the delegation park
+state and the wait reason on the affected run, not a lifecycle state (#191,
+#90, #192). The lifecycle states are starting, running, waiting, paused, hold, completed,
+failed, stopped, and lost, with completed, failed, stopped, and lost terminal and never
+transitioning again. Issue #90 owns the lifecycle table and allowed transitions, and no other issue
+redefines them. Settlement states are pending, provider_completed, evidence_settled, and
+settlement_failed, carried beside the lifecycle state, and evidence may settle after the lifecycle
+state is terminal (#90, #191, #200). Blocked is holder-reported activity with a required reason
+while the lifecycle state remains running or waiting and the lease keeps renewing, shown as a
+separate fact from lifecycle state (#79,
+#90, #191).
+
+wboard classifies attempts and runs from observed events and settlement state, not harness
+self-report, which is evidence only. Provider recovery, steering restart, and native-turn reissue
+before settlement are attempts, so a run may span many harness sessions across attempts, and local
+and human holds get one initial attempt that may carry no session. An in-policy model or mode swap
+binds to the next attempt with the pending change visible. A retry after failure or verdict is a new
+run, a narrowed retry stays under the same delegation, and only a widened retry needs a superseding
+delegation (#191, #193, #192).
+
+The maximum counts write runs only: writer, fixer, write-holding human or local, write-taking
+resume, and stuck replacement runs. The slot is reserved atomically at creation and stays counted
+however the run ends. Reviewer and read-only runs, attempts, transport resume, and waiting states
+with no run started, including bucket depletion and budget parking, do not count. At the maximum, no
+further write run starts until a human gate decision is recorded and any added runs come by
+superseding delegation, without invalidating verdicts already produced (#193). The review round cap,
+default two, is the fixer share inside the maximum. Whichever cap binds first stops the loop, and
+delegation detail and the gate record name the binding cap (#193, #140).
+
+The write lease is exclusive per work item, enforced by a fencing token that increases monotonically
+with every lease grant, transfer, stuck replacement, and human claim. Writes that matter, including
+branch pushes, pull request writes, external posts, and verdict production, check the current token,
+and a stale-token write is refused and changes nothing. Branch writes also use force-with-lease
+pinned to the last pushed SHA, and an unexpected push means stop and report (#191). A transfer ends
+or fences the prior run before the new holder writes, never leaving two unfenced writers. A stuck
+replacement acquires a higher token before writing and fences the replaced run even while it is
+still live. A fenced run never regains authority by resuming, because resume is a new run acquiring
+the lease and a new token. Lease expiry ends a silent run as lost, ended by lease expiry with
+failure reason lease_expired, never as completed. Adapter completion or explicit release claiming
+completion ends a run as completed, and release without that claim ends it as stopped (#191, #90).
+
+A human claim is a lease transfer that increases the token and fences author writes at once. A
+writing human holds the lease under the new token. A verification claim supersedes into a verify
+delegation with a read-only lease, and no run holds write authority under that epoch until a
+recorded release and a later writer acquiring a higher token. Claim release never restores the
+author lease, and further author work is a new run (#191). The fixer acquires the exclusive write
+lease with a higher token after the writer settles or is fenced and writes as holder of the branch
+and pull request class. The reviewer read-only lease coexists and grants no write authority. The
+merger merges only after the author settles or is fenced (#191, #192, #140).
+
+Hold fences writes for the held run and descendants at once, preserves resumable state, and records
+its reason and return state. Release is recorded with who released it and restores authority only
+where the lease never moved, because hold never resurrects a stale token. Waiting expects an
+external event, paused is suspended at a checkpoint, and hold fences write authority (#191, #90).
+Attach creates the run at attach time with the pre-attach provenance gap flagged, never backdated,
+and local and human holds get real run records under the same semantics. Every claim path, including
+plugin hook, connector, Zo, and steering claims, either mints a draft delegation together with a run
+or is labelled presence-only and exempt, authorizing no external write and recording no spend (#191,
+#197).
+
+Prompt text is never read into evidence, which carries metadata, hashes, and omission identifiers
+only, never prompt, message, or summary bodies. A human message never approves a permission, which
+is approved only on its named approval surface and recorded there (#197). The host relays steering
+controls, including stop, approve, and message, to the session on its machine (#70, #190). Start
+delivery acknowledgement covers host receipt of Start messages and delivery events over the host
+WebSocket, owned by #104 (#104, #190). Inherited evidence is trusted only while its pointers, grade,
+coverage, and sync state remain valid, with inherited hashes listed in a ratification receipt. The
+rest is re-derived or explicitly overridden with a reason, never silently continued (#191).
+
+## 8. Retry reconciliation and failure taxonomy
+
+Retries reconcile desired state against observed state with an idempotency key scoped to source,
+action, and target. Before repeating an external write, the retry reads back the target where
+allowed to establish whether it landed, partially landed, or did not land. An unprovable write
+records uncertainty as a first-class run state and requires approval or compensation, never a blind
+retry and never a guessed landed or failed record. Uncertainty clears only by approval, verified
+compensation, or settling read-back (#193).
+
+A settled run's failure record uses three aligned axes: terminal state from #90, termination and
+failure reason, and blocker kind or explicit none where no blocker applied. This document states the
+invariant, #193 owns the reason and blocker enumeration for the retry chain, and #195 owns the event
+kind list and shared failure reason values. An unknown axis value is a retryable error at write
+time, and no free-text reason stands in for a closed value. Each retry links its predecessor reason
+and blocker both ways (#193, #195, #90).
+
+## 9. Verdict and merge gate
+
+Reviewer and fixer runs sit under the writer's parent delegation in one accountability envelope and
+budget. Runs are scoped by the internal signed record and runtime-minted per-write-class
+credentials, never by a capability a run presents. The reviewer is read-only with no GitHub
+credential, and the fixer is write-bounded to the branch and scope under the exclusive lease.
+Writer, reviewer, and merger are distinct runs with distinct agent profiles, and no run merges work
+it wrote or on a verdict it produced. One accountable person may stand behind all three in the
+normal Start loop, recorded rather than treated as a separation failure. The countersigner must be a
+person distinct from the author accountable person and from the owner asking for loosening, and #199
+owns that record (#140,
+#199, #192).
+
+Patch identity is the diff hash over the canonical diff: changed paths, change types, file modes,
+added and removed lines in order, and a content hash per changed binary file, excluding commit
+message, author, timestamps, index lines, hunk offsets, unchanged context, head SHA, and base SHA.
+Git patch-id is an auxiliary diagnostic no validity rule compares. The verdict binds to patch
+identity, to definition_hash holding the resolved definition hash, and to its checkpoint seal, and
+records coverage, sync hash, derived staleness, negative control where one applies, evidence grade,
+and three-valued status. Formal-verification evidence is a recorded kind, not a v1 requirement
+(#199, #200, #194).
+
+The gate authorizes merge only when current patch identity equals the verdict patch identity,
+definition_hash equals the pinned resolved hash, the verdict is non-stale under coverage and sync
+hash, the seal is settled or waived as below, checks are green, and org policy allows merge. Head
+and base SHAs are display evidence only, and a head or base change alone never blocks merge when the
+diff hash is unchanged and the carry receipt links old and new base. A diff hash change, including
+tests, docs, or lint config only, and a definition hash mismatch each block merge until a fresh
+verdict exists (#140, #199).
+
+Sufficiency defaults fit the ordinary reviewer path: grade 2 evidence, meaning the claim is pointed
+at the line, coverage of every changed path named in the covers list, and no negative control.
+Grade, coverage, and negative-control caps apply only under a delegation opt-in stricter than the
+defaults, capping a miss at inconclusive or unproven unless a recorded waiver with reason, expiry,
+and approver covers it. No standing waiver is needed at the defaults, and green checks alone cannot
+produce a pass (#199). A provisional verdict may exist, but merge stays blocked until the seal
+settles for every touched repository scope, with partial state explicit per repository, and a
+verdict with no seal yet authorizes no merge. Waiving settlement requires a signed superseding
+record naming who and why, visible wherever the verdict is consumed. Same-family review is recorded
+and marked weaker, unknown verifier family records as unknown, and carry across a rebase requires
+unchanged patch identity with a receipt linking old and new base (#199, #200).
+
+Classifier, command, and webhook verdicts carry a registered producer agent profile with no person,
+recording producer kind, null person profile, null run ID, and a pointer or hash of producer output.
+Claiming a person or run for such a producer, or using an unregistered producer, is invalid for the
+gate, and the producer agent profile must differ from the author's. Findings, per-check status,
+coverage, and evidence are required, because a bare green status is not a verdict (#140, #199). A
+pass_with_notes verdict merges only when no finding is above nit and every other gate condition
+holds, with notes readable on the card and gate record. Above nit it never merges, routing to
+iterate within the round cap or to a person when risky, at the cap, or where policy requires one
+(#140).
+
+Cancelled checks are checks unavailable, neither green nor a failing finding, and empty checks also
+read as checks_unavailable, which never reads as clean. The gate does not merge while checks are
+unavailable and does not send the writer to iterate for cancellation alone. The gate decision
+records the verdict, diff hash, unavailable checks state, failure reason checks_unavailable, and
+waiting-for-checks outcome, superseded when checks settle (#140,
+#195). Gate decisions are logged superseding records, a human override is a superseding
+decision with reason and decider that never edits the verdict, and auto-merge is off by default.
+Factory, org policy, merge policy, and workflow changes are never auto-merge eligible, and deploy or
+publish opt-in does not lift that exclusion (#140, #195).
+
+The auto-merge and deploy proof requires five recorded preconditions. First, explicit organization
+opt-in to auto-merge and deploy, which otherwise default to a person. Second, opting wazootech in
+amends the family rule reserving those actions to a person in the same step. Third, the #170
+prerequisites for turning autoMerge on are complete, including required-checks reading, settable
+policy, and the fixer holding the exclusive lease. Fourth, the proof delegation carries the merge
+bit, since merge requires that bit plus a passing verdict. Fifth, the verdict comes from a distinct
+run and agent profile from the writer. Missing any precondition sends the pull request to a person
+by design (#157, #170, #140).
+
+## 10. Event log, projections, and message privacy
+
+The per-org append-only log is the source of truth for execution provenance, including delegation,
+run transitions, attempts, holds, narrowing, checkpoints, verdicts, gate decisions, external writes,
+spend, and visibility changes. GitHub remains truth for work item and pull request facts. Sequence
+is monotonic per org, and projections state cursor and input snapshot (#195).
+
+Presence, board, and spend name their non-log inputs and never claim derivation from events alone.
+Presence adds the lease clock and heartbeats for liveness, last heartbeat, lease expiry, and
+evaluation time. The board adds GitHub facts, including work item and pull request state, head and
+base SHAs, checks, review threads, and mergeability. Spend adds provider usage, with unreported
+usage projected as unknown and never zero. Recorded delegation state and run transitions rebuild
+from the log alone, while liveness and lease-expiry endings also need the lease clock (#195).
+
+Each event carries a previous-hash over the prior event hash plus this event's metadata and content
+hashes. Verification recomputes a cursor range and reports the first sequence where the chain
+breaks, detecting silent deletion, insertion, and reordering from an export. The hash function and
+field list follow #194 canonicalization, and heartbeats never enter the chain (#195, #194). The log
+carries metadata and content hashes, not full bodies, and dense session data stays with the session
+under its hash. Body hashes are salted per message with the salt beside the private body and never
+in the log, so the log alone cannot confirm a guessed body. Retention is indefinite by default. A
+future Vercel adapter mirrors metadata only (#195, #198).
+
+Redaction is only a superseding tombstone naming the redacted sequence, actor, time, field names,
+and a metadata-safe reason category. The body outside the log is deleted or made inaccessible and
+its salt destroyed. Named sensitive metadata, including why text, labels, free-text decision detail,
+and disclosing evidence pointers, reads on every path, including export and operator tooling, only
+as placeholders. Sequence, previous-hash, event hash, and non-sensitive metadata remain, so
+verification still detects tampering across the tombstone. Erasing redacted values is the sole
+exception to no event rewrite, and it never changes sequence, hashes, or non-sensitive fields
+(#195).
+
+Export requires an org member holding a named export authorization for that org, granted and revoked
+as a recorded authorization, never inferred from membership, board access, or operator access.
+Non-members and unauthorized members cannot export. Each export records member, org, cursor range,
+and time (#195). Decision rows record decision, reason, evidence, and result, corrected by
+supersession. Why text and labels are metadata-visible to anyone who may read metadata or an
+authorized export, so writers must not place body content, participants-only content, secrets, or
+private material there. Unsafe detail belongs behind an evidence pointer or content hash, and the
+schema body-field rejection does not excuse copying bodies into why text or labels (#195).
+
+Events use three separate axes with no borrowed values: kind for what happened, terminal_code for
+how the subject ended or null, and failure_reason for why a subject is blocked, waiting, parked,
+sent back, or ended adversely, including on non-terminal events. This document states the invariant,
+and #195 owns the enumerated kind, terminal code, and failure reason lists. Legacy type is a read
+alias for kind that writers never write, decision rows write activity and never phase, and blocked
+records as an activity change (#195, #90). Unknown kind, terminal_code, failure_reason, or activity
+values are preserved exactly, marked unknown, skipped in derivation with the skipped count reported,
+and round-tripped unchanged by export. Unknown values are never retryable read errors, never a pass,
+never completed, and never clean (#195).
+
+Projection soundness is enforced server-side where projections are computed and served, not as a
+client convention. Views cannot hide failed, stale, unchecked, or doubt-bearing work from the
+accountable profile, and summaries report hidden counts by state. Redaction must not launder status,
+because redacted items still count and show state, and not checked never renders or aggregates as
+holds (#195, #199).
+
+Message bodies are private to participants by default, with board-visible sender, recipient, work
+item, kind, time, and delivery metadata and no blanket admin body access. Visibility is a per-thread
+field present and logged in v1. Explicit share is prospective only, widening readers for bodies sent
+after the share and never exposing participants-only bodies. There is no GitHub body mirror in v1
+and no share copies a body to GitHub. A later mirror requires consent of all participants for
+participants-only bodies and must refuse on any withheld consent. Widening mechanics are deferred
+(section 13), and old bodies stay fail-closed (#107, #198).
+
+## 11. Factory definition and Open Factory Spec import
+
+The repo factory.yaml, versioned with the code, governs the work item, and org-level or cross-org
+descriptions do not govern other repositories. Org policy is the separately hashed envelope, not a
+substitute definition. With no repo factory.yaml, the effective definition is the documented org
+config and model policy definition fields, the stamp records that no repo definition was present,
+and org policy enters only the envelope hash. Repository declarations are scope checks only (#33,
+#194).
+
+A factory spanning a subset of repositories lives in a home repository. The shared base definition,
+factory.yaml plus its worker files, is checked into the home repository, and each member repository
+keeps its own governing factory.yaml that extends the shared base. The home definition lists the
+member repositories it covers, and listing alone does not govern a member's work items, because
+repository declarations are scope checks only. The member repository's resolved definition governs
+its runs, bounded by org policy as the envelope. Resolution runs from shared base defaults to member
+overrides, and then the envelope constrains the grant. A member override may narrow or specialize,
+and it may not widen past the envelope. The resolved-definition hash covers the shared base at its
+resolved identity plus member overrides, so a receipt proves which base version and which overrides
+produced the work, and changing the base creates a new resolved hash while in-flight delegations
+finish under the version pinned at grant. Extends resolution is deferred past the v1 thin import,
+with the first real second repository wanting the same factory as its trigger, and #33 carries the
+acceptance fixtures the implementation checks against, including distinct resolved hashes per
+member, envelope-widening and unreachable-target failures closing, base changes leaving pinned
+delegations untouched, and absence recorded rather than inherited by proximity (#33, #194).
+
+Delegations and runs stamp three distinct values: source-file hashes naming approved files, the
+canonical resolved-definition hash naming what took effect, and the org-policy envelope hash naming
+the bounding envelope. Every hashed field partitions into exactly one hash, so org policy changes
+move only the envelope hash in factory and fallback cases alike. A singular definition_hash always
+holds the resolved hash, and source and envelope hashes keep distinct names (#194, #33). The
+resolved hash excludes person and one-run choices, including accountable person, payer, model and
+harness choices, resolved slug, budget, expiry, granted bits, maximum write-run count, and granted
+secret names, which snapshot on the delegation with their layer. Definition-level model policy is a
+definition input and a person's pick inside it is not. Secrets never enter hash inputs in
+recoverable form. Equal definitions therefore resolve to equal hashes across persons, payers,
+models, and budgets (#194, #192).
+
+Stamps pin at grant. Later source, default, or envelope changes alter no existing stamps, in-flight
+work finishes under its granted stamps, and adopting a change requires a superseding delegation
+stamping new values beside old ones. A changed definition hash requires supersession even when
+stricter, because it is evidence identity, not a narrowing term (#194, #192). Validity is stamped,
+not enforced, in v1: validated model and harness scopes, revalidation triggers, and derived
+needs-revalidation state show at grant, on the board, and on verdicts under lapsed validity. Grants
+proceed with lapsed state visible and never substitute the latest version, enforcement is deferred
+(section 13), and no surface calls the stamp a grant gate (#194).
+
+Import is a thin Open Factory Spec layer pinned to v0.2.0, parsing factory.yaml and roles into Start
+presets with the definition stamp, without executing blueprints, automations, runners, scorers, or
+benchmarks (#33). Meaning-changing sections fail closed, including blueprint execution, automations
+and triggers, routing foremen, execution-changing environment definitions, spawn authority beyond
+declared roles, and non- Claude workers while Claude-only stands. Refusals name each section and
+field, and no subset executes silently. Only cosmetic unknowns warn and are ignored, recorded on the
+receipt, and supported inheritance is implemented faithfully or rejected, never approximated (#33).
+
+A bare foreman carrying only identity, role, and defaults with no blueprint, automation, or routing
+reference maps to a coordinator preset with no routing behavior, recorded on the receipt. A routing
+foreman fails closed with each reference named (#33). SpawnableBy naming only roles declared in the
+same factory is recorded metadata with no behavior, recorded verbatim with a receipt stating it is
+not enforced as spawn authority and changing no term or Start. SpawnableBy naming an undeclared
+role, external actor, automation, blueprint, or other non-declared spawner fails closed, and spawn
+authority comes only from a delegation (#33, #192). Claude-only binds Start execution and worker
+declarations, so non-Claude workers fail closed rather than clamp or ignore. Local presence labels
+for other harnesses, such as Codex, may show on a local hold and grant no execution, verdict, merge,
+or spawn authority (#33).
+
+## 12. Secrets
+
+Roles declare secret names and delegations grant a subset for the work item. Runs receive scoped
+credentials for granted names only, injected at start, never every credential the pilot bound.
+Undeclared or ungranted names fail closed at grant or injection with the name recorded. Receipts,
+run records, and log entries record names and binding identity, never values. Payer credentials are
+a separate grant from tool secrets, approved and receipted separately, and neither implies the
+other. Narrowing or retraction revokes future secret access and fences a run holding an injected
+credential from external writes when its grant is revoked. Placement changes injection location only
+(#192, #33).
+
+## 13. Deferred, with triggers
+
+Deferred does not mean undesigned. Each item reserves its shape now in IDs, event types, and
+nullable fields, and enters when its trigger fires.
+
+- Context-transfer receipt (#201). Trigger: the first real harness switch, fork, or coordinator
+  context pass in production. Version 1 reserves the event type and target run field, records no
+  receipt bodies, and multi-repository sealing later binds verdicts per scope.
+- Per-thread org visibility widening (#198). Trigger: the first user needing a thread readable
+  org-wide, or the Vercel mirror spike, under the prospective share and consent rule in section 10.
+- Labels, derived channel surfacing, and typed message kinds (#198). Trigger: the Vercel Board
+  mirror adapter.
+- Waiting-on-human decision objects, derived from events in v1. Trigger: the first decision needing
+  expiry, escalation, or an asynchronous resolution packet.
+- Coordinator child delegations (#192). Trigger: a coordinator run genuinely needing to subdivide
+  budget or scope. Reserved disjointness and serialization shapes do not authorize them in v1.
+- Triggers and automations (#33), with Start manual in v1. Trigger: the first standing unattended
+  automation, arriving with trigger receipts and template caps.
+- Extends resolution for home factories (#33). Trigger: the first real second repository
+  wanting the same factory. The target shape and its acceptance fixtures are recorded in #33
+  now, so the v1 thin import does not paint the pattern into a corner.
+- Definition validity enforcement (#194). Trigger: the first model or harness upgrade under a pinned
+  definition in real use, or the second external org. Grant refusal, recorded stale-validity
+  acceptance, expiry caps, and revalidation arrive together then.
+- A second harness as executor, with capability declarations and weak-harness ceilings. Trigger:
+  admitting Codex as an executor rather than a presence label.
+- Zo presence and dispatch (#36), shelved for the Claude-only MVP. Trigger: completion of the
+  Claude-only MVP proof, then redesign against delegation, run, and log records, with Zo claims
+  under the section 7 claim rule.
+- Imported or adopted session history. Trigger: onboarding a user with sessions they refuse to
+  abandon, with prospective accountability only.
+- Formal checking as a grant gate. Trigger: the first definition too complex to eyeball for orphan
+  runs and gate reachability, starting with wboard's lease, claim, and retry protocol.
+- Vercel Board mirror adapter (#198), mirroring metadata only. Trigger: a dogfood-stable log and
+  Vercel Board out of rapid churn.
+- Policy rule records, measurement evidence, shared-resource leases, and file-access evidence.
+  Trigger: the first real user pain in each area.
+- Host pinning as a delegation term (#190), with host origin recorded as evidence in v1. Trigger:
+  the first run that must execute on a named host.
+- Parked runs waiting on predicates. Trigger: the first run waiting on an external condition rather
+  than a human.
+- Linked identities beyond GitHub (#192, #197). Trigger: the first surface needing a Slack or Vercel
+  principal. Profile IDs and key migration are v1 work, not deferred.
+- Deno as a separately supported and CI-tested runtime (#84). Trigger: the portable Node and
+  web-standard replacements landing in a shape where Deno support is already free, so the CI
+  matrix entry is the whole cost.
+
+## 14. Decision index
+
+| Decision                                                                                              | Owner issue                  |
+| ----------------------------------------------------------------------------------------------------- | ---------------------------- |
+| Profile identity, internal IDs, GitHub first linked identity, inbox and lease keying                  | #192, #185                   |
+| One work item and repo scope, inert drafts, Start grant, batch aggregate                              | #192, #42                    |
+| Permission bits, presets, custom bits, subset ceiling, harness fallback, defaults, derived labels     | #192                         |
+| Envelope cascade, refusal naming the envelope term, layer provenance, leaving org-paid approval       | #192, #194                   |
+| Narrowing never supersedes, widening always supersedes, retraction and expiry                         | #192                         |
+| Signed record grant, minting order and binding, attenuation, transport resume                         | #192                         |
+| Reserve and settle, park, fallback chain, buckets, price-table, unknown totals, child rollup          | #192                         |
+| Cap precedence and defaults, $5 session, $20 person month, wazootech org $90                          | #192, #81                    |
+| Write classes, one holder per class, irreversible approval, credential-less workers                   | #192                         |
+| Lifecycle, settlement, four run axes, blocked activity with required reason                           | #90, #191, #79               |
+| Attempt boundary and sessions, in-policy swap binds next attempt                                      | #191, #193                   |
+| Fencing token, claim, fixer lease, merger after settle or fence, hold and attach                      | #191                         |
+| Claim paths, prompt evidence boundary, human message, host steering, Start delivery ack               | #197, #70, #104, #190        |
+| Write-run maximum, round cap default two, retry reconciliation, failure taxonomy                      | #193, #140, #195             |
+| Log truth, projection inputs, hash chain, heartbeats, tombstone, export, why and labels               | #195                         |
+| Event taxonomy, unknown enums, server-side projections, hidden counts                                 | #195, #199                   |
+| Bodies private, prospective share and consent, no GitHub body mirror in v1                            | #107, #198                   |
+| Governing factory.yaml, hash partition, envelope and resolved stamps, absence receipt, validity       | #33, #194                    |
+| Home factory in a home repo, member extends base, listing does not govern, fixtures in #33            | #33, #194                    |
+| Fail-closed import, bare versus routing foreman, spawnableBy metadata rule                            | #33                          |
+| Claude-only execution and workers, other-harness presence labels                                      | #33                          |
+| Reviewer and fixer placement, scoped runs, separation, countersign                                    | #140, #192, #199             |
+| Diff hash patch identity, display-only head and base, carry receipt                                   | #199, #140                   |
+| Sufficiency defaults, opt-in caps, provisional verdict and seal settlement                            | #199, #200                   |
+| Classifier and webhook producers, pass_with_notes, cancelled checks                                   | #140, #199, #195             |
+| Never auto-merge factory, policy, merge policy, or workflow changes                                   | #140                         |
+| Auto-merge and deploy proof, five preconditions                                                       | #157, #170                   |
+| Secrets subset, fail-closed, revocation, payer credential separate                                    | #192, #33                    |
+| Structured model identity, vendor exclusion, fallback ladder, inherited evidence                      | #192, #191                   |
+| Column and activity naming, host naming, run naming, wb shorthand                                     | #189, #190, #191, #196       |
+| Delegation object and no orphan runs, definition pinning, log and messaging shape                     | #192, #197, #194, #195, #198 |
+| Checkpoint seal, context-transfer receipt deferred, thin OFS import v0.2.0                            | #200, #201, #33              |
+| Automated review and auto-merge in the MVP proof, Zo shelved with trigger                             | #140, #36                    |
+| Portable core on Node APIs and web standards, Node CLI and host in v1, Bun toolchain, Deno where free | #84                          |
+| Cloudflare free plan as assumption, terminology sweep                                                 | #196, #177, #189, #190       |
+
+## 15. Maintenance rule
+
+This document stays short enough to read instead of the issue set. A rule that cannot be stated here
+in one or two sentences is not settled yet and belongs in an issue as an open question with a named
+trigger. Enumerated lists may live in the owning issue, as event kinds live in #195, lifecycle
+states and transitions live in #90, and failure taxonomy enumeration lives in #193 and #195,
+provided this document states the invariant and names the owner. When an issue and this document
+disagree, the disagreement is a bug in one of them and is fixed in the open rather than worked
+around in code.
