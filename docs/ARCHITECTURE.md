@@ -90,12 +90,11 @@ There is no foreman primitive, and orchestration is deterministic runtime code. 
 one exists, is a run under a delegation, may only subdivide granted authority, and can never widen
 authority, approve its own gates, or merge its own work (#192, #33).
 
-Runtime assumptions are stated as assumptions, never as promises. The published CLI is Bun-only
-today, and that is a defect to remove in v1 rather than the supported shape. Shared and core code
-is written against Node APIs and web standards, with no Bun-only APIs outside a named adapter, and
-Node support for the CLI and the host is a v1 requirement owned by #84. Bun remains a supported
-runner and the development toolchain, and Deno compatibility is welcome where the same discipline
-makes it free, without a separate v1 target or CI gate (#84). The board runs on Cloudflare with
+Runtime assumptions are stated as assumptions, never as promises. Version 1 is Bun-only: the
+published CLI and the host run on Bun, which is also the development toolchain. New shared and core
+code is written against Node APIs and web standards, with no Bun-only APIs outside a named adapter,
+so Node support stays cheap to add. Node support for the CLI and the host is deferred (section 13)
+and owned by #84, and Deno has no separate target or CI gate. The board runs on Cloudflare with
 a Durable Object per org. Fitting the free plan was true of board, presence, and messages alone, and
 whether a self-hosted org still fits with the indefinite event log, verdicts, seals, and receipts in
 that Durable Object is an assumption to verify against real log growth, revisited at the first
@@ -377,8 +376,10 @@ owns that record (#140,
 #199, #192).
 
 Patch identity is the diff hash over the canonical diff: changed paths, change types, file modes,
-added and removed lines in order, and a content hash per changed binary file, excluding commit
-message, author, timestamps, index lines, hunk offsets, unchanged context, head SHA, and base SHA.
+added, removed, and unchanged context lines in order, hunk boundaries without their offsets, and a
+content hash per changed binary file, excluding commit message, author, timestamps, index lines, hunk
+offsets, head SHA, and base SHA. Context lines are hashed so a line moved within a file changes the
+hash.
 Git patch-id is an auxiliary diagnostic no validity rule compares. The verdict binds to patch
 identity, to definition_hash holding the resolved definition hash, and to its checkpoint seal, and
 records coverage, sync hash, derived staleness, negative control where one applies, evidence grade,
@@ -618,49 +619,51 @@ nullable fields, and enters when its trigger fires.
   than a human.
 - Linked identities beyond GitHub (#192, #197). Trigger: the first surface needing a Slack or Vercel
   principal. Profile IDs and key migration are v1 work, not deferred.
+- Node support for the published CLI and the host (#84). Trigger: the first user who cannot run
+  Bun, or a v1 surface that needs Node. Struck from v1 on December 17, 2026.
 - Deno as a separately supported and CI-tested runtime (#84). Trigger: the portable Node and
   web-standard replacements landing in a shape where Deno support is already free, so the CI
   matrix entry is the whole cost.
 
 ## 14. Decision index
 
-| Decision                                                                                              | Owner issue                  |
-| ----------------------------------------------------------------------------------------------------- | ---------------------------- |
-| Profile identity, internal IDs, GitHub first linked identity, inbox and lease keying                  | #192, #185                   |
-| One work item and repo scope, inert drafts, Start grant, batch aggregate                              | #192, #42                    |
-| Permission bits, presets, custom bits, subset ceiling, harness fallback, defaults, derived labels     | #192                         |
-| Envelope cascade, refusal naming the envelope term, layer provenance, leaving org-paid approval       | #192, #194                   |
-| Narrowing never supersedes, widening always supersedes, retraction and expiry                         | #192                         |
-| Signed record grant, minting order and binding, attenuation, transport resume                         | #192                         |
-| Reserve and settle, park, fallback chain, buckets, price-table, unknown totals, child rollup          | #192                         |
-| Cap precedence and defaults, $5 session, $20 person month, wazootech org $90                          | #192, #81                    |
-| Write classes, one holder per class, irreversible approval, credential-less workers                   | #192                         |
-| Lifecycle, settlement, four run axes, blocked activity with required reason                           | #90, #191, #79               |
-| Attempt boundary and sessions, in-policy swap binds next attempt                                      | #191, #193                   |
-| Fencing token, claim, fixer lease, merger after settle or fence, hold and attach                      | #191                         |
-| Claim paths, prompt evidence boundary, human message, host steering, Start delivery ack               | #197, #70, #104, #190        |
-| Write-run maximum, round cap default two, retry reconciliation, failure taxonomy                      | #193, #140, #195             |
-| Log truth, projection inputs, hash chain, heartbeats, tombstone, export, why and labels               | #195                         |
-| Event taxonomy, unknown enums, server-side projections, hidden counts                                 | #195, #199                   |
-| Bodies private, prospective share and consent, no GitHub body mirror in v1                            | #107, #198                   |
-| Governing factory.yaml, hash partition, envelope and resolved stamps, absence receipt, validity       | #33, #194                    |
-| Home factory in a home repo, member extends base, listing does not govern, fixtures in #33            | #33, #194                    |
-| Fail-closed import, bare versus routing foreman, spawnableBy metadata rule                            | #33                          |
-| Claude-only execution and workers, other-harness presence labels                                      | #33                          |
-| Reviewer and fixer placement, scoped runs, separation, countersign                                    | #140, #192, #199             |
-| Diff hash patch identity, display-only head and base, carry receipt                                   | #199, #140                   |
-| Sufficiency defaults, opt-in caps, provisional verdict and seal settlement                            | #199, #200                   |
-| Classifier and webhook producers, pass_with_notes, cancelled checks                                   | #140, #199, #195             |
-| Never auto-merge factory, policy, merge policy, or workflow changes                                   | #140                         |
-| Auto-merge and deploy proof, five preconditions                                                       | #157, #170                   |
-| Secrets subset, fail-closed, revocation, payer credential separate                                    | #192, #33                    |
-| Structured model identity, vendor exclusion, fallback ladder, inherited evidence                      | #192, #191                   |
-| Column and activity naming, host naming, run naming, wb shorthand                                     | #189, #190, #191, #196       |
-| Delegation object and no orphan runs, definition pinning, log and messaging shape                     | #192, #197, #194, #195, #198 |
-| Checkpoint seal, context-transfer receipt deferred, thin OFS import v0.2.0                            | #200, #201, #33              |
-| Automated review and auto-merge in the MVP proof, Zo shelved with trigger                             | #140, #36                    |
-| Portable core on Node APIs and web standards, Node CLI and host in v1, Bun toolchain, Deno where free | #84                          |
-| Cloudflare free plan as assumption, terminology sweep                                                 | #196, #177, #189, #190       |
+| Decision                                                                                          | Owner issue                  |
+| ------------------------------------------------------------------------------------------------- | ---------------------------- |
+| Profile identity, internal IDs, GitHub first linked identity, inbox and lease keying              | #192, #185                   |
+| One work item and repo scope, inert drafts, Start grant, batch aggregate                          | #192, #42                    |
+| Permission bits, presets, custom bits, subset ceiling, harness fallback, defaults, derived labels | #192                         |
+| Envelope cascade, refusal naming the envelope term, layer provenance, leaving org-paid approval   | #192, #194                   |
+| Narrowing never supersedes, widening always supersedes, retraction and expiry                     | #192                         |
+| Signed record grant, minting order and binding, attenuation, transport resume                     | #192                         |
+| Reserve and settle, park, fallback chain, buckets, price-table, unknown totals, child rollup      | #192                         |
+| Cap precedence and defaults, $5 session, $20 person month, wazootech org $90                      | #192, #81                    |
+| Write classes, one holder per class, irreversible approval, credential-less workers               | #192                         |
+| Lifecycle, settlement, four run axes, blocked activity with required reason                       | #90, #191, #79               |
+| Attempt boundary and sessions, in-policy swap binds next attempt                                  | #191, #193                   |
+| Fencing token, claim, fixer lease, merger after settle or fence, hold and attach                  | #191                         |
+| Claim paths, prompt evidence boundary, human message, host steering, Start delivery ack           | #197, #70, #104, #190        |
+| Write-run maximum, round cap default two, retry reconciliation, failure taxonomy                  | #193, #140, #195             |
+| Log truth, projection inputs, hash chain, heartbeats, tombstone, export, why and labels           | #195                         |
+| Event taxonomy, unknown enums, server-side projections, hidden counts                             | #195, #199                   |
+| Bodies private, prospective share and consent, no GitHub body mirror in v1                        | #107, #198                   |
+| Governing factory.yaml, hash partition, envelope and resolved stamps, absence receipt, validity   | #33, #194                    |
+| Home factory in a home repo, member extends base, listing does not govern, fixtures in #33        | #33, #194                    |
+| Fail-closed import, bare versus routing foreman, spawnableBy metadata rule                        | #33                          |
+| Claude-only execution and workers, other-harness presence labels                                  | #33                          |
+| Reviewer and fixer placement, scoped runs, separation, countersign                                | #140, #192, #199             |
+| Diff hash patch identity, display-only head and base, carry receipt                               | #199, #140                   |
+| Sufficiency defaults, opt-in caps, provisional verdict and seal settlement                        | #199, #200                   |
+| Classifier and webhook producers, pass_with_notes, cancelled checks                               | #140, #199, #195             |
+| Never auto-merge factory, policy, merge policy, or workflow changes                               | #140                         |
+| Auto-merge and deploy proof, five preconditions                                                   | #157, #170                   |
+| Secrets subset, fail-closed, revocation, payer credential separate                                | #192, #33                    |
+| Structured model identity, vendor exclusion, fallback ladder, inherited evidence                  | #192, #191                   |
+| Column and activity naming, host naming, run naming, wb shorthand                                 | #189, #190, #191, #196       |
+| Delegation object and no orphan runs, definition pinning, log and messaging shape                 | #192, #197, #194, #195, #198 |
+| Checkpoint seal, context-transfer receipt deferred, thin OFS import v0.2.0                        | #200, #201, #33              |
+| Automated review and auto-merge in the MVP proof, Zo shelved with trigger                         | #140, #36                    |
+| Bun-only v1, portable core on Node APIs and web standards, Node CLI and host deferred             | #84                          |
+| Cloudflare free plan as assumption, terminology sweep                                             | #196, #177, #189, #190       |
 
 ## 15. Maintenance rule
 
