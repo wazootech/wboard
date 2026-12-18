@@ -291,16 +291,38 @@
 
       // A 409 with `confirm` means someone else would pay than expected; nothing starts until the person says yes,
       // and their yes comes back as a one-run choice of that payer.
+      const shownTerms = new Map();
       async function start(task, choice, button, payer) {
         const [runner, harness] = choice.split("|");
         button.disabled = true;
         button.textContent = "Starting…";
+        // A cloud Start grants the terms it shows (#266): ask for them, and send their hash back with the click.
+        let termsHash = shownTerms.get(task);
+        if (runner === "cloud" && !termsHash) {
+          const query = new URLSearchParams({ runner, task, harness, ...(payer && { payer }) });
+          const shown = await fetch(`api/start-terms?${query}`).then(
+            (r) => r.json(),
+            () => ({}),
+          );
+          if (!shown.termsHash) {
+            button.textContent = `Failed: ${shown.fix || "no terms"}`;
+            return;
+          }
+          termsHash = shown.termsHash;
+        }
         const response = await fetch("api/start", {
           method: "POST",
           headers: { "content-type": "application/json", "x-wboard-token": token },
-          body: JSON.stringify({ runner, task, harness, payer }),
+          body: JSON.stringify({ runner, task, harness, payer, termsHash }),
         });
         const body = await response.json().catch(() => ({}));
+        shownTerms.delete(task);
+        if (response.status === 409 && body.changed) {
+          shownTerms.set(task, body.termsHash);
+          button.disabled = false;
+          button.textContent = "Terms changed. Start again";
+          return;
+        }
         if (response.status === 409 && body.confirm) {
           if (window.confirm(`${body.confirm.reason}. Start anyway?`))
             return start(task, choice, button, body.confirm.instead);

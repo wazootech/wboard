@@ -13,7 +13,10 @@ import { EventLog } from "@/worker/event-log.ts";
 import type { Internal } from "@/worker/internal.ts";
 import { reserveStart } from "@/worker/reserve.ts";
 import { RunEvents } from "@/worker/run-events.ts";
-import { selfGrant } from "@/worker/self-grant.ts";
+import { newRecord } from "@/backend/records.ts";
+import { type HostStartDeps, hostStart } from "@/hosted/host-start.ts";
+import { TermsChanged } from "@/hosted/start-reserve.ts";
+import { type StartGrantDeps, startGrant } from "@/worker/start-grant.ts";
 import { SessionStore } from "@/worker/sessions.ts";
 import { ADA } from "./fixtures/delegation-fixture.ts";
 import { FakeAdapter } from "./fixtures/fake-adapter.ts";
@@ -44,8 +47,15 @@ function startWorld() {
     runs,
     guardFor(() => delegations),
   );
-  const parts: Pick<Internal, "grantSelf" | "reserve" | "update" | "recordSpend"> = {
-    grantSelf: async (request) => selfGrant(delegations, key, "acme", ADA, request, now.at),
+  const kvMap = new Map<string, unknown>();
+  const kv = {
+    get: <T>(name: string) => kvMap.get(name) as T | undefined,
+    put: <T>(name: string, value: T) => void kvMap.set(name, value),
+    delete: (name: string) => kvMap.delete(name),
+  };
+  const grants: StartGrantDeps = { delegations, sessions: store, key, org: "acme", kv, now: () => now.at };
+  const parts: Pick<Internal, "start" | "reserve" | "update" | "recordSpend"> = {
+    start: async (request) => startGrant(grants, request),
     reserve: async (record) => reserveStart(store, record),
     update: async (id, change) => store.update(id, change),
     recordSpend: async () => {},
@@ -55,7 +65,7 @@ function startWorld() {
   const session: Session = { login: "ada", userId: 42, csrf: "c", accessToken: "gh", expiresAt: now.at + 1 };
   const models = async () => ({ models: [{ id: "claude-sonnet-5-5", name: "Sonnet" }] });
   const deps: CloudDeps = { session, adapter: new FakeAdapter(), internal, presence, models, now: () => now.at };
-  return { deps, store, delegations, log };
+  return { deps, store, delegations, log, grants, now };
 }
 
 test("a cloud Start with no delegation given grants its own, and the run and its events carry it", async () => {
@@ -77,10 +87,29 @@ test("a repeated cloud Start grants once and starts nothing new", async () => {
 });
 
 test("a Start without SESSION_SECRET fails closed and registers nothing", async () => {
-  const { deps, store, delegations } = startWorld();
-  deps.internal.grantSelf = async (request) => selfGrant(delegations, null, "acme", ADA, request);
+  const { deps, store, delegations, grants } = startWorld();
+  const unsigned = { ...grants, key: null };
+  deps.internal.start = async (request) => startGrant(unsigned, request);
   await expect(cloudStart(deps, TASK, "claude-sonnet-5-5")).rejects.toThrow("SESSION_SECRET");
   expect(store.forTask(TASK)).toEqual([]);
+  expect(delegations.forTask(TASK)).toEqual([]);
+});
+
+test("the run's profile is the pilot's, and the grant is by that profile", async () => {
+  const { deps, store, delegations } = startWorld();
+  await cloudStart(deps, TASK, "claude-sonnet-5-5");
+  const [run] = store.forTask(TASK);
+  expect(run?.profile).toMatch(/^prof_/);
+  expect(delegations.get(run!.delegation!)).toMatchObject({ grantedBy: run!.profile, delegator: run!.profile });
+});
+
+test("a Start that hits a reservation conflict leaves no orphan delegation", async () => {
+  const { deps, store, delegations, now } = startWorld();
+  await cloudStart(deps, TASK, "claude-sonnet-5-5");
+  now.at += 120_000; // a new intent window, so this is a second Start, not a repeat
+  await expect(cloudStart(deps, TASK, "claude-sonnet-5-5")).rejects.toThrow("already has a cloud session");
+  expect(store.forTask(TASK)).toHaveLength(1);
+  expect(delegations.forTask(TASK)).toHaveLength(1);
 });
 
 test("a writer from before delegations spawns no reviewer and no fixer", async () => {
@@ -98,4 +127,49 @@ test("a writer from before delegations spawns no reviewer and no fixer", async (
   };
   const access = { token: "t", expiresAt: undefined };
   expect(await startFixer(w.deps, reviewer, "findings", access)).toBe("the writer predates delegations");
+});
+
+const MODEL = "claude-sonnet-5-5";
+const ADA_PILOT = { userId: 42, login: "ada" };
+
+/** shown asks the real grant for the terms a Start would show, as the page does before the click. */
+async function shown(deps: CloudDeps) {
+  const run = newRecord({ pilot: ADA_PILOT, task: TASK, model: MODEL, payer: "org" }, deps.adapter, deps.now());
+  const result = await deps.internal.start({ run, models: [MODEL], preview: true });
+  if (result.kind !== "terms") throw new Error("expected terms");
+  return result;
+}
+
+test("a cloud Start on the shown termsHash grants those terms", async () => {
+  const { deps, store, delegations } = startWorld();
+  const terms = await shown(deps);
+  expect(terms.labels.bits).toBe("supervised");
+  await cloudStart(deps, TASK, MODEL, "org", undefined, { termsHash: terms.termsHash });
+  const [run] = store.forTask(TASK);
+  expect(delegations.get(run!.delegation!)?.termsHash).toBe(terms.termsHash);
+});
+
+test("a stale termsHash starts nothing and returns the new terms", async () => {
+  const { deps, store, delegations } = startWorld();
+  const error = await cloudStart(deps, TASK, MODEL, "org", undefined, { termsHash: "stale" }).catch((e) => e);
+  expect(error).toBeInstanceOf(TermsChanged);
+  expect(error.view.termsHash).toBe((await shown(deps)).termsHash);
+  expect(store.forTask(TASK)).toEqual([]);
+  expect(delegations.forTask(TASK)).toEqual([]);
+});
+
+test("a model the org does not allow is refused before any grant", async () => {
+  const { grants } = startWorld();
+  const run = newRecord({ pilot: ADA_PILOT, task: TASK, model: "other", payer: "org" }, new FakeAdapter(), 1);
+  expect(() => startGrant(grants, { run, models: [MODEL] })).toThrow("other is not allowed");
+  expect(grants.delegations.forTask(TASK)).toEqual([]);
+});
+
+test("a host Start grants its own delegation through the real grant", async () => {
+  const { deps, store, delegations } = startWorld();
+  const hosts: HostStartDeps = { ...deps, adapter: new FakeAdapter() };
+  await hostStart(hosts, { login: "ada", machine: "box", harness: "claude-code" }, TASK);
+  const [run] = store.forTask(TASK);
+  expect(delegations.get(run!.delegation!)).toMatchObject({ status: "granted", kind: "self" });
+  expect(run?.profile).toMatch(/^prof_/);
 });

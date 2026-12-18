@@ -5,6 +5,7 @@ import { newRecord, openingSpend } from "@/backend/records.ts";
 import { stateFromNative } from "@/core/lifecycle.ts";
 import type { SessionRecord } from "@/core/session.ts";
 import type { Session } from "@/hosted/session.ts";
+import { reserveRun } from "@/hosted/start-reserve.ts";
 import type { PresenceClient } from "@/presence/client.ts";
 import type { PresenceInput } from "@/presence/types.ts";
 import type { StartRequest } from "@/web/actions.ts";
@@ -50,18 +51,9 @@ export async function hostStart(
   const { session, adapter, internal } = deps;
   if (session.userId === undefined) throw new Error("sign out and in again to start runs on your hosts");
   const pilot = { userId: session.userId, login: session.login };
-  const bare = newRecord({ pilot, task, model: HOST_MODEL, payer: "personal", delegation }, adapter, deps.now());
-  const { budgetCents: cap, intentKey: intent } = bare;
-  const request = {
-    ...pilot,
-    task,
-    model: HOST_MODEL,
-    payer: "personal" as const,
-    budgetCents: cap,
-    intentKey: intent,
-  };
-  const wanted = { ...bare, delegation: delegation ?? (await internal.grantSelf(request)) };
-  const reservation = await internal.reserve({ ...wanted, harness: place.harness });
+  const bare = newRecord({ pilot, task, model: HOST_MODEL, payer: "personal" }, adapter, deps.now());
+  const wanted = { ...bare, harness: place.harness };
+  const reservation = await reserveRun(internal, wanted, [HOST_MODEL], delegation);
   if (reservation.kind === "existing") return;
   if (reservation.kind === "refused") throw new Error(`not started: ${reservation.reason}`);
   if (reservation.kind === "conflict") throw new Error(`${task} already has a session (${reservation.holder.state})`);

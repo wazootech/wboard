@@ -22,6 +22,11 @@ export class DelegationStore {
     createDelegationTables(sql);
   }
 
+  /** atomically runs work and its events in one transaction, so a throw undoes every write in it. */
+  atomically<T>(work: () => T): T {
+    return this.events.atomically(work);
+  }
+
   /** get reads a delegation, first expiring it if its time has come (once, with its event). */
   get(id: string): Delegation | undefined {
     const d = loadDelegation(this.sql, id);
