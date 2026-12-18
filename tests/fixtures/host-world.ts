@@ -129,7 +129,7 @@ export function hostWorld(
   const adapter = hostAdapter(link);
   const spend: SessionSpend[] = [];
   const internal: Internal = {
-    grantSelf: async () => SEEDED,
+    start: async ({ run }) => reserveStart(store, { ...run, delegation: SEEDED }),
     reserve: async (record) => reserveStart(store, { delegation: SEEDED, ...record }),
     update: async (id, change) => store.update(id, change),
     live: async () => store.live(),

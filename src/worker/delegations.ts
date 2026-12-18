@@ -15,7 +15,8 @@ import type { SpendSql } from "@/worker/spend.ts";
 export class DelegationStore {
   constructor(
     private readonly sql: SpendSql,
-    private readonly events: DelegationEvents,
+    /** events is public so a Start can grant and reserve in one transaction of its events (`events.atomically`). */
+    readonly events: DelegationEvents,
     private readonly key: Uint8Array | null,
     private readonly now: () => number = Date.now,
   ) {

@@ -1,9 +1,9 @@
 import type { BackendAdapter } from "@/backend/contract.ts";
 import { hostAdapter } from "@/backend/host-adapter.ts";
-import { CLOUD_RUNNER, type CloudDeps, cloudRunner, cloudStart } from "@/hosted/cloud-start.ts";
+import { CLOUD_RUNNER, type CloudDeps, cloudRunner } from "@/hosted/cloud-start.ts";
+import { cloudStartWithTerms, cloudTerms } from "@/hosted/cloud-terms.ts";
 import { type HostStartDeps, startOnHost } from "@/hosted/host-start.ts";
 import type { ModelList } from "@/hosted/models.ts";
-import { CLOUD_PAYERS, paidStart, payerChoice } from "@/hosted/paid-start.ts";
 import type { PersonBindings } from "@/hosted/person-bindings.ts";
 import type { PresenceClient } from "@/presence/client.ts";
 import type { Actions, StartRequest } from "@/web/actions.ts";
@@ -60,7 +60,7 @@ export interface CloudBackend {
  * cloudActions adds the cloud to Start's hosts, and sends a cloud Start to cloudStart instead of a host, once
  * paidStart has settled who pays (#93).
  */
-function cloudActions(deps: BoardDeps, presence: PresenceClient): Pick<Actions, "runners" | "start"> {
+function cloudActions(deps: BoardDeps, presence: PresenceClient): Pick<Actions, "runners" | "start" | "terms"> {
   const { cloud, session, org } = deps;
   const plain = (request: StartRequest) => presence.start(request);
   const internal = internalFor(org, deps.presence);
@@ -87,9 +87,9 @@ function cloudActions(deps: BoardDeps, presence: PresenceClient): Pick<Actions, 
     },
     start: async (request) => {
       if (request.runner !== CLOUD_RUNNER) return local.start(request);
-      const choice = await payerChoice(deps.bindings, request.payer, CLOUD_PAYERS);
-      return paidStart(choice, (payer) => cloudStart(cloudDeps, request.task, request.harness, payer));
+      return cloudStartWithTerms(cloudDeps, deps.bindings, request);
     },
+    terms: (request) => cloudTerms(cloudDeps, deps.bindings, request),
   };
 }
 

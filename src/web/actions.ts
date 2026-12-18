@@ -1,4 +1,5 @@
 import type { Confirmation } from "@/backend/payer.ts";
+import type { StartTermsView } from "@/core/delegation/start-terms.ts";
 import type { Payer } from "@/core/spend.ts";
 import { parseTaskId } from "@/core/task.ts";
 import { PresenceError } from "@/presence/client.ts";
@@ -12,6 +13,27 @@ export interface StartRequest {
   harness: string;
   /** payer is who pays for this one run, overriding saved defaults; sending it is how a person confirms a switch. */
   payer?: Payer;
+  /** termsHash is the hash of the terms the page showed before the click; a cloud Start grants only terms that still hash the same (#266). */
+  termsHash?: string;
+  /** supersedes is the open delegation a Start with new terms replaces. */
+  supersedes?: string;
+}
+
+/** TermsRequest is what the page asks to see before a Start. */
+export type TermsRequest = Pick<StartRequest, "runner" | "task" | "harness" | "payer">;
+
+/** TermsReply is the terms a Start would grant, their hash, and the computed labels, or what to fix first. */
+export interface TermsReply extends Partial<StartTermsView> {
+  /** switched is why someone other than the wanted payer would pay; the page asks the person before it starts. */
+  switched?: string;
+  /** fix says why Start cannot proceed, in words the person can act on. */
+  fix?: string;
+}
+
+/** ChangedTerms is a Start's refusal when the terms changed since they were shown; nothing started. */
+export interface ChangedTerms extends StartTermsView {
+  /** changed names the terms that no longer hold. */
+  changed: string[];
 }
 
 /** MessageRequest is what the page sends to message a task's holders from its card. */
@@ -28,7 +50,9 @@ export interface Actions {
   token: string;
   runners(): Promise<RunnerInfo[]>;
   /** start answers a Confirmation, and starts nothing, when someone other than the expected payer would pay. */
-  start(request: StartRequest): Promise<Confirmation | void>;
+  start(request: StartRequest): Promise<Confirmation | ChangedTerms | void>;
+  /** terms shows the terms a cloud Start would grant. Only a hosted board has them; a cloud Start there needs their hash. */
+  terms?(request: TermsRequest): Promise<TermsReply>;
   /** message sends the signed-in person's message to the task, labeled human, as that person and never as a session. */
   message(request: MessageRequest): Promise<void>;
 }
@@ -82,6 +106,7 @@ export async function handleAction(request: Request, actions: Actions | undefine
     if (request.method !== "POST") return json(405, { error: "method not allowed" });
     return actions ? sendMessage(request, actions) : json(404, { error: "no presence server configured" });
   }
+  if (path === "/api/start-terms") return showTerms(request, actions);
   if (path !== "/api/start") return undefined;
   if (request.method !== "POST") return json(405, { error: "method not allowed" });
   if (!actions) return json(404, { error: "no presence server configured" });
@@ -90,11 +115,36 @@ export async function handleAction(request: Request, actions: Actions | undefine
   if (!body || typeof body.runner !== "string" || typeof body.task !== "string" || typeof body.harness !== "string") {
     return json(400, { error: "send runner, task, and harness" });
   }
-  const { runner, task, harness, payer } = body;
+  const { runner, task, harness, payer, termsHash, supersedes } = body;
+  if (payer !== undefined && payer !== "org" && payer !== "personal") return json(400, { error: "pick who pays" });
+  if (actions.terms && runner === "cloud" && typeof termsHash !== "string")
+    return json(400, { error: "send the termsHash from /api/start-terms" });
+  const extra = {
+    ...(payer && { payer }),
+    ...(typeof termsHash === "string" && { termsHash }),
+    ...(typeof supersedes === "string" && { supersedes }),
+  };
+  try {
+    const result = await actions.start({ runner, task, harness, ...extra });
+    if (!result) return json(202, { ok: true });
+    return "changed" in result ? json(409, result) : json(409, { confirm: result });
+  } catch (error) {
+    return json(502, { error: error instanceof Error ? error.message : String(error) });
+  }
+}
+
+/** showTerms answers `GET /api/start-terms`: the terms a Start would grant, before the click. */
+async function showTerms(request: Request, actions: Actions | undefined): Promise<Response> {
+  if (request.method !== "GET") return json(405, { error: "method not allowed" });
+  if (!actions?.terms) return json(404, { error: "this board shows no terms" });
+  const query = new URL(request.url).searchParams;
+  const [runner, task, harness, payer] = ["runner", "task", "harness", "payer"].map(
+    (key) => query.get(key) ?? undefined,
+  );
+  if (!runner || !task || !harness) return json(400, { error: "send runner, task, and harness" });
   if (payer !== undefined && payer !== "org" && payer !== "personal") return json(400, { error: "pick who pays" });
   try {
-    const confirm = await actions.start({ runner, task, harness, ...(payer && { payer }) });
-    return confirm ? json(409, { confirm }) : json(202, { ok: true });
+    return json(200, await actions.terms({ runner, task, harness, ...(payer && { payer }) }));
   } catch (error) {
     return json(502, { error: error instanceof Error ? error.message : String(error) });
   }

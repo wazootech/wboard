@@ -5,6 +5,7 @@ import { stateFromNative } from "@/core/lifecycle.ts";
 import type { SessionRecord } from "@/core/session.ts";
 import { CLOUD_HARNESS, newRecord, openingSpend } from "@/backend/records.ts";
 import type { ModelList } from "@/hosted/models.ts";
+import { reserveRun, type ShownTerms } from "@/hosted/start-reserve.ts";
 import type { Session } from "@/hosted/session.ts";
 import type { PresenceClient } from "@/presence/client.ts";
 import type { RunnerInfo } from "@/presence/runners.ts";
@@ -60,25 +61,17 @@ export async function cloudStart(
   model: string,
   payer: Payer = "org",
   delegation?: string,
+  shown?: ShownTerms,
 ): Promise<void> {
   const { session, adapter, internal } = deps;
   if (session.userId === undefined) throw new Error("sign out and in again to start cloud sessions");
   if (!parseTask(task)) throw new Error(`not a task: ${task}`);
-  if (!(await deps.models()).models.some((choice) => choice.id === model)) throw new Error(`${model} is not allowed`);
+  const { models } = await deps.models();
+  if (!models.some((choice) => choice.id === model)) throw new Error(`${model} is not allowed`);
   const pilot = { userId: session.userId, login: session.login };
-  const bare = newRecord({ pilot, task, model, payer, delegation }, adapter, deps.now());
-  const granted =
-    delegation ??
-    (await internal.grantSelf({
-      ...pilot,
-      task,
-      model,
-      payer,
-      budgetCents: bare.budgetCents,
-      intentKey: bare.intentKey,
-    }));
-  const wanted = { ...bare, delegation: granted };
-  const reservation = await internal.reserve(wanted);
+  const bare = newRecord({ pilot, task, model, payer }, adapter, deps.now());
+  const allowed = models.map((choice) => choice.id);
+  const reservation = await reserveRun(internal, bare, allowed, delegation, shown);
   if (reservation.kind === "existing") return;
   if (reservation.kind === "refused") throw new Error(`not started: ${reservation.reason}`);
   if (reservation.kind === "conflict")

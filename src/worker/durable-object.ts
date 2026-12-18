@@ -26,7 +26,7 @@ import { EVENTS_PATH, handleEvents } from "@/worker/events-route.ts";
 import { handleVault, VAULT_PATH } from "@/worker/vault.ts";
 import { BINDINGS_PATH, handleBindings } from "@/worker/bindings.ts";
 import { actingAs } from "@/worker/acting-as.ts";
-import { handleSelfGrant, SELF_GRANT_PATH } from "@/worker/self-grant.ts";
+import { handleStartGrant, START_GRANT_PATH } from "@/worker/start-grant.ts";
 import { openSessions } from "@/worker/delegation-guard.ts";
 import type { DelegationStore } from "@/worker/delegations.ts";
 import { DELEGATIONS_PATH, handleDelegations, openDelegations, sweepDelegations } from "@/worker/delegations-route.ts";
@@ -127,8 +127,8 @@ export class PresenceObject {
     if (path.startsWith(CODES_PATH))
       return Promise.resolve(handleCodes(request, (this.codeStore ??= new CodeStore(this.ctx.storage.sql))));
     if (path.startsWith(EVENTS_PATH)) return Promise.resolve(handleEvents(request, this.events()));
-    if (path === SELF_GRANT_PATH)
-      return handleSelfGrant(request, this.delegations(), this.env.SESSION_SECRET, this.org, this.ctx.storage.kv);
+    if (path === START_GRANT_PATH)
+      return handleStartGrant(request, this.delegations(), this.sessions(), this.env, this.org, this.ctx.storage.kv);
     if (path.startsWith(DELEGATIONS_PATH)) return handleDelegations(request, this.delegations(), this.events());
     if (path.startsWith(SESSIONS_PATH)) return handleSessions(request, this.sessions(), this.events());
     if (path.startsWith(HOST_RUNS_PATH)) {
