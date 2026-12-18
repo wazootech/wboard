@@ -176,6 +176,11 @@ export class PresenceObject {
   /** alarm is called by the runtime when the next lease lapses. */
   alarm(): void {
     this.hub.alarm();
-    this.delegations().sweep();
+    try {
+      this.delegations().sweep();
+    } catch (error) {
+      // A refused append must not fail the alarm and retry forever; the next check expires the delegation again.
+      console.error("delegation sweep refused", error instanceof Error ? error.message : error);
+    }
   }
 }

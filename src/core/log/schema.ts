@@ -2,27 +2,31 @@ import { EVENT_KINDS, type EventKind } from "@/core/log/enums.ts";
 import type { EventDraft } from "@/core/log/types.ts";
 import { BODY_KEYS, checkValues } from "@/core/log/values.ts";
 
+/** DELEGATION_TERM_KEYS are the keys a draft and a grant both log: who delegates and the terms as granted. */
+const DELEGATION_TERM_KEYS = [
+  "delegation_kind",
+  "terms_hash",
+  "delegator",
+  "repo",
+  "payer",
+  "budget_cents",
+  "expires_at",
+  "max_write_runs",
+  "bits",
+  "model",
+  "models",
+  "supersedes",
+] as const;
+
 /**
  * DETAIL_KEYS is the closed list of `detail` keys each kind may carry. A kind not listed carries none. Each emitting
  * slice adds its kinds here, so a new key is a reviewed change. No key names a login or a token.
  */
 export const DETAIL_KEYS: Partial<Record<EventKind, readonly string[]>> = {
-  delegation_draft_created: ["delegation_kind", "terms_hash"],
+  delegation_draft_created: [...DELEGATION_TERM_KEYS],
   delegation_confirmed: ["terms_hash"],
-  delegation_granted: [
-    "delegation_kind",
-    "terms_hash",
-    "repo",
-    "payer",
-    "budget_cents",
-    "expires_at",
-    "max_write_runs",
-    "bits",
-    "model",
-    "models",
-    "supersedes",
-  ],
-  delegation_narrowed: ["term", "value"],
+  delegation_granted: [...DELEGATION_TERM_KEYS],
+  delegation_narrowed: ["term", "value", "clears_park"],
   budget_parked: ["binding", "decision"],
   delegation_superseded: ["superseded_by"],
   run_claimed: ["adapter"],

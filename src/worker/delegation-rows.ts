@@ -12,7 +12,7 @@ export function createDelegationTables(sql: SpendSql): void {
 }
 
 /** saveDelegation inserts a new row or updates an existing one, with its columns taken from the record. */
-export function saveDelegation(sql: SpendSql, d: Delegation, insert: boolean): void {
+export function saveDelegation(sql: SpendSql, d: Delegation, insert = false): void {
   const values = [d.status, d.supersedes ?? null, d.supersededBy ?? null, d.effective.expiresAt.value];
   const at = d.grantedAt ?? null;
   if (insert)

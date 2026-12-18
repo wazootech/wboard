@@ -1,14 +1,10 @@
 import { applyNarrowing } from "@/core/delegation/narrow.ts";
 import { verified } from "@/core/delegation/sign.ts";
-import type { Delegation, DelegationId, DelegationStatus, Narrowing } from "@/core/delegation/types.ts";
-
-/** Parked is a delegation's park record: which limit bound and what a person must decide. */
-type Parked = NonNullable<Delegation["parked"]>;
-import type { DelegationEvents } from "@/worker/delegation-events.ts";
+import { fresh, NARROWABLE, narrowedCopy, OPEN, retractedCopy } from "@/core/delegation/transitions.ts";
+import type { Delegation, DelegationId, Narrowing, Parked } from "@/core/delegation/types.ts";
+import { checkLoggable, type DelegationEvents } from "@/worker/delegation-events.ts";
 import { createDelegationTables, loadDelegation, saveDelegation } from "@/worker/delegation-rows.ts";
 import type { SpendSql } from "@/worker/spend.ts";
-
-const OPEN: DelegationStatus[] = ["granted", "parked"];
 
 /**
  * DelegationStore is the org's delegations in its PresenceObject. Columns hold what queries filter on; `detail` holds
@@ -20,14 +16,10 @@ export class DelegationStore {
   constructor(
     private readonly sql: SpendSql,
     private readonly events: DelegationEvents,
-    private readonly key: Uint8Array,
+    private readonly key: Uint8Array | null,
     private readonly now: () => number = Date.now,
   ) {
     createDelegationTables(sql);
-  }
-
-  private save(d: Delegation, insert = false): void {
-    saveDelegation(this.sql, d, insert);
   }
 
   /** get reads a delegation, first expiring it if its time has come (once, with its event). */
@@ -36,7 +28,7 @@ export class DelegationStore {
     if (!d || !OPEN.includes(d.status) || this.now() < d.effective.expiresAt.value) return d;
     return this.events.atomically(() => {
       const next = { ...d, status: "expired" as const };
-      this.save(next);
+      saveDelegation(this.sql, next);
       this.events.expired(next, this.now());
       return next;
     });
@@ -55,37 +47,45 @@ export class DelegationStore {
   }
 
   private check(d: Delegation): void {
+    if (!this.key) throw new Error("delegations need SESSION_SECRET, which is not set");
     if (!verified(this.key, d)) throw new Error("the delegation's signature does not match its terms");
   }
 
   /** draft stores an inert delegation a person has yet to confirm. It holds no spend and no run. */
   draft(d: Delegation): Delegation {
     this.check(d);
-    const next: Delegation = { ...d, status: "draft", draftedAt: this.now() };
+    checkLoggable(d.granted.model.value);
+    const at = this.now();
+    const next: Delegation = { ...fresh(d), status: "draft", draftedAt: at };
     this.events.atomically(() => {
-      this.save(next, true);
-      this.events.drafted(next, this.now());
+      saveDelegation(this.sql, next, true);
+      this.events.drafted(next, at);
     });
     return next;
   }
 
   /**
    * grant makes a delegation granted, and supersedes the one it names, in one transaction. A repeat of the same intent
-   * returns the first delegation and logs nothing, so a double click grants once. A draft is confirmed, then granted.
+   * returns the first delegation and logs nothing, so a double click grants once. A draft is confirmed from its stored
+   * row, which must carry the same terms hash the person saw, then granted.
    */
   grant(d: Delegation, by: string): Delegation {
+    const stored = loadDelegation(this.sql, d.id);
+    const drafted = stored?.status === "draft";
     const prior = this.sql.exec("SELECT id FROM delegations WHERE intent_key = ?", d.intentKey).toArray()[0];
-    const drafted = loadDelegation(this.sql, d.id)?.status === "draft";
     if (prior && !drafted) return this.mustGet(String(prior.id));
-    this.check(d);
+    if (drafted && d.termsHash !== stored.termsHash) throw new Error("the draft's terms are not the ones confirmed");
+    const base = drafted ? stored : fresh(d);
+    this.check(base);
+    checkLoggable(base.granted.model.value);
     const at = this.now();
-    const next: Delegation = { ...d, status: "granted", grantedAt: at, grantedBy: by as Delegation["grantedBy"] };
+    const next: Delegation = { ...base, status: "granted", grantedAt: at, grantedBy: by as Delegation["grantedBy"] };
     return this.events.atomically(() => {
-      if (d.supersedes) this.replace(d.supersedes, next, by, at);
+      if (next.supersedes) this.replace(next.supersedes, next, by, at);
       if (drafted) {
-        this.save(next);
+        saveDelegation(this.sql, next);
         this.events.confirmed(next, by, at);
-      } else this.save(next, true);
+      } else saveDelegation(this.sql, next, true);
       this.events.granted(next, by, at);
       return next;
     });
@@ -94,23 +94,28 @@ export class DelegationStore {
   private replace(oldId: string, next: Delegation, by: string, at: number): void {
     const old = this.mustGet(oldId);
     if (!OPEN.includes(old.status)) throw new Error(`a ${old.status} delegation cannot be superseded`);
+    if (old.org !== next.org || old.granted.workItem !== next.granted.workItem)
+      throw new Error("a delegation supersedes only one for the same work item");
     const done: Delegation = { ...old, status: "superseded", supersededBy: next.id };
-    this.save(done);
+    saveDelegation(this.sql, done);
     this.events.superseded(done, next.id, at, by);
   }
 
-  /** narrow reduces an effective term in place, refusing a widening. A parked delegation returns to granted. */
-  narrow(id: string, change: Pick<Narrowing, "term" | "to" | "by">): Delegation {
+  /**
+   * narrow reduces an effective term in place, refusing a widening. A narrowing leaves a parked delegation parked,
+   * unless `clearsBinding` says it cleared the limit that bound (the spend slice decides that), which resumes it.
+   */
+  narrow(id: string, change: Pick<Narrowing, "term" | "to" | "by">, clearsBinding = false): Delegation {
+    if (!NARROWABLE.includes(change.term)) throw new Error(`${String(change.term)} is not a term that narrows`);
     const d = this.mustGet(id);
     if (!OPEN.includes(d.status)) throw new Error(`a ${d.status} delegation cannot be narrowed`);
     const at = this.now();
     const result = applyNarrowing(d.effective, change.term, change.to);
-    if (!result.ok) throw new Error(`${change.term} cannot widen: ${result.reason}`);
-    const next: Delegation = { ...d, effective: result.terms, status: "granted" };
-    delete next.parked;
+    if (!result.ok) throw new Error(result.reason);
+    const next = narrowedCopy(d, result.terms, clearsBinding);
     return this.events.atomically(() => {
-      this.save(next);
-      this.events.narrowed(next, { ...change, at });
+      saveDelegation(this.sql, next);
+      this.events.narrowed(next, { ...change, at }, d.status !== next.status);
       return next;
     });
   }
@@ -119,10 +124,11 @@ export class DelegationStore {
   park(id: string, binding: Parked["binding"], decision: Parked["decision"] = "narrow"): Delegation {
     const d = this.mustGet(id);
     if (d.status !== "granted") throw new Error(`a ${d.status} delegation cannot be parked`);
-    const next: Delegation = { ...d, status: "parked", parked: { at: this.now(), binding, decision } };
+    const at = this.now();
+    const next: Delegation = { ...d, status: "parked", parked: { at, binding, decision } };
     return this.events.atomically(() => {
-      this.save(next);
-      this.events.parked(next, this.now());
+      saveDelegation(this.sql, next);
+      this.events.parked(next, at);
       return next;
     });
   }
@@ -132,15 +138,10 @@ export class DelegationStore {
     const d = this.mustGet(id);
     if (d.status !== "draft" && !OPEN.includes(d.status))
       throw new Error(`a ${d.status} delegation cannot be retracted`);
-    const at = this.now();
-    const next: Delegation = {
-      ...d,
-      status: "retracted",
-      retracted: { at, by: by as Delegation["delegator"], reason },
-    };
+    const next = retractedCopy(d, by, reason, this.now());
     return this.events.atomically(() => {
-      this.save(next);
-      this.events.retracted(next, reason);
+      saveDelegation(this.sql, next);
+      this.events.retracted(next, next.retracted?.reason ?? "");
       return next;
     });
   }

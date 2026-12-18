@@ -1,4 +1,4 @@
-import type { Delegation, Narrowing } from "@/core/delegation/types.ts";
+import type { Delegation, ModelTerm, Narrowing } from "@/core/delegation/types.ts";
 import type { EventKind } from "@/core/log/enums.ts";
 import type { Actor, EventDraft } from "@/core/log/types.ts";
 import type { EventLog } from "@/worker/event-log.ts";
@@ -7,6 +7,37 @@ import type { EventLog } from "@/worker/event-log.ts";
 const SYSTEM: Actor = { kind: "system", profile_id: null, agent_profile_id: null };
 
 const human = (profile: string): Actor => ({ kind: "human", profile_id: profile, agent_profile_id: null });
+
+/** MAX_LOGGED is the log's cap on one text value. */
+const MAX_LOGGED = 200;
+
+/** checkLoggable refuses a delegation whose model allowlist cannot be logged whole, with a clear reason, before any write. */
+export function checkLoggable(model: ModelTerm): void {
+  if (model.allow.some((name) => name === "" || name.includes(",")))
+    throw new Error("a model name is empty or holds a comma");
+  if (model.allow.join(",").length > MAX_LOGGED || JSON.stringify(model).length > MAX_LOGGED)
+    throw new Error(`the model allowlist is over ${MAX_LOGGED} characters; grant fewer or shorter model names`);
+}
+
+/** termDetail is who delegates and the terms as granted: what a draft and a grant both log, so the log can rebuild them. */
+function termDetail(d: Delegation): EventDraft["detail"] {
+  const t = d.granted;
+  const detail: EventDraft["detail"] = {
+    delegation_kind: d.kind,
+    terms_hash: d.termsHash,
+    delegator: d.delegator,
+    repo: t.repo,
+    payer: t.payer.value.payer,
+    budget_cents: t.budgetCeilingCents.value,
+    expires_at: t.expiresAt.value,
+    max_write_runs: t.maxWriteRuns.value,
+    bits: JSON.stringify(t.bits.value),
+    model: t.model.value.chosen,
+    models: t.model.value.allow.join(","),
+  };
+  if (d.supersedes) detail.supersedes = d.supersedes;
+  return detail;
+}
 
 /** DelegationEvents appends the delegation events of #195 in the transaction of the row change they record. */
 export class DelegationEvents {
@@ -45,8 +76,7 @@ export class DelegationEvents {
   }
 
   drafted(d: Delegation, at: number): void {
-    const detail = { delegation_kind: d.kind, terms_hash: d.termsHash };
-    this.emit("delegation_draft_created", d, at, { actor: human(d.delegator), detail });
+    this.emit("delegation_draft_created", d, at, { actor: human(d.delegator), detail: termDetail(d) });
   }
 
   confirmed(d: Delegation, by: string, at: number): void {
@@ -54,26 +84,14 @@ export class DelegationEvents {
   }
 
   granted(d: Delegation, by: string, at: number): void {
-    const t = d.granted;
-    const detail: EventDraft["detail"] = {
-      delegation_kind: d.kind,
-      terms_hash: d.termsHash,
-      repo: t.repo,
-      payer: t.payer.value.payer,
-      budget_cents: t.budgetCeilingCents.value,
-      expires_at: t.expiresAt.value,
-      max_write_runs: t.maxWriteRuns.value,
-      bits: JSON.stringify(t.bits.value),
-      model: t.model.value.chosen,
-      models: t.model.value.allow.join(","),
-    };
-    if (d.supersedes) detail.supersedes = d.supersedes;
-    this.emit("delegation_granted", d, at, { actor: human(by), detail });
+    this.emit("delegation_granted", d, at, { actor: human(by), detail: termDetail(d) });
   }
 
-  narrowed(d: Delegation, change: Pick<Narrowing, "term" | "to" | "by" | "at">): void {
+  /** narrowed logs one narrowing; `clearsPark` says it cleared the limit that bound, so a parked delegation resumes. */
+  narrowed(d: Delegation, change: Pick<Narrowing, "term" | "to" | "by" | "at">, clearsPark = false): void {
     const value = typeof change.to === "number" ? change.to : JSON.stringify(change.to);
-    const detail = { term: change.term, value };
+    const detail: EventDraft["detail"] = { term: change.term, value };
+    if (clearsPark) detail.clears_park = true;
     this.emit("delegation_narrowed", d, change.at, { actor: human(change.by), detail });
   }
 

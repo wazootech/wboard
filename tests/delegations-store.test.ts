@@ -95,6 +95,38 @@ test("a tampered or unsigned delegation is refused before anything is written", 
   expect(kinds()).toEqual([]);
 });
 
+test("a body that widens only `effective`, or carries later state, is stored as granted", () => {
+  const { store } = world();
+  const d = make();
+  const wide = terms({ budgetCeilingCents: { value: 99_999, layer: "one-run" } });
+  const parked = { at: 1, binding: "ceiling" as const, decision: "narrow" as const };
+  const stored = store.grant({ ...d, effective: wide, parked, supersededBy: "dlg_x" as DelegationId }, ADA);
+  expect(stored.effective.budgetCeilingCents.value).toBe(500);
+  expect(stored.parked).toBeUndefined();
+  expect(stored.supersededBy).toBeUndefined();
+  expect(store.guard(d.id).effective.budgetCeilingCents.value).toBe(500);
+});
+
+test("a model allowlist too long to log is refused with a clear reason before anything is written", () => {
+  const { store, kinds } = world();
+  const allow = Array.from({ length: 12 }, (_, i) => `model-name-number-${i}`);
+  const long = terms({ model: { value: { allow, chosen: allow[0] as string }, layer: "person" } });
+  expect(() => store.grant(make({}, long), ADA)).toThrow("allowlist");
+  expect(kinds()).toEqual([]);
+});
+
+test("a store with no signing key refuses to draft, grant, or guard", () => {
+  const sql = memorySql();
+  const log = new EventLog(
+    sql,
+    () => "acme",
+    () => NOW,
+  );
+  const store = new DelegationStore(sql, new DelegationEvents(log), null, () => NOW);
+  expect(() => store.grant(make(), ADA)).toThrow("SESSION_SECRET");
+  expect(() => store.draft(make())).toThrow("SESSION_SECRET");
+});
+
 test("narrowing applies in place and logs once; widening is refused and logs nothing", () => {
   const { store, kinds } = world();
   const d = store.grant(make(), ADA);
@@ -103,18 +135,20 @@ test("narrowing applies in place and logs once; widening is refused and logs not
   expect(narrowed.granted.budgetCeilingCents.value).toBe(500);
   expect(() => store.narrow(d.id, { term: "budgetCeilingCents", to: 300, by: ADA as never })).toThrow("widen");
   expect(() => store.narrow(d.id, { term: "bits", to: { ...BITS, shell: true }, by: ADA as never })).toThrow(
-    "bits cannot widen",
+    "widening",
   );
   expect(kinds()).toEqual(["delegation_granted", "delegation_narrowed"]);
 });
 
-test("a parked delegation refuses runs, and a narrowing returns it to granted", () => {
+test("a parked delegation refuses runs, and only a narrowing that clears the binding limit returns it", () => {
   const { store } = world();
   const d = store.grant(make(), ADA);
   store.park(d.id, "ceiling");
   expect(() => store.guard(d.id)).toThrow("parked");
   expect(() => store.park(d.id, "ceiling")).toThrow("cannot be parked");
   store.narrow(d.id, { term: "maxWriteRuns", to: 1, by: ADA as never });
+  expect(() => store.guard(d.id)).toThrow("parked");
+  store.narrow(d.id, { term: "budgetCeilingCents", to: 100, by: ADA as never }, true);
   expect(store.guard(d.id).status).toBe("granted");
 });
 
@@ -134,8 +168,8 @@ test("a retraction records who and when, refuses runs, and leaves history readab
   const { store, log } = world(clock);
   const d = store.grant(make(), ADA);
   clock.now += 5;
-  store.retract(d.id, BOB, "wrong task");
-  expect(store.get(d.id)?.retracted).toEqual({ at: NOW + 5, by: BOB, reason: "wrong task" });
+  store.retract(d.id, BOB, "x".repeat(300));
+  expect(store.get(d.id)?.retracted).toEqual({ at: NOW + 5, by: BOB, reason: "x".repeat(200) });
   expect(() => store.guard(d.id)).toThrow("retracted");
   expect(() => store.retract(d.id, BOB, "again")).toThrow("cannot be retracted");
   expect(store.forTask("acme/app#7")).toHaveLength(1);
@@ -158,16 +192,31 @@ test("expiry fails closed at expiresAt exactly and logs once", () => {
 });
 
 test("the log alone rebuilds every delegation's state to equal the live cache", () => {
-  const { store, log } = world();
+  const clock = { now: NOW };
+  const { store, log } = world(clock);
   const a = store.grant(make(), ADA);
   store.narrow(a.id, { term: "model", to: { allow: ["model-b"], chosen: "model-b" }, by: ADA as never });
   store.narrow(a.id, { term: "bits", to: { ...BITS, edit: false }, by: ADA as never });
   const b = store.grant(make({ supersedes: a.id }), ADA);
   store.park(b.id, "session-cap", "retract");
+  store.narrow(b.id, { term: "maxWriteRuns", to: 1, by: ADA as never });
   const c = store.grant(make({ delegator: BOB }), BOB);
   store.retract(c.id, BOB, "no");
-  const rebuilt = project(log.range(0, 100));
-  for (const id of [a.id, b.id, c.id]) expect(rebuilt[id]).toEqual(projectionOf(store.get(id) as Delegation));
+  const draft = store.draft(make({ kind: "spawned" }));
+  const dropped = store.draft(make({ kind: "spawned" }));
+  store.retract(dropped.id, ADA, "never mind");
+  const confirmed = store.draft(make({ kind: "spawned" }));
+  store.grant(confirmed, BOB);
+  const short = store.grant(make({}, terms({ expiresAt: { value: NOW + 10, layer: "person" } })), ADA);
+  clock.now = NOW + 20;
+  store.sweep();
+  const ids = [a.id, b.id, c.id, draft.id, dropped.id, confirmed.id, short.id];
+  const rebuilt = project(log.range(0, 200));
+  expect(Object.keys(rebuilt).sort()).toEqual([...ids].sort());
+  for (const id of ids) expect(rebuilt[id]).toEqual(projectionOf(store.get(id) as Delegation));
+  expect(rebuilt[confirmed.id]?.delegator).toBe(ADA);
+  expect(rebuilt[confirmed.id]?.grantedBy).toBe(BOB);
+  expect(rebuilt[short.id]?.status).toBe("expired");
 });
 
 test("a failed append rolls the change back", () => {

@@ -28,5 +28,13 @@ export function signatureOf(key: Uint8Array, d: Pick<Delegation, "org" | "id" | 
 
 /** verified is true when the delegation's hash matches its granted terms and its signature matches its hash. */
 export function verified(key: Uint8Array, d: Delegation): boolean {
-  return d.termsHash === termsHash(d.granted) && d.signature === signatureOf(key, d);
+  return d.termsHash === termsHash(d.granted) && sameText(d.signature, signatureOf(key, d));
+}
+
+/** sameText compares two strings in time that depends only on their length. */
+function sameText(a: string, b: string): boolean {
+  if (typeof a !== "string" || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
 }
