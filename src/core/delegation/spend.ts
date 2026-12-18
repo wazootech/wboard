@@ -19,8 +19,12 @@ export function delegationSpend(id: DelegationId, ceilingCents: number, runs: Se
       reservedCents += run.adapter === HOST_ADAPTER ? 0 : run.budgetCents;
       continue;
     }
-    if (run.usage?.cents === undefined) unknownRuns++;
-    else settledCents += run.usage.cents;
+    if (run.usage?.cents !== undefined) settledCents += run.usage.cents;
+    else {
+      unknownRuns++;
+      // A started cloud run with no reading may have spent its whole cap; a never-started one spent nothing.
+      if (run.adapter !== HOST_ADAPTER && run.nativeId) settledCents += run.budgetCents;
+    }
   }
   const remainingCents = Math.max(0, ceilingCents - settledCents - reservedCents);
   return { delegation: id, ceilingCents, settledCents, reservedCents, remainingCents, unknownRuns, runs: mine.length };

@@ -45,12 +45,21 @@ test("a reviewer starts with nothing when the remainder is below the minimum", a
   ]);
 });
 
-test("a run with no cost reading counts as nothing spent", async () => {
+test("a started run with no cost reading counts at its cap; a never-started one at nothing", async () => {
   const w = world();
-  w.store.add({ ...earlier(w.writer, 0), usage: undefined });
+  w.store.add({ ...earlier(w.writer, 0), usage: undefined, budgetCents: 100 });
+  w.store.add({
+    ...earlier(w.writer, 0),
+    id: "ws_unstarted",
+    intentKey: "unstarted",
+    usage: undefined,
+    budgetCents: 100,
+    nativeId: "",
+  });
   w.finish();
   await syncOrg(w.deps);
-  expect(w.reviewers()[0]).toMatchObject({ budgetCents: 380 });
+  // 500 ceiling - 120 writer - 100 for the started run = 280
+  expect(w.reviewers()[0]).toMatchObject({ budgetCents: 280 });
 });
 
 test("the fixer's cap is the delegation's remainder, not the reviewer's", async () => {

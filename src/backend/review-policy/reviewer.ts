@@ -104,7 +104,7 @@ const errorText = (error: unknown) => (error instanceof Error ? error.message : 
  * GitHub could not be asked yet (a rate limit, a server error, a timeout), it reserves nothing, so the sweep tries
  * again until REVIEW_RETRY_MS after the writer ended. When it cannot start one for good, it leaves the reservation
  * failed with the reason, so the card can say a person reviews. The reviewer bills the writer's
- * payer, gets what is left of the writer's budget, runs on the paired model if the org allows it, and has no GitHub
+ * payer, gets what is left of the delegation's budget, runs on the paired model if the org allows it, and has no GitHub
  * credential. A failure after the paid session started stops that session; if the stop fails too, the record stays
  * live with the session's ID, so nothing runs unrecorded.
  */
