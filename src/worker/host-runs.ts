@@ -62,7 +62,7 @@ export class HostRuns {
     const entry = this.storage.get<HostRunEntry>(key(status.id));
     if (!entry || entry.login !== login || entry.machine !== machine) return false;
     // A run that ended stays ended; a host repeating its last status after a reconnect changes nothing.
-    if (entry.status?.state === "ended") return true;
+    if (entry.status?.state === "ended" || this.neverTaken(entry)) return true;
     const { type: _type, id: _id, ...rest } = status;
     const { run: _run, sentAt: _sentAt, again: _again, ...kept } = entry;
     this.storage.put<HostRunEntry>(key(status.id), { ...kept, status: rest, lastAt: this.now() });
@@ -75,16 +75,27 @@ export class HostRuns {
     return this.storage.get<HostRunEntry>(key(id));
   }
 
-  /** sendAgain lists the runs sent to `login`'s host `machine` that it never reported on, and marks them sent now. */
+  /**
+   * sendAgain lists the runs sent to `login`'s host `machine` that it never reported on. Their clocks keep running, so
+   * a host that reconnects often still fails fast.
+   */
   sendAgain(login: string, machine: string): RunMessage[] {
-    const runs: RunMessage[] = [];
-    for (const id of this.pending(login, machine)) {
-      const entry = this.entry(id);
-      if (!entry?.run || entry.status || this.neverTaken(entry)) continue;
-      this.storage.put<HostRunEntry>(key(id), { ...entry, sentAt: this.now(), again: false });
-      runs.push(entry.run);
-    }
-    return runs;
+    const entries = this.pending(login, machine).map((id) => this.entry(id));
+    return entries.flatMap((entry) => (entry?.run && !entry.status && !this.neverTaken(entry) ? [entry.run] : []));
+  }
+
+  /**
+   * giveUp ends failed a run its host never took, and says whether it did just now, so the caller can tell the host
+   * to stop it. Any status the host sends later changes nothing.
+   */
+  giveUp(id: string): boolean {
+    const entry = this.entry(id);
+    if (!entry || !this.neverTaken(entry)) return false;
+    const { run: _run, ...kept } = entry;
+    const status = { state: "ended" as const, failed: true, reason: NEVER_TAKEN };
+    this.storage.put<HostRunEntry>(key(id), { ...kept, status, lastAt: this.now() });
+    this.unpend(entry, id);
+    return true;
   }
 
   /** due returns a run to send once more when its connected host has said nothing for HOST_NO_SHOW_MS, and marks it. */

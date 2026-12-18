@@ -389,8 +389,10 @@ review holds no merge credential and never auto-merges, and a person merges. A h
 cents, since no API money is spent, so the budget never parks it and the round cap bounds the loop. A host that is gone
 fails the role to a person, and a run whose host is disconnected and silent for 30 minutes ends failed (#256).
 A run its host never reported on is sent again when that host registers, and once more after 3 minutes while it is
-connected; with no status 3 minutes after that, it ends failed because the host never took it. The host ignores a run ID
-it already has, and pings every 30 seconds, reconnecting when a ping goes unanswered (#259).
+connected; with no status 3 minutes after that, it ends failed because the host never took it, and the host is told to
+stop it. The host reports `starting` as soon as it takes a run, ignores a run ID it already took (kept in
+`~/.config/wboard/seen-runs.json` across restarts), and pings every 30 seconds, reconnecting when a ping goes
+unanswered (#259).
 
 Patch identity is the diff hash over the canonical diff: changed paths, change types, file modes,
 added, removed, and unchanged context lines in order, hunk boundaries without their offsets, and a

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { ServerWebSocket } from "bun";
 import { connectHost } from "@/host/connect.ts";
+import { SEEN_MAX, SeenRuns } from "@/host/seen.ts";
 import { startPresenceServer } from "@/presence/bun-server.ts";
 import { PING_TEXT, PONG_TEXT, type HostStatus, type RunMessage } from "@/presence/run-wire.ts";
 import type { HubSocket, SocketTag } from "@/worker/hub.ts";
@@ -86,7 +87,10 @@ describe("the org sends host runs again (#259)", () => {
     expect((await read()).status.state).toBe("starting");
     now.at = 2 * HOST_NO_SHOW_MS + 2;
     expect((await read()).status).toEqual({ state: "ended", failed: true, reason: NEVER_TAKEN });
-    expect(sent).toHaveLength(1);
+    // The failed run is stopped on the host, and a late status changes nothing.
+    expect(sent.map((text) => JSON.parse(text))).toEqual([run, { type: "stop", id: "hr_1" }]);
+    expect(runs.report("ada", "box", { type: "status", id: "hr_1", state: "running" })).toBe(true);
+    expect(runs.read("hr_1", true)?.status).toEqual({ state: "ended", failed: true, reason: NEVER_TAKEN });
   });
 
   test("a run that started keeps the 30-minute rule, and a stopped run is never sent again", () => {
@@ -100,6 +104,35 @@ describe("the org sends host runs again (#259)", () => {
     runs.sent({ ...run, id: "hr_2" }, "box");
     runs.forget("hr_2");
     expect(runs.sendAgain("ada", "box")).toEqual([]);
+  });
+
+  test("a slow start the host reported as starting is never failed for want of a status", async () => {
+    const now = { at: 0 };
+    const runs = new HostRuns(memoryKv(), () => now.at);
+    const sent: string[] = [];
+    const deps = { sockets: () => [fakeSocket(sent)], runs };
+    runs.sent(run, "box");
+    runs.report("ada", "box", { type: "status", id: "hr_1", state: "starting" });
+    for (const minutes of [4, 7, 20]) {
+      now.at = minutes * 60_000;
+      const response = await handleHostRuns(new Request(`https://p${HOST_RUNS_PATH}hr_1`), deps);
+      expect(((await response.json()) as { status: { state: string } }).status.state).toBe("starting");
+    }
+    expect(sent).toEqual([]);
+  });
+
+  test("a host that reconnects often still fails fast", () => {
+    const now = { at: 0 };
+    const runs = new HostRuns(memoryKv(), () => now.at);
+    runs.sent(run, "box");
+    for (const minutes of [2, 4, 6]) {
+      now.at = minutes * 60_000;
+      expect(runs.sendAgain("ada", "box")).toEqual([run]);
+      if (minutes === 4) expect(runs.due("hr_1")).toEqual(run);
+    }
+    now.at = 7 * 60_000 + 1;
+    expect(runs.sendAgain("ada", "box")).toEqual([]);
+    expect(runs.giveUp("hr_1")).toBe(true);
   });
 
   test("a ping gets a pong and changes nothing", () => {
@@ -147,6 +180,17 @@ function fakeServer(pong: boolean) {
 }
 
 describe("a host (#259)", () => {
+  test("remembers the runs it took across a restart", () => {
+    let saved: string[] = [];
+    const file = { load: () => saved, save: (ids: string[]) => void (saved = ids) };
+    expect(new SeenRuns(file).take("hr_1")).toBe(true);
+    const restarted = new SeenRuns(file);
+    expect(restarted.take("hr_1")).toBe(false);
+    for (let i = 0; i < SEEN_MAX; i++) restarted.take(`hr_x${i}`);
+    expect(saved).toHaveLength(SEEN_MAX);
+    expect(new SeenRuns(file).take("hr_1")).toBe(true);
+  });
+
   test("runs a repeated run ID once and answers the repeat with its latest status", async () => {
     const server = fakeServer(true);
     const ran: string[] = [];
@@ -170,7 +214,8 @@ describe("a host (#259)", () => {
     await answered.promise;
     await Bun.sleep(50);
     expect(ran).toEqual(["hr_1"]);
-    expect(server.heard.filter((text) => text.includes('"status"'))).toHaveLength(2);
+    const states = server.heard.filter((text) => text.includes('"status"')).map((text) => JSON.parse(text).state);
+    expect(states).toEqual(["starting", "running", "running"]);
     stop();
     server.stop();
   });
@@ -187,7 +232,7 @@ describe("a host (#259)", () => {
         ...events,
         onClosed: closed.resolve,
       },
-      20,
+      { pingMs: 20 },
     );
     expect(await closed.promise).toBe("no answer to a ping in 0.02s");
     stopSilent();
@@ -203,7 +248,7 @@ describe("a host (#259)", () => {
         ...events,
         onClosed: (reason) => void drops.push(reason),
       },
-      20,
+      { pingMs: 20 },
     );
     await Bun.sleep(200);
     expect(drops).toEqual([]);

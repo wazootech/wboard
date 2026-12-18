@@ -13,6 +13,7 @@ import { fileFindings } from "@/host/findings.ts";
 import { withoutCredentials } from "@/host/no-credentials.ts";
 import { runProcess, type Running } from "@/host/headless.ts";
 import { handleRun, stopRun } from "@/host/run.ts";
+import { SeenRuns, seenFile } from "@/host/seen.ts";
 import type { Fetch } from "@/github/client.ts";
 
 /** StartDeps is what handling a start touches, replaceable in tests. */
@@ -127,5 +128,6 @@ export async function host(options: { config?: string; alias?: boolean }): Promi
       onStop: (message) => stopRun(message.id, running),
       onClosed: (reason) => log(`disconnected (${reason}); retrying in 5s`),
     },
+    { seen: new SeenRuns(seenFile()) },
   );
 }
