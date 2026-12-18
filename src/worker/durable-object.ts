@@ -7,7 +7,9 @@ import { CODES_PATH, CodeStore, handleCodes } from "@/worker/codes.ts";
 import { ORG_HEADER } from "@/worker/route.ts";
 import { rememberUser } from "@/worker/known-users.ts";
 import { adoptOnce } from "@/worker/message-adopt.ts";
-import { handleProfile, PROFILE_PATH, profileFor } from "@/worker/profile.ts";
+import { handleProfile, PROFILE_PATH, profileFor, profileHas } from "@/worker/profile.ts";
+import { isOrgOwner } from "@/hosted/org-role.ts";
+import { type ExportDeps, handleExport, isExportApi } from "@/worker/export-route.ts";
 import { kvProfiles } from "@/worker/profiles.ts";
 import { handleLeases, LEASES_PATH } from "@/worker/leases.ts";
 import { MessageEvents } from "@/worker/message-events.ts";
@@ -100,6 +102,20 @@ export class PresenceObject {
     return (this.eventLog ??= new EventLog(durableLogSql(this.ctx.storage), () => this.org || this.ctx.id.name || ""));
   }
 
+  private exportDeps(): ExportDeps {
+    return {
+      org: () => this.org || this.ctx.id.name || "",
+      log: () => this.events(),
+      profileOf: async (token) => {
+        const who = await this.identify(token);
+        return who && profileFor(this.ctx.storage.kv, who, Date.now, { refreshLogin: false }).id;
+      },
+      isOwner: (token) => isOrgOwner(this.org, token, (input, init) => fetch(input, init)),
+      known: (id) => profileHas(this.ctx.storage.kv, id),
+      now: Date.now,
+    };
+  }
+
   /** fetch serves a request the Worker routed here, which names the org in a header. */
   fetch(request: Request): Promise<Response> {
     this.org = request.headers.get(ORG_HEADER) ?? this.org;
@@ -140,6 +156,7 @@ export class PresenceObject {
         presence: (inner, who) => this.hub.fetchAs(inner, who.login, profiles.of(who)),
       });
     }
+    if (isExportApi(path)) return handleExport(request, this.exportDeps());
     if (isMessagesApi(path)) return handleMessagesApi(request, api(this.identify));
     if (path.startsWith(LEASES_PATH)) return handleLeases(request, this.hub);
     if (path.startsWith(SPEND_PATH)) {

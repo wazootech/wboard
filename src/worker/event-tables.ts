@@ -10,6 +10,7 @@ export function createEventTables(sql: SpendSql): void {
     recorded_at INTEGER NOT NULL, prev_hash TEXT NOT NULL, event_hash TEXT NOT NULL, envelope TEXT NOT NULL)`);
   sql.exec("CREATE INDEX IF NOT EXISTS events_run ON events (run_id, run_seq)");
   sql.exec("CREATE INDEX IF NOT EXISTS events_time ON events (recorded_at)");
+  sql.exec("CREATE INDEX IF NOT EXISTS events_kind ON events (kind, seq)");
   for (const op of ["update", "delete"])
     sql.exec(`CREATE TRIGGER IF NOT EXISTS events_no_${op} BEFORE ${op.toUpperCase()} ON events
       BEGIN SELECT RAISE(ABORT, 'append-only'); END`);

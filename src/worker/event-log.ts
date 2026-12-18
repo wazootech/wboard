@@ -46,7 +46,7 @@ export function durableLogSql(storage: {
 export class EventLog {
   /** `org` is read at each append, not at construction: an object woken by an alarm has not yet seen a routed request. */
   constructor(
-    private readonly sql: LogSql,
+    readonly sql: LogSql,
     private readonly org: () => string,
     private readonly now: () => number = Date.now,
   ) {

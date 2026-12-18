@@ -108,3 +108,20 @@ Worker's caller sees an error, not an HTTP 500), and a retried cron call finds n
   `review_send_back` when it is `iterate`) when `act.stage` becomes `done`; `merge_recorded` (merge SHA) when
   `act.mergeSha` first appears. These are `system` events on the reviewer's run, stamped when the update happened, not
   when the reviewer ended. A repeated reading, or a deploy check settling, adds nothing.
+
+## Export and authorization (#237)
+
+- **Export.** `GET /<org>/v1/events/export?after=<seq>&limit=<n>` (n at most 5,000) returns NDJSON
+  (`src/worker/export-route.ts`, `export-log.ts`). Line one is a header: `format`, `schema_version`, `org`, `from_seq`,
+  `to_seq` (`from_seq - 1` for an empty page), `anchor_prev_hash`, `exported_by`, `exported_at`. The events follow as
+  stored, with sensitive fields joined in. Each page appends `export_recorded` (`from_seq`, `to_seq`, `count`) in the
+  same transaction, so it is the first event of the next page.
+- **Authorization.** Only a member holding an export authorization may export. `PUT` or `DELETE`
+  `/<org>/v1/events/export/grants/<profile>` grants or revokes it, and only a GitHub org owner (`isOrgOwner`) may call
+  it. Each change is an `export_authorization_granted` or `export_authorization_revoked` event with the member in
+  `detail`; the holder set is a projection of those events. Membership, board access, operator access, and being an org
+  owner never imply it.
+- **Verify.** `wboard log export [--after SEQ] [--count N] [--out FILE]` and `wboard log verify FILE`. `verifyExport`
+  checks the header against what the file holds (the first `seq` is `from_seq` and the count is
+  `to_seq - from_seq + 1`, so an empty or tail-cut file breaks with `range`), then runs `verifyRange` from
+  `anchor_prev_hash`. `verifyRange` also treats a `seq` below 1 as malformed. It prints the first broken `seq`.
