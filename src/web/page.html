@@ -294,46 +294,88 @@
           body: `Page: ${location.pathname}\n${feedbackLogin ? `Login: @${feedbackLogin}\n` : ""}\nWhat happened, and what did you expect?\n`,
         });
 
-      // What a cloud Start would grant, per task and choice, so the card shows the terms before the click (#267) and the
-      // click grants exactly them. A 409 with new terms replaces them here; nothing needs a confirm dialog.
-      const shownTerms = new Map();
-      const termsLine = (shown) => {
-        if (!shown.terms) return shown.fix ? `Cannot start: ${shown.fix}` : "";
+      // startTermsStart
+      // What a cloud Start would grant, per task and choice, so the card shows the terms before the click (#267) and
+      // the click grants exactly them. A 409 with new terms replaces them here; nothing needs a confirm dialog.
+      const termsLine = (shown, now = Date.now()) => {
+        if (!shown.terms) return shown.fix ? `Cannot start: ${shown.fix}` : shown.error || "Terms unavailable";
         const { terms, labels } = shown;
-        const hours = Math.max(1, Math.round((terms.expiresAt.value - Date.now()) / 3_600_000));
+        const hours = Math.max(1, Math.round((terms.expiresAt.value - now) / 3_600_000));
         return [
           terms.workItem,
-          shown.switched || labels.payer,
+          labels.payer,
           `up to $${(terms.budgetCeilingCents.value / 100).toFixed(2)}`,
-          `${hours}h`,
+          `expires in ${hours}h`,
           `${terms.maxWriteRuns.value} write runs`,
           labels.bits,
         ].join(" · ");
       };
-      async function loadTerms(task, choice, payer) {
+      // The same terms in full, for the hover: the exact expiry, the model, and the bits.
+      const termsTitle = (shown) => {
+        if (!shown.terms) return "";
+        const { terms, labels } = shown;
+        return [
+          `Work item: ${terms.workItem}`,
+          `Payer: ${labels.payer}`,
+          `Budget ceiling: $${(terms.budgetCeilingCents.value / 100).toFixed(2)}`,
+          `Expires: ${new Date(terms.expiresAt.value).toLocaleString()}`,
+          `Write runs: ${terms.maxWriteRuns.value}`,
+          `Model: ${terms.model.value.chosen}`,
+          `Permissions: ${labels.bits}`,
+        ].join("\n");
+      };
+      // Times round to the hour, so a click just after the hour changes only the expiry and the approval stamp.
+      const sameButTime = (a, b) => {
+        const strip = (shown) => {
+          const { terms } = shown;
+          const value = terms.payer.value;
+          const payer = value.approval ? { ...value, approval: { ...value.approval, at: 0 } } : value;
+          return JSON.stringify({ ...terms, expiresAt: 0, payer: { ...terms.payer, value: payer } });
+        };
+        return Boolean(a.terms && b.terms && strip(a) === strip(b));
+      };
+      // Only a reply that carries a hash can be started from, so a failure or a fix is never kept: the next look asks
+      // again. A look already in flight is shared, and a payer named by a confirm asks fresh.
+      function makeTermsCache(fetchTerms) {
+        const ready = new Map();
+        const pending = new Map();
+        return {
+          peek: (key) => ready.get(key),
+          set: (key, entry) => ready.set(key, entry),
+          drop: (key) => ready.delete(key),
+          load(task, choice, payer) {
+            const key = `${task}|${choice}`;
+            if (!payer && ready.has(key)) return Promise.resolve(ready.get(key));
+            if (!payer && pending.has(key)) return pending.get(key);
+            const asked = fetchTerms(task, choice, payer).then((shown) => {
+              const entry = { ...shown, payer };
+              if (entry.termsHash) ready.set(key, entry);
+              if (pending.get(key) === asked) pending.delete(key);
+              return entry;
+            });
+            if (!payer) pending.set(key, asked);
+            return asked;
+          },
+        };
+      }
+      // startTermsEnd
+      const shownTerms = makeTermsCache(async (task, choice, payer) => {
         const [runner, harness] = choice.split("|");
         const query = new URLSearchParams({ runner, task, harness, ...(payer && { payer }) });
-        const shown = await fetch(`api/start-terms?${query}`).then(
-          (r) => r.json(),
-          () => ({}),
-        );
-        shownTerms.set(`${task}|${choice}`, { ...shown, payer });
-        return shownTerms.get(`${task}|${choice}`);
-      }
-      // Times round to the hour, so a click just after the hour changes only the expiry.
-      const sameButTime = (a, b) => {
-        const strip = (shown) => JSON.stringify({ ...shown.terms, expiresAt: 0 });
-        return a.terms && b.terms && strip(a) === strip(b);
-      };
+        return fetch(`api/start-terms?${query}`)
+          .then((r) => r.json())
+          .catch(() => ({}));
+      });
       async function start(task, choice, button, line) {
         const [runner, harness] = choice.split("|");
         const key = `${task}|${choice}`;
         button.disabled = true;
         button.textContent = "Starting…";
         // A presence-only start (a local host, a claim, a hook) has no delegation: nothing to show or grant.
-        let shown = runner === "cloud" ? shownTerms.get(key) || (await loadTerms(task, choice)) : undefined;
+        let shown = runner === "cloud" ? await shownTerms.load(task, choice) : undefined;
         if (shown && !shown.termsHash) {
-          line.textContent = termsLine(shown) || "No terms";
+          line.textContent = termsLine(shown);
+          line.title = "";
           button.disabled = false;
           button.textContent = "Start";
           return;
@@ -347,7 +389,7 @@
           });
           const body = await response.json().catch(() => ({}));
           if (response.status === 409 && body.changed) {
-            const next = { ...body, payer, switched: shown.switched };
+            const next = { ...body, payer };
             shownTerms.set(key, next);
             // Only the hour rolled over: grant the same terms again without a word.
             if (attempt === 0 && sameButTime(shown, next)) {
@@ -355,20 +397,21 @@
               continue;
             }
             line.textContent = termsLine(next);
+            line.title = termsTitle(next);
             button.disabled = false;
             button.textContent = "Start with these terms";
             return;
           }
           if (response.status === 409 && body.confirm) {
-            // Someone else would pay: the card says so, and the next click is the approval, as a one-run choice.
-            const next = { ...(shown || {}), payer: body.confirm.instead, switched: body.confirm.reason };
-            shownTerms.set(key, next);
-            line.textContent = termsLine(next) || body.confirm.reason;
+            // Someone else would pay: show their terms, and the next click is the approval, as a one-run choice.
+            const next = await shownTerms.load(task, choice, body.confirm.instead);
+            line.textContent = next.termsHash ? termsLine(next) : body.confirm.reason;
+            line.title = termsTitle(next);
             button.disabled = false;
             button.textContent = "Start with this payer";
             return;
           }
-          shownTerms.delete(key);
+          shownTerms.drop(key);
           button.textContent = response.ok ? "Sent" : `Failed: ${body.error || response.status}`;
           return;
         }
@@ -497,19 +540,25 @@
         if (selected) select.value = selected;
         const button = el("button", { type: "button" }, "Start");
         const line = el("div", { className: "start-terms" });
-        // Show the terms before the click; a presence-only choice says so instead.
+        // Show the terms before the click; a presence-only choice says what it is instead.
         const paint = async () => {
           const choice = select.value;
+          line.title = "";
           if (!choice.startsWith("cloud|")) {
-            line.textContent = "Presence only: no delegation, no spend recorded, no external write by wboard";
+            const [id, harness] = choice.split("|");
+            const host = runners.find((runner) => runner.id === id);
+            line.textContent =
+              signOut && host && host.runs && host.runs.includes(harness)
+                ? "Runs headless on your own subscription: a self-delegation at $0, recorded"
+                : "Presence only: no delegation, no spend recorded, no external write by wboard";
             return;
           }
-          const key = `${task.id}|${choice}`;
-          if (shownTerms.has(key)) line.textContent = termsLine(shownTerms.get(key));
-          else {
-            line.textContent = "Loading terms…";
-            line.textContent = termsLine(await loadTerms(task.id, choice));
-          }
+          if (!shownTerms.peek(`${task.id}|${choice}`)) line.textContent = "Loading terms…";
+          const shown = await shownTerms.load(task.id, choice);
+          // The person may have picked another choice while this loaded.
+          if (select.value !== choice) return;
+          line.textContent = termsLine(shown);
+          line.title = termsTitle(shown);
         };
         select.addEventListener("change", paint);
         paint();
@@ -518,6 +567,12 @@
       }
 
       // Past sessions come from the linked pull requests' Claude-Session commit trailers.
+      // A run from before delegations has none: the card says a person reviews it. A seam until the board carries the flag.
+      function legacyLine(card) {
+        const legacy = card.legacy || (card.spend && card.spend.sessions.some((session) => session.legacy));
+        return legacy ? el("div", { className: "meta" }, "No delegation (legacy run): a person reviews it") : undefined;
+      }
+
       function sessions(task) {
         const urls = task.sessions || [];
         if (urls.length === 0) return undefined;
@@ -614,6 +669,7 @@
           sessions(task),
           spend(rest),
           reviewLine(rest.review),
+          legacyLine(rest),
           column === "todo" && !holder ? startControl(task) : undefined,
           holder && !holder.stale ? messageControl(task) : undefined,
         );

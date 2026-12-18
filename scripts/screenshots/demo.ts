@@ -88,5 +88,6 @@ export function demoBoard(now: number): Column[] {
 
 /** DEMO_RUNNERS is one host, so the Start control shows. */
 export const DEMO_RUNNERS: RunnerInfo[] = [
+  { id: "cloud", login: "demo", machine: "cloud", harnesses: ["claude-sonnet-5-5"] },
   { id: "runner-1", login: "river", machine: "studio", harnesses: ["claude", "codex"] },
 ];
