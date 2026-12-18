@@ -1,4 +1,5 @@
 import { buildBoard, type Column } from "@/core/board.ts";
+import type { Inputs } from "@/core/log/inputs.ts";
 import { handleAction, type Actions } from "@/web/actions.ts";
 import { FAVICON, PAGE, TOKENS } from "@/web/assets.ts";
 import { escapeHtml } from "@/web/html.ts";
@@ -13,6 +14,10 @@ export interface BoardView {
   /** readAt is when the tasks were read from GitHub, in milliseconds since the epoch. */
   readAt: number;
   done: boolean;
+  /** cursor is the event log position the board's holders, spend, and reviews reflect. */
+  cursor?: number;
+  /** inputs names what the board read besides the log: presence, registry, spend, and the GitHub facts. */
+  inputs?: Inputs;
 }
 
 /** BoardStream sends board views as tasks arrive, ending with a done one. */

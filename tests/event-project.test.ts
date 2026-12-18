@@ -20,6 +20,18 @@ test("the run rebuild matches the live session table", () => {
   expect(value.get("ws_1")?.terminal).toBe(true);
 });
 
+test("each ended state rebuilds as the table's state", () => {
+  for (const end of ["completed", "failed", "stopped", "lost"] as const) {
+    const w = world();
+    w.sessions.add(session({ state: "starting" }));
+    w.sessions.update("ws_1", { move: { state: "running" } });
+    w.sessions.update("ws_1", { move: { state: end } });
+    const run = rebuildRuns(all(w)).value.get("ws_1");
+    expect(w.sessions.get("ws_1")?.state).toBe(end);
+    expect([run?.state, run?.terminal]).toEqual([end, true]);
+  }
+});
+
 test("a run still going rebuilds as not terminal", () => {
   const w = world();
   w.sessions.add(session({ state: "starting" }));
@@ -36,9 +48,12 @@ test("an unknown kind or terminal code is skipped and counted, never an error", 
     ...known,
     { ...known[0]!, seq: 2, kind: { unknown: "run_teleported" } },
     { ...known[0]!, seq: 3, kind: "run_completed", terminal_code: { unknown: "vanished" } },
+    { ...known[0]!, seq: 4, kind: "run_activity_changed", activity: { unknown: "levitating" } },
+    { ...known[0]!, seq: 5, kind: "run_completed", terminal_code: "expired" },
+    { ...known[0]!, seq: 6, kind: "run_failed", terminal_code: "completed" },
   ] as ReadEvent[];
   const { value, skipped } = rebuildRuns(odd);
-  expect(skipped).toBe(2);
+  expect(skipped).toBe(5);
   expect(value.get("ws_1")?.state).toBe("running");
 });
 
@@ -54,8 +69,15 @@ test("the spend rebuild matches the live table and never turns unknown into zero
   expect(value.tasks.get("acme/app#7")).toEqual({ cents: 42, unknown: 1 });
   expect(value.tasks.get("acme/app#8")).toEqual({ cents: 7, unknown: 0 });
   expect(value.live).toEqual({ cents: 5, unknown: 0 });
-  const table = w.spend.recent().filter((row) => row.task === "acme/app#7" && row.endedAt !== undefined);
-  expect(table.filter((row) => !row.unknown).reduce((sum, row) => sum + row.cents, 0)).toBe(42);
+  // The table's own per-task figures, from the same rows, are the rebuilt ones.
+  const ended = w.spend.recent().filter((row) => row.endedAt !== undefined);
+  for (const [task, projected] of value.tasks) {
+    const rows = ended.filter((row) => row.task === task);
+    expect(projected.cents).toBe(rows.filter((row) => !row.unknown).reduce((sum, row) => sum + row.cents, 0));
+    expect(projected.unknown).toBe(rows.filter((row) => row.unknown).length);
+  }
+  const liveRows = w.spend.recent().filter((row) => row.endedAt === undefined);
+  expect(value.live).toEqual({ cents: liveRows.reduce((sum, row) => sum + row.cents, 0), unknown: 0 });
 });
 
 test("spend rebuild skips unknown kinds and counts them", () => {

@@ -1,4 +1,4 @@
-import { EVENT_KINDS, TERMINAL_CODES } from "@/core/log/enums.ts";
+import { ACTIVITIES, EVENT_KINDS } from "@/core/log/enums.ts";
 import type { ReadEvent } from "@/core/log/types.ts";
 import type { SessionSpend } from "@/core/spend.ts";
 
@@ -19,7 +19,8 @@ export interface Rebuilt<T> {
 }
 
 const KNOWN = new Set<string>(EVENT_KINDS);
-const TERMINAL = new Set<string>(TERMINAL_CODES);
+const ACTIVITY = new Set<string>(ACTIVITIES);
+const RUN_END = /^run_(completed|failed|stopped|lost)$/;
 const STATE: Record<string, RunProjection["state"]> = {
   run_claimed: "claimed",
   run_started: "running",
@@ -39,14 +40,21 @@ export function rebuildRuns(events: ReadonlyArray<ReadEvent>): Rebuilt<Map<strin
     const run = subject.run_id;
     if (run === null) continue;
     let state = STATE[kind];
-    if (kind === "run_activity_changed" && event.activity === "blocked") state = "blocked";
-    if (/^run_(completed|failed|stopped|lost)$/.test(kind)) {
-      const code = event.terminal_code;
-      if (typeof code !== "string" || !TERMINAL.has(code)) {
+    if (kind === "run_activity_changed") {
+      if (typeof event.activity !== "string" || !ACTIVITY.has(event.activity)) {
         skipped++;
         continue;
       }
-      state = code as RunProjection["state"];
+      if (event.activity === "blocked") state = "blocked";
+    }
+    const ended = RUN_END.exec(kind);
+    if (ended) {
+      // Only the run's own four codes count, and the code must agree with the kind.
+      if (event.terminal_code !== ended[1]) {
+        skipped++;
+        continue;
+      }
+      state = ended[1] as RunProjection["state"];
     }
     if (!state) continue;
     runs.set(run, {
@@ -75,7 +83,8 @@ export interface SpendRebuild {
 
 /**
  * rebuildSpend adds `spend_recorded` events from the log to the live readings in the usage snapshot. A null `cents`
- * is unknown, never zero. A snapshot session the log already settled is not counted twice.
+ * is unknown, never zero. A snapshot session the log already settled is not counted twice. The log has no backfill:
+ * a session that ended before the log began, or was recorded again after its first end, differs from the table.
  */
 export function rebuildSpend(
   events: ReadonlyArray<ReadEvent>,

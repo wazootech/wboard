@@ -60,7 +60,7 @@ export class SpendStore {
 
 /**
  * handleSpend answers `/internal/spend/sessions`: PUT records one session's spend, and GET returns the recent spend
- * per task, as `{ "<task>": TaskSpend }`.
+ * per task, as `Projected<Record<string, TaskSpend>>`.
  */
 export async function handleSpend(request: Request, store: SpendStore, log?: EventLog): Promise<Response> {
   const path = new URL(request.url).pathname.slice(SPEND_PATH.length);

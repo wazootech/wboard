@@ -4,7 +4,7 @@ import { buildBoard } from "@/core/board.ts";
 import type { Projected } from "@/core/log/inputs.ts";
 import { groupByTask, parseSpend, type SessionSpend } from "@/core/spend.ts";
 import type { Task } from "@/core/task.ts";
-import { readTaskSpend } from "@/hosted/spend.ts";
+import { readTaskReviews, readTaskSpend } from "@/hosted/spend.ts";
 import { handleSpend, type SpendSql, SpendStore } from "@/worker/spend.ts";
 
 /** memorySql runs the spend store on an in-memory SQLite database, as a Durable Object's SQL storage would. */
@@ -93,9 +93,27 @@ test("readTaskSpend reads the PresenceObject's spend, and shows none when it fai
   const store = new SpendStore(memorySql(), () => NOW);
   store.record(spend());
   const presence = { fetch: (request: Request) => handleSpend(request, store) };
-  expect((await readTaskSpend("acme", presence)).get("acme/app#7")?.cents).toBe(125);
+  const read = await readTaskSpend("acme", presence);
+  expect(read.data.get("acme/app#7")?.cents).toBe(125);
+  expect(read.inputs.spend?.knownCents).toBe(125);
   const broken = { fetch: async () => new Response("down", { status: 503 }) };
-  expect((await readTaskSpend("acme", broken)).size).toBe(0);
+  expect((await readTaskSpend("acme", broken)).data.size).toBe(0);
+});
+
+test("readTaskReviews unwraps the envelope, and shows none when it fails", async () => {
+  const body = { cursor: 3, inputs: { registry: { evaluatedAt: 1, tasks: 0 } }, data: {} };
+  const ok = { fetch: async () => Response.json(body) };
+  expect(await readTaskReviews("acme", ok)).toEqual({ cursor: 3, inputs: body.inputs, data: new Map() });
+  const broken = { fetch: async () => new Response("down", { status: 503 }) };
+  expect((await readTaskReviews("acme", broken)).data.size).toBe(0);
+});
+
+test("handleSpend counts an unknown-usage session and keeps its cents out of the known subtotal", async () => {
+  const store = new SpendStore(memorySql(), () => NOW);
+  store.record(spend({ session: "a", cents: 100 }));
+  store.record(spend({ session: "b", cents: 900, unknown: "usage" }));
+  const body = (await (await handleSpend(call("GET"), store)).json()) as Projected<unknown>;
+  expect(body.inputs.spend).toEqual({ sessions: 2, unknown: 1, knownCents: 100 });
 });
 
 test("buildBoard puts a task's spend on its card", () => {

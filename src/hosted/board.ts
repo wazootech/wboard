@@ -144,8 +144,16 @@ export function hostedBoard(deps: BoardDeps): WebDeps {
     const mirror = new PresenceMirror();
     mirror.apply({ type: "snapshot", records });
     const holders = mirror.holders();
+    const cursor = Math.max(spend.cursor, reviews.cursor);
+    const presenceInput = { evaluatedAt: Date.now(), liveRuns: records.length };
     await readSnapshots(response, ({ tasks, readAt, done }) =>
-      emit({ columns: buildBoard(tasks, holders, spend, reviews), readAt, done }),
+      emit({
+        columns: buildBoard(tasks, holders, spend.data, reviews.data),
+        readAt,
+        done,
+        cursor,
+        inputs: { ...spend.inputs, ...reviews.inputs, presence: presenceInput, board: { facts: ["tasks"], readAt } },
+      }),
     );
   };
   const board = async () => {
