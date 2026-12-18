@@ -70,6 +70,6 @@ export function openingSpend(record: SessionRecord, nativeId: string): SessionSp
     cents: 0,
     capCents: record.budgetCents,
     startedAt: record.startedAt,
-    ...(!record.delegation && { legacy: true as const }),
+    ...(record.delegation ? { delegation: record.delegation } : { legacy: true as const }),
   };
 }

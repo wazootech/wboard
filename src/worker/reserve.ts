@@ -1,4 +1,6 @@
 import type { SessionRecord } from "@/core/session.ts";
+import type { DelegationId } from "@/core/delegation/types.ts";
+import type { DelegationStore } from "@/worker/delegations.ts";
 import type { SessionStore } from "@/worker/sessions.ts";
 
 /**
@@ -20,7 +22,7 @@ export type Reservation =
  * reserveStart registers a session for an intent unless one exists. It does no I/O between reading and writing, and a
  * Durable Object runs one request at a time, so two racing Starts for one task always leave one session.
  */
-export function reserveStart(store: SessionStore, wanted: SessionRecord): Reservation {
+export function reserveStart(store: SessionStore, wanted: SessionRecord, delegations?: DelegationStore): Reservation {
   const same = store.byIntent(wanted.intentKey);
   if (same) return { kind: "existing", session: same };
   if (!wanted.delegation) return { kind: "refused", reason: "a run needs a delegation" };
@@ -32,8 +34,24 @@ export function reserveStart(store: SessionStore, wanted: SessionRecord): Reserv
   }
   const holder = store.live().find((record) => record.task === wanted.task);
   if (holder) return { kind: "conflict", holder };
+  const over = ceilingRefusal(store, delegations, session);
+  if (over) return { kind: "refused", reason: over };
   store.add(session);
   return { kind: "new", session };
+}
+
+/**
+ * ceilingRefusal parks the delegation and returns why when the run's cap does not fit in what the delegation has left
+ * (#268). It switches no payer and starts nothing; a person decides whether to supersede, narrow, or retract.
+ */
+function ceilingRefusal(store: SessionStore, delegations: DelegationStore | undefined, run: SessionRecord) {
+  if (!delegations || !run.delegation) return undefined;
+  const id = run.delegation as DelegationId;
+  const ceiling = delegations.guard(id).effective.budgetCeilingCents.value;
+  const { remainingCents } = store.spendFor(id, ceiling);
+  if (run.budgetCents <= remainingCents) return undefined;
+  delegations.park(id, "ceiling");
+  return `the delegation's budget ceiling is reached (${remainingCents} of ${ceiling} cents left)`;
 }
 
 const STATUS: Record<Reservation["kind"], number> = { new: 201, existing: 200, conflict: 409, refused: 403 };

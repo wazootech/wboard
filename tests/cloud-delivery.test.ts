@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Capabilities } from "@/backend/contract.ts";
+import type { DelegationId } from "@/core/delegation/types.ts";
 import type { MessageDraft } from "@/core/message.ts";
 import type { Profile, ProfileId } from "@/core/profile.ts";
 import { type CloudDeps, cloudStart } from "@/hosted/cloud-start.ts";
@@ -39,6 +40,7 @@ async function world(capabilities?: Capabilities) {
   const internal: Internal = {
     start: async ({ run }) => reserveStart(sessions, { ...run, delegation: SEEDED }),
     reserve: async (record) => reserveStart(sessions, { delegation: SEEDED, ...record }),
+    delegationSpend: async (id) => sessions.spendFor(id as DelegationId, 500),
     update: async (id, change) => sessions.update(id, change),
     live: async () => sessions.live(),
     get: async (id) => sessions.get(id),

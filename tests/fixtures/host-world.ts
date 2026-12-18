@@ -1,4 +1,5 @@
 import { HOST_ADAPTER, hostAdapter } from "@/backend/host-adapter.ts";
+import type { DelegationId } from "@/core/delegation/types.ts";
 import type { ReviewSettings } from "@/backend/review-policy/reviewer.ts";
 import { DEFAULT_REVIEW_POLICY } from "@/backend/review-policy/policy.ts";
 import { parseConfig } from "@/config/parse.ts";
@@ -131,6 +132,7 @@ export function hostWorld(
   const internal: Internal = {
     start: async ({ run }) => reserveStart(store, { ...run, delegation: SEEDED }),
     reserve: async (record) => reserveStart(store, { delegation: SEEDED, ...record }),
+    delegationSpend: async (id) => store.spendFor(id as DelegationId, 500),
     update: async (id, change) => store.update(id, change),
     live: async () => store.live(),
     get: async (id) => store.get(id),

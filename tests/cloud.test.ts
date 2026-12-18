@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { readReport } from "@/backend/goal.ts";
+import type { DelegationId } from "@/core/delegation/types.ts";
 import type { SessionSpend } from "@/core/spend.ts";
 import { CLOUD_RUNNER, type CloudDeps, cloudRunner, cloudStart } from "@/hosted/cloud-start.ts";
 import type { Session } from "@/hosted/session.ts";
@@ -24,6 +25,7 @@ function world(now = { at: 1_000_000 }) {
   const internal: Internal = {
     start: async ({ run }) => reserveStart(store, { ...run, delegation: SEEDED }),
     reserve: async (record) => reserveStart(store, { delegation: SEEDED, ...record }),
+    delegationSpend: async (id) => store.spendFor(id as DelegationId, 500),
     update: async (id, change) => store.update(id, change),
     live: async () => store.live(),
     get: async (id) => store.get(id),

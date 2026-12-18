@@ -7,6 +7,7 @@ import { type AppEnv, appAllowlist, appFrom, appReadToken } from "@/backend/revi
 import { materialText, readMaterial } from "@/backend/review-policy/material.ts";
 import { credentialsFor, type ReviewCredentials } from "@/backend/review-policy/credentials.ts";
 import { allowlistRefusal, reviewRead } from "@/backend/review-policy/retry.ts";
+import { delegationLeft } from "@/backend/review-policy/remaining.ts";
 import { reviewerFor } from "@/backend/review-policy/pairing.ts";
 import { stopSession } from "@/backend/review-policy/stop.ts";
 import { DEFAULT_REVIEW_POLICY, MAX_ROUNDS, type ReviewPolicy } from "@/backend/review-policy/policy.ts";
@@ -80,6 +81,7 @@ function refusal(
   round: number,
   model?: string,
   pull?: number,
+  left?: number,
 ): string | undefined {
   const last = Math.min(settings.policy.maxRounds, MAX_ROUNDS);
   if (round > last) return `round ${round} is past the last round, ${last}, so a person reviews`;
@@ -88,7 +90,7 @@ function refusal(
   if (pull === undefined) return "the pull request is not in the task's repository";
   // Without the writer's cost, what is left of the budget is unknown, so nothing is paid for.
   if (writer.usage?.cents === undefined) return "writer cost unknown";
-  if (writer.budgetCents - writer.usage.cents < MIN_REVIEW_CENTS) return "too little budget is left to review";
+  if ((left ?? 0) < MIN_REVIEW_CENTS) return "too little budget is left to review";
   return undefined;
 }
 
@@ -128,10 +130,11 @@ export async function startReview(
     delegation: writer.delegation,
   };
   const review: ReviewRecord = { pullRequest, round, writer: writer.id };
-  const budgetCents = Math.max(0, writer.budgetCents - (writer.usage?.cents ?? 0));
+  // The cap is what the delegation has left, not what the writer left (#268).
+  const budgetCents = (await delegationLeft(internal, writer)) ?? 0;
   const intentKey = reviewKey(writer.task, pullRequest, round);
   const pull = pullIn(writer.task, pullRequest);
-  const refused = refusal(settings, writer, round, model, pull);
+  const refused = refusal(settings, writer, round, model, pull, budgetCents);
   // Read the allowlist and get a read token before reserving: a transient failure then leaves nothing reserved, and the
   // sweep tries again.
   const now = deps.now();

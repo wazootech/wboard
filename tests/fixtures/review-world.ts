@@ -1,5 +1,6 @@
 import type { NativeStatus } from "@/backend/contract.ts";
 import { DEFAULT_REVIEW_POLICY } from "@/backend/review-policy/policy.ts";
+import type { DelegationId } from "@/core/delegation/types.ts";
 import type { ReviewSettings } from "@/backend/review-policy/reviewer.ts";
 import { newRecord } from "@/backend/records.ts";
 import type { SessionRecord } from "@/core/session.ts";
@@ -25,6 +26,7 @@ export function world(writer: Partial<SessionRecord> = {}, settings: Partial<Rev
   const internal: Internal = {
     start: async ({ run }) => reserveStart(store, { ...run, delegation: SEEDED }),
     reserve: async (record) => reserveStart(store, { delegation: SEEDED, ...record }),
+    delegationSpend: async (id) => store.spendFor(id as DelegationId, writer.budgetCents ?? 500),
     update: async (id, change) => store.update(id, change),
     live: async () => store.live(),
     get: async (id) => store.get(id),

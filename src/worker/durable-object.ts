@@ -130,7 +130,8 @@ export class PresenceObject {
     if (path === START_GRANT_PATH)
       return handleStartGrant(request, this.delegations(), this.sessions(), this.env, this.org, this.ctx.storage.kv);
     if (path.startsWith(DELEGATIONS_PATH)) return handleDelegations(request, this.delegations(), this.events());
-    if (path.startsWith(SESSIONS_PATH)) return handleSessions(request, this.sessions(), this.events());
+    if (path.startsWith(SESSIONS_PATH))
+      return handleSessions(request, this.sessions(), this.events(), this.delegations());
     if (path.startsWith(HOST_RUNS_PATH)) {
       const sockets = () => this.ctx.getWebSockets().map(hubSocket);
       return handleHostRuns(request, { sockets, runs: this.hostRuns() });
