@@ -49,7 +49,8 @@ export async function handleSessions(
   const id = decodeURIComponent(url.pathname.slice(SESSIONS_PATH.length));
   if (request.method === "GET" && id === "") {
     const spent = url.searchParams.get("spend");
-    if (spent && delegations) {
+    if (spent) {
+      if (!delegations) return json(501, { error: "delegations are not available" });
       const d = delegations.get(spent);
       if (!d) return json(404, { error: "no such delegation" });
       return json(200, store.spendFor(d.id, d.effective.budgetCeilingCents.value));

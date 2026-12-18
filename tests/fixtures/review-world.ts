@@ -23,10 +23,12 @@ export function world(writer: Partial<SessionRecord> = {}, settings: Partial<Rev
   const store = new SessionStore(memorySql(), () => now.at);
   const adapter = new FakeAdapter();
   const spend: SessionSpend[] = [];
+  /** ceiling is the delegation's budget ceiling in cents, independent of the writer's own cap. */
+  const ceiling = { cents: writer.budgetCents ?? 500 };
   const internal: Internal = {
     start: async ({ run }) => reserveStart(store, { ...run, delegation: SEEDED }),
     reserve: async (record) => reserveStart(store, { delegation: SEEDED, ...record }),
-    delegationSpend: async (id) => store.spendFor(id as DelegationId, writer.budgetCents ?? 500),
+    delegationSpend: async (id) => store.spendFor(id as DelegationId, ceiling.cents),
     update: async (id, change) => store.update(id, change),
     live: async () => store.live(),
     get: async (id) => store.get(id),
@@ -62,5 +64,5 @@ export function world(writer: Partial<SessionRecord> = {}, settings: Partial<Rev
   const finish = (status: NativeStatus = { state: "idle", reason: "end_turn", report: { kind: "done", detail: PR } }) =>
     void (adapter.sessions.get("w_1")!.status = status);
   const reviewers = () => store.forTask(TASK).filter((session) => session.review);
-  return { store, adapter, spend, deps, github, finish, reviewers, writer: record, now };
+  return { store, adapter, spend, ceiling, deps, github, finish, reviewers, writer: record, now };
 }

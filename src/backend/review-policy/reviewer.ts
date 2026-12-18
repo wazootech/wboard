@@ -55,7 +55,7 @@ export interface ReviewEnv extends AppEnv {
   GITHUB_REVIEW_TOKEN?: string;
 }
 
-/** MIN_REVIEW_CENTS is the least budget a review starts with. A writer that left less gets none, and a person reviews. */
+/** MIN_REVIEW_CENTS is the least budget a review starts with. A delegation with less left gets none, and a person reviews. */
 export const MIN_REVIEW_CENTS = 50;
 
 /**

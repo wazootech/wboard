@@ -1,3 +1,4 @@
+import { HOST_ADAPTER } from "@/backend/host-adapter.ts";
 import type { SessionRecord } from "@/core/session.ts";
 import type { DelegationId } from "@/core/delegation/types.ts";
 import type { DelegationStore } from "@/worker/delegations.ts";
@@ -49,8 +50,8 @@ function ceilingRefusal(store: SessionStore, delegations: DelegationStore | unde
   const id = run.delegation as DelegationId;
   const ceiling = delegations.guard(id).effective.budgetCeilingCents.value;
   const { remainingCents } = store.spendFor(id, ceiling);
-  if (run.budgetCents <= remainingCents) return undefined;
-  delegations.park(id, "ceiling");
+  if (run.adapter === HOST_ADAPTER || run.budgetCents <= remainingCents) return undefined;
+  delegations.park(id, "ceiling", "supersede");
   return `the delegation's budget ceiling is reached (${remainingCents} of ${ceiling} cents left)`;
 }
 
