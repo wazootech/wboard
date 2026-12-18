@@ -19,7 +19,7 @@ export function saveSession(sql: SpendSql, record: SessionRecord, insert: boolea
   const { id, task, userId, state, intentKey, startedAt } = record;
   const detail = JSON.stringify(record);
   if (insert) {
-    const extra = [record.delegation ?? null, record.legacy ? 1 : 0, record.profile ?? null];
+    const extra = [record.delegation ?? null, 0, record.profile ?? null];
     const columns = "id, task, user_id, state, intent_key, started_at, detail, delegation, legacy, profile";
     const values = [id, task, userId, state, intentKey, startedAt, detail, ...extra];
     sql.exec(`INSERT INTO sessions (${columns}) VALUES (${values.map(() => "?").join(", ")})`, ...values);
@@ -35,7 +35,7 @@ export type DelegationGuard = (delegation: string, task: string) => void;
 /**
  * createSessionTables makes the sessions table, migrates one from before delegations, and installs the orphan trigger
  * (#265). Existing rows are grandfathered once: `legacy = 1`, no delegation invented, since retrofitted provenance does
- * not count. The migration is gated on the missing column, so it runs once and never marks a new run legacy.
+ * not count. Each column is added only if missing (Durable Object SQLite has no `PRAGMA user_version`), so the migration runs once and never marks a new run legacy.
  */
 export function createSessionTables(sql: SpendSql): void {
   createDelegationTables(sql); // the trigger names this table, so it must exist first
@@ -44,12 +44,12 @@ export function createSessionTables(sql: SpendSql): void {
     intent_key TEXT NOT NULL UNIQUE, started_at INTEGER NOT NULL, detail TEXT NOT NULL,
     delegation TEXT, legacy INTEGER NOT NULL DEFAULT 0, profile TEXT)`);
   const columns = sql.exec("PRAGMA table_info(sessions)").toArray();
-  if (!columns.some((column) => column.name === "legacy")) {
-    sql.exec("ALTER TABLE sessions ADD COLUMN delegation TEXT");
-    sql.exec("ALTER TABLE sessions ADD COLUMN legacy INTEGER NOT NULL DEFAULT 0");
-    sql.exec("ALTER TABLE sessions ADD COLUMN profile TEXT");
-    sql.exec("UPDATE sessions SET legacy = 1");
-  }
+  const has = (name: string) => columns.some((column) => column.name === name);
+  if (!has("delegation")) sql.exec("ALTER TABLE sessions ADD COLUMN delegation TEXT");
+  if (!has("profile")) sql.exec("ALTER TABLE sessions ADD COLUMN profile TEXT");
+  // Added last, defaulting to 1, so every existing row is marked by the statement that adds the column. A run that
+  // stopped between statements leaves `legacy` missing, and the next start finishes the job.
+  if (!has("legacy")) sql.exec("ALTER TABLE sessions ADD COLUMN legacy INTEGER NOT NULL DEFAULT 1");
   sql.exec("CREATE INDEX IF NOT EXISTS sessions_task ON sessions (task, state)");
   sql.exec("CREATE INDEX IF NOT EXISTS sessions_native ON sessions (json_extract(detail, '$.nativeId'))");
   sql.exec("CREATE INDEX IF NOT EXISTS sessions_delegation ON sessions (delegation)");

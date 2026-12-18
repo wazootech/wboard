@@ -23,6 +23,7 @@ export function world(writer: Partial<SessionRecord> = {}, settings: Partial<Rev
   const adapter = new FakeAdapter();
   const spend: SessionSpend[] = [];
   const internal: Internal = {
+    grantSelf: async () => SEEDED,
     reserve: async (record) => reserveStart(store, { delegation: SEEDED, ...record }),
     update: async (id, change) => store.update(id, change),
     live: async () => store.live(),

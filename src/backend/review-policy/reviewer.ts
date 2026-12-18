@@ -113,6 +113,8 @@ export async function startReview(
 ): Promise<SessionRecord | undefined> {
   const settings = deps.review;
   if (!settings || settings.policy.mechanism !== "wboard") return undefined;
+  // A run from before delegations (#265) has none to share, so it spawns no reviewer.
+  if (!writer.delegation) return void console.warn("wboard review:", writer.task, "predates delegations; no reviewer");
   const { adapter, internal } = deps;
   const round = roundAfter(writer, pullRequest, await internal.forTask(writer.task));
   if (round === undefined) return undefined;
@@ -139,8 +141,6 @@ export async function startReview(
   const allow = allowed ?? (read && "reason" in read ? read : undefined);
   if (allow?.retry)
     return void console.warn("wboard review:", writer.task, pullRequest, "will retry:", allow.reason.slice(0, 200));
-  // A run from before delegations (#265) has none to share, so it spawns no reviewer.
-  if (!writer.delegation) return;
   const reservation = await internal.reserve({
     ...newRecord(intent, adapter, deps.now()),
     budgetCents,

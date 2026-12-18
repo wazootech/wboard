@@ -22,6 +22,7 @@ function world(now = { at: 1_000_000 }) {
   const spend: SessionSpend[] = [];
   const claims: (PresenceInput | "released")[] = [];
   const internal: Internal = {
+    grantSelf: async () => SEEDED,
     reserve: async (record) => reserveStart(store, { delegation: SEEDED, ...record }),
     update: async (id, change) => store.update(id, change),
     live: async () => store.live(),

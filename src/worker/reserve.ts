@@ -23,6 +23,7 @@ export type Reservation =
 export function reserveStart(store: SessionStore, wanted: SessionRecord): Reservation {
   const same = store.byIntent(wanted.intentKey);
   if (same) return { kind: "existing", session: same };
+  if (!wanted.delegation) return { kind: "refused", reason: "a run needs a delegation" };
   const session: SessionRecord = { ...wanted, state: "starting" };
   try {
     store.admit(session);

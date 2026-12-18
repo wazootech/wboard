@@ -37,6 +37,7 @@ async function world(capabilities?: Capabilities) {
   );
   const adapter = capabilities ? new FakeAdapter(capabilities) : new FakeAdapter();
   const internal: Internal = {
+    grantSelf: async () => SEEDED,
     reserve: async (record) => reserveStart(sessions, { delegation: SEEDED, ...record }),
     update: async (id, change) => sessions.update(id, change),
     live: async () => sessions.live(),

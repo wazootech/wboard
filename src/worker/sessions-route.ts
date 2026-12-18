@@ -18,7 +18,6 @@ const isRecord = (value: unknown): value is SessionRecord => {
     typeof record.id === "string" &&
     typeof record.task === "string" &&
     typeof record.userId === "number" &&
-    typeof record.delegation === "string" &&
     typeof record.intentKey === "string" &&
     typeof record.state === "string" &&
     typeof record.startedAt === "number"
