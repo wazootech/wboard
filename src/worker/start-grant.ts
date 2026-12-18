@@ -57,6 +57,7 @@ function checked(request: StartGrantRequest): string | undefined {
   if (run.payer !== "org" && run.payer !== "personal") return "pick who pays";
   if (!Array.isArray(models) || !models.includes(run.model)) return `${run.model} is not allowed`;
   if (request.termsHash !== undefined && typeof request.termsHash !== "string") return "termsHash is a string";
+  if (request.supersedes !== undefined && typeof request.supersedes !== "string") return "supersedes is a string";
   return undefined;
 }
 
@@ -93,6 +94,13 @@ export function startGrant(deps: StartGrantDeps, request: StartGrantRequest): St
   return grantAndReserve(deps, request, view, profile);
 }
 
+/** reusable is the pilot's granted delegation for the task under the resolved terms, so a retry grants nothing new. */
+function reusable(deps: StartGrantDeps, task: string, hash: string, profile: ProfileId): Delegation | undefined {
+  return deps.delegations
+    .forTask(task)
+    .find((d) => d.status === "granted" && d.delegator === profile && d.termsHash === hash);
+}
+
 function grantAndReserve(
   deps: StartGrantDeps,
   request: StartGrantRequest,
@@ -101,6 +109,8 @@ function grantAndReserve(
 ): StartResult {
   if (!deps.key) throw new Error("delegations need SESSION_SECRET, which is not set");
   const { run } = request;
+  const held = reusable(deps, run.task, view.termsHash, profile);
+  if (held) return reserveStart(deps.sessions, { ...run, delegation: held.id, profile });
   const base = { org: deps.org, id: `dlg_${crypto.randomUUID()}` as DelegationId, delegator: profile };
   const delegation: Delegation = {
     ...base,

@@ -1,72 +1,16 @@
 import { expect, test } from "bun:test";
 import { startFixer } from "@/backend/review-policy/fixer.ts";
 import { startReview } from "@/backend/review-policy/reviewer.ts";
-import { signingKey } from "@/core/delegation/sign.ts";
-import type { PresenceInput } from "@/presence/types.ts";
 import { type CloudDeps, cloudStart } from "@/hosted/cloud-start.ts";
-import type { Session } from "@/hosted/session.ts";
-import type { PresenceClient } from "@/presence/client.ts";
-import { DelegationEvents } from "@/worker/delegation-events.ts";
-import { guardFor } from "@/worker/delegation-guard.ts";
-import { DelegationStore } from "@/worker/delegations.ts";
-import { EventLog } from "@/worker/event-log.ts";
-import type { Internal } from "@/worker/internal.ts";
-import { reserveStart } from "@/worker/reserve.ts";
-import { RunEvents } from "@/worker/run-events.ts";
 import { newRecord } from "@/backend/records.ts";
 import { type HostStartDeps, hostStart } from "@/hosted/host-start.ts";
 import { TermsChanged } from "@/hosted/start-reserve.ts";
-import { type StartGrantDeps, startGrant } from "@/worker/start-grant.ts";
-import { SessionStore } from "@/worker/sessions.ts";
-import { ADA } from "./fixtures/delegation-fixture.ts";
+import { startGrant } from "@/worker/start-grant.ts";
 import { FakeAdapter } from "./fixtures/fake-adapter.ts";
-import { memorySql } from "./fixtures/memory-sql.ts";
 import { PR, world as reviewWorld } from "./fixtures/review-world.ts";
+import { startWorld } from "./fixtures/start-world.ts";
 
 const TASK = "acme/app#7";
-
-/** startWorld is a cloud Start over real stores: nothing injects a delegation, so Start must grant its own. */
-function startWorld() {
-  const now = { at: 1_000_000 };
-  const sql = memorySql();
-  const log = new EventLog(
-    sql,
-    () => "acme",
-    () => now.at,
-  );
-  const key = signingKey("start-secret");
-  const delegations = new DelegationStore(sql, new DelegationEvents(log), key, () => now.at);
-  const runs = new RunEvents(
-    log,
-    () => ADA,
-    () => undefined,
-  );
-  const store = new SessionStore(
-    sql,
-    () => now.at,
-    runs,
-    guardFor(() => delegations),
-  );
-  const kvMap = new Map<string, unknown>();
-  const kv = {
-    get: <T>(name: string) => kvMap.get(name) as T | undefined,
-    put: <T>(name: string, value: T) => void kvMap.set(name, value),
-    delete: (name: string) => kvMap.delete(name),
-  };
-  const grants: StartGrantDeps = { delegations, sessions: store, key, org: "acme", kv, now: () => now.at };
-  const parts: Pick<Internal, "start" | "reserve" | "update" | "recordSpend"> = {
-    start: async (request) => startGrant(grants, request),
-    reserve: async (record) => reserveStart(store, record),
-    update: async (id, change) => store.update(id, change),
-    recordSpend: async () => {},
-  };
-  const internal = parts as Internal;
-  const presence = { put: async (input: PresenceInput) => input, release: async () => {} } as unknown as PresenceClient;
-  const session: Session = { login: "ada", userId: 42, csrf: "c", accessToken: "gh", expiresAt: now.at + 1 };
-  const models = async () => ({ models: [{ id: "claude-sonnet-5-5", name: "Sonnet" }] });
-  const deps: CloudDeps = { session, adapter: new FakeAdapter(), internal, presence, models, now: () => now.at };
-  return { deps, store, delegations, log, grants, now };
-}
 
 test("a cloud Start with no delegation given grants its own, and the run and its events carry it", async () => {
   const { deps, store, delegations, log } = startWorld();

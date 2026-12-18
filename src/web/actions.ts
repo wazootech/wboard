@@ -24,6 +24,8 @@ export type TermsRequest = Pick<StartRequest, "runner" | "task" | "harness" | "p
 
 /** TermsReply is the terms a Start would grant, their hash, and the computed labels, or what to fix first. */
 export interface TermsReply extends Partial<StartTermsView> {
+  /** switched is why someone other than the wanted payer would pay; the page asks the person before it starts. */
+  switched?: string;
   /** fix says why Start cannot proceed, in words the person can act on. */
   fix?: string;
 }

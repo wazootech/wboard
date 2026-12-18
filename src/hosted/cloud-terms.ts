@@ -35,7 +35,12 @@ export async function cloudTerms(
     const models = (await deps.models()).models.map((model) => model.id);
     const result = await deps.internal.start({ run, models, payerReason: reason, preview: true });
     if (result.kind !== "terms") return { fix: "The terms could not be read." };
-    return { terms: result.terms, termsHash: result.termsHash, labels: result.labels };
+    return {
+      terms: result.terms,
+      termsHash: result.termsHash,
+      labels: result.labels,
+      ...(reason && { switched: reason }),
+    };
   } catch (error) {
     return { fix: error instanceof Error ? error.message : String(error) };
   }
