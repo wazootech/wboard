@@ -291,9 +291,9 @@ describe("Raw values", () => {
 
 describe("taxonomy", () => {
   test("has the lists #195 names, without repeats", () => {
-    expect(EVENT_KINDS).toHaveLength(47);
+    expect(EVENT_KINDS).toHaveLength(49);
     expect(FAILURE_REASONS).toHaveLength(18);
-    expect(new Set(EVENT_KINDS).size).toBe(47);
+    expect(new Set(EVENT_KINDS).size).toBe(49);
     expect(new Set(FAILURE_REASONS).size).toBe(18);
   });
 });

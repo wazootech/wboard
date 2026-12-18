@@ -76,6 +76,11 @@ async function run(command: string, args: string[], values: Values, rest?: strin
     const limit = Number(values.limit);
     if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new ConfigError("--limit must be from 1 to 50");
     return (await import("@/commands/next.ts")).next({ config, json: values.json, limit });
+  } else if (command === "log") {
+    const { exportLog, verifyLog } = await import("@/commands/log.ts");
+    if (task === "verify") return verifyLog(args[1]);
+    if (task !== "export") throw new UsageError("wboard log: use export or verify FILE");
+    return exportLog({ config, after: values.after, count: values.count, out: values.out });
   } else if (command === "host" || command === "runner") {
     await (await import("@/commands/host.ts")).host({ config, alias: command === "runner" });
     return -1;

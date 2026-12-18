@@ -8,6 +8,8 @@ import { ORG_HEADER } from "@/worker/route.ts";
 import { rememberUser } from "@/worker/known-users.ts";
 import { adoptOnce } from "@/worker/message-adopt.ts";
 import { handleProfile, PROFILE_PATH, profileFor } from "@/worker/profile.ts";
+import { exportDeps } from "@/worker/export-deps.ts";
+import { handleExport, isExportApi } from "@/worker/export-route.ts";
 import { kvProfiles } from "@/worker/profiles.ts";
 import { handleLeases, LEASES_PATH } from "@/worker/leases.ts";
 import { MessageEvents } from "@/worker/message-events.ts";
@@ -140,6 +142,13 @@ export class PresenceObject {
         messagesApi: (inner, who) => handleMessagesApi(inner, api(as(who))),
         presence: (inner, who) => this.hub.fetchAs(inner, who.login, profiles.of(who)),
       });
+    }
+    if (isExportApi(path)) {
+      const org = () => this.org || this.ctx.id.name || "";
+      return handleExport(
+        request,
+        exportDeps({ org, log: () => this.events(), kv: this.ctx.storage.kv, identify: this.identify }),
+      );
     }
     if (isMessagesApi(path)) return handleMessagesApi(request, api(this.identify));
     if (path.startsWith(LEASES_PATH)) return handleLeases(request, this.hub);

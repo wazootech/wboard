@@ -1,7 +1,7 @@
 /** EVENT_SCHEMA_VERSION is the envelope version every writer stamps. */
 export const EVENT_SCHEMA_VERSION = 1;
 
-/** EVENT_KINDS is what can happen: the 47 kinds in #195, from delegation_draft_created to export_recorded. */
+/** EVENT_KINDS is what can happen: the 49 kinds in #195, from delegation_draft_created to export_authorization_revoked. */
 export const EVENT_KINDS = [
   "delegation_draft_created",
   "delegation_confirmed",
@@ -50,6 +50,8 @@ export const EVENT_KINDS = [
   "open_constraint",
   "redaction_tombstone_recorded",
   "export_recorded",
+  "export_authorization_granted",
+  "export_authorization_revoked",
 ] as const;
 
 /** TERMINAL_CODES is how a subject ends: a run, or a delegation (#195). */

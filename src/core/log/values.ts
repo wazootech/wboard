@@ -43,6 +43,7 @@ function ref(value: unknown, patterns: RegExp[], what: string): void {
 const DETAIL_REFS: Record<string, (value: unknown, what: string) => void> = {
   from: (value, what) => ref(value, [PROFILE, RUN], what),
   to: (value, what) => ref(value, [PROFILE, RUN], what),
+  member: (value, what) => ref(value, [PROFILE], what),
   payer: (value, what) => oneOf(value, ["org", "personal"], what),
 };
 
