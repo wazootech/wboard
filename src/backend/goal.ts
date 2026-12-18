@@ -40,6 +40,10 @@ export function goalFor(task: string, branch: string, budgetCents: number): stri
     "",
     `Done when: a pull request from branch \`${branch}\` that closes #${number} is open, and its CI is green.`,
     "Read the issue and the repository's AGENTS.md or README.md first, and follow them.",
+    // A later writer on an open, green pull request must still answer its review (#277).
+    `If a pull request from \`${branch}\` is already open, read the issue body (\`gh issue view ${number}\`) and the`,
+    "pull request's comments (`gh pr view <number> --comments`), fix every BLOCKING finding of its latest review, and",
+    "push to the branch before you report done: an open pull request with green CI is not done while one remains.",
     "`gh` is signed in through GH_TOKEN; use it to read the issue and to open the pull request.",
     "",
     ...budgetLines(budgetCents),

@@ -59,6 +59,9 @@ describe("cloud Start", () => {
     expect(started.goal).toContain("WBOARD: DONE");
     expect(started.goal).toContain("Your budget is $5.");
     expect(started.goal).toContain("($4) is spent");
+    // A later writer must answer the open pull request's review, not stop at green CI (#277).
+    expect(started.goal).toContain("fix every BLOCKING finding of its latest review");
+    expect(started.goal).toContain("gh pr view <number> --comments");
     expect(store.live()).toMatchObject([{ state: "running", nativeId: "fake_1", payer: "org" }]);
     expect(claims[0]).toMatchObject({ task: "acme/app#7", harness: "claude-managed", activity: "coding" });
     expect(spend).toMatchObject([{ session: "fake_1", cents: 0, capCents: 500 }]);
