@@ -25,6 +25,10 @@ import { durableLogSql, EventLog } from "@/worker/event-log.ts";
 import { EVENTS_PATH, handleEvents } from "@/worker/events-route.ts";
 import { handleVault, VAULT_PATH } from "@/worker/vault.ts";
 import { BINDINGS_PATH, handleBindings } from "@/worker/bindings.ts";
+import { signingKey } from "@/core/delegation/sign.ts";
+import { DelegationEvents } from "@/worker/delegation-events.ts";
+import { DelegationStore } from "@/worker/delegations.ts";
+import { DELEGATIONS_PATH, handleDelegations } from "@/worker/delegations-route.ts";
 import { HostRuns } from "@/worker/host-runs.ts";
 import { handleHostRuns, HOST_RUNS_PATH, hostText } from "@/worker/host-runs-route.ts";
 
@@ -43,6 +47,7 @@ export class PresenceObject {
   private eventLog?: EventLog;
   private runEvents?: RunEvents;
   private hostRunStore?: HostRuns;
+  private delegationStore?: DelegationStore;
 
   // Every verified token records its login's account ID, so a send can stamp lease holders and people by ID (#160), and
   // mints or refreshes the person's profile (#221).
@@ -63,7 +68,10 @@ export class PresenceObject {
 
   private readonly verify: Verify = async (token) => (await this.identify(token))?.login;
 
-  constructor(private readonly ctx: DurableObjectState) {
+  constructor(
+    private readonly ctx: DurableObjectState,
+    private readonly env: { SESSION_SECRET?: string } = {},
+  ) {
     const host = stateHost(ctx, () => this.sessions(), this.profileOf);
     this.hub = new PresenceHub(host, this.verify);
     answerPingsAsleep(ctx);
@@ -81,6 +89,16 @@ export class PresenceObject {
       this.events(),
       (userId, login) => profileFor(kv, { login, userId }, Date.now, { refreshLogin: false }).id,
       runOf,
+    ));
+  }
+
+  // The delegations of #192, signed under a key derived from SESSION_SECRET and logged in the same transaction.
+  private delegations(): DelegationStore {
+    const key = signingKey(this.env.SESSION_SECRET ?? "");
+    return (this.delegationStore ??= new DelegationStore(
+      this.ctx.storage.sql,
+      new DelegationEvents(this.events()),
+      key,
     ));
   }
 
@@ -116,6 +134,7 @@ export class PresenceObject {
       return Promise.resolve(handleCodes(request, this.codeStore));
     }
     if (path.startsWith(EVENTS_PATH)) return Promise.resolve(handleEvents(request, this.events()));
+    if (path.startsWith(DELEGATIONS_PATH)) return handleDelegations(request, this.delegations(), this.events());
     if (path.startsWith(SESSIONS_PATH)) return handleSessions(request, this.sessions());
     if (path.startsWith(HOST_RUNS_PATH)) {
       const sockets = () => this.ctx.getWebSockets().map(hubSocket);
@@ -175,5 +194,6 @@ export class PresenceObject {
   /** alarm is called by the runtime when the next lease lapses. */
   alarm(): void {
     this.hub.alarm();
+    this.delegations().sweep();
   }
 }

@@ -7,6 +7,24 @@ import { BODY_KEYS, checkValues } from "@/core/log/values.ts";
  * slice adds its kinds here, so a new key is a reviewed change. No key names a login or a token.
  */
 export const DETAIL_KEYS: Partial<Record<EventKind, readonly string[]>> = {
+  delegation_draft_created: ["delegation_kind", "terms_hash"],
+  delegation_confirmed: ["terms_hash"],
+  delegation_granted: [
+    "delegation_kind",
+    "terms_hash",
+    "repo",
+    "payer",
+    "budget_cents",
+    "expires_at",
+    "max_write_runs",
+    "bits",
+    "model",
+    "models",
+    "supersedes",
+  ],
+  delegation_narrowed: ["term", "value"],
+  budget_parked: ["binding", "decision"],
+  delegation_superseded: ["superseded_by"],
   run_claimed: ["adapter"],
   run_segment_started: ["from_seq", "to_seq"],
   budget_reserved: ["cents", "payer"],
