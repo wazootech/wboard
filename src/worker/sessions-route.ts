@@ -2,6 +2,7 @@ import type { CardReview } from "@/backend/review-policy/card.ts";
 import type { Inputs, Projected } from "@/core/log/inputs.ts";
 import type { SessionRecord } from "@/core/session.ts";
 import { cursorOf } from "@/worker/cursor.ts";
+import type { DelegationStore } from "@/worker/delegations.ts";
 import type { EventLog } from "@/worker/event-log.ts";
 import { reservationResponse, reserveStart } from "@/worker/reserve.ts";
 import type { SessionUpdate } from "@/worker/session-update.ts";
@@ -33,14 +34,27 @@ const isRecord = (value: unknown): value is SessionRecord => {
  *   `GET ?unacted=<adapter>` its reviewers wboard has yet to act on, and `GET ?reviews` each task's review (#158), as
  *   `Projected<Record<string, CardReview>>`.
  * - `GET <id>` reads one session.
+ * - `GET ?spend=<delegation>` returns that delegation's `DelegationSpend` (#268).
  * - `POST reserve` registers a session only if its intent and task are free (#91) and its delegation is granted (#265).
  *   There is no bare add: a run enters only through a reservation.
  * - `PATCH <id>` applies a SessionUpdate and returns the session.
  */
-export async function handleSessions(request: Request, store: SessionStore, log?: EventLog): Promise<Response> {
+export async function handleSessions(
+  request: Request,
+  store: SessionStore,
+  log?: EventLog,
+  delegations?: DelegationStore,
+): Promise<Response> {
   const url = new URL(request.url);
   const id = decodeURIComponent(url.pathname.slice(SESSIONS_PATH.length));
   if (request.method === "GET" && id === "") {
+    const spent = url.searchParams.get("spend");
+    if (spent) {
+      if (!delegations) return json(501, { error: "delegations are not available" });
+      const d = delegations.get(spent);
+      if (!d) return json(404, { error: "no such delegation" });
+      return json(200, store.spendFor(d.id, d.effective.budgetCeilingCents.value));
+    }
     const task = url.searchParams.get("task");
     if (task) return json(200, store.forTask(task));
     const adapter = url.searchParams.get("unreviewed");
@@ -62,7 +76,7 @@ export async function handleSessions(request: Request, store: SessionStore, log?
   if (request.method === "POST" && id === "reserve") {
     const record: unknown = await request.json().catch(() => null);
     if (!isRecord(record)) return json(400, { error: "bad session record" });
-    return reservationResponse(reserveStart(store, record));
+    return reservationResponse(reserveStart(store, record, delegations));
   }
   if (request.method === "PATCH" && id !== "") {
     const change = ((await request.json().catch(() => null)) ?? {}) as SessionUpdate;

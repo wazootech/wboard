@@ -110,7 +110,7 @@ function grantAndReserve(
   if (!deps.key) throw new Error("delegations need SESSION_SECRET, which is not set");
   const { run } = request;
   const held = reusable(deps, run.task, view.termsHash, profile);
-  if (held) return reserveStart(deps.sessions, { ...run, delegation: held.id, profile });
+  if (held) return reserveStart(deps.sessions, { ...run, delegation: held.id, profile }, deps.delegations);
   const base = { org: deps.org, id: `dlg_${crypto.randomUUID()}` as DelegationId, delegator: profile };
   const delegation: Delegation = {
     ...base,
@@ -127,7 +127,7 @@ function grantAndReserve(
   try {
     return deps.delegations.events.atomically(() => {
       const granted = deps.delegations.grant(delegation, profile);
-      const reservation = reserveStart(deps.sessions, { ...run, delegation: granted.id, profile });
+      const reservation = reserveStart(deps.sessions, { ...run, delegation: granted.id, profile }, deps.delegations);
       if (reservation.kind !== "new") throw new Undo(reservation);
       return reservation;
     });

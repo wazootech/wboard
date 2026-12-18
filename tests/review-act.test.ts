@@ -223,7 +223,9 @@ describe("iterating on findings (#158)", () => {
     const poor = await reviewed();
     poor.say("fake_2", "iterate", "x must be 2", 300);
     await syncOrg(poor.deps);
-    expect(poor.action()?.reason).toBe("not enough budget left for a fix ($0.80 of $5); raise the budget or take over");
+    expect(poor.action()?.reason).toBe(
+      "not enough budget left for a fix ($0.80 left under the delegation's ceiling); raise the budget or take over",
+    );
     expect(poor.fixers()).toEqual([]);
   });
 
@@ -232,7 +234,7 @@ describe("iterating on findings (#158)", () => {
     short.say("fake_2", "iterate", "x must be 2", 231);
     await syncOrg(short.deps);
     expect(short.action()?.reason).toBe(
-      "not enough budget left for a fix ($1.49 of $5); raise the budget or take over",
+      "not enough budget left for a fix ($1.49 left under the delegation's ceiling); raise the budget or take over",
     );
     expect(short.fixers()).toEqual([]);
     const enough = await reviewed();

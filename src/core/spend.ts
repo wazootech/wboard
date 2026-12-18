@@ -28,6 +28,8 @@ export interface SessionSpend {
   /** The session's cap in cents. While it runs, the cap counts as spent, so parallel sessions cannot overshoot. */
   capCents?: number;
   startedAt: number;
+  /** The delegation the run sat under (#268). Absent only on legacy rows. */
+  delegation?: string;
   /** When the session ended; absent while it runs. */
   endedAt?: number;
   /** What the harness did not report: `usage` when it sent none, `cents` when it sent counts but no cost. Never zero (#195). */
@@ -62,11 +64,26 @@ const name = (value: unknown): value is string => typeof value === "string" && N
 /** parseSpend checks a recorded session's shape, so only counts and short names are ever stored. */
 export function parseSpend(value: unknown): SessionSpend | undefined {
   const record = (value ?? {}) as Record<string, unknown>;
-  const { session, task, userId, login, payer, model, harness, capCents, startedAt, endedAt, unknown, legacy } = record;
+  const {
+    session,
+    task,
+    userId,
+    login,
+    payer,
+    model,
+    harness,
+    capCents,
+    startedAt,
+    endedAt,
+    unknown,
+    legacy,
+    delegation,
+  } = record;
   if (![session, task, login, model, harness].every(name)) return undefined;
   if (payer !== "org" && payer !== "personal") return undefined;
   if (!count(userId) || !count(startedAt) || !COUNTS.every((key) => count(record[key]))) return undefined;
   if ((capCents !== undefined && !count(capCents)) || (endedAt !== undefined && !count(endedAt))) return undefined;
+  if (delegation !== undefined && !name(delegation)) return undefined;
   if (unknown !== undefined && !UNKNOWN.includes(String(unknown))) return undefined;
   const counts = Object.fromEntries(COUNTS.map((key) => [key, record[key]])) as Record<(typeof COUNTS)[number], number>;
   return {
@@ -81,6 +98,7 @@ export function parseSpend(value: unknown): SessionSpend | undefined {
     capCents,
     endedAt,
     ...(unknown !== undefined && { unknown }),
+    ...(delegation !== undefined && { delegation }),
     ...(legacy === true && { legacy }),
     ...counts,
   } as SessionSpend;

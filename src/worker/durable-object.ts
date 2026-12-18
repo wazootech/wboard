@@ -19,7 +19,7 @@ import { handleMessages, MESSAGES_PATH } from "@/worker/messages-route.ts";
 import { AS_SESSION_PATH, handleSessionAccess } from "@/worker/session-access.ts";
 import { RunEvents } from "@/worker/run-events.ts";
 import { SessionStore } from "@/worker/sessions.ts";
-import { handleSessions, SESSIONS_PATH } from "@/worker/sessions-route.ts";
+import { handleSessions as sessions, SESSIONS_PATH } from "@/worker/sessions-route.ts";
 import { handleSpend, SPEND_PATH, SpendStore } from "@/worker/spend.ts";
 import { durableLogSql, EventLog } from "@/worker/event-log.ts";
 import { EVENTS_PATH, handleEvents } from "@/worker/events-route.ts";
@@ -130,7 +130,7 @@ export class PresenceObject {
     if (path === START_GRANT_PATH)
       return handleStartGrant(request, this.delegations(), this.sessions(), this.env, this.org, this.ctx.storage.kv);
     if (path.startsWith(DELEGATIONS_PATH)) return handleDelegations(request, this.delegations(), this.events());
-    if (path.startsWith(SESSIONS_PATH)) return handleSessions(request, this.sessions(), this.events());
+    if (path.startsWith(SESSIONS_PATH)) return sessions(request, this.sessions(), this.events(), this.delegations());
     if (path.startsWith(HOST_RUNS_PATH)) {
       const sockets = () => this.ctx.getWebSockets().map(hubSocket);
       return handleHostRuns(request, { sockets, runs: this.hostRuns() });

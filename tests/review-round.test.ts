@@ -51,7 +51,10 @@ function liveWriter(w: World, id: string): void {
 /** endReviewer ends the task's latest reviewer, as a sync would: completed with a verdict, or failed. */
 function endReviewer(w: World, state: "completed" | "failed" = "completed") {
   const reviewer = w.reviewers().at(-1)!;
-  w.store.update(reviewer.id, { move: { state, endedBy: "adapter", reason: "ITERATE" } });
+  w.store.update(reviewer.id, {
+    move: { state, endedBy: "adapter", reason: "ITERATE" },
+    usage: { ...USAGE, cents: 5 },
+  });
   return reviewer;
 }
 

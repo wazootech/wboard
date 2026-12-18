@@ -1,8 +1,10 @@
 import type { GitHubAccess, RunRole, StartSpec } from "@/backend/contract.ts";
 import { branchFor, budgetLines, dollars } from "@/backend/goal.ts";
 import { PAYER_LABEL } from "@/backend/payer.ts";
-import { newRecord, openingSpend, SESSION_CAP_CENTS } from "@/backend/records.ts";
+import { newRecord, openingSpend } from "@/backend/records.ts";
 import { modelRefusal } from "@/backend/review-policy/allowlist.ts";
+import { delegationLeft } from "@/backend/review-policy/remaining.ts";
+import type { Internal } from "@/worker/internal.ts";
 import { reviewKey } from "@/backend/review-policy/pull.ts";
 import type { FixRecord } from "@/backend/review-policy/record.ts";
 import type { ReviewDeps } from "@/backend/review-policy/reviewer.ts";
@@ -61,9 +63,9 @@ export function fixGoalFor(input: FixInput, boundary: string = crypto.randomUUID
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-/** leftCents is what is left of the reviewer's budget for a fixer, or undefined while the reviewer's cost is unknown. */
-const leftCents = (reviewer: SessionRecord): number | undefined =>
-  reviewer.usage?.cents === undefined ? undefined : reviewer.budgetCents - reviewer.usage.cents;
+/** leftCents is what the delegation has left for a fixer (#268), or undefined while the reviewer's cost is unknown. */
+const leftCents = async (internal: Internal, reviewer: SessionRecord): Promise<number | undefined> =>
+  reviewer.usage?.cents === undefined ? undefined : ((await delegationLeft(internal, reviewer)) ?? 0);
 
 function refusal(
   deps: ReviewDeps,
@@ -75,14 +77,14 @@ function refusal(
   if (writer.payer !== deps.review?.payer) return `fixes cannot bill ${PAYER_LABEL[writer.payer]} yet`;
   if (left === undefined) return "the reviewer's cost is unknown";
   if (left < MIN_FIX_CENTS)
-    return `not enough budget left for a fix (${dollars(left)} of ${dollars(SESSION_CAP_CENTS)}); raise the budget or take over`;
+    return `not enough budget left for a fix (${dollars(left)} left under the delegation's ceiling); raise the budget or take over`;
   return undefined;
 }
 
 /**
  * startFixer starts the fixer for a review that asked for changes and returns it, or returns why it did not start. It
  * reserves by pull request and round first, so a repeat starts nothing; it bills the writer's payer, gets what is left
- * of the reviewer's budget, runs on the writer's model if the org still allows it, and pushes with `access`.
+ * of the delegation's ceiling, runs on the writer's model if the org still allows it, and pushes with `access`.
  */
 export async function startFixer(
   deps: ReviewDeps,
@@ -94,7 +96,9 @@ export async function startFixer(
   const review = reviewer.review;
   if (!settings || !review) return "review is off";
   const writer = await internal.get(review.writer);
-  const budgetCents = leftCents(reviewer);
+  // A run from before delegations (#265) has none to share, so it spawns no fixer.
+  if (writer && !writer.delegation) return "the writer predates delegations";
+  const budgetCents = await leftCents(internal, reviewer);
   const refused = refusal(deps, reviewer, budgetCents, writer);
   if (refused || !writer || budgetCents === undefined) return refused ?? "the fix cannot start";
   const disallowed = await modelRefusal(writer.model, settings.allowedModels);
@@ -109,8 +113,6 @@ export async function startFixer(
   };
   const fixes: FixRecord = { pullRequest, round, reviewer: reviewer.id };
   const intentKey = fixKey(task, pullRequest, round);
-  // A run from before delegations (#265) has none to share, so it spawns no fixer.
-  if (!writer.delegation) return "the writer predates delegations";
   const reservation = await internal.reserve({
     ...newRecord(intent, adapter, deps.now()),
     budgetCents,

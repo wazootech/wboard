@@ -2,6 +2,8 @@ import { type EndedBy, isFinal, nextState } from "@/core/lifecycle.ts";
 import { type CardReview, reviewsByTask } from "@/backend/review-policy/card.ts";
 import { reviewKey } from "@/backend/review-policy/pull.ts";
 import { applyAction, awaitsAction, roundAfter } from "@/backend/review-policy/record.ts";
+import { delegationSpend } from "@/core/delegation/spend.ts";
+import type { DelegationId, DelegationSpend } from "@/core/delegation/types.ts";
 import type { SessionRecord } from "@/core/session.ts";
 import type { SessionUpdate } from "@/worker/session-update.ts";
 import { quietLog, type RunLog } from "@/worker/run-events.ts";
@@ -45,6 +47,11 @@ export class SessionStore {
 
   private save(record: SessionRecord, insert: boolean): void {
     saveSession(this.sql, record, insert);
+  }
+
+  /** spendFor sums the runs under a delegation against its ceiling, as one query (#268). */
+  spendFor(delegation: DelegationId, ceilingCents: number): DelegationSpend {
+    return delegationSpend(delegation, ceilingCents, this.rows("delegation = ?", delegation));
   }
 
   /** get returns one session by wboard's ID. */

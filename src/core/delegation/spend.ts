@@ -1,0 +1,31 @@
+import { HOST_ADAPTER } from "@/backend/host-adapter.ts";
+import type { DelegationId, DelegationSpend } from "@/core/delegation/types.ts";
+import { isFinal } from "@/core/lifecycle.ts";
+import type { SessionRecord } from "@/core/session.ts";
+
+/**
+ * delegationSpend sums what the runs under one delegation cost: ended runs at their actual cost, failed ones included,
+ * and live runs at their cap, so parallel runs cannot overshoot. A host run reserves nothing, since the person's
+ * subscription pays and the round cap bounds it (#256). A run with no usage reading counts in `unknownRuns`, and the
+ * settled total is then a known subtotal.
+ */
+export function delegationSpend(id: DelegationId, ceilingCents: number, runs: SessionRecord[]): DelegationSpend {
+  const mine = runs.filter((run) => run.delegation === id);
+  let settledCents = 0;
+  let reservedCents = 0;
+  let unknownRuns = 0;
+  for (const run of mine) {
+    if (!isFinal(run.state)) {
+      reservedCents += run.adapter === HOST_ADAPTER ? 0 : run.budgetCents;
+      continue;
+    }
+    if (run.usage?.cents !== undefined) settledCents += run.usage.cents;
+    else {
+      unknownRuns++;
+      // A started cloud run with no reading may have spent its whole cap; a never-started one spent nothing.
+      if (run.adapter !== HOST_ADAPTER && run.nativeId) settledCents += run.budgetCents;
+    }
+  }
+  const remainingCents = Math.max(0, ceilingCents - settledCents - reservedCents);
+  return { delegation: id, ceilingCents, settledCents, reservedCents, remainingCents, unknownRuns, runs: mine.length };
+}
