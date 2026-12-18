@@ -145,10 +145,8 @@ export class PresenceObject {
     }
     if (isExportApi(path)) {
       const org = () => this.org || this.ctx.id.name || "";
-      return handleExport(
-        request,
-        exportDeps({ org, log: () => this.events(), kv: this.ctx.storage.kv, identify: this.identify }),
-      );
+      const deps = { org, log: () => this.events(), kv: this.ctx.storage.kv, identify: this.identify };
+      return handleExport(request, exportDeps(deps));
     }
     if (isMessagesApi(path)) return handleMessagesApi(request, api(this.identify));
     if (path.startsWith(LEASES_PATH)) return handleLeases(request, this.hub);
