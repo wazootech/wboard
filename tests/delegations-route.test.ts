@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { signatureOf, signingKey, termsHash } from "@/core/delegation/sign.ts";
 import type { Delegation, DelegationId, DelegationTerms } from "@/core/delegation/types.ts";
-import { DELEGATIONS_PATH, handleDelegations, openDelegations } from "@/worker/delegations-route.ts";
+import { DELEGATIONS_PATH, handleDelegations, openDelegations, sweepDelegations } from "@/worker/delegations-route.ts";
 import { EventLog } from "@/worker/event-log.ts";
 import { NOW } from "./fixtures/event-draft.ts";
 import { memorySql } from "./fixtures/memory-sql.ts";
@@ -85,6 +85,15 @@ test("only the delegator or an owner narrows, parks, or retracts", async () => {
   expect((await call("PATCH", "dlg_route", { narrow: { term: "repo", to: "x", by: ADA } })).status).toBe(409);
   expect((await call("PATCH", "dlg_route", { narrow: { ...narrow, by: ADA } })).status).toBe(200);
   expect((await call("PATCH", "dlg_route", { retract: { by: BOB, reason: "x", owner: true } })).status).toBe(200);
+});
+
+test("a sweep the log refuses is caught, so the alarm does not fail", () => {
+  const refusing = {
+    sweep: () => {
+      throw new Error("the log refused");
+    },
+  };
+  expect(() => sweepDelegations(refusing as never)).not.toThrow();
 });
 
 test("with no SESSION_SECRET a grant is refused", async () => {

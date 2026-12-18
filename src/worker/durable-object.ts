@@ -27,7 +27,7 @@ import { handleVault, VAULT_PATH } from "@/worker/vault.ts";
 import { BINDINGS_PATH, handleBindings } from "@/worker/bindings.ts";
 import { actingAs } from "@/worker/acting-as.ts";
 import type { DelegationStore } from "@/worker/delegations.ts";
-import { DELEGATIONS_PATH, handleDelegations, openDelegations } from "@/worker/delegations-route.ts";
+import { DELEGATIONS_PATH, handleDelegations, openDelegations, sweepDelegations } from "@/worker/delegations-route.ts";
 import { HostRuns } from "@/worker/host-runs.ts";
 import { handleHostRuns, HOST_RUNS_PATH, hostText } from "@/worker/host-runs-route.ts";
 
@@ -176,11 +176,6 @@ export class PresenceObject {
   /** alarm is called by the runtime when the next lease lapses. */
   alarm(): void {
     this.hub.alarm();
-    try {
-      this.delegations().sweep();
-    } catch (error) {
-      // A refused append must not fail the alarm and retry forever; the next check expires the delegation again.
-      console.error("delegation sweep refused", error instanceof Error ? error.message : error);
-    }
+    sweepDelegations(this.delegations());
   }
 }

@@ -18,6 +18,15 @@ export function openDelegations(sql: SpendSql, log: EventLog, secret = ""): Dele
   return new DelegationStore(sql, new DelegationEvents(log), secret === "" ? null : signingKey(secret));
 }
 
+/** sweepDelegations expires what is due. A refused append must not fail the alarm and retry forever; the next check expires it again. */
+export function sweepDelegations(store: DelegationStore): void {
+  try {
+    store.sweep();
+  } catch (error) {
+    console.error("delegation sweep refused", error instanceof Error ? error.message : error);
+  }
+}
+
 const json = (status: number, body: unknown) => Response.json(body, { status });
 
 /** NotFound is a refusal that answers 404 rather than 409. */
