@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SETTINGS, TOKENS } from "@/web/assets.ts";
 import { serve } from "@/web/server.ts";
-import { DEMO_RUNNERS, demoBoard } from "./screenshots/demo.ts";
+import { DEMO_RUNNERS, demoBoard, demoTerms } from "./screenshots/demo.ts";
 
 const OUT = "docs/screenshots";
 const WINDOW = { width: 1840, height: 380 };
@@ -62,6 +62,8 @@ const columns = demoBoard(Date.now());
 const actions = {
   token: "demo",
   runners: async () => DEMO_RUNNERS,
+  // Made-up terms, so the cloud cards show their line.
+  terms: demoTerms,
   start: async () => {
     throw new Error("the screenshot board does not start sessions");
   },

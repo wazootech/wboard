@@ -32,6 +32,8 @@ export interface SessionSpend {
   endedAt?: number;
   /** What the harness did not report: `usage` when it sent none, `cents` when it sent counts but no cost. Never zero (#195). */
   unknown?: "usage" | "cents";
+  /** True for a run that predates delegations: no delegation authorized it, so a person reviews it (#267). */
+  legacy?: true;
 }
 
 /** SpendLine is one session's spend as a card shows it. */
@@ -60,7 +62,7 @@ const name = (value: unknown): value is string => typeof value === "string" && N
 /** parseSpend checks a recorded session's shape, so only counts and short names are ever stored. */
 export function parseSpend(value: unknown): SessionSpend | undefined {
   const record = (value ?? {}) as Record<string, unknown>;
-  const { session, task, userId, login, payer, model, harness, capCents, startedAt, endedAt, unknown } = record;
+  const { session, task, userId, login, payer, model, harness, capCents, startedAt, endedAt, unknown, legacy } = record;
   if (![session, task, login, model, harness].every(name)) return undefined;
   if (payer !== "org" && payer !== "personal") return undefined;
   if (!count(userId) || !count(startedAt) || !COUNTS.every((key) => count(record[key]))) return undefined;
@@ -79,6 +81,7 @@ export function parseSpend(value: unknown): SessionSpend | undefined {
     capCents,
     endedAt,
     ...(unknown !== undefined && { unknown }),
+    ...(legacy === true && { legacy }),
     ...counts,
   } as SessionSpend;
 }

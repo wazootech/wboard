@@ -1,6 +1,7 @@
 // A made-up board for the README screenshots. Every repository, login, and title here is invented; never put real
 // tasks or people in this repository.
 import { buildBoard, type Column, type Holder } from "@/core/board.ts";
+import { startTerms } from "@/core/delegation/start-terms.ts";
 import { groupByTask, type SessionSpend } from "@/core/spend.ts";
 import type { Pull, Task } from "@/core/task.ts";
 import type { RunnerInfo } from "@/presence/runners.ts";
@@ -86,7 +87,22 @@ export function demoBoard(now: number): Column[] {
   return buildBoard(tasks, holders, spend);
 }
 
+/** demoTerms answers a terms request with made-up terms, so the cloud cards show their line. */
+export async function demoTerms({ task }: { task: string }) {
+  const result = startTerms({
+    task,
+    model: "claude-sonnet-5-5",
+    models: ["claude-sonnet-5-5"],
+    payer: "org",
+    budgetCents: 300,
+    profile: "prof_demo",
+    now: Date.now(),
+  });
+  return result.ok ? result.view : { fix: "the demo board shows no terms" };
+}
+
 /** DEMO_RUNNERS is one host, so the Start control shows. */
 export const DEMO_RUNNERS: RunnerInfo[] = [
+  { id: "cloud", login: "demo", machine: "cloud", harnesses: ["claude-sonnet-5-5"] },
   { id: "runner-1", login: "river", machine: "studio", harnesses: ["claude", "codex"] },
 ];
