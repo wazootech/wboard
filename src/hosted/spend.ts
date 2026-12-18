@@ -1,5 +1,5 @@
 import type { CardReview } from "@/backend/review-policy/card.ts";
-import type { Projected } from "@/core/log/inputs.ts";
+import type { Inputs, Projected } from "@/core/log/inputs.ts";
 import type { TaskSpend } from "@/core/spend.ts";
 import { ORG_HEADER, type PresenceStub } from "@/worker/route.ts";
 import { SESSIONS_PATH } from "@/worker/sessions-route.ts";
@@ -22,6 +22,21 @@ async function read<T>(org: string, presence: PresenceStub, url: string, what: s
     console.warn(`wboard ${what}:`, error instanceof Error ? error.message : String(error));
     return { cursor: 0, inputs: {}, data: new Map() };
   }
+}
+
+/**
+ * provenance is the log position and inputs a board reflects: the reads' own inputs, the holders snapshot
+ * (`holders` records, evaluated now), and the GitHub tasks read at `readAt`.
+ */
+export function provenance(
+  reads: ReadonlyArray<CardRead<unknown>>,
+  holders: number,
+  readAt: number,
+): { cursor: number; inputs: Inputs } {
+  const inputs: Inputs = Object.assign({}, ...reads.map((r) => r.inputs));
+  inputs.presence = { evaluatedAt: Date.now(), liveRuns: holders };
+  inputs.board = { facts: ["tasks"], readAt };
+  return { cursor: Math.max(0, ...reads.map((r) => r.cursor)), inputs };
 }
 
 /**
