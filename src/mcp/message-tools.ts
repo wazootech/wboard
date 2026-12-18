@@ -1,6 +1,7 @@
 import { DELIVERY_LATENCY } from "@/core/delivery.ts";
 import { addressKey, addressText, HUMAN_KIND, isHumanKind, type MessageRecord, parseAddress } from "@/core/message.ts";
-import { underLine, viewText } from "@/core/delegation/view.ts";
+import { underLine } from "@/core/delegation/view.ts";
+import { delegationTool } from "@/mcp/delegation-tool.ts";
 import { FENCE_NOTE, fenceBody, headerField } from "@/core/message-text.ts";
 import type { Tool } from "@/mcp/protocol.ts";
 import type { LiveSession, MessageClient, Waiting } from "@/presence/messages.ts";
@@ -63,25 +64,7 @@ export function createMessageTools(deps: MessageDeps): Tool[] {
       inputSchema: { type: "object", properties: {} },
       run: async () => (await deps.messages().sessions()).map(sessionLine).join("\n") || "no live sessions",
     },
-    {
-      name: "wboard_delegation",
-      description:
-        "Read a delegation: its terms, status, spend, and chain for a task. Read-only: a person narrows, retracts, or " +
-        "supersedes a delegation on the board, never a message. A session reads only its own.",
-      inputSchema: {
-        type: "object",
-        properties: {
-          task: { type: "string", description: "owner/repo#123: the chain for this work item" },
-          id: { type: "string", description: "dlg_…: one delegation" },
-        },
-      },
-      async run(args) {
-        const query = text(args.id) ? { id: text(args.id) } : { task: text(args.task) };
-        if (!query.id && !query.task) throw new Error("name a task or a delegation id");
-        const views = await deps.messages().delegations(query);
-        return views.map(viewText).join("\n\n") || "no delegations";
-      },
-    },
+    delegationTool(deps.messages),
     {
       name: "wboard_send",
       description: "Send a message to a session, a task's holders, or a person. You send as this session.",

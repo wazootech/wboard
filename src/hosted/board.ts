@@ -1,6 +1,6 @@
 import type { BackendAdapter } from "@/backend/contract.ts";
 import { hostAdapter } from "@/backend/host-adapter.ts";
-import { delegationActions } from "@/hosted/delegation-actions.ts";
+import { boardDelegations } from "@/hosted/delegation-actions.ts";
 import { CLOUD_RUNNER, type CloudDeps, cloudRunner } from "@/hosted/cloud-start.ts";
 import { cloudStartWithTerms, cloudTerms } from "@/hosted/cloud-terms.ts";
 import { type HostStartDeps, startOnHost } from "@/hosted/host-start.ts";
@@ -166,13 +166,7 @@ export function hostedBoard(deps: BoardDeps): WebDeps {
     actions: {
       token: session.csrf,
       ...cloudActions(deps, presence),
-      delegations: delegationActions({
-        org,
-        presence: deps.presence,
-        session,
-        fetch: deps.fetch,
-        adapters: [hostAdapter(hostLinkFor(org, deps.presence)), ...(deps.cloud ? [deps.cloud.adapter] : [])],
-      }),
+      delegations: boardDelegations(deps),
       message: humanMessage(createMessageClient(INTERNAL, session.accessToken, "", toPresence(deps))),
     },
     signOut: "/auth/logout",

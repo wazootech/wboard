@@ -1,4 +1,5 @@
 import type { BackendAdapter } from "@/backend/contract.ts";
+import { hostAdapter } from "@/backend/host-adapter.ts";
 import { stopSession } from "@/backend/review-policy/stop.ts";
 import type { Delegation } from "@/core/delegation/types.ts";
 import { type DelegationView, viewOf } from "@/core/delegation/view.ts";
@@ -9,6 +10,7 @@ import { isOrgOwner } from "@/hosted/org-role.ts";
 import { type DelegationActions, type DelegationDetail, Refused } from "@/web/delegation-routes.ts";
 import { DELEGATIONS_PATH } from "@/worker/delegations-route.ts";
 import { type Internal, internalFor } from "@/worker/internal.ts";
+import { hostLinkFor } from "@/worker/host-link.ts";
 import { PROFILE_PATH } from "@/worker/profile.ts";
 import { ORG_HEADER, type PresenceStub } from "@/worker/route.ts";
 
@@ -60,6 +62,15 @@ const runLine = (r: SessionRecord): DelegationDetail["runs"][number] => ({
   ...(r.reason && { reason: r.reason }),
   ...(r.cause && { cause: r.cause }),
 });
+
+/** boardDelegations is a hosted board's delegation actions, stopping a retracted run on its host or in the cloud. */
+export function boardDelegations(
+  deps: Omit<DelegationActionDeps, "adapters"> & { cloud?: { adapter: BackendAdapter } },
+) {
+  const { cloud, ...rest } = deps;
+  const host = hostAdapter(hostLinkFor(deps.org, deps.presence));
+  return delegationActions({ ...rest, adapters: cloud ? [host, cloud.adapter] : [host] });
+}
 
 /** delegationActions are the web view's delegation reads and changes for one signed-in person of an org. */
 export function delegationActions(deps: DelegationActionDeps): DelegationActions {

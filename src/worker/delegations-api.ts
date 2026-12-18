@@ -1,5 +1,6 @@
 import { type DelegationView, viewOf } from "@/core/delegation/view.ts";
 import type { DelegationId } from "@/core/delegation/types.ts";
+import type { LiveSession } from "@/presence/messages.ts";
 import type { DelegationStore } from "@/worker/delegations.ts";
 import type { SessionStore } from "@/worker/sessions.ts";
 
@@ -7,6 +8,8 @@ import type { SessionStore } from "@/worker/sessions.ts";
 export interface DelegationsRead {
   one(id: string): DelegationView | undefined;
   chain(task: string): DelegationView[];
+  /** run reads the status and spend of a live run's delegation, for `wboard_sessions`. */
+  run(id: string): LiveSession["delegation"];
 }
 
 /** delegationsRead reads delegations from the org's store, and each one's spend from its session registry. */
@@ -16,6 +19,13 @@ export function delegationsRead(delegations: () => DelegationStore, sessions: ()
     return d && viewOf(d, sessions().spendFor(d.id as DelegationId, d.effective.budgetCeilingCents.value));
   };
   return {
+    run(id) {
+      const v = view(delegations(), id);
+      if (!v) return undefined;
+      const spend = v.spend;
+      const spent = spend ? spend.settledCents + spend.reservedCents : 0;
+      return { id, status: v.status, spentCents: spent, ceilingCents: v.terms.budgetCeilingCents.value };
+    },
     one: (id) => view(delegations(), id),
     chain: (task) => {
       const store = delegations();
@@ -25,7 +35,9 @@ export function delegationsRead(delegations: () => DelegationStore, sessions: ()
 }
 
 /** answerDelegations serves `GET /v1/delegations?id=` or `?task=`, oldest first. An unknown one is a 404. */
-export function answerDelegations(url: URL, read: DelegationsRead): Response {
+export function answerDelegations(request: Request, read: DelegationsRead): Response | undefined {
+  const url = new URL(request.url);
+  if (url.pathname !== "/v1/delegations" || request.method !== "GET") return undefined;
   const id = url.searchParams.get("id");
   const task = url.searchParams.get("task");
   if (id) {

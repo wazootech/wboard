@@ -1,5 +1,5 @@
 import type { DurableObjectState, WebSocket as CfWebSocket } from "@cloudflare/workers-types";
-import { githubIdentifier, type Identify, type Verify } from "@/presence/auth.ts";
+import { githubIdentifier, type Identify } from "@/presence/auth.ts";
 import { type HubHost, PresenceHub } from "@/worker/hub.ts";
 import { answerPingsAsleep, hubSocket, stateHost } from "@/worker/presence-host.ts";
 import { CONNECTED_PATH, handleConnected } from "@/worker/connected.ts";
@@ -68,14 +68,12 @@ export class PresenceObject {
     return who && profileFor(this.ctx.storage.kv, who, Date.now, { refreshLogin: false }).id;
   };
 
-  private readonly verify: Verify = async (token) => (await this.identify(token))?.login;
-
   constructor(
     private readonly ctx: DurableObjectState,
     private readonly env: { SESSION_SECRET?: string } = {},
   ) {
     const host = stateHost(ctx, () => this.sessions(), this.profileOf);
-    this.hub = new PresenceHub(host, this.verify);
+    this.hub = new PresenceHub(host, async (token) => (await this.identify(token))?.login);
     answerPingsAsleep(ctx);
   }
 
@@ -98,6 +96,10 @@ export class PresenceObject {
     return (this.delegationStore ??= openDelegations(this.ctx.storage.sql, this.events(), this.env.SESSION_SECRET));
   }
 
+  private spend(): SpendStore {
+    return (this.spendStore ??= new SpendStore(this.ctx.storage.sql, Date.now, this.runLog()));
+  }
+
   private messages(): MessageStore {
     return (this.messageStore ??= new MessageStore(
       this.ctx.storage.sql,
@@ -110,15 +112,6 @@ export class PresenceObject {
       ),
     ));
   }
-
-  // A live run's delegation status and spend, for `wboard_sessions` (#269).
-  private readonly runDelegation = (id: string) => {
-    const d = this.delegations().get(id);
-    if (!d) return undefined;
-    const ceiling = d.effective.budgetCeilingCents.value;
-    const spend = this.sessions().spendFor(d.id, ceiling);
-    return { id: d.id, status: d.status, spentCents: spend.settledCents + spend.reservedCents, ceilingCents: ceiling };
-  };
 
   private readonly hostRuns = (): HostRuns => (this.hostRunStore ??= new HostRuns(this.ctx.storage.kv));
 
@@ -141,39 +134,32 @@ export class PresenceObject {
       return handleStartGrant(request, this.delegations(), this.sessions(), this.env, this.org, this.ctx.storage.kv);
     if (path.startsWith(DELEGATIONS_PATH)) return handleDelegations(request, this.delegations(), this.events());
     if (path.startsWith(SESSIONS_PATH)) return sessions(request, this.sessions(), this.events(), this.delegations());
-    if (path.startsWith(HOST_RUNS_PATH)) {
-      const sockets = () => this.ctx.getWebSockets().map(hubSocket);
-      return handleHostRuns(request, { sockets, runs: this.hostRuns() });
-    }
+    if (path.startsWith(HOST_RUNS_PATH))
+      return handleHostRuns(request, { sockets: () => this.ctx.getWebSockets().map(hubSocket), runs: this.hostRuns() });
     if (path.startsWith(MESSAGES_PATH)) return handleMessages(request, this.messages());
-    const registry = () => ({ held: this.hub.held(), live: this.sessions().live(), delegation: this.runDelegation });
-    const store = () => this.messages();
-    const kv = this.ctx.storage.kv;
-    const profiles = kvProfiles(kv);
-    const delegations = delegationsRead(
-      () => this.delegations(),
-      () => this.sessions(),
-    );
+    const delegations = delegationsRead(this.delegations.bind(this), this.sessions.bind(this));
+    const registry = () => ({ held: this.hub.held(), live: this.sessions().live(), delegation: delegations.run });
+    const store = this.messages.bind(this);
+    const profiles = kvProfiles(this.ctx.storage.kv);
     const api = (identify: Identify) => ({ identify, registry, store, profiles, delegations });
     if (path.startsWith(AS_SESSION_PATH)) {
       return handleSessionAccess(request, {
         session: (id) => this.sessions().get(id),
         delegationStatus: (id) => this.delegations().get(id)?.status,
-        messagesApi: (inner, who) => handleMessagesApi(inner, api(actingAs(kv, store)(who))),
+        messagesApi: (inner, who) => handleMessagesApi(inner, api(actingAs(this.ctx.storage.kv, store)(who))),
         presence: (inner, who) => this.hub.fetchAs(inner, who.login, profiles.of(who)),
       });
     }
     if (isExportApi(path)) {
       const org = () => this.org || this.ctx.id.name || "";
-      const deps = { org, log: () => this.events(), kv: this.ctx.storage.kv, identify: this.identify };
-      return handleExport(request, exportDeps(deps));
+      return handleExport(
+        request,
+        exportDeps({ org, log: () => this.events(), kv: this.ctx.storage.kv, identify: this.identify }),
+      );
     }
     if (isMessagesApi(path)) return handleMessagesApi(request, api(this.identify));
     if (path.startsWith(LEASES_PATH)) return handleLeases(request, this.hub);
-    if (path.startsWith(SPEND_PATH)) {
-      this.spendStore ??= new SpendStore(this.ctx.storage.sql, Date.now, this.runLog());
-      return handleSpend(request, this.spendStore, this.events());
-    }
+    if (path.startsWith(SPEND_PATH)) return handleSpend(request, this.spend(), this.events());
     return this.hub.fetch(request);
   }
 
