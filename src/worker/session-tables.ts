@@ -1,5 +1,33 @@
+import type { SessionRecord } from "@/core/session.ts";
 import { createDelegationTables } from "@/worker/delegation-rows.ts";
 import type { SpendSql } from "@/worker/spend.ts";
+
+/** readSessions reads the sessions a filter selects, oldest first. A row from before delegations reads as `legacy`. */
+export function readSessions(sql: SpendSql, where: string, bindings: (string | number)[]): SessionRecord[] {
+  const rows = sql.exec(`SELECT detail, legacy FROM sessions WHERE ${where} ORDER BY started_at`, ...bindings);
+  return rows.toArray().map((row) => {
+    const record = JSON.parse(String(row.detail)) as SessionRecord;
+    return row.legacy === 1 ? { ...record, legacy: true } : record;
+  });
+}
+
+/**
+ * saveSession inserts a session or updates it. An update is an UPDATE, never a REPLACE: a REPLACE fires the insert
+ * trigger and would block ending a run under a retracted delegation.
+ */
+export function saveSession(sql: SpendSql, record: SessionRecord, insert: boolean): void {
+  const { id, task, userId, state, intentKey, startedAt } = record;
+  const detail = JSON.stringify(record);
+  if (insert) {
+    const extra = [record.delegation ?? null, record.legacy ? 1 : 0, record.profile ?? null];
+    const columns = "id, task, user_id, state, intent_key, started_at, detail, delegation, legacy, profile";
+    const values = [id, task, userId, state, intentKey, startedAt, detail, ...extra];
+    sql.exec(`INSERT INTO sessions (${columns}) VALUES (${values.map(() => "?").join(", ")})`, ...values);
+  } else {
+    const set = "task = ?, user_id = ?, state = ?, intent_key = ?, started_at = ?, detail = ?";
+    sql.exec(`UPDATE sessions SET ${set} WHERE id = ?`, task, userId, state, intentKey, startedAt, detail, id);
+  }
+}
 
 /** DelegationGuard throws unless the delegation may take a new run on the task. The Durable Object wires it to the delegation store. */
 export type DelegationGuard = (delegation: string, task: string) => void;

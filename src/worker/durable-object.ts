@@ -124,10 +124,8 @@ export class PresenceObject {
     if (path.startsWith(VAULT_PATH)) return handleVault(request, this.ctx.storage.kv);
     if (path.startsWith(CONNECTED_PATH)) return Promise.resolve(handleConnected(request, this.ctx.storage.kv));
     if (path.startsWith(BINDINGS_PATH)) return handleBindings(request, this.ctx.storage.kv);
-    if (path.startsWith(CODES_PATH)) {
-      this.codeStore ??= new CodeStore(this.ctx.storage.sql);
-      return Promise.resolve(handleCodes(request, this.codeStore));
-    }
+    if (path.startsWith(CODES_PATH))
+      return Promise.resolve(handleCodes(request, (this.codeStore ??= new CodeStore(this.ctx.storage.sql))));
     if (path.startsWith(EVENTS_PATH)) return Promise.resolve(handleEvents(request, this.events()));
     if (path.startsWith(DELEGATIONS_PATH)) return handleDelegations(request, this.delegations(), this.events());
     if (path.startsWith(SESSIONS_PATH)) return handleSessions(request, this.sessions(), this.events());

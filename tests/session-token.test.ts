@@ -8,10 +8,9 @@ import { SESSION_TOOLS } from "@/hosted/mcp-session.ts";
 import { SESSION_HEADER } from "@/presence/messages.ts";
 import type { PresenceRecord } from "@/presence/types.ts";
 import { MessageStore } from "@/worker/messages.ts";
-import { DELEGATIONS_PATH } from "@/worker/delegations-route.ts";
 import { PresenceObject } from "@/worker/durable-object.ts";
 import { internalFor } from "@/worker/internal.ts";
-import { ORG_HEADER, type PresenceStub, routeToOrg } from "@/worker/route.ts";
+import { type PresenceStub, routeToOrg } from "@/worker/route.ts";
 import { CLAIM_HEADER } from "@/worker/session-access.ts";
 import {
   issueSessionToken,
@@ -21,7 +20,7 @@ import {
   sessionTokenKey,
 } from "@/worker/session-token.ts";
 import { FakeAdapter } from "./fixtures/fake-adapter.ts";
-import { ADA, signedDelegation } from "./fixtures/delegation-fixture.ts";
+import { grantThrough } from "./fixtures/delegation-fixture.ts";
 import { memorySql } from "./fixtures/memory-sql.ts";
 
 const SECRET = "ef".repeat(32);
@@ -81,15 +80,7 @@ async function register(org: string, over: Partial<SessionRecord> = {}): Promise
     ...over,
   };
   // A run needs a granted delegation for its task (#265).
-  const grant = signedDelegation(SECRET, org, `dlg_t${n}`, record.task);
-  const granted = await presence(org).fetch(
-    new Request(`https://presence.internal${DELEGATIONS_PATH}`, {
-      method: "POST",
-      headers: { [ORG_HEADER]: org },
-      body: JSON.stringify({ delegation: grant, by: ADA }),
-    }),
-  );
-  expect(granted.status).toBe(200);
+  expect(await grantThrough(presence(org), org, SECRET, `dlg_t${n}`, record.task)).toBe(true);
   const internal = internalFor(org, presence(org));
   await internal.reserve(record);
   return (await internal.update(record.id, { move: { state: "running" } }))!;

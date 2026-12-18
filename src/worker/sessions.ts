@@ -5,7 +5,7 @@ import { applyAction, awaitsAction, roundAfter } from "@/backend/review-policy/r
 import type { SessionRecord } from "@/core/session.ts";
 import type { SessionUpdate } from "@/worker/session-update.ts";
 import { quietLog, type RunLog } from "@/worker/run-events.ts";
-import { createSessionTables, type DelegationGuard } from "@/worker/session-tables.ts";
+import { createSessionTables, type DelegationGuard, readSessions, saveSession } from "@/worker/session-tables.ts";
 import type { SpendSql } from "@/worker/spend.ts";
 
 /** REVIEW_SWEEP_MS is how far back the sweep for missed reviews looks: writers that started within it. */
@@ -40,44 +40,11 @@ export class SessionStore {
   }
 
   private rows(where: string, ...bindings: (string | number)[]): SessionRecord[] {
-    const rows = this.sql.exec(`SELECT detail, legacy FROM sessions WHERE ${where} ORDER BY started_at`, ...bindings);
-    return rows.toArray().map((row) => {
-      const record = JSON.parse(String(row.detail)) as SessionRecord;
-      return row.legacy === 1 ? { ...record, legacy: true } : record;
-    });
+    return readSessions(this.sql, where, bindings);
   }
 
-  // An update is an UPDATE, never a REPLACE: a REPLACE fires the insert trigger and would block ending a run under a
-  // retracted delegation.
   private save(record: SessionRecord, insert: boolean): void {
-    const { id, task, userId, state, intentKey, startedAt } = record;
-    const detail = JSON.stringify(record);
-    if (insert) {
-      const extra = [record.delegation ?? null, record.legacy ? 1 : 0, record.profile ?? null];
-      this.sql.exec(
-        `INSERT INTO sessions (id, task, user_id, state, intent_key, started_at, detail, delegation, legacy, profile)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        id,
-        task,
-        userId,
-        state,
-        intentKey,
-        startedAt,
-        detail,
-        ...extra,
-      );
-    } else {
-      this.sql.exec(
-        "UPDATE sessions SET task = ?, user_id = ?, state = ?, intent_key = ?, started_at = ?, detail = ? WHERE id = ?",
-        task,
-        userId,
-        state,
-        intentKey,
-        startedAt,
-        detail,
-        id,
-      );
-    }
+    saveSession(this.sql, record, insert);
   }
 
   /** get returns one session by wboard's ID. */

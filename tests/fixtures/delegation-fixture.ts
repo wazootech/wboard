@@ -1,5 +1,6 @@
 import { signatureOf, signingKey, termsHash } from "@/core/delegation/sign.ts";
 import type { Delegation, DelegationId, DelegationTerms } from "@/core/delegation/types.ts";
+import { ORG_HEADER } from "@/worker/route.ts";
 
 /** ADA is the delegator the fixtures sign for. */
 export const ADA = "prof_00000000-0000-4000-8000-000000000042" as const;
@@ -25,6 +26,23 @@ export function termsFor(workItem: string, now = Date.now()): DelegationTerms {
     secretNames: [],
     exitPredicate: null,
   };
+}
+
+/** grantThrough grants a delegation for a work item in an org's PresenceObject, as its route does, and says if it did. */
+export async function grantThrough(
+  stub: { fetch(request: Request): Promise<Response> },
+  org: string,
+  secret: string,
+  id: string,
+  workItem: string,
+): Promise<boolean> {
+  const delegation = signedDelegation(secret, org, id, workItem);
+  const request = new Request("https://presence.internal/internal/delegations/", {
+    method: "POST",
+    headers: { [ORG_HEADER]: org },
+    body: JSON.stringify({ delegation, by: ADA }),
+  });
+  return (await stub.fetch(request)).status === 200;
 }
 
 /** signedDelegation is a draft delegation for a work item, signed under the key derived from `secret`. */
