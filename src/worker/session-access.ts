@@ -24,6 +24,16 @@ export interface SessionAccessDeps {
   messagesApi: (request: Request, who: Identity) => Promise<Response>;
   /** presence answers the presence API as the verified account `who`: the session's pilot. */
   presence: (request: Request, who: Identity) => Promise<Response>;
+  /** delegationStatus reads a run's delegation status, so a retracted one refuses the token on its next use (#269). */
+  delegationStatus?: (id: string) => string | undefined;
+}
+
+/** ownDelegation says whether a `/v1/delegations` query names only the session's own delegation or its own task. */
+function ownDelegation(url: URL, record: SessionRecord): boolean {
+  const id = url.searchParams.get("id");
+  const task = url.searchParams.get("task");
+  if (id) return id === record.delegation;
+  return task !== null && same(task, record.task) && record.delegation !== undefined;
 }
 
 const TASK_PATH = /^\/v1\/presence\/([^/]+)\/([^/]+)\/([0-9]+)$/;
@@ -79,7 +89,14 @@ export async function handleSessionAccess(request: Request, deps: SessionAccessD
   const claim = vouched(request);
   const record = claim && liveRecord(claim, deps.session);
   if (!record) return error(401, "this session has ended or the token does not match it");
-  const path = new URL(request.url).pathname.slice(AS_SESSION_PATH.length);
+  if (record.delegation && deps.delegationStatus?.(record.delegation) === "retracted") {
+    return error(401, "the delegation behind this session was retracted");
+  }
+  const url = new URL(request.url);
+  const path = url.pathname.slice(AS_SESSION_PATH.length);
+  if (path === "/v1/delegations" && !ownDelegation(url, record)) {
+    return error(403, "a session token reads only its own delegation");
+  }
   if (path === "/check") return new Response(null, { status: 204 });
   if (isMessagesApi(path)) {
     const body = request.method === "GET" || request.method === "HEAD" ? undefined : await request.text();

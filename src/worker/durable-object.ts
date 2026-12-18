@@ -30,6 +30,7 @@ import { handleStartGrant, START_GRANT_PATH } from "@/worker/start-grant.ts";
 import { openSessions } from "@/worker/delegation-guard.ts";
 import type { DelegationStore } from "@/worker/delegations.ts";
 import { DELEGATIONS_PATH, handleDelegations, openDelegations, sweepDelegations } from "@/worker/delegations-route.ts";
+import { delegationsRead } from "@/worker/delegations-api.ts";
 import { HostRuns } from "@/worker/host-runs.ts";
 import { handleHostRuns, HOST_RUNS_PATH, hostText } from "@/worker/host-runs-route.ts";
 
@@ -110,6 +111,15 @@ export class PresenceObject {
     ));
   }
 
+  // A live run's delegation status and spend, for `wboard_sessions` (#269).
+  private readonly runDelegation = (id: string) => {
+    const d = this.delegations().get(id);
+    if (!d) return undefined;
+    const ceiling = d.effective.budgetCeilingCents.value;
+    const spend = this.sessions().spendFor(d.id, ceiling);
+    return { id: d.id, status: d.status, spentCents: spend.settledCents + spend.reservedCents, ceilingCents: ceiling };
+  };
+
   private readonly hostRuns = (): HostRuns => (this.hostRunStore ??= new HostRuns(this.ctx.storage.kv));
 
   private events(): EventLog {
@@ -136,14 +146,19 @@ export class PresenceObject {
       return handleHostRuns(request, { sockets, runs: this.hostRuns() });
     }
     if (path.startsWith(MESSAGES_PATH)) return handleMessages(request, this.messages());
-    const registry = () => ({ held: this.hub.held(), live: this.sessions().live() });
+    const registry = () => ({ held: this.hub.held(), live: this.sessions().live(), delegation: this.runDelegation });
     const store = () => this.messages();
     const kv = this.ctx.storage.kv;
     const profiles = kvProfiles(kv);
-    const api = (identify: Identify) => ({ identify, registry, store, profiles });
+    const delegations = delegationsRead(
+      () => this.delegations(),
+      () => this.sessions(),
+    );
+    const api = (identify: Identify) => ({ identify, registry, store, profiles, delegations });
     if (path.startsWith(AS_SESSION_PATH)) {
       return handleSessionAccess(request, {
         session: (id) => this.sessions().get(id),
+        delegationStatus: (id) => this.delegations().get(id)?.status,
         messagesApi: (inner, who) => handleMessagesApi(inner, api(actingAs(kv, store)(who))),
         presence: (inner, who) => this.hub.fetchAs(inner, who.login, profiles.of(who)),
       });

@@ -4,6 +4,7 @@ import { bearer, type Identify } from "@/presence/auth.ts";
 import { type Outgoing, SESSION_HEADER, type Waiting } from "@/presence/messages.ts";
 import { type Caller, identifyCaller, liveSessions, reaches, type Registry } from "@/worker/mailbox.ts";
 import { humanRefusal } from "@/worker/human-kind.ts";
+import { answerDelegations, type DelegationsRead } from "@/worker/delegations-api.ts";
 import { board, one } from "@/worker/message-board.ts";
 import { fieldError, normalizeKind } from "@/worker/message-fields.ts";
 import { labelled, type Profiles, stampOwners, type Viewer } from "@/worker/message-owners.ts";
@@ -18,6 +19,8 @@ export interface MessagesApiDeps {
   registry: () => Registry;
   store: () => MessageStore;
   profiles: Profiles;
+  /** delegations reads delegations for `GET /v1/delegations`; without it that route is a 404. */
+  delegations?: DelegationsRead;
 }
 
 const ACK_PATH = /^\/v1\/messages\/([^/]+)\/ack$/;
@@ -36,7 +39,8 @@ export function decodePart(part: string): string | undefined {
 }
 
 /** isMessagesApi says whether a path belongs to the public message API rather than the presence API. */
-export const isMessagesApi = (path: string): boolean => path === "/v1/sessions" || path.startsWith("/v1/messages");
+export const isMessagesApi = (path: string): boolean =>
+  path === "/v1/sessions" || path === "/v1/delegations" || path.startsWith("/v1/messages");
 
 const optional = (value: unknown) => value === undefined || typeof value === "string";
 
@@ -152,6 +156,9 @@ export async function handleMessagesApi(request: Request, deps: MessagesApiDeps)
   const path = url.pathname;
   const registry = deps.registry();
   if (path === "/v1/sessions" && request.method === "GET") return json(200, liveSessions(registry));
+  if (path === "/v1/delegations" && request.method === "GET" && deps.delegations) {
+    return answerDelegations(url, deps.delegations);
+  }
   const named = request.headers.has(SESSION_HEADER);
   const session = request.headers.get(SESSION_HEADER)?.trim() ?? "";
   const profile = deps.profiles.of(who);

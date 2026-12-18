@@ -1,5 +1,6 @@
 import type { Confirmation } from "@/backend/payer.ts";
 import type { StartTermsView } from "@/core/delegation/start-terms.ts";
+import { type DelegationActions, handleDelegationApi } from "@/web/delegation-routes.ts";
 import type { Payer } from "@/core/spend.ts";
 import { parseTaskId } from "@/core/task.ts";
 import { PresenceError } from "@/presence/client.ts";
@@ -55,6 +56,8 @@ export interface Actions {
   terms?(request: TermsRequest): Promise<TermsReply>;
   /** message sends the signed-in person's message to the task, labeled human, as that person and never as a session. */
   message(request: MessageRequest): Promise<void>;
+  /** delegations reads and changes a hosted board's delegations (#192). */
+  delegations?: DelegationActions;
 }
 
 const json = (status: number, body: unknown) => Response.json(body, { status });
@@ -107,6 +110,8 @@ export async function handleAction(request: Request, actions: Actions | undefine
     return actions ? sendMessage(request, actions) : json(404, { error: "no presence server configured" });
   }
   if (path === "/api/start-terms") return showTerms(request, actions);
+  const delegation = await handleDelegationApi(request, actions?.delegations, (r) => allowed(r, actions?.token ?? ""));
+  if (delegation) return delegation;
   if (path !== "/api/start") return undefined;
   if (request.method !== "POST") return json(405, { error: "method not allowed" });
   if (!actions) return json(404, { error: "no presence server configured" });
