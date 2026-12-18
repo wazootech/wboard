@@ -1,4 +1,12 @@
-import { type HostStatus, parseRun, parseStop, type RunMessage, type StopMessage } from "@/presence/run-wire.ts";
+import {
+  type HostStatus,
+  isPong,
+  parseRun,
+  parseStop,
+  PING_TEXT,
+  type RunMessage,
+  type StopMessage,
+} from "@/presence/run-wire.ts";
 import type { StartMessage } from "@/presence/runners.ts";
 
 /** HostHello is what a host announces when it connects. */
@@ -40,16 +48,33 @@ export function parseRegistered(text: string): string | undefined {
   }
 }
 
+/** PING_MS is how often a host pings the server, and how long it waits for the answer before reconnecting (#259). */
+export const PING_MS = 30_000;
+
+/** SEEN_MAX bounds how many run IDs a host remembers, so a run sent again is never run twice. */
+const SEEN_MAX = 500;
+
 /**
  * connectHost keeps a host connected to the server, reconnecting after 5 seconds, until stopped. A status reported
- * while disconnected is sent once the host is registered again, the latest per run.
+ * while disconnected is sent once the host is registered again, the latest per run. Once registered it pings every
+ * `pingMs` and reconnects when a ping goes unanswered until the next, so a half-open socket is found in a minute. A run
+ * ID it already has is not run again; it is answered with that run's latest status, if any.
  */
-export function connectHost(base: string, token: string, hello: HostHello, events: HostEvents): () => void {
+export function connectHost(
+  base: string,
+  token: string,
+  hello: HostHello,
+  events: HostEvents,
+  pingMs = PING_MS,
+): () => void {
   let stopped = false;
   let socket: WebSocket | undefined;
   // A status goes only after the hello is accepted: the server reads a host's first message as its hello.
   let registered = false;
+  let pinger: ReturnType<typeof setInterval> | undefined;
   const unsent = new Map<string, string>();
+  // Run ID to its latest status, if any, for the last SEEN_MAX runs this process took.
+  const seen = new Map<string, string | undefined>();
   const flush = () => {
     for (const [id, text] of unsent) {
       if (!registered || socket?.readyState !== WebSocket.OPEN) return;
@@ -58,34 +83,66 @@ export function connectHost(base: string, token: string, hello: HostHello, event
     }
   };
   const report = (status: HostStatus) => {
-    unsent.set(status.id, JSON.stringify(status));
+    const text = JSON.stringify(status);
+    if (seen.has(status.id)) seen.set(status.id, text);
+    unsent.set(status.id, text);
     flush();
+  };
+  const take = (run: RunMessage) => {
+    if (seen.has(run.id)) {
+      const last = seen.get(run.id);
+      if (last) unsent.set(run.id, last);
+      return flush();
+    }
+    seen.set(run.id, undefined);
+    for (const id of seen.keys()) if (seen.size > SEEN_MAX) seen.delete(id);
+    events.onRun?.(run, report);
+  };
+  const drop = (ws: WebSocket, reason: string) => {
+    clearInterval(pinger);
+    ws.onclose = null;
+    ws.onmessage = null;
+    ws.close();
+    if (socket === ws) socket = undefined;
+    events.onClosed(reason);
+    if (!stopped) setTimeout(open, 5_000);
+  };
+  const ping = (ws: WebSocket) => {
+    let answered = true;
+    clearInterval(pinger);
+    pinger = setInterval(() => {
+      if (!answered) return drop(ws, `no answer to a ping in ${pingMs / 1000}s`);
+      answered = false;
+      ws.send(PING_TEXT);
+    }, pingMs);
+    return () => void (answered = true);
   };
   const open = () => {
     if (stopped) return;
     const headers = { authorization: `bearer ${token}`, "user-agent": "wboard" };
-    socket = new WebSocket(`${base.replace(/^http/, "ws")}/v1/runner`, { headers });
+    const ws = new WebSocket(`${base.replace(/^http/, "ws")}/v1/runner`, { headers });
+    socket = ws;
     registered = false;
-    socket.onopen = () => socket?.send(JSON.stringify(hello));
-    socket.onmessage = (message) => {
+    let pong = () => {};
+    ws.onopen = () => ws.send(JSON.stringify(hello));
+    ws.onmessage = (message) => {
       const text = String(message.data);
+      if (isPong(text)) return pong();
       const start = parseStart(text);
       if (start) return events.onStart(start);
       const run = parseRun(text);
-      if (run) return events.onRun?.(run, report);
+      if (run) return take(run);
       const stop = parseStop(text);
       if (stop) return events.onStop?.(stop);
       const id = parseRegistered(text);
       if (!id) return;
       registered = true;
+      pong = ping(ws);
       events.onRegistered(id);
       flush();
     };
-    socket.onclose = (event) => {
-      events.onClosed(event.reason || `code ${event.code}`);
-      setTimeout(open, 5_000);
-    };
+    ws.onclose = (event) => drop(ws, event.reason || `code ${event.code}`);
   };
   open();
-  return () => ((stopped = true), socket?.close());
+  return () => ((stopped = true), clearInterval(pinger), socket?.close());
 }

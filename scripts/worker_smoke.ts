@@ -16,6 +16,7 @@ import type { PresenceEvent } from "@/presence/types.ts";
 import { connectHost } from "@/host/connect.ts";
 import { driveHosted, fakeOAuth, HOSTED_BINDINGS } from "./smoke_hosted.ts";
 import { driveEvents } from "./smoke_events.ts";
+import { driveHostRuns, within } from "./smoke_host_runs.ts";
 import { driveMcp } from "./smoke_mcp.ts";
 import { driveMessageApi, driveMessages } from "./smoke_messages.ts";
 import { driveSessionToken } from "./smoke_session_token.ts";
@@ -33,11 +34,6 @@ function fakeGitHub(request: Request): Response {
   if (url.pathname === "/user") return Response.json({ login: LOGINS[token], id: token === "t-bob" ? 8 : 7 });
   const member = /^\/orgs\/acme\/members\/([^/]+)$/.exec(url.pathname)?.[1];
   return new Response(null, { status: member && Object.values(LOGINS).includes(member) ? 204 : 404 });
-}
-
-function within<T>(promise: Promise<T>, what: string): Promise<T> {
-  const timeout = new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`timed out: ${what}`)), 10_000));
-  return Promise.race([promise, timeout]);
 }
 
 async function bundle(outdir: string): Promise<void> {
@@ -134,6 +130,7 @@ try {
   mf = new Miniflare(options);
   const url = await mf.ready;
   await drive(new URL("acme", url).toString());
+  await driveHostRuns(mf, new URL("acme", url).toString());
   await driveHosted(url.origin, within);
   await driveMcp(url.origin);
   await driveSpend(mf);
@@ -144,7 +141,7 @@ try {
   const outside = await fetch(new URL("other/v1/presence", url));
   if (outside.status !== 404) throw new Error(`an unlisted org got HTTP ${outside.status}`);
   console.log(
-    "OK: the Worker served claims, events, a host start, spend, messages, the message API, a session token, the signed-in dashboard, and MCP in Miniflare",
+    "OK: the Worker served claims, events, a host start, a host run sent again, spend, messages, the message API, a session token, the signed-in dashboard, and MCP in Miniflare",
   );
 } catch (caught) {
   console.error(caught);

@@ -43,6 +43,14 @@ export interface HostStatus {
 /** REASON_MAX caps a status reason, so it stays a line. */
 export const REASON_MAX = 200;
 
+/**
+ * PING_TEXT is what a host sends to check its socket is alive (#259), and PONG_TEXT the server's answer. They are
+ * exact strings, so a hibernating Durable Object can answer without waking.
+ */
+export const PING_TEXT = '{"type":"ping"}';
+/** PONG_TEXT is the server's answer to PING_TEXT. */
+export const PONG_TEXT = '{"type":"pong"}';
+
 type Fields = Record<string, unknown>;
 const STATES: readonly unknown[] = ["starting", "running", "idle", "paused", "ended"];
 const VERDICTS: readonly unknown[] = ["merge", "iterate", "human"];
@@ -80,6 +88,12 @@ export function parseRun(text: string): RunMessage | undefined {
   const { id, task, harness, model, budgetCents, by } = v;
   return { type: "run", id, task, harness, role: parsed, model, budgetCents, by };
 }
+
+/** isPing says whether a socket message is a host's ping, however its JSON is spaced. */
+export const isPing = (text: string): boolean => parse(text)?.type === "ping";
+
+/** isPong says whether a socket message is the server's answer to a ping. */
+export const isPong = (text: string): boolean => parse(text)?.type === "pong";
 
 /** parseStop reads a stop message, or undefined for anything else. */
 export function parseStop(text: string): StopMessage | undefined {
