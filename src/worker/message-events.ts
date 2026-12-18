@@ -3,6 +3,7 @@ import type { EventKind } from "@/core/log/enums.ts";
 import type { Actor, EventDraft } from "@/core/log/types.ts";
 import { PROFILE } from "@/core/log/values.ts";
 import type { Address, MessageRecord } from "@/core/message.ts";
+import { isFinal } from "@/core/lifecycle.ts";
 import type { SessionRecord } from "@/core/session.ts";
 import type { EventLog } from "@/worker/event-log.ts";
 
@@ -23,23 +24,25 @@ export interface MessageLog {
 }
 
 /** quietMessageLog records nothing, for a store with no log. */
-export const quietMessageLog: MessageLog = { atomically: (work) => work(), sent() {}, acknowledged() {} };
-
-/** The side of a message an event acts as: its address, and the profile that answers for it. */
-interface Side {
-  address: Address;
-  profile?: string;
-}
+export const quietMessageLog: MessageLog = {
+  atomically: (work) => work(),
+  sent() {},
+  acknowledged() {},
+};
 
 /**
  * MessageEvents appends `message_sent` and `message_acknowledged` (#195). The body never enters the log, only its salted
- * hash. A session is named only when `runOf` finds it registered: a local lease named `ws_...` is no run until #191.
+ * hash. A recipient session is named when `runOf` finds it registered. An acting side is named as a run only when that
+ * run is live and its owner's profile is the side's verified profile, because a lease may take any `ws_...` name, an
+ * ended run's included (#191 gives local claims runs).
  */
 export class MessageEvents implements MessageLog {
   constructor(
     private readonly log: EventLog,
     /** The registered run of a session ID, if there is one. */
     private readonly runOf: (id: string) => SessionRecord | undefined,
+    /** The profile of a run's owner, by account ID and login. */
+    private readonly ownerOf: (userId: number, login: string) => string,
   ) {}
 
   atomically<T>(work: () => T): T {
@@ -52,20 +55,39 @@ export class MessageEvents implements MessageLog {
     return address.kind === "session" && this.runOf(address.id) ? address.id : undefined;
   }
 
+  /** actingRun is the run a side speaks as: a live one its verified profile owns, and no other. */
+  private actingRun(side?: Acker): SessionRecord | undefined {
+    if (side?.address.kind !== "session" || !side.profile) return undefined;
+    const run = this.runOf(side.address.id);
+    return run && !isFinal(run.state) && this.ownerOf(run.userId, run.pilot) === side.profile ? run : undefined;
+  }
+
   /** actor is a side as an actor: a person is `human`, a session `agent_run` under its profile, nobody `system`. */
-  private actor(side?: Side): Actor {
+  private actor(side?: Acker): Actor {
     const profile = side?.profile && PROFILE.test(side.profile) ? side.profile : null;
     if (side?.address.kind === "person")
-      return { kind: "human", profile_id: this.ref(side.address) ?? null, agent_profile_id: null };
-    return { kind: side ? "agent_run" : "system", profile_id: profile, agent_profile_id: null };
+      return {
+        kind: "human",
+        profile_id: this.ref(side.address) ?? null,
+        agent_profile_id: null,
+      };
+    return {
+      kind: side ? "agent_run" : "system",
+      profile_id: profile,
+      agent_profile_id: null,
+    };
   }
 
   /** draft appends an event about a message, acting as `side`, or as `system` for none. */
-  private draft(kind: EventKind, message: MessageRecord, side?: Side, over: Partial<EventDraft> = {}): void {
-    const run =
-      side && this.ref(side.address) && side.address.kind === "session" ? this.runOf(side.address.id) : undefined;
+  private draft(kind: EventKind, message: MessageRecord, side?: Acker, over: Partial<EventDraft> = {}): void {
+    const run = this.actingRun(side);
     const task = [message.from, message.to].find((address) => address.kind === "task")?.id ?? run?.task;
-    const none = { attempt_id: null, delegation_id: null, verdict_id: null, checkpoint_id: null };
+    const none = {
+      attempt_id: null,
+      delegation_id: null,
+      verdict_id: null,
+      checkpoint_id: null,
+    };
     this.log.append({
       kind,
       actor: this.actor(side),
@@ -91,10 +113,18 @@ export class MessageEvents implements MessageLog {
 
   sent(message: MessageRecord, salt: string): void {
     const { from, to, kind, priority, owners } = message;
-    const refs = { from: this.ref(from), to: this.ref(to) };
-    const present = Object.entries(refs).filter((entry): entry is [string, string] => entry[1] !== undefined);
-    const detail = { ...Object.fromEntries(present), message_kind: kind, priority };
     const profile = owners?.from.map(String).find((id) => PROFILE.test(id));
+    const run = this.actingRun({ address: from, profile });
+    const refs = {
+      from: from.kind === "session" ? run?.id : this.ref(from),
+      to: this.ref(to),
+    };
+    const present = Object.entries(refs).filter((entry): entry is [string, string] => entry[1] !== undefined);
+    const detail = {
+      ...Object.fromEntries(present),
+      message_kind: kind,
+      priority,
+    };
     this.draft(
       "message_sent",
       message,

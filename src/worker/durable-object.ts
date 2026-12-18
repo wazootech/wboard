@@ -83,7 +83,14 @@ export class PresenceObject {
       this.ctx.storage.sql,
       Date.now,
       undefined,
-      new MessageEvents(this.events(), (id) => this.sessions().get(id)),
+      new MessageEvents(
+        this.events(),
+        (id) => this.sessions().get(id),
+        (userId, login) =>
+          profileFor(this.ctx.storage.kv, { login, userId }, Date.now, {
+            refreshLogin: false,
+          }).id,
+      ),
     ));
   }
 
@@ -106,11 +113,19 @@ export class PresenceObject {
     if (path.startsWith(EVENTS_PATH)) return Promise.resolve(handleEvents(request, this.events()));
     if (path.startsWith(SESSIONS_PATH)) return handleSessions(request, this.sessions());
     if (path.startsWith(MESSAGES_PATH)) return handleMessages(request, this.messages());
-    const registry = () => ({ held: this.hub.held(), live: this.sessions().live() });
+    const registry = () => ({
+      held: this.hub.held(),
+      live: this.sessions().live(),
+    });
     const store = () => this.messages();
     const kv = this.ctx.storage.kv;
     const profiles = kvProfiles(kv);
-    const api = (identify: Identify) => ({ identify, registry, store, profiles });
+    const api = (identify: Identify) => ({
+      identify,
+      registry,
+      store,
+      profiles,
+    });
     const as =
       (who: Identity): Identify =>
       async () => {

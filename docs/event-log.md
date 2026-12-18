@@ -89,10 +89,12 @@ Worker's caller sees an error, not an HTTP 500), and a retried cron call finds n
 
 - `MessageStore.send` (created, never a repeat) appends `message_sent` in the transaction of its write: `from` and `to` as
   profile or `ws_` refs, `message_kind`, `priority`, and one `message_body` content hash. A task address, or an older
-  address that is not a profile or run ID, has no ref and is left out; a task is the `work_item`. A session is named
-  only when it is a registered run, so a local lease called `ws_...` or an unknown recipient is left out too, and a
-  session's message with no task address takes its run's task as the `work_item`. A person sender is `human` under
-  their profile; a registered session is `agent_run` under its stamped owner.
+  address that is not a profile or run ID, has no ref and is left out; a task is the `work_item`. A recipient
+  session is named only when it is a registered run, so an unknown recipient is left out. A sender or acknowledger is
+  named as a run only when that run is live and its owner's profile is the side's verified profile: a lease may take
+  any `ws_...` name, an ended run's too, so such a lease is `agent_run` with no run, no `from`, and no run task. Only
+  the acting side's run supplies a `work_item` when no address is a task. A person sender is `human` under their
+  profile; a session side is `agent_run` under its stamped owner.
 - `move` to `acknowledged` appends `message_acknowledged` as whoever acknowledged: the API passes in the authenticated
   caller (a session is `agent_run` with its run, a person is `human`). A move with no caller is `system`. Other moves,
   expiry, and the sweep never emit.
