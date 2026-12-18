@@ -38,7 +38,7 @@ export function reserveStart(store: SessionStore, wanted: SessionRecord): Reserv
 
 const STATUS: Record<Reservation["kind"], number> = { new: 201, existing: 200, conflict: 409, refused: 403 };
 
-/** reservationResponse answers a reserve request: 201 for a new session, 200 for the same intent, 409 for a conflict. */
+/** reservationResponse answers a reserve request: 201 for a new session, 200 for the same intent, 409 for a conflict, 403 for a refusal. */
 export function reservationResponse(reservation: Reservation): Response {
   return Response.json(reservation, { status: STATUS[reservation.kind] });
 }
