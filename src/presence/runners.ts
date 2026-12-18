@@ -6,6 +6,8 @@ export interface RunnerInfo {
   login: string;
   machine: string;
   harnesses: string[];
+  /** runs lists the harnesses this host can run headless, for review-loop runs (#256); absent means none. */
+  runs?: string[];
 }
 
 /** StartMessage is what the server sends a host to start a session. The host builds the prompt itself. */
@@ -35,13 +37,15 @@ export class RunnerRegistry {
    * restoring a host it already registered passes the host's `id`.
    */
   add(login: string, hello: unknown, send: (text: string) => void, id?: string): string | undefined {
-    const { machine, harnesses } = (hello ?? {}) as { machine?: unknown; harnesses?: unknown };
+    const { machine, harnesses, runs } = (hello ?? {}) as { machine?: unknown; harnesses?: unknown; runs?: unknown };
     if (typeof machine !== "string" || !NAME.test(machine)) return undefined;
     if (!Array.isArray(harnesses) || !harnesses.every((name) => typeof name === "string" && NAME.test(name))) {
       return undefined;
     }
     const key = id ?? this.newId?.() ?? `r${this.next++}`;
-    this.runners.set(key, { id: key, login, machine, harnesses: harnesses.slice(0, 20), send });
+    const headless = Array.isArray(runs) ? runs.filter((name) => typeof name === "string" && NAME.test(name)) : [];
+    const extra = headless.length > 0 ? { runs: headless.slice(0, 20) } : {};
+    this.runners.set(key, { id: key, login, machine, harnesses: harnesses.slice(0, 20), ...extra, send });
     return key;
   }
 
@@ -54,7 +58,7 @@ export class RunnerRegistry {
   list(login: string): RunnerInfo[] {
     return [...this.runners.values()]
       .filter((runner) => runner.login === login)
-      .map(({ id, login: owner, machine, harnesses }) => ({ id, login: owner, machine, harnesses }));
+      .map(({ send: _send, ...info }) => info);
   }
 
   /** start asks one of `login`'s own hosts to start `harness` on `task`. */

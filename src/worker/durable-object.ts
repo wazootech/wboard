@@ -23,6 +23,8 @@ import { durableLogSql, EventLog } from "@/worker/event-log.ts";
 import { EVENTS_PATH, handleEvents } from "@/worker/events-route.ts";
 import { handleVault, VAULT_PATH } from "@/worker/vault.ts";
 import { BINDINGS_PATH, handleBindings } from "@/worker/bindings.ts";
+import { HostRuns } from "@/worker/host-runs.ts";
+import { handleHostRuns, HOST_RUNS_PATH, hostSocketMessage } from "@/worker/host-runs-route.ts";
 
 /**
  * PresenceObject is one org's presence server as a SQLite-backed Durable Object. Its WebSockets hibernate, so an idle
@@ -38,6 +40,7 @@ export class PresenceObject {
   private messageStore?: MessageStore;
   private eventLog?: EventLog;
   private runEvents?: RunEvents;
+  private hostRunStore?: HostRuns;
 
   // Every verified token records its login's account ID, so a send can stamp lease holders and people by ID (#160), and
   // mints or refreshes the person's profile (#221).
@@ -91,6 +94,8 @@ export class PresenceObject {
     ));
   }
 
+  private readonly hostRuns = (): HostRuns => (this.hostRunStore ??= new HostRuns(this.ctx.storage.kv));
+
   private events(): EventLog {
     return (this.eventLog ??= new EventLog(durableLogSql(this.ctx.storage), () => this.org || this.ctx.id.name || ""));
   }
@@ -109,6 +114,10 @@ export class PresenceObject {
     }
     if (path.startsWith(EVENTS_PATH)) return Promise.resolve(handleEvents(request, this.events()));
     if (path.startsWith(SESSIONS_PATH)) return handleSessions(request, this.sessions());
+    if (path.startsWith(HOST_RUNS_PATH)) {
+      const sockets = () => this.ctx.getWebSockets().map(hubSocket);
+      return handleHostRuns(request, { sockets, runs: this.hostRuns() });
+    }
     if (path.startsWith(MESSAGES_PATH)) return handleMessages(request, this.messages());
     const registry = () => ({ held: this.hub.held(), live: this.sessions().live() });
     const store = () => this.messages();
@@ -142,7 +151,10 @@ export class PresenceObject {
 
   /** webSocketMessage is called by the runtime for each message, waking the object if it hibernated. */
   webSocketMessage(ws: CfWebSocket, message: string | ArrayBuffer): void {
-    this.hub.message(hubSocket(ws), typeof message === "string" ? message : new TextDecoder().decode(message));
+    const socket = hubSocket(ws);
+    const text = typeof message === "string" ? message : new TextDecoder().decode(message);
+    // A registered host's status about a run it was sent (#256); anything else is the hub's.
+    if (!hostSocketMessage(socket, text, this.hostRuns)) this.hub.message(socket, text);
   }
 
   /** webSocketClose is called by the runtime when a socket closes. */

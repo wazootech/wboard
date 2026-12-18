@@ -376,6 +376,18 @@ person distinct from the author accountable person and from the owner asking for
 owns that record (#140,
 #199, #192).
 
+A role runs where the writer ran unless the delegation names another runner (#256). Placement is a backend adapter,
+not a second loop: the same sync, reviewer start, gate, and fixer start drive cloud sessions through the Managed Agents
+adapter and host runs through the host adapter, on the same cron. A host writer's done report gets a reviewer on the
+same machine, ITERATE gets a fixer there, and the next round follows, recorded under the host the record names. The
+server sends a host only structured fields: task, role, model, budget, and pilot. The host builds every prompt with the
+functions the cloud uses, runs the role headless, reads the last line itself, and reports only that reading and token
+counts; transcripts never leave the machine. A reviewer's findings stay on the host for the fixer that answers them,
+and the server holds only the verdict's summary. A host reviewer reads the issue and diff with the person's token and
+runs without their GitHub credentials. A host run bills the person's own subscription: it records token counts at zero
+cents, since no API money is spent, so the budget never parks it and the round cap bounds the loop. A host that is gone
+fails the role to a person, and a run whose host is disconnected and silent for 30 minutes ends failed (#256).
+
 Patch identity is the diff hash over the canonical diff: changed paths, change types, file modes,
 added, removed, and unchanged context lines in order, hunk boundaries without their offsets, and a
 content hash per changed binary file, excluding commit message, author, timestamps, index lines, hunk
@@ -662,6 +674,7 @@ nullable fields, and enters when its trigger fires.
 | Delegation object and no orphan runs, definition pinning, log and messaging shape                 | #192, #197, #194, #195, #198 |
 | Checkpoint seal, context-transfer receipt deferred, thin OFS import v0.2.0                        | #200, #201, #33              |
 | Automated review and auto-merge in the MVP proof, Zo shelved with trigger                         | #140, #36                    |
+| Roles run where the writer ran, placement as an adapter, host runs at zero cents to the person    | #256                         |
 | Node support in v1, portable core on Node APIs and web standards, Bun supported, Deno where free  | #84                          |
 | Cloudflare free plan as assumption, terminology sweep                                             | #196, #177, #189, #190       |
 

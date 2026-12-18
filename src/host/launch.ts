@@ -44,7 +44,11 @@ export const spawnDetached: Spawn = (argv, cwd, env) => {
 };
 
 /** ensureWorktree creates the launch's worktree and branch, or reuses them if they exist. */
-export function ensureWorktree(launch: Launch, exec: Exec, exists: (path: string) => boolean = existsSync): void {
+export function ensureWorktree(
+  launch: Pick<Launch, "repoDir" | "worktree" | "branch">,
+  exec: Exec,
+  exists: (path: string) => boolean = existsSync,
+): void {
   if (exists(launch.worktree)) return;
   const git = ["git", "-C", launch.repoDir, "worktree", "add"];
   const fresh = exec([...git, launch.worktree, "-b", launch.branch]);

@@ -52,6 +52,12 @@ export interface HostConfig {
    * in an argument are replaced.
    */
   harnesses: Record<string, string[]>;
+  /**
+   * The program and arguments that run a harness headless, per harness, for review-loop runs (#256): it must print the
+   * run's final message, or Claude Code's `--output-format json`, and exit. `{prompt}`, `{cwd}`, `{model}`, and
+   * `{task}` are replaced. Without one for a harness, this host refuses review-loop runs on it.
+   */
+  runs?: Record<string, string[]>;
 }
 
 /** DEFAULT_LIMIT is how many tasks a source reads when it does not say. */

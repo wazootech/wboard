@@ -2,6 +2,7 @@ import { type ReviewEnv, reviewSettingsFor } from "@/backend/review-policy/revie
 import type { Fetch } from "@/github/client.ts";
 import { cloudAdapter, createHosted, type HostedEnv } from "@/hosted/index.ts";
 import { type SyncDeps, syncOrg } from "@/worker/cloud-sync.ts";
+import { syncHosts } from "@/worker/host-sync.ts";
 import { internalFor } from "@/worker/internal.ts";
 import { messagesFor } from "@/worker/message-access.ts";
 import { parseOrgs, type PresenceStub, routeToOrg } from "@/worker/route.ts";
@@ -32,24 +33,24 @@ const worker = {
     return routeToOrg(request, orgs, (org, inner) => presence(org).fetch(inner), hosted);
   },
 
-  /** scheduled syncs every org's cloud sessions, when cloud sessions are configured. */
+  /**
+   * scheduled syncs every org's sessions: its runs on people's hosts (#256), and its cloud sessions when cloud
+   * sessions are configured.
+   */
   async scheduled(_controller: unknown, env: Env, ctx: { waitUntil(promise: Promise<unknown>): void }): Promise<void> {
     const adapter = cloudAdapter(env);
-    if (!adapter) return;
     const orgs = [...parseOrgs(env.ORGS)];
     const github: Fetch = (input, init) => fetch(input, init);
     const sync = (org: string) => {
       const presence = env.PRESENCE.getByName(org);
-      const deps: SyncDeps = {
-        adapter,
-        internal: internalFor(org, presence),
-        messages: messagesFor(org, presence),
-        now: Date.now,
-        review: reviewSettingsFor(env, github, org),
-      };
-      return syncOrg(deps);
+      const internal = internalFor(org, presence);
+      const review = reviewSettingsFor(env, github, org);
+      const hosts = syncHosts(org, presence, internal, review);
+      if (!adapter) return [hosts];
+      const deps: SyncDeps = { adapter, internal, messages: messagesFor(org, presence), now: Date.now, review };
+      return [syncOrg(deps), hosts];
     };
-    ctx.waitUntil(Promise.allSettled(orgs.map(sync)));
+    ctx.waitUntil(Promise.allSettled(orgs.flatMap(sync)));
   },
 };
 

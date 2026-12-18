@@ -1,11 +1,13 @@
-import type { GitHubAccess, StartSpec } from "@/backend/contract.ts";
+import type { GitHubAccess, RunRole, StartSpec } from "@/backend/contract.ts";
 import { branchFor, budgetLines, dollars } from "@/backend/goal.ts";
 import { PAYER_LABEL } from "@/backend/payer.ts";
 import { newRecord, openingSpend, SESSION_CAP_CENTS } from "@/backend/records.ts";
 import { modelRefusal } from "@/backend/review-policy/allowlist.ts";
 import { reviewKey } from "@/backend/review-policy/pull.ts";
 import type { FixRecord } from "@/backend/review-policy/record.ts";
-import { type ReviewDeps, stopSession } from "@/backend/review-policy/reviewer.ts";
+import type { ReviewDeps } from "@/backend/review-policy/reviewer.ts";
+import { placedAfter } from "@/backend/review-policy/placement.ts";
+import { stopSession } from "@/backend/review-policy/stop.ts";
 import { stateFromNative } from "@/core/lifecycle.ts";
 import type { SessionRecord } from "@/core/session.ts";
 
@@ -119,7 +121,17 @@ export async function startFixer(
   let nativeId: string | undefined;
   try {
     const goal = fixGoalFor({ task, pullRequest, round, findings, budgetCents });
-    const spec: StartSpec = { task, goal, model: writer.model, budgetCents, github: access, idempotencyKey: intentKey };
+    const summary = review.summary;
+    const role: RunRole = { kind: "fixer", pullRequest, round, reviewerRun: reviewer.nativeId, summary };
+    const placed = placedAfter(writer, role);
+    const spec: StartSpec = {
+      ...placed,
+      goal,
+      model: writer.model,
+      budgetCents,
+      github: access,
+      idempotencyKey: intentKey,
+    };
     const started = await adapter.start(spec);
     nativeId = started.nativeId;
     const move = { state: stateFromNative(started.status) };

@@ -42,6 +42,30 @@ export interface SessionTools {
   token: string;
 }
 
+/**
+ * RunRole is which part of the review loop a run plays (#256), as structured fields only, so a backend that builds its
+ * own prompt, such as a person's host, can: a writer, a reviewer of one round, or a fixer answering one review.
+ */
+export type RunRole =
+  | { kind: "writer" }
+  | {
+      kind: "reviewer";
+      pullRequest: string;
+      round: number;
+      maxRounds: number;
+      /** head is the commit wboard bound the review to; a reviewer that finds another head refuses. */
+      head?: string;
+    }
+  | {
+      kind: "fixer";
+      pullRequest: string;
+      round: number;
+      /** reviewerRun is the reviewer's run ID at the same backend, whose findings the fixer answers. */
+      reviewerRun: string;
+      /** summary is the verdict's one-line summary, for a backend that no longer holds the findings. */
+      summary?: string;
+    };
+
 /** StartSpec is everything an adapter needs to start one session on one task. */
 export interface StartSpec {
   /** Lower-case `owner/repo#123`. */
@@ -57,6 +81,10 @@ export interface StartSpec {
   idempotencyKey: string;
   /** tools gives the session the wboard tools; without it, the session can only report through its last line. */
   tools?: SessionTools;
+  /** role is the run's part in the review loop. A backend that is given the goal may ignore it. */
+  role?: RunRole;
+  /** placedWith is the meta of the run this one follows, so a backend with many machines starts it on the same one. */
+  placedWith?: AdapterMeta;
 }
 
 /** NativeState is where a session is, in terms every backend can report. Lifecycle states are derived from it. */

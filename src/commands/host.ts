@@ -9,6 +9,11 @@ import type { StartMessage } from "@/presence/runners.ts";
 import { connectHost } from "@/host/connect.ts";
 import { ensureWorktree, execSync, spawnDetached, type Exec, type Spawn } from "@/host/launch.ts";
 import { planLaunch } from "@/host/plan.ts";
+import { fileFindings } from "@/host/findings.ts";
+import { withoutCredentials } from "@/host/no-credentials.ts";
+import { runProcess, type Running } from "@/host/headless.ts";
+import { handleRun, stopRun } from "@/host/run.ts";
+import type { Fetch } from "@/github/client.ts";
 
 /** StartDeps is what handling a start touches, replaceable in tests. */
 export interface StartDeps {
@@ -94,13 +99,32 @@ export async function host(options: { config?: string; alias?: boolean }): Promi
     log,
   };
   const harnesses = Object.keys(config.host.harnesses);
+  const runs = Object.keys(config.host.runs ?? {});
+  const running = new Map<string, Running>();
+  const github: Fetch = (url, init) => fetch(url, init);
+  const runDeps = {
+    ...deps,
+    process: runProcess,
+    running,
+    read: { fetch: github, token },
+    findings: fileFindings,
+    isolate: withoutCredentials,
+  };
   connectHost(
     config.server,
     token,
-    { machine, harnesses },
+    { machine, harnesses, ...(runs.length > 0 && { runs }) },
     {
       onRegistered: (id) => log(`registered as ${id}: ${machine} (${harnesses.join(", ")}) for ${login}`),
       onStart: (message) => void handleStart(message, deps).then(log),
+      onRun: (message, report) => {
+        log(`running the ${message.role.kind} for ${message.task} (${message.id})`);
+        void handleRun(message, { ...runDeps, report }).then((status) => {
+          log(`${message.id} ${status.failed ? "failed" : "ended"}: ${status.reason ?? status.state}`);
+          report(status);
+        });
+      },
+      onStop: (message) => stopRun(message.id, running),
       onClosed: (reason) => log(`disconnected (${reason}); retrying in 5s`),
     },
   );

@@ -62,7 +62,8 @@ async function iterate(
     kind = /^[A-Za-z]{1,40}$/.test(name) ? name : "error";
     return undefined;
   });
-  if (!findings?.trim()) {
+  // A backend without `findings`, such as a person's host, keeps them itself and is sent only the summary (#256).
+  if (!findings?.trim() && deps.adapter.findings) {
     const pull = reviewer.review?.pullRequest;
     console.warn(`wboard: reading findings failed for ${reviewer.task} ${pull} (${kind}); the fixer gets the summary`);
   }

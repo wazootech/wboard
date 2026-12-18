@@ -559,6 +559,49 @@ shows a Start control on each unheld todo card. Pressing it asks your host to:
 
 A host takes starts only from its own GitHub login, and builds the prompt itself.
 
+#### Review on your host
+
+On the hosted board, a host can also run the review loop on your own Claude subscription instead of the cloud: the
+writer, then a reviewer when it reports `DONE`, a fixer when the review says `ITERATE`, and the next round's reviewer.
+Each role runs headless on the machine the writer ran on. Give the host a `runs:` entry for the harness:
+
+```yaml
+host:
+  root: C:/Users/me/workspaces/acme
+  harnesses:
+    claude-code: [wt, -d, "{cwd}", claude, "{prompt}"]
+  runs:
+    claude-code:
+      - claude
+      - -p
+      - --output-format
+      - json
+      - --model
+      - "{model}"
+      - --allowedTools
+      - "Read,Grep,Glob,Edit,Write,Bash(git:*),Bash(gh:*),Bash(bun:*)"
+      - "{prompt}"
+```
+
+`{model}` is also replaced here. The allowlist lets a writer or fixer read and edit the worktree and run git, `gh` and
+bun, and nothing else, without `--dangerously-skip-permissions`. A command for another harness must print the run's
+final message and exit.
+
+With a `runs:` entry, Start on that host sends it a run instead of opening the terminal. The run is billed to you, so
+the board records its token counts at $0: no API money is spent. The round cap, not the budget, ends the loop. The host
+then:
+
+- builds each prompt itself from the run's role; the server sends only the task, the role, the model and the budget;
+- runs a writer and a fixer in `worktrees/<repo>/wboard-<number>`, and a reviewer in a `-review` worktree beside it,
+  with the pull request's head checked out, reading the issue and diff with your own token. The reviewer runs without
+  your `gh` login and git credential helpers; an SSH key in your agent stays reachable, so its goal still says to
+  change nothing;
+- keeps a reviewer's findings in the checkout's `.git/wboard/` folder for the fixer, and sends the board only the last
+  line's reading and token counts. Transcripts and findings never leave the machine.
+
+Without a `runs:` entry for the harness, Start opens the harness as before, and the host refuses review-loop runs. A run
+whose host is disconnected and silent for 30 minutes fails, and the card goes to a person.
+
 The daemon used to be called the runner. `wboard runner` and a `runner:` section still work for one release as aliases of
 `wboard host` and `host:`, and the host writes a line to its stdout each time either is used (in a service unit, its log), so removal after one
 release can be counted from those logs. In wboard, a host is the machine's

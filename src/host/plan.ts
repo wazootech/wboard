@@ -26,6 +26,44 @@ export function startPrompt(task: string): string {
   ].join(" ");
 }
 
+/** Place is where a task's work happens on this host: its checkout, worktree, and branch. */
+export interface Place {
+  task: string;
+  /** repo is the repository's name, without its owner. */
+  repo: string;
+  number: number;
+  repoDir: string;
+  worktree: string;
+  branch: string;
+}
+
+/** placeTask works out where a task's work happens, refusing a task outside `org` or a repo with no checkout. */
+export function placeTask(
+  config: { org: string; host: HostConfig },
+  task: string,
+  exists: (path: string) => boolean,
+): Place {
+  const parsed = parseTaskId(task);
+  if (!parsed) throw new PlanError(`not a task id: ${task}`);
+  if (parsed.owner !== config.org.toLowerCase()) throw new PlanError(`${parsed.id} is outside ${config.org}`);
+  const repoDir = join(config.host.root, "repos", parsed.repo);
+  if (!exists(join(repoDir, ".git"))) throw new PlanError(`no checkout of ${parsed.repo} at ${repoDir}`);
+  const branch = `wboard-${parsed.number}`;
+  const worktree = join(config.host.root, "worktrees", parsed.repo, branch);
+  return { task: parsed.id, repo: parsed.repo, number: parsed.number, repoDir, worktree, branch };
+}
+
+/** fillCommand replaces `{prompt}`, `{cwd}`, `{task}`, and `{model}` in each argument of a configured command. */
+export function fillCommand(command: string[], values: { prompt: string; cwd: string; task: string; model?: string }) {
+  const fill = (part: string) =>
+    part
+      .replaceAll("{prompt}", values.prompt)
+      .replaceAll("{cwd}", values.cwd)
+      .replaceAll("{task}", values.task)
+      .replaceAll("{model}", values.model ?? "");
+  return command.map(fill);
+}
+
 /**
  * planLaunch checks a start request and works out the launch. It refuses a task outside `org`, a harness this host
  * has no command for, and a repo with no checkout under `root/repos/`.
@@ -36,29 +74,22 @@ export function planLaunch(
   exists: (path: string) => boolean,
   now: number,
 ): Launch {
-  const parsed = parseTaskId(request.task);
-  if (!parsed) throw new PlanError(`not a task id: ${request.task}`);
-  if (parsed.owner !== config.org.toLowerCase()) throw new PlanError(`${parsed.id} is outside ${config.org}`);
+  const place = placeTask(config, request.task, exists);
   const command = config.host.harnesses[request.harness];
   if (!command) throw new PlanError(`no command for harness ${request.harness}`);
-  const repoDir = join(config.host.root, "repos", parsed.repo);
-  if (!exists(join(repoDir, ".git"))) throw new PlanError(`no checkout of ${parsed.repo} at ${repoDir}`);
-  const branch = `wboard-${parsed.number}`;
-  const worktree = join(config.host.root, "worktrees", parsed.repo, branch);
-  const prompt = startPrompt(parsed.id);
-  const fill = (part: string) =>
-    part.replaceAll("{prompt}", prompt).replaceAll("{cwd}", worktree).replaceAll("{task}", parsed.id);
-  const session = `run-${config.machine}-${parsed.repo}-${parsed.number}-${now.toString(36)}`.slice(0, 100);
+  const { task, repoDir, worktree, branch } = place;
+  const argv = fillCommand(command, { prompt: startPrompt(task), cwd: worktree, task });
+  const session = `run-${config.machine}-${place.repo}-${place.number}-${now.toString(36)}`.slice(0, 100);
   return {
-    task: parsed.id,
+    task,
     harness: request.harness,
     repoDir,
     worktree,
     branch,
-    argv: command.map(fill),
+    argv,
     session,
     env: {
-      WBOARD_TASK: parsed.id,
+      WBOARD_TASK: task,
       WBOARD_SESSION: session,
       WBOARD_HARNESS: request.harness,
       WBOARD_AGENT: request.harness === "claude-code" ? "claude" : request.harness,
