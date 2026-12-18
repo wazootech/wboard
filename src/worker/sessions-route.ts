@@ -1,4 +1,5 @@
 import type { SessionRecord } from "@/core/session.ts";
+import { cursorOf } from "@/worker/cursor.ts";
 import type { EventLog } from "@/worker/event-log.ts";
 import { reservationResponse, reserveStart } from "@/worker/reserve.ts";
 import type { SessionUpdate } from "@/worker/session-update.ts";
@@ -43,7 +44,7 @@ export async function handleSessions(request: Request, store: SessionStore, log?
     if (acting) return json(200, store.unacted(acting));
     if (url.searchParams.has("reviews")) {
       const inputs = { presence: { evaluatedAt: Date.now(), liveRuns: store.live().length } };
-      return json(200, { cursor: log?.tail() ?? 0, inputs, data: store.reviews() });
+      return json(200, { cursor: cursorOf(log), inputs, data: store.reviews() });
     }
     return url.searchParams.has("live") ? json(200, store.live()) : json(400, { error: "name a task or ask for live" });
   }

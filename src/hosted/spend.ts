@@ -1,5 +1,5 @@
 import type { CardReview } from "@/backend/review-policy/card.ts";
-import type { Projected } from "@/core/log/project.ts";
+import type { Projected } from "@/core/log/inputs.ts";
 import type { TaskSpend } from "@/core/spend.ts";
 import { ORG_HEADER, type PresenceStub } from "@/worker/route.ts";
 import { SESSIONS_PATH } from "@/worker/sessions-route.ts";

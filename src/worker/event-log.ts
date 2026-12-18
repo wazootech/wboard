@@ -146,11 +146,6 @@ export class EventLog {
     }));
   }
 
-  /** tail is the last sequence, 0 for an empty log. It is the cursor a projection read reports. */
-  tail(): number {
-    return Number(this.sql.exec("SELECT MAX(seq) AS n FROM events").toArray()[0]?.n ?? 0);
-  }
-
   /** stats counts the events, those recorded in the last 24 hours, and the database's size in bytes. */
   stats(): EventStats {
     const since = this.now() - DAY_MS;

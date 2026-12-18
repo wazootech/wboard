@@ -1,5 +1,6 @@
-import type { Inputs, Projected } from "@/core/log/project.ts";
+import type { Inputs, Projected } from "@/core/log/inputs.ts";
 import { groupByTask, parseSpend, type SessionSpend, type TaskSpend } from "@/core/spend.ts";
+import { cursorOf } from "@/worker/cursor.ts";
 import type { EventLog } from "@/worker/event-log.ts";
 import { quietLog, type RunLog } from "@/worker/run-events.ts";
 
@@ -70,7 +71,7 @@ export async function handleSpend(request: Request, store: SpendStore, log?: Eve
     const knownCents = recent.reduce((sum, spend) => sum + (spend.unknown ? 0 : spend.cents), 0);
     const inputs: Inputs = { spend: { sessions: recent.length, unknown, knownCents } };
     const body: Projected<Record<string, TaskSpend>> = {
-      cursor: log?.tail() ?? 0,
+      cursor: cursorOf(log),
       inputs,
       data: Object.fromEntries(groupByTask(recent)),
     };

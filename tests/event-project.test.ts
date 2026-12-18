@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { rebuildRuns, rebuildSpend } from "@/core/log/project.ts";
 import type { ReadEvent } from "@/core/log/types.ts";
+import { cursorOf } from "@/worker/cursor.ts";
 import { draft } from "./fixtures/event-draft.ts";
 import { session, spent, world } from "./fixtures/run-world.ts";
 
@@ -66,7 +67,7 @@ test("spend rebuild skips unknown kinds and counts them", () => {
 
 test("the log tail is the cursor", () => {
   const w = world();
-  expect(w.log.tail()).toBe(0);
+  expect(cursorOf(w.log)).toBe(0);
   w.spend.record(spent({ endedAt: 1 }));
-  expect(w.log.tail()).toBe(2);
+  expect(cursorOf(w.log)).toBe(2);
 });

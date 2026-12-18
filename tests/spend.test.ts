@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { buildBoard } from "@/core/board.ts";
-import type { Projected } from "@/core/log/project.ts";
+import type { Projected } from "@/core/log/inputs.ts";
 import { groupByTask, parseSpend, type SessionSpend } from "@/core/spend.ts";
 import type { Task } from "@/core/task.ts";
 import { readTaskSpend } from "@/hosted/spend.ts";
