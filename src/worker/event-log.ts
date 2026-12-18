@@ -3,6 +3,7 @@ import { EVENT_SCHEMA_VERSION } from "@/core/log/enums.ts";
 import { checkDraft } from "@/core/log/schema.ts";
 import { segmentMarker } from "@/worker/run-segment.ts";
 import { createEventTables } from "@/worker/event-tables.ts";
+import { placeholder } from "@/worker/redact.ts";
 import type { EventDraft, LogEvent, SensitiveFields } from "@/core/log/types.ts";
 import type { SpendSql } from "@/worker/spend.ts";
 
@@ -134,16 +135,20 @@ export class EventLog {
   range(after: number, limit: number): LogEvent[] {
     const rows = this.sql
       .exec(
-        `SELECT e.envelope, s.fields FROM events e LEFT JOIN event_sensitive s ON s.seq = e.seq
+        `SELECT e.seq, e.envelope, s.fields FROM events e LEFT JOIN event_sensitive s ON s.seq = e.seq
          WHERE e.seq > ? ORDER BY e.seq LIMIT ?`,
         after,
         Math.min(Math.max(1, Math.floor(limit)), MAX_RANGE),
       )
       .toArray();
-    return rows.map((row) => ({
-      ...(JSON.parse(String(row.envelope)) as Omit<LogEvent, "sensitive">),
-      sensitive: row.fields === null ? null : (JSON.parse(String(row.fields)) as SensitiveFields),
-    }));
+    return rows.map((row) => {
+      const envelope = JSON.parse(String(row.envelope)) as Omit<LogEvent, "sensitive">;
+      // A digest with no stored fields is a redacted event: it reads as placeholders, never as missing.
+      let sensitive: SensitiveFields | null = null;
+      if (row.fields !== null) sensitive = JSON.parse(String(row.fields)) as SensitiveFields;
+      else if (envelope.sensitive_digest !== null) sensitive = placeholder(this, Number(row.seq));
+      return { ...envelope, sensitive };
+    });
   }
 
   /** stats counts the events, those recorded in the last 24 hours, and the database's size in bytes. */

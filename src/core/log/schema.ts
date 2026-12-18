@@ -23,6 +23,7 @@ export const DETAIL_KEYS: Partial<Record<EventKind, readonly string[]>> = {
   gate_decided: ["outcome"],
   merge_recorded: ["merge_sha"],
   message_sent: ["from", "to", "message_kind", "priority"],
+  redaction_tombstone_recorded: ["fields", "category"],
   export_recorded: ["from_seq", "to_seq", "count"],
   export_authorization_granted: ["member"],
   export_authorization_revoked: ["member"],
