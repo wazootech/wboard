@@ -68,6 +68,13 @@ export interface DelegationTerms {
 /** DelegationStatus is one state of the lifecycle. */
 export type DelegationStatus = "draft" | "granted" | "parked" | "superseded" | "retracted" | "expired";
 
+/** Parked is a delegation's park record: which limit bound and what a person must decide. */
+export interface Parked {
+  at: number;
+  binding: "ceiling" | "session-cap";
+  decision: "supersede" | "narrow" | "retract";
+}
+
 /** Delegation is the accountability record. `effective` is `granted` after every logged narrowing. */
 export interface Delegation {
   id: DelegationId;
@@ -87,7 +94,7 @@ export interface Delegation {
   grantedBy?: ProfileId;
   supersedes?: DelegationId;
   supersededBy?: DelegationId;
-  parked?: { at: number; binding: "ceiling" | "session-cap"; decision: "supersede" | "narrow" | "retract" };
+  parked?: Parked;
   retracted?: { at: number; by: ProfileId; reason: string };
   /** parent is null until coordinator children land. */
   parent: null;

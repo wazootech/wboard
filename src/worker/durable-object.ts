@@ -1,5 +1,5 @@
 import type { DurableObjectState, WebSocket as CfWebSocket } from "@cloudflare/workers-types";
-import { githubIdentifier, type Identify, type Identity, type Verify } from "@/presence/auth.ts";
+import { githubIdentifier, type Identify, type Verify } from "@/presence/auth.ts";
 import { type HubHost, PresenceHub } from "@/worker/hub.ts";
 import { answerPingsAsleep, hubSocket, stateHost } from "@/worker/presence-host.ts";
 import { CONNECTED_PATH, handleConnected } from "@/worker/connected.ts";
@@ -25,6 +25,9 @@ import { durableLogSql, EventLog } from "@/worker/event-log.ts";
 import { EVENTS_PATH, handleEvents } from "@/worker/events-route.ts";
 import { handleVault, VAULT_PATH } from "@/worker/vault.ts";
 import { BINDINGS_PATH, handleBindings } from "@/worker/bindings.ts";
+import { actingAs } from "@/worker/acting-as.ts";
+import type { DelegationStore } from "@/worker/delegations.ts";
+import { DELEGATIONS_PATH, handleDelegations, openDelegations, sweepDelegations } from "@/worker/delegations-route.ts";
 import { HostRuns } from "@/worker/host-runs.ts";
 import { handleHostRuns, HOST_RUNS_PATH, hostText } from "@/worker/host-runs-route.ts";
 
@@ -43,6 +46,7 @@ export class PresenceObject {
   private eventLog?: EventLog;
   private runEvents?: RunEvents;
   private hostRunStore?: HostRuns;
+  private delegationStore?: DelegationStore;
 
   // Every verified token records its login's account ID, so a send can stamp lease holders and people by ID (#160), and
   // mints or refreshes the person's profile (#221).
@@ -63,7 +67,10 @@ export class PresenceObject {
 
   private readonly verify: Verify = async (token) => (await this.identify(token))?.login;
 
-  constructor(private readonly ctx: DurableObjectState) {
+  constructor(
+    private readonly ctx: DurableObjectState,
+    private readonly env: { SESSION_SECRET?: string } = {},
+  ) {
     const host = stateHost(ctx, () => this.sessions(), this.profileOf);
     this.hub = new PresenceHub(host, this.verify);
     answerPingsAsleep(ctx);
@@ -76,12 +83,16 @@ export class PresenceObject {
   // The run events of #195, which name people by profile and look a backend session up in the registry.
   private runLog(): RunEvents {
     const kv = this.ctx.storage.kv;
-    const runOf = (nativeId: string) => this.sessions().byNativeId(nativeId)?.id;
     return (this.runEvents ??= new RunEvents(
       this.events(),
       (userId, login) => profileFor(kv, { login, userId }, Date.now, { refreshLogin: false }).id,
-      runOf,
+      (nativeId) => this.sessions().byNativeId(nativeId)?.id,
     ));
+  }
+
+  // The delegations of #192, signed under a key derived from SESSION_SECRET and logged in the same transaction.
+  private delegations(): DelegationStore {
+    return (this.delegationStore ??= openDelegations(this.ctx.storage.sql, this.events(), this.env.SESSION_SECRET));
   }
 
   private messages(): MessageStore {
@@ -116,6 +127,7 @@ export class PresenceObject {
       return Promise.resolve(handleCodes(request, this.codeStore));
     }
     if (path.startsWith(EVENTS_PATH)) return Promise.resolve(handleEvents(request, this.events()));
+    if (path.startsWith(DELEGATIONS_PATH)) return handleDelegations(request, this.delegations(), this.events());
     if (path.startsWith(SESSIONS_PATH)) return handleSessions(request, this.sessions(), this.events());
     if (path.startsWith(HOST_RUNS_PATH)) {
       const sockets = () => this.ctx.getWebSockets().map(hubSocket);
@@ -127,19 +139,10 @@ export class PresenceObject {
     const kv = this.ctx.storage.kv;
     const profiles = kvProfiles(kv);
     const api = (identify: Identify) => ({ identify, registry, store, profiles });
-    const as =
-      (who: Identity): Identify =>
-      async () => {
-        rememberUser(this.ctx.storage.kv, who);
-        // The session's pilot is the login at its start, so it may be older than the stored one; only a verified token
-        // refreshes the login.
-        adoptOnce(kv, store(), profileFor(kv, who, Date.now, { refreshLogin: false }));
-        return who;
-      };
     if (path.startsWith(AS_SESSION_PATH)) {
       return handleSessionAccess(request, {
         session: (id) => this.sessions().get(id),
-        messagesApi: (inner, who) => handleMessagesApi(inner, api(as(who))),
+        messagesApi: (inner, who) => handleMessagesApi(inner, api(actingAs(kv, store)(who))),
         presence: (inner, who) => this.hub.fetchAs(inner, who.login, profiles.of(who)),
       });
     }
@@ -173,5 +176,6 @@ export class PresenceObject {
   /** alarm is called by the runtime when the next lease lapses. */
   alarm(): void {
     this.hub.alarm();
+    sweepDelegations(this.delegations());
   }
 }
