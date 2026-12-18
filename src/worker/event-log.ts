@@ -3,7 +3,8 @@ import { EVENT_SCHEMA_VERSION } from "@/core/log/enums.ts";
 import { checkDraft } from "@/core/log/schema.ts";
 import { segmentMarker } from "@/worker/run-segment.ts";
 import { createEventTables } from "@/worker/event-tables.ts";
-import type { EventDraft, LogEvent, SensitiveFields } from "@/core/log/types.ts";
+import { joinSensitive } from "@/worker/redact.ts";
+import type { EventDraft, LogEvent } from "@/core/log/types.ts";
 import type { SpendSql } from "@/worker/spend.ts";
 
 /** LogSql is a Durable Object's SQL storage with its transaction seam, so a store can append in the transaction of its own write. */
@@ -134,24 +135,25 @@ export class EventLog {
   range(after: number, limit: number): LogEvent[] {
     const rows = this.sql
       .exec(
-        `SELECT e.envelope, s.fields FROM events e LEFT JOIN event_sensitive s ON s.seq = e.seq
+        `SELECT e.seq, e.envelope, s.fields FROM events e LEFT JOIN event_sensitive s ON s.seq = e.seq
          WHERE e.seq > ? ORDER BY e.seq LIMIT ?`,
         after,
         Math.min(Math.max(1, Math.floor(limit)), MAX_RANGE),
       )
       .toArray();
-    return rows.map((row) => ({
-      ...(JSON.parse(String(row.envelope)) as Omit<LogEvent, "sensitive">),
-      sensitive: row.fields === null ? null : (JSON.parse(String(row.fields)) as SensitiveFields),
-    }));
+    return rows.map((row) => joinSensitive(this, row));
+  }
+
+  /** tail is the last `seq`, 0 for an empty log. The sequence has no gaps, so it is also the count. */
+  tail(): number {
+    return Number(this.sql.exec("SELECT MAX(seq) AS n FROM events").toArray()[0]?.n ?? 0);
   }
 
   /** stats counts the events, those recorded in the last 24 hours, and the database's size in bytes. */
   stats(): EventStats {
     const since = this.now() - DAY_MS;
-    // The sequence has no gaps, so the tail is the count; the recorded_at index bounds the last day's count to its rows.
-    const tail = this.sql.exec("SELECT MAX(seq) AS n FROM events").toArray()[0];
+    // The recorded_at index bounds the last day's count to its rows.
     const recent = this.sql.exec("SELECT COUNT(*) AS n FROM events WHERE recorded_at >= ?", since).toArray()[0];
-    return { count: Number(tail?.n ?? 0), last24h: Number(recent?.n ?? 0), databaseSize: this.sql.databaseSize };
+    return { count: this.tail(), last24h: Number(recent?.n ?? 0), databaseSize: this.sql.databaseSize };
   }
 }

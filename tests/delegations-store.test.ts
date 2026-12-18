@@ -102,7 +102,9 @@ test("narrowing applies in place and logs once; widening is refused and logs not
   expect(narrowed.effective.budgetCeilingCents.value).toBe(200);
   expect(narrowed.granted.budgetCeilingCents.value).toBe(500);
   expect(() => store.narrow(d.id, { term: "budgetCeilingCents", to: 300, by: ADA as never })).toThrow("widen");
-  expect(() => store.narrow(d.id, { term: "bits", to: { ...BITS, shell: true }, by: ADA as never })).toThrow("shell");
+  expect(() => store.narrow(d.id, { term: "bits", to: { ...BITS, shell: true }, by: ADA as never })).toThrow(
+    "bits cannot widen",
+  );
   expect(kinds()).toEqual(["delegation_granted", "delegation_narrowed"]);
 });
 

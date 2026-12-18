@@ -1,6 +1,8 @@
 import type { ProfileId } from "@/core/profile.ts";
 import type { Payer } from "@/core/spend.ts";
 
+export type { ProfileId };
+
 /** DelegationId is `dlg_<uuid>`. Presenting it externally authorizes nothing. */
 export type DelegationId = `dlg_${string}`;
 
@@ -12,6 +14,9 @@ export interface PermissionBits {
   externalWrite: boolean;
   merge: boolean;
 }
+
+/** Preset names an exact PermissionBits set. */
+export type Preset = "observe" | "edit" | "supervised" | "autonomous";
 
 /** Layer is the cascade layer a resolved term came from. */
 export type Layer = "org-policy" | "shipped-default" | "person" | "one-run";
@@ -30,6 +35,12 @@ export interface PayerTerm {
   approval?: { by: ProfileId; at: number; reason: string };
 }
 
+/** ModelTerm is the allowlist granted and the model picked inside it. */
+export interface ModelTerm {
+  allow: string[];
+  chosen: string;
+}
+
 /** DelegationTerms are snapshotted at grant. Granted terms are immutable; effective terms only narrow. */
 export interface DelegationTerms {
   /** workItem is lower-case owner/repo#n; exactly one. */
@@ -40,10 +51,12 @@ export interface DelegationTerms {
   budgetCeilingCents: Resolved<number>;
   /** expiresAt is epoch ms; finite. */
   expiresAt: Resolved<number>;
+  /** maxWriteRuns is the write-run cap; #193 counts against it. */
   maxWriteRuns: Resolved<number>;
   bits: Resolved<PermissionBits>;
-  /** model is the allowlist granted and the model picked inside it. */
-  model: Resolved<{ allow: string[]; chosen: string }>;
+  /** model is the allowlist and chosen model; structured model identity is a later slice. */
+  model: Resolved<ModelTerm>;
+  // Reserved shapes, always null or empty until the slices that own them land.
   definitionHash: string | null;
   sourceHashes: string[] | null;
   envelopeHash: string | null;
@@ -52,50 +65,59 @@ export interface DelegationTerms {
   exitPredicate: null;
 }
 
-/** DelegationStatus is where a delegation is in its lifecycle. */
+/** DelegationStatus is one state of the lifecycle. */
 export type DelegationStatus = "draft" | "granted" | "parked" | "superseded" | "retracted" | "expired";
 
-/** Parked says which limit bound and what decision a person owes. */
-export interface Parked {
-  at: number;
-  binding: "ceiling" | "session-cap";
-  decision: "supersede" | "narrow" | "retract";
-}
-
-/** Delegation is the accountability record. `effective` is the granted terms after every logged narrowing. */
+/** Delegation is the accountability record. `effective` is `granted` after every logged narrowing. */
 export interface Delegation {
   id: DelegationId;
   org: string;
   status: DelegationStatus;
-  /** kind is "self" for a manual Start, "spawned" for a draft confirmed on a spawn surface. */
+  /** kind is "self" for manual Start and "spawned" for a draft confirmed on a spawn surface. */
   kind: "self" | "spawned";
-  /** delegator is the accountable person who authorized the work. */
   delegator: ProfileId;
   granted: DelegationTerms;
   effective: DelegationTerms;
   /** termsHash is the hash of `granted` as shown before the click; Start echoes it back. */
   termsHash: string;
-  /** signature is an HMAC over org, id, delegator, and termsHash. */
+  /** signature is an HMAC over org, id, delegator, termsHash. */
   signature: string;
   draftedAt?: number;
   grantedAt?: number;
   grantedBy?: ProfileId;
   supersedes?: DelegationId;
   supersededBy?: DelegationId;
-  parked?: Parked;
+  parked?: { at: number; binding: "ceiling" | "session-cap"; decision: "supersede" | "narrow" | "retract" };
   retracted?: { at: number; by: ProfileId; reason: string };
+  /** parent is null until coordinator children land. */
   parent: null;
-  /** intentKey dedupes a double-click: the same as the run's intent key. */
+  /** intentKey dedupes a double-click: same as the run's intent key. */
   intentKey: string;
 }
 
-/** NarrowableTerm is a term an in-place narrowing may reduce. */
+/** NarrowableTerm is a term that can narrow in place; every other term needs a superseding delegation. */
 export type NarrowableTerm = "budgetCeilingCents" | "expiresAt" | "maxWriteRuns" | "bits" | "model";
 
 /** Narrowing is one logged in-place reduction. */
 export interface Narrowing {
   term: NarrowableTerm;
+  from: unknown;
   to: unknown;
   by: ProfileId;
   at: number;
+}
+
+/** DelegationSpend is total cost per authorized unit of work, as one query returns it. */
+export interface DelegationSpend {
+  delegation: DelegationId;
+  ceilingCents: number;
+  /** settledCents is ended runs' actual cost, failed runs included. */
+  settledCents: number;
+  /** reservedCents is live runs' caps. */
+  reservedCents: number;
+  /** remainingCents is ceiling - settled - reserved, floor 0. */
+  remainingCents: number;
+  /** unknownRuns counts runs with no usage reading; the total is then a known subtotal. */
+  unknownRuns: number;
+  runs: number;
 }

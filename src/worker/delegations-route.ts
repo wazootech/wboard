@@ -1,5 +1,7 @@
 import { project } from "@/core/delegation/project.ts";
-import type { Delegation, Narrowing, Parked } from "@/core/delegation/types.ts";
+import type { Delegation, Narrowing } from "@/core/delegation/types.ts";
+
+type Parked = NonNullable<Delegation["parked"]>;
 import type { LogEvent } from "@/core/log/types.ts";
 import type { EventLog } from "@/worker/event-log.ts";
 import type { DelegationStore } from "@/worker/delegations.ts";
@@ -11,7 +13,7 @@ const json = (status: number, body: unknown) => Response.json(body, { status });
 
 /** Change is one body a PATCH carries: a narrowing, a park, or a retraction. `owner` says the actor is an org owner. */
 interface Change {
-  narrow?: Omit<Narrowing, "at">;
+  narrow?: Pick<Narrowing, "term" | "to" | "by">;
   park?: { binding: Parked["binding"]; decision?: Parked["decision"] };
   retract?: { by: string; reason: string; owner?: boolean };
 }

@@ -1,6 +1,9 @@
-import { narrowed } from "@/core/delegation/narrow.ts";
+import { applyNarrowing } from "@/core/delegation/narrow.ts";
 import { verified } from "@/core/delegation/sign.ts";
-import type { Delegation, DelegationId, DelegationStatus, Narrowing, Parked } from "@/core/delegation/types.ts";
+import type { Delegation, DelegationId, DelegationStatus, Narrowing } from "@/core/delegation/types.ts";
+
+/** Parked is a delegation's park record: which limit bound and what a person must decide. */
+type Parked = NonNullable<Delegation["parked"]>;
 import { DelegationEvents } from "@/worker/delegation-events.ts";
 import type { SpendSql } from "@/worker/spend.ts";
 
@@ -126,11 +129,13 @@ export class DelegationStore {
   }
 
   /** narrow reduces an effective term in place, refusing a widening. A parked delegation returns to granted. */
-  narrow(id: string, change: Omit<Narrowing, "at">): Delegation {
+  narrow(id: string, change: Pick<Narrowing, "term" | "to" | "by">): Delegation {
     const d = this.mustGet(id);
     if (!OPEN.includes(d.status)) throw new Error(`a ${d.status} delegation cannot be narrowed`);
     const at = this.now();
-    const next: Delegation = { ...d, effective: narrowed(d.effective, change), status: "granted" };
+    const result = applyNarrowing(d.effective, change.term, change.to);
+    if (!result.ok) throw new Error(`${change.term} cannot widen: ${result.reason}`);
+    const next: Delegation = { ...d, effective: result.terms, status: "granted" };
     delete next.parked;
     return this.events.atomically(() => {
       this.save(next);

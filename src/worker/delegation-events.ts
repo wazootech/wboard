@@ -71,7 +71,7 @@ export class DelegationEvents {
     this.emit("delegation_granted", d, at, { actor: human(by), detail });
   }
 
-  narrowed(d: Delegation, change: Narrowing): void {
+  narrowed(d: Delegation, change: Pick<Narrowing, "term" | "to" | "by" | "at">): void {
     const value = typeof change.to === "number" ? change.to : JSON.stringify(change.to);
     const detail = { term: change.term, value };
     this.emit("delegation_narrowed", d, change.at, { actor: human(change.by), detail });

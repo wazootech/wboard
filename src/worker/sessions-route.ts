@@ -1,4 +1,8 @@
+import type { CardReview } from "@/backend/review-policy/card.ts";
+import type { Inputs, Projected } from "@/core/log/inputs.ts";
 import type { SessionRecord } from "@/core/session.ts";
+import { cursorOf } from "@/worker/cursor.ts";
+import type { EventLog } from "@/worker/event-log.ts";
 import { reservationResponse, reserveStart } from "@/worker/reserve.ts";
 import type { SessionUpdate } from "@/worker/session-update.ts";
 import type { SessionStore } from "@/worker/sessions.ts";
@@ -25,12 +29,13 @@ const isRecord = (value: unknown): value is SessionRecord => {
  *
  * - `GET ?task=<task>` lists a task's sessions, `GET ?live` the sessions that have not ended, and
  *   `GET ?unreviewed=<adapter>` that adapter's recent writers whose review never started (#150),
- *   `GET ?unacted=<adapter>` its reviewers wboard has yet to act on, and `GET ?reviews` each task's review (#158).
+ *   `GET ?unacted=<adapter>` its reviewers wboard has yet to act on, and `GET ?reviews` each task's review (#158), as
+ *   `Projected<Record<string, CardReview>>`.
  * - `GET <id>` reads one session.
  * - `POST` registers a session, and `POST reserve` registers it only if its intent and task are free (#91).
  * - `PATCH <id>` applies a SessionUpdate and returns the session.
  */
-export async function handleSessions(request: Request, store: SessionStore): Promise<Response> {
+export async function handleSessions(request: Request, store: SessionStore, log?: EventLog): Promise<Response> {
   const url = new URL(request.url);
   const id = decodeURIComponent(url.pathname.slice(SESSIONS_PATH.length));
   if (request.method === "GET" && id === "") {
@@ -40,7 +45,12 @@ export async function handleSessions(request: Request, store: SessionStore): Pro
     if (adapter) return json(200, store.unreviewed(adapter));
     const acting = url.searchParams.get("unacted");
     if (acting) return json(200, store.unacted(acting));
-    if (url.searchParams.has("reviews")) return json(200, store.reviews());
+    if (url.searchParams.has("reviews")) {
+      const data = store.reviews();
+      const inputs: Inputs = { registry: { evaluatedAt: Date.now(), tasks: Object.keys(data).length } };
+      const body: Projected<Record<string, CardReview>> = { cursor: cursorOf(log), inputs, data };
+      return json(200, body);
+    }
     return url.searchParams.has("live") ? json(200, store.live()) : json(400, { error: "name a task or ask for live" });
   }
   if (request.method === "GET") {

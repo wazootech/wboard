@@ -1,4 +1,6 @@
-import type { Delegation, DelegationId, DelegationStatus, Parked, PermissionBits } from "@/core/delegation/types.ts";
+import type { Delegation, DelegationId, DelegationStatus, PermissionBits } from "@/core/delegation/types.ts";
+
+type Parked = NonNullable<Delegation["parked"]>;
 import type { ReadEvent } from "@/core/log/types.ts";
 
 /** Projection is what the log alone knows of a delegation, and what its cached row must agree with. */

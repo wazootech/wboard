@@ -105,7 +105,7 @@ async function driveSpend(mf: Miniflare): Promise<void> {
   const body = JSON.stringify({ ...record, ...counts, model: "m", harness: "h", cents: 42, startedAt: Date.now() });
   const put = await stub.fetch(url, { method: "PUT", body });
   if (put.status !== 204) throw new Error(`recording spend got HTTP ${put.status}`);
-  const tasks = (await (await stub.fetch(url)).json()) as Record<string, { cents: number }>;
+  const tasks = ((await (await stub.fetch(url)).json()) as { data: Record<string, { cents: number }> }).data;
   if (tasks["acme/app#7"]?.cents !== 42) throw new Error("the recorded spend did not read back");
 }
 
