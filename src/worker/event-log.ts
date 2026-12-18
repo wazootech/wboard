@@ -3,7 +3,8 @@ import { EVENT_SCHEMA_VERSION } from "@/core/log/enums.ts";
 import { checkDraft } from "@/core/log/schema.ts";
 import { segmentMarker } from "@/worker/run-segment.ts";
 import { createEventTables } from "@/worker/event-tables.ts";
-import type { EventDraft, LogEvent, SensitiveFields } from "@/core/log/types.ts";
+import { joinSensitive } from "@/worker/redact.ts";
+import type { EventDraft, LogEvent } from "@/core/log/types.ts";
 import type { SpendSql } from "@/worker/spend.ts";
 
 /** LogSql is a Durable Object's SQL storage with its transaction seam, so a store can append in the transaction of its own write. */
@@ -134,16 +135,13 @@ export class EventLog {
   range(after: number, limit: number): LogEvent[] {
     const rows = this.sql
       .exec(
-        `SELECT e.envelope, s.fields FROM events e LEFT JOIN event_sensitive s ON s.seq = e.seq
+        `SELECT e.seq, e.envelope, s.fields FROM events e LEFT JOIN event_sensitive s ON s.seq = e.seq
          WHERE e.seq > ? ORDER BY e.seq LIMIT ?`,
         after,
         Math.min(Math.max(1, Math.floor(limit)), MAX_RANGE),
       )
       .toArray();
-    return rows.map((row) => ({
-      ...(JSON.parse(String(row.envelope)) as Omit<LogEvent, "sensitive">),
-      sensitive: row.fields === null ? null : (JSON.parse(String(row.fields)) as SensitiveFields),
-    }));
+    return rows.map((row) => joinSensitive(this, row));
   }
 
   /** tail is the last `seq`, 0 for an empty log. The sequence has no gaps, so it is also the count. */

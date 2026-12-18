@@ -35,7 +35,7 @@ The store is `src/worker/event-log.ts`, in the org's `PresenceObject` beside `se
 - **Append-only.** `EventLog` has no update or delete method. Triggers on `events` refuse both at the database, and
   Miniflare's Durable Object SQLite runs them (checked by hand on 2026-12-17), and CI's `worker:smoke` appends inside store writes there, which proves the nested `transactionSync` and a refused append's rollback. A test also greps `src/` for `UPDATE events`, `DELETE FROM events`, and `REPLACE INTO events`. A
   third trigger refuses an insert over an existing sequence, because `INSERT OR REPLACE` rewrites a row without firing
-  the delete trigger. Redaction (a later slice) deletes from `event_sensitive` only.
+  the delete trigger. Redaction (`src/worker/redact.ts`) appends `redaction_tombstone_recorded` (naming the event, its field names, and a category) and deletes from `event_sensitive` only; a read then shows `[redacted]` for each named field.
 - **Sensitive fields** (`why`, labels, decision, result, evidence) sit in `event_sensitive` with their salt, never in the
   `events` envelope; a read joins them back.
 - **Draft check** (`src/core/log/schema.ts`). `append` refuses, before writing, any `detail` key named `body`, `text`,
