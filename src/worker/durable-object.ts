@@ -1,7 +1,7 @@
 import type { DurableObjectState, WebSocket as CfWebSocket } from "@cloudflare/workers-types";
 import { githubIdentifier, type Identify, type Identity, type Verify } from "@/presence/auth.ts";
 import { type HubHost, PresenceHub } from "@/worker/hub.ts";
-import { hubSocket, stateHost } from "@/worker/presence-host.ts";
+import { answerPingsAsleep, hubSocket, stateHost } from "@/worker/presence-host.ts";
 import { CONNECTED_PATH, handleConnected } from "@/worker/connected.ts";
 import { CODES_PATH, CodeStore, handleCodes } from "@/worker/codes.ts";
 import { ORG_HEADER } from "@/worker/route.ts";
@@ -24,7 +24,7 @@ import { EVENTS_PATH, handleEvents } from "@/worker/events-route.ts";
 import { handleVault, VAULT_PATH } from "@/worker/vault.ts";
 import { BINDINGS_PATH, handleBindings } from "@/worker/bindings.ts";
 import { HostRuns } from "@/worker/host-runs.ts";
-import { handleHostRuns, HOST_RUNS_PATH, hostSocketMessage } from "@/worker/host-runs-route.ts";
+import { handleHostRuns, HOST_RUNS_PATH, hostText } from "@/worker/host-runs-route.ts";
 
 /**
  * PresenceObject is one org's presence server as a SQLite-backed Durable Object. Its WebSockets hibernate, so an idle
@@ -64,6 +64,7 @@ export class PresenceObject {
   constructor(private readonly ctx: DurableObjectState) {
     const host = stateHost(ctx, () => this.sessions(), this.profileOf);
     this.hub = new PresenceHub(host, this.verify);
+    answerPingsAsleep(ctx);
   }
 
   private sessions(): SessionStore {
@@ -153,8 +154,8 @@ export class PresenceObject {
   webSocketMessage(ws: CfWebSocket, message: string | ArrayBuffer): void {
     const socket = hubSocket(ws);
     const text = typeof message === "string" ? message : new TextDecoder().decode(message);
-    // A registered host's status about a run it was sent (#256); anything else is the hub's.
-    if (!hostSocketMessage(socket, text, this.hostRuns)) this.hub.message(socket, text);
+    // A ping, or a registered host's status about a run it was sent (#256, #259); anything else is the hub's.
+    hostText(socket, text, this.hostRuns, (hello) => this.hub.message(socket, hello));
   }
 
   /** webSocketClose is called by the runtime when a socket closes. */

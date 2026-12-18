@@ -30,7 +30,7 @@ const run: RunMessage = {
 describe("the org keeps host run statuses (#256)", () => {
   test("only the login and machine a run was sent to can report on it, and an ended run stays ended", () => {
     const runs = new HostRuns(memoryKv());
-    runs.sent("hr_1", "ada", "box");
+    runs.sent(run, "box");
     expect(hostSocketMessage(socketOf("eve", "box"), status("hr_1", { state: "ended" }), () => runs)).toBe(true);
     expect(hostSocketMessage(socketOf("ada", "other"), status("hr_1", { state: "ended" }), () => runs)).toBe(true);
     expect(runs.read("hr_1", true)?.status).toEqual({ state: "starting" });
@@ -43,7 +43,7 @@ describe("the org keeps host run statuses (#256)", () => {
   test("a run unheard for 30 minutes with its host gone ends failed; a connected host keeps it", () => {
     const now = { at: 0 };
     const runs = new HostRuns(memoryKv(), () => now.at);
-    runs.sent("hr_1", "ada", "box");
+    runs.sent(run, "box");
     now.at = HOST_SILENT_MS + 1;
     expect(runs.read("hr_1", true)?.status.state).toBe("starting");
     expect(runs.read("hr_1", false)?.status).toMatchObject({ state: "ended", failed: true });

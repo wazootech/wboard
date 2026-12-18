@@ -1,6 +1,7 @@
 import type { ServerWebSocket } from "bun";
 import { githubVerifier, type Verify } from "@/presence/auth.ts";
 import { authenticate, handlePresence } from "@/presence/router.ts";
+import { isPing, PONG_TEXT } from "@/presence/run-wire.ts";
 import { RunnerRegistry } from "@/presence/runners.ts";
 import { acceptHello, registeredText, snapshotText, SOCKET_PATHS } from "@/presence/sockets.ts";
 import { PresenceStore } from "@/presence/store.ts";
@@ -60,6 +61,7 @@ export function startPresenceServer(options: ServeOptions): { url: string; stop:
       },
       message(socket: Socket, text) {
         const data = socket.data;
+        if (isPing(String(text))) return void socket.send(PONG_TEXT);
         if (data.kind !== "runner" || data.id) return;
         const result = acceptHello(runners, data.login, String(text), (message) => socket.send(message));
         if ("close" in result) return void socket.close(1003, result.close);
