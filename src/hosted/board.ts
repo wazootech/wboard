@@ -1,10 +1,13 @@
 import type { BackendAdapter } from "@/backend/contract.ts";
+import { hostAdapter } from "@/backend/host-adapter.ts";
 import { CLOUD_RUNNER, type CloudDeps, cloudRunner, cloudStart } from "@/hosted/cloud-start.ts";
+import { type HostStartDeps, startOnHost } from "@/hosted/host-start.ts";
 import type { ModelList } from "@/hosted/models.ts";
 import { CLOUD_PAYERS, paidStart, payerChoice } from "@/hosted/paid-start.ts";
 import type { PersonBindings } from "@/hosted/person-bindings.ts";
 import type { PresenceClient } from "@/presence/client.ts";
 import type { Actions, StartRequest } from "@/web/actions.ts";
+import { hostLinkFor } from "@/worker/host-link.ts";
 import { internalFor } from "@/worker/internal.ts";
 import type { WebSocket as CfWebSocket } from "@cloudflare/workers-types";
 import type { Config } from "@/config/types.ts";
@@ -59,10 +62,22 @@ export interface CloudBackend {
  */
 function cloudActions(deps: BoardDeps, presence: PresenceClient): Pick<Actions, "runners" | "start"> {
   const { cloud, session, org } = deps;
-  const local = { runners: () => presence.runners(), start: (request: StartRequest) => presence.start(request) };
+  const plain = (request: StartRequest) => presence.start(request);
+  const internal = internalFor(org, deps.presence);
+  // A Start on a host that can run headless enters the review loop (#256); otherwise it opens the harness as before.
+  const hosts: HostStartDeps = {
+    session,
+    adapter: hostAdapter(hostLinkFor(org, deps.presence)),
+    internal,
+    presence,
+    now: Date.now,
+  };
+  const local = {
+    runners: () => presence.runners(),
+    start: (request: StartRequest) => startOnHost(hosts, request, plain),
+  };
   if (!cloud) return local;
   const models = async () => cloud.models(await boardConfig(org, session.accessToken, deps.fetch));
-  const internal = internalFor(org, deps.presence);
   const { adapter, tools } = cloud;
   const cloudDeps: CloudDeps = { session, adapter, internal, presence, models, now: Date.now, tools };
   return {

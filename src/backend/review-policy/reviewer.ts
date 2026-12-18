@@ -1,4 +1,4 @@
-import type { BackendAdapter, StartSpec } from "@/backend/contract.ts";
+import type { BackendAdapter, RunRole, StartSpec } from "@/backend/contract.ts";
 import { parseTask } from "@/backend/managed-agents-map.ts";
 import { PAYER_LABEL } from "@/backend/payer.ts";
 import { newRecord, openingSpend } from "@/backend/records.ts";
@@ -8,8 +8,10 @@ import { materialText, readMaterial } from "@/backend/review-policy/material.ts"
 import { credentialsFor, type ReviewCredentials } from "@/backend/review-policy/credentials.ts";
 import { allowlistRefusal, reviewRead } from "@/backend/review-policy/retry.ts";
 import { reviewerFor } from "@/backend/review-policy/pairing.ts";
+import { stopSession } from "@/backend/review-policy/stop.ts";
 import { DEFAULT_REVIEW_POLICY, MAX_ROUNDS, type ReviewPolicy } from "@/backend/review-policy/policy.ts";
 import { pullIn, reviewKey } from "@/backend/review-policy/pull.ts";
+import { placedAfter } from "@/backend/review-policy/placement.ts";
 import { type ReviewRecord, roundAfter } from "@/backend/review-policy/record.ts";
 import { reviewGoalFor } from "@/backend/review-policy/verdict.ts";
 import { stateFromNative } from "@/core/lifecycle.ts";
@@ -155,7 +157,9 @@ export async function startReview(
     bound = { ...review, head: material.headSha, truncated: material.issueCut || material.diffCut };
     const input = { task: writer.task, pullRequest, round, maxRounds: settings.policy.maxRounds };
     const goal = `${reviewGoalFor(input)}\n\n${materialText(writer.task, material)}`;
-    const spec: StartSpec = { task: writer.task, goal, model, budgetCents, idempotencyKey: intentKey };
+    // The role and placement let a person's host build the same goal itself and run it where the writer ran (#256).
+    const role: RunRole = { kind: "reviewer", pullRequest, round, maxRounds: input.maxRounds, head: material.headSha };
+    const spec: StartSpec = { ...placedAfter(writer, role), goal, model, budgetCents, idempotencyKey: intentKey };
     const started = await adapter.start(spec);
     nativeId = started.nativeId;
     const { url, meta } = started;
@@ -171,20 +175,3 @@ export async function startReview(
     return internal.update(record.id, { nativeId, review: bound }).catch(() => undefined);
   }
 }
-
-/** StopFailure is why stopping a backend session failed. */
-export interface StopFailure {
-  error: unknown;
-}
-
-/**
- * stopSession stops a backend session and returns why it failed, or undefined once stopped, even when the adapter
- * throws before it awaits.
- */
-export const stopSession = (adapter: BackendAdapter, nativeId: string): Promise<StopFailure | undefined> =>
-  Promise.resolve()
-    .then(() => adapter.stop(nativeId))
-    .then(
-      () => undefined,
-      (error: unknown) => ({ error }),
-    );

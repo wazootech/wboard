@@ -1,4 +1,5 @@
-import { startReview, stopSession } from "@/backend/review-policy/reviewer.ts";
+import { startReview } from "@/backend/review-policy/reviewer.ts";
+import { stopSession } from "@/backend/review-policy/stop.ts";
 import type { SessionRecord } from "@/core/session.ts";
 import type { SyncDeps } from "@/worker/cloud-sync.ts";
 import { spendFrom } from "@/worker/spend-line.ts";

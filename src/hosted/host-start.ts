@@ -1,0 +1,87 @@
+import type { BackendAdapter, StartSpec } from "@/backend/contract.ts";
+import { branchFor, goalFor } from "@/backend/goal.ts";
+import { type HostPlace, hostMeta } from "@/backend/host-adapter.ts";
+import { newRecord, openingSpend } from "@/backend/records.ts";
+import { stateFromNative } from "@/core/lifecycle.ts";
+import type { SessionRecord } from "@/core/session.ts";
+import type { Session } from "@/hosted/session.ts";
+import type { PresenceClient } from "@/presence/client.ts";
+import type { PresenceInput } from "@/presence/types.ts";
+import type { StartRequest } from "@/web/actions.ts";
+import type { Internal } from "@/worker/internal.ts";
+
+/** HOST_MODEL is the model a writer on a person's host runs on (#256). */
+export const HOST_MODEL = "claude-sonnet-5-5";
+
+/** HostStartDeps is what starting a writer run on one of a person's hosts needs. */
+export interface HostStartDeps {
+  session: Session;
+  /** adapter is the host adapter. */
+  adapter: BackendAdapter;
+  internal: Internal;
+  /** presence is the org's presence API as the signed-in person, so the lease is theirs. */
+  presence: PresenceClient;
+  now: () => number;
+}
+
+const lease = (record: SessionRecord, place: HostPlace): PresenceInput => ({
+  task: record.task,
+  session: record.id,
+  harness: place.harness,
+  agent: "claude",
+  machine: place.machine,
+  activity: "coding",
+  note: `${place.machine} · ${record.model}`,
+});
+
+/**
+ * hostStart starts a writer run on one of the signed-in person's hosts, as part of the review loop (#256). Like a cloud
+ * Start, it reserves a session record first, billed to the person, whose own subscription runs it; then it claims the
+ * task as the person and sends the host the run. Its done report then gets a reviewer on the same host. Anything that
+ * fails after the reservation leaves the record failed and the task free.
+ */
+export async function hostStart(deps: HostStartDeps, place: HostPlace, task: string): Promise<void> {
+  const { session, adapter, internal } = deps;
+  if (session.userId === undefined) throw new Error("sign out and in again to start runs on your hosts");
+  const pilot = { userId: session.userId, login: session.login };
+  const wanted = newRecord({ pilot, task, model: HOST_MODEL, payer: "personal" }, adapter, deps.now());
+  const reservation = await internal.reserve({ ...wanted, harness: place.harness });
+  if (reservation.kind === "existing") return;
+  if (reservation.kind === "conflict") throw new Error(`${task} already has a session (${reservation.holder.state})`);
+  const record = reservation.session;
+  try {
+    await deps.presence.put(lease(record, place));
+    const { budgetCents, intentKey: idempotencyKey } = record;
+    // The host builds its own prompt from the role; the goal is here only because every adapter is given one.
+    const goal = goalFor(task, branchFor(task), budgetCents);
+    const base = { task, goal, model: HOST_MODEL, budgetCents, idempotencyKey };
+    const spec: StartSpec = { ...base, role: { kind: "writer" }, placedWith: hostMeta(place) };
+    const started = await adapter.start(spec);
+    const move = { state: stateFromNative(started.status) };
+    await internal.update(record.id, { nativeId: started.nativeId, meta: started.meta, move });
+    await internal.recordSpend(openingSpend(record, started.nativeId));
+  } catch (error) {
+    const reason = error instanceof Error ? error.message.slice(0, 200) : "the run did not start";
+    await internal.update(record.id, { move: { state: "failed", endedBy: "adapter", reason } });
+    await deps.presence.release(task).catch(() => {});
+    throw error;
+  }
+}
+
+/**
+ * startOnHost sends a Start for one of the person's hosts into the review loop when that host can run the harness
+ * headless, and otherwise hands it to `plain`, which opens the harness on the host as before.
+ */
+export async function startOnHost(
+  deps: HostStartDeps,
+  request: StartRequest,
+  plain: (request: StartRequest) => Promise<void>,
+): Promise<void> {
+  const runner = (await deps.presence.runners()).find((info) => info.id === request.runner);
+  if (!runner?.runs?.includes(request.harness) || deps.session.userId === undefined) return plain(request);
+  return hostStart(
+    deps,
+    { login: deps.session.login, machine: runner.machine, harness: request.harness },
+    request.task,
+  );
+}

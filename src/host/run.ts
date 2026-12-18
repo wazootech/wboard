@@ -1,0 +1,100 @@
+import { dollars, readReport } from "@/backend/goal.ts";
+import { findingsOf, readVerdict } from "@/backend/review-policy/verdict.ts";
+import type { Config } from "@/config/types.ts";
+import { ARGV_MAX, HEARTBEAT_MS, readOutput, type RunProcess, type Running } from "@/host/headless.ts";
+import { fillCommand, type Place, placeTask } from "@/host/plan.ts";
+import { type PrepDeps, prepareRole } from "@/host/run-prep.ts";
+import { type HostStatus, REASON_MAX, type RunMessage } from "@/presence/run-wire.ts";
+
+/**
+ * A review-loop run on a person's host (#256). The host builds the prompt, runs the harness headless, reads the last
+ * line itself, and reports only that reading and counts. The transcript, and a reviewer's findings, stay here.
+ */
+
+/** RunDeps is what handling a run touches, replaceable in tests. */
+export interface RunDeps extends PrepDeps {
+  config: Config;
+  /** login is the login this host signed in as; runs for anyone else are refused. */
+  login: string;
+  process: RunProcess;
+  /** running holds the runs in progress by ID, so a stop can end one. */
+  running: Map<string, Running>;
+  /** report sends a status to the server as the run goes. */
+  report: (status: HostStatus) => void;
+}
+
+type Extra = Pick<HostStatus, "failed" | "report" | "review" | "usage">;
+
+const ended = (id: string, reason: string, extra: Extra = {}): HostStatus => ({
+  type: "status",
+  id,
+  state: "ended",
+  reason: reason.slice(0, REASON_MAX),
+  ...extra,
+});
+
+/** finish reads what a run printed: a reviewer's verdict, whose findings it keeps here, or a writer's report. */
+function finish(message: RunMessage, place: Place, code: number, stdout: string, deps: RunDeps): HostStatus {
+  const { id, harness, role } = message;
+  const out = readOutput(stdout);
+  if (out.listCents !== undefined)
+    deps.log(`${id} on ${place.task} ended: ${dollars(out.listCents)} at list price, paid by your subscription`);
+  const usage = out.usage ? { usage: out.usage } : {};
+  if (role.kind === "reviewer") {
+    const review = readVerdict(out.text);
+    if (review?.verdict === "iterate") deps.findings.save(place.repoDir, id, findingsOf(out.text));
+    if (review) return ended(id, "end_turn", { review, ...usage });
+  } else {
+    const report = readReport(out.text);
+    if (report) return ended(id, "end_turn", { report, ...usage });
+  }
+  if (code === 0 && !out.failed) return ended(id, "end_turn", usage);
+  return ended(id, `${harness} ended in an error (exit code ${code})`, { failed: true, ...usage });
+}
+
+/**
+ * handleRun runs one role headless and returns its final status. It refuses a run for another login, and a harness
+ * with no `host.runs` command, which an interactive `harnesses` entry cannot stand in for.
+ */
+export async function handleRun(message: RunMessage, deps: RunDeps): Promise<HostStatus> {
+  const { id, harness } = message;
+  if (message.by !== deps.login) return ended(id, `this host runs only ${deps.login}'s runs`, { failed: true });
+  const section = deps.config.host;
+  const command = section?.runs?.[harness];
+  if (!section || !command) {
+    const reason = `this host has no headless command for ${harness}; add host.runs.${harness} to wboard.yml`;
+    return ended(id, reason, { failed: true });
+  }
+  try {
+    const place = placeTask({ org: deps.config.org, host: section }, message.task, deps.exists);
+    const { cwd, prompt, env } = await prepareRole(message, place, deps);
+    // A command without `{prompt}` gets the prompt on stdin, as `claude -p` reads it: a reviewer's diff is too long
+    // for a Windows command line.
+    const stdin = command.some((part) => part.includes("{prompt}")) ? undefined : prompt;
+    const argv = fillCommand(command, { prompt, cwd, task: place.task, model: message.model });
+    const length = argv.reduce((sum, part) => sum + part.length + 1, 0);
+    if (length > ARGV_MAX) {
+      const reason = `the ${message.role.kind}'s command line would be ${length} characters, past ${ARGV_MAX}; drop {prompt} from host.runs.${harness} so the prompt goes on stdin`;
+      return ended(id, reason, { failed: true });
+    }
+    // No WBOARD_TASK: wboard's hooks leave the run alone, and the lease stays the one the server holds for it.
+    const running = deps.process(argv, cwd, { WBOARD_RUN: id, WBOARD_ROLE: message.role.kind, ...env }, stdin);
+    deps.running.set(id, running);
+    const alive = () => deps.report({ type: "status", id, state: "running" });
+    alive();
+    const heartbeat = setInterval(alive, HEARTBEAT_MS);
+    const { code, stdout } = await running.done.finally(() => clearInterval(heartbeat));
+    const stopped = deps.running.get(id) !== running;
+    deps.running.delete(id);
+    return stopped ? ended(id, "stopped", { failed: true }) : finish(message, place, code, stdout, deps);
+  } catch (error) {
+    return ended(id, error instanceof Error ? error.message : String(error), { failed: true });
+  }
+}
+
+/** stopRun ends a run in progress, if this host has it. */
+export function stopRun(id: string, running: Map<string, Running>): void {
+  const run = running.get(id);
+  running.delete(id);
+  run?.kill();
+}

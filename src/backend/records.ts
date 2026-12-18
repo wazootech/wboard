@@ -1,4 +1,5 @@
 import type { BackendAdapter } from "@/backend/contract.ts";
+import { HOST_ADAPTER, hostPlace } from "@/backend/host-adapter.ts";
 import type { SessionRecord } from "@/core/session.ts";
 import type { Payer, SessionSpend } from "@/core/spend.ts";
 
@@ -56,7 +57,8 @@ export function openingSpend(record: SessionRecord, nativeId: string): SessionSp
     login: record.pilot,
     payer: record.payer,
     model: record.model,
-    harness: CLOUD_HARNESS,
+    // A host run shows the harness it ran on that host (#256); every other backend's is the cloud's.
+    harness: record.adapter === HOST_ADAPTER ? (hostPlace(record.meta)?.harness ?? record.harness) : CLOUD_HARNESS,
     inputTokens: 0,
     outputTokens: 0,
     cacheReadTokens: 0,

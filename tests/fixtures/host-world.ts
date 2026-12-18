@@ -1,0 +1,182 @@
+import { HOST_ADAPTER, hostAdapter } from "@/backend/host-adapter.ts";
+import type { ReviewSettings } from "@/backend/review-policy/reviewer.ts";
+import { DEFAULT_REVIEW_POLICY } from "@/backend/review-policy/policy.ts";
+import { parseConfig } from "@/config/parse.ts";
+import type { SessionRecord } from "@/core/session.ts";
+import type { SessionSpend } from "@/core/spend.ts";
+import type { FindingsStore } from "@/host/findings.ts";
+import type { Running } from "@/host/headless.ts";
+import { handleRun, type RunDeps } from "@/host/run.ts";
+import type { HostStartDeps } from "@/hosted/host-start.ts";
+import type { Session } from "@/hosted/session.ts";
+import type { PresenceClient } from "@/presence/client.ts";
+import { parseRun, type HostStatus, type RunMessage } from "@/presence/run-wire.ts";
+import type { PresenceInput, PresenceRecord } from "@/presence/types.ts";
+import type { SyncDeps } from "@/worker/cloud-sync.ts";
+import type { HubSocket, SocketTag } from "@/worker/hub.ts";
+import { hostLinkFor } from "@/worker/host-link.ts";
+import { HostRuns } from "@/worker/host-runs.ts";
+import { handleHostRuns, hostSocketMessage } from "@/worker/host-runs-route.ts";
+import { hostReview } from "@/worker/host-sync.ts";
+import type { Internal } from "@/worker/internal.ts";
+import { reserveStart } from "@/worker/reserve.ts";
+import { SessionStore } from "@/worker/sessions.ts";
+import { fakeGitHub } from "./fake-github.ts";
+import { memoryKv } from "./memory-kv.ts";
+import { memorySql } from "./memory-sql.ts";
+
+/** TASK and PR are the task and pull request the host world works on, as fakeGitHub answers them. */
+export const TASK = "acme/app#7";
+export const PR = "https://github.com/acme/app/pull/9";
+
+/** HOST_FINDINGS is what the host's reviewer writes above its ITERATE verdict. It must never reach the server. */
+export const HOST_FINDINGS = "BLOCKING: src/x.ts:1 local-only-finding-7f3a; set x to 2.";
+
+/** RUNS is the headless command the fake host is configured with. */
+export const RUNS = { "claude-code": ["claude", "-p", "--output-format", "json", "--model", "{model}"] };
+
+/** claudeJson is Claude Code's `--output-format json` for a run whose final message is `result`. */
+export const claudeJson = (result: string): string =>
+  JSON.stringify({
+    type: "result",
+    is_error: false,
+    result,
+    duration_ms: 4200,
+    total_cost_usd: 0.42,
+    usage: { input_tokens: 100, output_tokens: 20, cache_read_input_tokens: 5, cache_creation_input_tokens: 3 },
+  });
+
+/** Launched is one headless run the fake host started: its arguments, folder, and environment. */
+export interface Launched {
+  run: RunMessage;
+  argv: string[];
+  cwd: string;
+  env: Record<string, string>;
+  /** input is what the run got on stdin: its prompt, when the command has no `{prompt}`. */
+  input?: string;
+}
+
+/** fakeSocket is a host's registered socket; `sent` holds what the server sent it. */
+function fakeSocket(login: string, machine: string, onSend: (text: string) => void): HubSocket {
+  let tag: SocketTag = {
+    kind: "runner",
+    login,
+    runner: { id: `r-${machine}`, login, machine, harnesses: ["claude-code"], runs: ["claude-code"] },
+  };
+  return { send: onSend, close: () => {}, tag: () => tag, retag: (next) => void (tag = next) };
+}
+
+/**
+ * hostWorld is an org with one person, ada, whose host `box` is connected to the org's Durable Object through a fake
+ * socket. The host side runs the real `handleRun` with a fake harness whose final message `reply` picks per run, and
+ * reports back through the same socket path a real host's messages take.
+ */
+export function hostWorld(
+  reply: (run: RunMessage) => string,
+  settings: Partial<ReviewSettings> = {},
+  runs: Record<string, string[]> = RUNS,
+) {
+  const now = { at: 1_000_000 };
+  const store = new SessionStore(memorySql(), () => now.at);
+  const store_ = new HostRuns(memoryKv(), () => now.at);
+  const toServer: string[] = [];
+  const toHost: string[] = [];
+  const launched: Launched[] = [];
+  const pending: Promise<unknown>[] = [];
+  const localFindings = new Map<string, string>();
+  const gh = fakeGitHub();
+  const findings: FindingsStore = {
+    save: (_dir, run, text) => void localFindings.set(run, text),
+    load: (_dir, run) => localFindings.get(run),
+  };
+  const config = parseConfig({
+    org: "acme",
+    sources: [{ search: "x" }],
+    server: "http://p",
+    host: { root: "/w", harnesses: { "claude-code": ["claude", "{prompt}"] }, runs },
+  });
+  const socket: HubSocket = fakeSocket("ada", "box", (text) => {
+    toHost.push(text);
+    const run = parseRun(text);
+    if (run) pending.push(handleRun(run, hostDeps(run)).then(report));
+  });
+  const report = (status: HostStatus) => {
+    const text = JSON.stringify(status);
+    toServer.push(text);
+    hostSocketMessage(socket, text, () => store_);
+  };
+  const hostDeps = (run: RunMessage): RunDeps => ({
+    config,
+    login: "ada",
+    exec: () => ({ code: 0, stderr: "" }),
+    exists: (path) => path.replaceAll("\\", "/") === "/w/repos/app/.git",
+    read: { fetch: gh.fetcher },
+    findings,
+    isolate: () => ({ GH_TOKEN: "" }),
+    assign: async () => undefined,
+    log: () => {},
+    running: new Map<string, Running>(),
+    report,
+    process: (argv, cwd, env, input) => {
+      launched.push({ run, argv, cwd, env, ...(input !== undefined && { input }) });
+      return { done: Promise.resolve({ code: 0, stdout: claudeJson(reply(run)) }), kill: () => {} };
+    },
+  });
+  const sockets = [socket];
+  const link = hostLinkFor("acme", {
+    fetch: (request) => handleHostRuns(request, { sockets: () => sockets, runs: store_ }),
+  });
+  const adapter = hostAdapter(link);
+  const spend: SessionSpend[] = [];
+  const internal: Internal = {
+    reserve: async (record) => reserveStart(store, record),
+    update: async (id, change) => store.update(id, change),
+    live: async () => store.live(),
+    get: async (id) => store.get(id),
+    forTask: async (task) => store.forTask(task),
+    unreviewed: async (adapter) => store.unreviewed(adapter),
+    unacted: async (adapter) => store.unacted(adapter),
+    lease: async () => true,
+    recordSpend: async (line) => void spend.push(line),
+  };
+  const org: ReviewSettings = {
+    policy: DEFAULT_REVIEW_POLICY,
+    payer: "org",
+    fetch: gh.fetcher,
+    allowedModels: async () => [],
+    ...settings,
+  };
+  const deps: SyncDeps = { adapter, internal, now: () => now.at, review: hostReview(org, "acme") };
+  const leases: PresenceInput[] = [];
+  const presence = {
+    put: async (input: PresenceInput) => (leases.push(input), input as PresenceRecord),
+    release: async () => {},
+    runners: async () => sockets.flatMap((s) => (s.tag() as Extract<SocketTag, { kind: "runner" }>).runner ?? []),
+  } as unknown as PresenceClient;
+  const session: Session = { login: "ada", userId: 42, csrf: "c", accessToken: "gh-token" };
+  const starts: HostStartDeps = { session, adapter, internal, presence, now: () => now.at };
+  /** settle waits for every run the fake host has in hand to report its end. */
+  const settle = async () => {
+    while (pending.length > 0) await pending.shift();
+  };
+  const records = (): SessionRecord[] => store.forTask(TASK);
+  return {
+    now,
+    store,
+    runs: store_,
+    sockets,
+    toServer,
+    toHost,
+    launched,
+    settle,
+    deps,
+    starts,
+    spend,
+    leases,
+    records,
+    gh,
+  };
+}
+
+/** isHost says a record ran through the host adapter. */
+export const isHost = (record: SessionRecord): boolean => record.adapter === HOST_ADAPTER;
