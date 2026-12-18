@@ -4,7 +4,8 @@ import type { Delegation, DelegationId, DelegationStatus, Narrowing } from "@/co
 
 /** Parked is a delegation's park record: which limit bound and what a person must decide. */
 type Parked = NonNullable<Delegation["parked"]>;
-import { DelegationEvents } from "@/worker/delegation-events.ts";
+import type { DelegationEvents } from "@/worker/delegation-events.ts";
+import { createDelegationTables, loadDelegation, saveDelegation } from "@/worker/delegation-rows.ts";
 import type { SpendSql } from "@/worker/spend.ts";
 
 const OPEN: DelegationStatus[] = ["granted", "parked"];
@@ -22,46 +23,16 @@ export class DelegationStore {
     private readonly key: Uint8Array,
     private readonly now: () => number = Date.now,
   ) {
-    sql.exec(`CREATE TABLE IF NOT EXISTS delegations (
-      id TEXT PRIMARY KEY, work_item TEXT NOT NULL, status TEXT NOT NULL, delegator TEXT NOT NULL,
-      supersedes TEXT, superseded_by TEXT, expires_at INTEGER NOT NULL, granted_at INTEGER,
-      intent_key TEXT UNIQUE, detail TEXT NOT NULL)`);
-    sql.exec("CREATE INDEX IF NOT EXISTS delegations_task ON delegations (work_item, status)");
-    sql.exec("CREATE INDEX IF NOT EXISTS delegations_supersedes ON delegations (supersedes)");
+    createDelegationTables(sql);
   }
 
   private save(d: Delegation, insert = false): void {
-    const t = d.effective;
-    const values = [d.status, d.supersedes ?? null, d.supersededBy ?? null, t.expiresAt.value, d.grantedAt ?? null];
-    if (insert)
-      this.sql.exec(
-        `INSERT INTO delegations (status, supersedes, superseded_by, expires_at, granted_at, id, work_item, delegator, intent_key, detail)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        ...values,
-        d.id,
-        d.granted.workItem,
-        d.delegator,
-        d.intentKey,
-        JSON.stringify(d),
-      );
-    else
-      this.sql.exec(
-        "UPDATE delegations SET status = ?, supersedes = ?, superseded_by = ?, expires_at = ?, granted_at = ?, detail = ? WHERE id = ?",
-        ...values,
-        JSON.stringify(d),
-        d.id,
-      );
-  }
-
-  /** peek reads a delegation as stored, without the expiry check. */
-  peek(id: string): Delegation | undefined {
-    const row = this.sql.exec("SELECT detail FROM delegations WHERE id = ?", id).toArray()[0];
-    return row ? (JSON.parse(String(row.detail)) as Delegation) : undefined;
+    saveDelegation(this.sql, d, insert);
   }
 
   /** get reads a delegation, first expiring it if its time has come (once, with its event). */
   get(id: string): Delegation | undefined {
-    const d = this.peek(id);
+    const d = loadDelegation(this.sql, id);
     if (!d || !OPEN.includes(d.status) || this.now() < d.effective.expiresAt.value) return d;
     return this.events.atomically(() => {
       const next = { ...d, status: "expired" as const };
@@ -74,7 +45,7 @@ export class DelegationStore {
   /** forTask lists a work item's delegations, oldest first. */
   forTask(workItem: string): Delegation[] {
     const rows = this.sql.exec("SELECT id FROM delegations WHERE work_item = ? ORDER BY rowid", workItem).toArray();
-    return rows.map((row) => this.get(String(row.id))).filter((d): d is Delegation => d !== undefined);
+    return rows.map((row) => this.mustGet(String(row.id)));
   }
 
   private mustGet(id: string): Delegation {
@@ -104,7 +75,7 @@ export class DelegationStore {
    */
   grant(d: Delegation, by: string): Delegation {
     const prior = this.sql.exec("SELECT id FROM delegations WHERE intent_key = ?", d.intentKey).toArray()[0];
-    const drafted = this.peek(d.id)?.status === "draft";
+    const drafted = loadDelegation(this.sql, d.id)?.status === "draft";
     if (prior && !drafted) return this.mustGet(String(prior.id));
     this.check(d);
     const at = this.now();
@@ -184,9 +155,7 @@ export class DelegationStore {
 
   /** sweep expires every open delegation whose time has come; the object's alarm calls it. */
   sweep(): void {
-    const due = this.sql
-      .exec("SELECT id FROM delegations WHERE status IN ('granted', 'parked') AND expires_at <= ?", this.now())
-      .toArray();
-    for (const row of due) this.get(String(row.id));
+    const open = "SELECT id FROM delegations WHERE status IN ('granted', 'parked') AND expires_at <= ?";
+    for (const row of this.sql.exec(open, this.now()).toArray()) this.get(String(row.id));
   }
 }

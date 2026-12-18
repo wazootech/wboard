@@ -1,13 +1,21 @@
 import { project } from "@/core/delegation/project.ts";
+import { signingKey } from "@/core/delegation/sign.ts";
 import type { Delegation, Narrowing } from "@/core/delegation/types.ts";
+import type { LogEvent } from "@/core/log/types.ts";
+import { DelegationEvents } from "@/worker/delegation-events.ts";
+import { DelegationStore } from "@/worker/delegations.ts";
+import type { EventLog } from "@/worker/event-log.ts";
+import type { SpendSql } from "@/worker/spend.ts";
 
 type Parked = NonNullable<Delegation["parked"]>;
-import type { LogEvent } from "@/core/log/types.ts";
-import type { EventLog } from "@/worker/event-log.ts";
-import type { DelegationStore } from "@/worker/delegations.ts";
 
 /** DELEGATIONS_PATH is where the Worker reads and writes an org's delegations. It is never routed from outside. */
 export const DELEGATIONS_PATH = "/internal/delegations/";
+
+/** openDelegations makes an org's store, signing under the key derived from its SESSION_SECRET. */
+export function openDelegations(sql: SpendSql, log: EventLog, secret = ""): DelegationStore {
+  return new DelegationStore(sql, new DelegationEvents(log), signingKey(secret));
+}
 
 const json = (status: number, body: unknown) => Response.json(body, { status });
 
