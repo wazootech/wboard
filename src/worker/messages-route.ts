@@ -21,6 +21,7 @@ const isDraft = (value: unknown): value is MessageDraft => {
     isAddress(draft.to) &&
     typeof draft.kind === "string" &&
     typeof draft.body === "string" &&
+    draft.body.isWellFormed() &&
     typeof draft.idempotencyKey === "string" &&
     draft.idempotencyKey !== "" &&
     optional(draft.replyTo, "string") &&

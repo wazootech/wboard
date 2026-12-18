@@ -83,4 +83,28 @@ Worker's caller sees an error, not an HTTP 500), and a retried cron call finds n
   only the work item and run, and its terminal code, failure reason, activity, and definition hash are null.
 - **Alarm.** The hub saves a lapsed lease before it tells the registry, and retries an ending that threw at the next alarm
   (30 seconds on; the pending list is in memory, so an evicted object relies on the cron's sync of live sessions).
-- Lease renewals, heartbeats, and usage readings never emit. Messages, verdicts, gates, and merges emit in later slices.
+- Lease renewals, heartbeats, and usage readings never emit.
+
+## Message, verdict, gate, and merge emission (#236)
+
+- `MessageStore.send` (created, never a repeat) appends `message_sent` in the transaction of its write: `from` and `to` as
+  profile or `ws_` refs, `message_kind`, `priority`, and one `message_body` content hash. A task address, or an older
+  address that is not a profile or run ID, has no ref and is left out; a task is the `work_item`. A recipient
+  session is named only when it is a registered run, so an unknown recipient is left out. A sender or acknowledger is
+  named as a run only when that run is live and its owner's profile is the side's verified profile: a lease may take
+  any `ws_...` name, an ended run's too, so such a lease is `agent_run` with no run, no `from`, and no run task. Only
+  the acting side's run supplies a `work_item` when no address is a task. A person sender is `human` under their
+  profile; a session side is `agent_run` under its stamped owner.
+- `move` to `acknowledged` appends `message_acknowledged` as whoever acknowledged: the API passes in the authenticated
+  caller (a session is `agent_run` with its run, a person is `human`). A move with no caller is `system`. Other moves,
+  expiry, and the sweep never emit.
+- **Salt.** Each message gets a 32-byte salt in `message_salts`, beside the body and apart from the record, so no board
+  response or log event carries it. The spec put the salt in the record; it stays outside because a record is shown on
+  the board. `MessageStore.salt(id)` reads it, and no route exposes it until the export and verify slice does. The sweep
+  deletes it with the message, so a `message_sent` hash can be checked only while the body is kept (30 days). A body with
+  a lone surrogate cannot be hashed, so the API answers 400 with the reason and writes nothing.
+- `SessionStore.update`: `verdict_recorded` (verdict, round, head SHA; `verdict_id` null until #199) whenever
+  `review.verdict` changes; `gate_decided` (outcome; `merge_gate_blocked` when the outcome is `human`,
+  `review_send_back` when it is `iterate`) when `act.stage` becomes `done`; `merge_recorded` (merge SHA) when
+  `act.mergeSha` first appears. These are `system` events on the reviewer's run, stamped when the update happened, not
+  when the reviewer ended. A repeated reading, or a deploy check settling, adds nothing.

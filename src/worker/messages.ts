@@ -10,11 +10,13 @@ import {
   OPEN_STATES,
   REASON_MAX,
 } from "@/core/message.ts";
+import { newSalt } from "@/core/log/hash.ts";
+import { buildMessage } from "@/worker/message-build.ts";
+import { type Acker, type MessageLog, quietMessageLog } from "@/worker/message-events.ts";
 import type { Cursor, Move, Sent } from "@/worker/message-store-types.ts";
 import type { SpendSql } from "@/worker/spend.ts";
 
-/** MESSAGE_TTL_MS is how long an undelivered message waits when its sender sets no expiry. */
-export const MESSAGE_TTL_MS = 7 * 86_400_000;
+export { MESSAGE_TTL_MS } from "@/worker/message-build.ts";
 
 /** KEEP_FINAL_MS is how long a message is kept after it was acknowledged, failed, or expired. */
 export const KEEP_FINAL_MS = 30 * 86_400_000;
@@ -36,12 +38,20 @@ export class MessageStore {
     private readonly sql: SpendSql,
     private readonly now: () => number = Date.now,
     private readonly newId: () => string = () => `msg_${crypto.randomUUID()}`,
+    private readonly log: MessageLog = quietMessageLog,
   ) {
     sql.exec(`CREATE TABLE IF NOT EXISTS messages (
       id TEXT PRIMARY KEY, sender TEXT NOT NULL, recipient TEXT NOT NULL, state TEXT NOT NULL,
       idempotency_key TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
       expires_at INTEGER NOT NULL, detail TEXT NOT NULL, UNIQUE (sender, idempotency_key))`);
     sql.exec("CREATE INDEX IF NOT EXISTS messages_inbox ON messages (recipient, state)");
+    sql.exec("CREATE TABLE IF NOT EXISTS message_salts (id TEXT PRIMARY KEY, salt TEXT NOT NULL)");
+  }
+
+  /** salt returns the salt of a message's body hash, kept beside the body and never in a record or the log. */
+  salt(id: string): string | undefined {
+    const row = this.sql.exec("SELECT salt FROM message_salts WHERE id = ?", id).toArray()[0];
+    return row ? String(row.salt) : undefined;
   }
 
   private rows(where: string, ...bindings: (string | number)[]): MessageRecord[] {
@@ -100,22 +110,13 @@ export class MessageStore {
     const now = this.now();
     const id = this.newId();
     const parent = draft.replyTo ? this.get(draft.replyTo) : undefined;
-    // Only `owners` stamps owners: a draft that carries its own is ignored.
-    const { owners: _claimed, ...fields } = draft as MessageDraft & { owners?: unknown };
-    const message: MessageRecord = {
-      ...fields,
-      id,
-      thread: parent?.thread ?? draft.thread ?? id,
-      priority: draft.priority ?? "normal",
-      expiresAt: draft.expiresAt ?? now + MESSAGE_TTL_MS,
-      state: "queued",
-      attempts: 0,
-      at: { queued: now },
-      createdAt: now,
-      updatedAt: now,
-      ...(owners && { owners }),
-    };
-    this.save(message);
+    const message = buildMessage(draft, { id, now, parent, owners });
+    const salt = newSalt();
+    this.log.atomically(() => {
+      this.save(message);
+      this.sql.exec("INSERT INTO message_salts (id, salt) VALUES (?, ?)", id, salt);
+      this.log.sent(message, salt);
+    });
     return { created: true, message };
   }
 
@@ -135,8 +136,8 @@ export class MessageStore {
     return this.query(`${where} ${order}`, after.createdAt, after.createdAt, after.id, size);
   }
 
-  /** move takes a message to a new delivery state, or undefined if there is no such message. */
-  move(id: string, state: MessageState, reason?: string): Move | undefined {
+  /** move takes a message to a new delivery state, or undefined if there is no such message. `by` is who acknowledged. */
+  move(id: string, state: MessageState, reason?: string, by?: Acker): Move | undefined {
     const message = this.get(id);
     if (!message) return undefined;
     if (message.state === state) return { kind: "same", message };
@@ -150,7 +151,10 @@ export class MessageStore {
       updatedAt: now,
       ...(reason && { reason: reason.slice(0, REASON_MAX) }),
     };
-    this.save(next);
+    this.log.atomically(() => {
+      this.save(next);
+      if (state === "acknowledged") this.log.acknowledged(next, by);
+    });
     return { kind: "moved", message: next };
   }
 
@@ -159,10 +163,9 @@ export class MessageStore {
     const now = this.now();
     const due = this.rows(`${UNDELIVERED} AND expires_at <= ?`, now);
     for (const message of due) this.move(message.id, "expired", "it expired before delivery");
-    this.sql.exec(
-      `DELETE FROM messages WHERE state IN (${list(FINAL_STATES)}) AND updated_at < ?`,
-      now - KEEP_FINAL_MS,
-    );
+    const dropped = `DELETE FROM messages WHERE state IN (${list(FINAL_STATES)}) AND updated_at < ? RETURNING id`;
+    for (const row of this.sql.exec(dropped, now - KEEP_FINAL_MS).toArray())
+      this.sql.exec("DELETE FROM message_salts WHERE id = ?", row.id as string);
     return due.length;
   }
 }

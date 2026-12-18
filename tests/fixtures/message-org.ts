@@ -6,6 +6,8 @@ import { SESSION_HEADER } from "@/presence/messages.ts";
 import type { PresenceRecord } from "@/presence/types.ts";
 import type { Registry } from "@/worker/mailbox.ts";
 import type { BoardPage, MessageView } from "@/worker/message-board.ts";
+import { EventLog } from "@/worker/event-log.ts";
+import { MessageEvents } from "@/worker/message-events.ts";
 import { MessageStore } from "@/worker/messages.ts";
 import { handleMessagesApi, type MessagesApiDeps } from "@/worker/messages-api.ts";
 import { AS_SESSION_PATH, CLAIM_HEADER, handleSessionAccess } from "@/worker/session-access.ts";
@@ -13,6 +15,10 @@ import { memorySql } from "./memory-sql.ts";
 
 /** profileOf is the fixture's profile ID for a login: `prof_` and the lower-cased login. */
 export const profileOf = (login: string): ProfileId => `prof_${login.toLowerCase()}`;
+
+/** loggedProfile is a profile ID of the shape the log requires, for an org built with a log: account `userId`'s. */
+export const loggedProfile = (userId: number): ProfileId =>
+  `prof_00000000-0000-4000-8000-${String(userId).padStart(12, "0")}`;
 
 /** lease is a live lease of `login` on `task` under `session`. */
 export const lease = (login: string, session: string, task: string): PresenceRecord => ({
@@ -36,13 +42,27 @@ export const cloud = (id: string, pilot: string, userId: number, task: string): 
  * an org owner), and mallory (5). ada leases acme/app#7 as s1; Bob pilots cloud sessions ws_2 on acme/app#8 and ws_3
  * on acme/app#9. `people` and `ids` can change, to rename someone; `registry` can change, to lapse or claim a lease.
  */
-export function messageOrg() {
+export function messageOrg(logged = false) {
   let n = 0;
   let clock = 1_000;
+  const sql = memorySql();
+  const log = new EventLog(
+    sql,
+    () => "acme",
+    () => 1_000,
+  );
+  /** ended is runs that finished: the object still finds them by ID, though no live list holds them. */
+  const ended: SessionRecord[] = [];
+  const events = new MessageEvents(
+    log,
+    (id) => [...registry.live, ...ended].find((record) => record.id === id),
+    loggedProfile,
+  );
   const store = new MessageStore(
-    memorySql(),
+    sql,
     () => clock++,
     () => `msg_${++n}`,
+    logged ? events : undefined,
   );
   const people = new Map<string, Identity>([
     ["t-ada", { login: "ada", userId: 1 }],
@@ -52,7 +72,8 @@ export function messageOrg() {
     ["t-mallory", { login: "mallory", userId: 5 }],
   ]);
   const ids = new Map([...people.values()].map((who) => [who.login.toLowerCase(), who.userId]));
-  const accounts = new Map<number, ProfileId>([...people.values()].map((who) => [who.userId, profileOf(who.login)]));
+  const accountId = (who: Identity) => (logged ? loggedProfile(who.userId) : profileOf(who.login));
+  const accounts = new Map<number, ProfileId>([...people.values()].map((who) => [who.userId, accountId(who)]));
   /** mint is the profile of an account: the one it had, or a new one for an account that has not been seen. */
   const mint = (who: Identity): ProfileId => {
     const id = accounts.get(who.userId) ?? `prof_${who.login.toLowerCase()}-${who.userId}`;
@@ -113,5 +134,5 @@ export function messageOrg() {
     const { messages } = await page(asToken(session, "GET", "/board"));
     return Object.fromEntries(messages.map((message: MessageView) => [message.id, message.body]));
   };
-  return { store, people, ids, registry, call, asToken, send, page, bodies, tokenBodies };
+  return { store, log, people, ids, registry, ended, call, asToken, send, page, bodies, tokenBodies };
 }

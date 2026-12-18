@@ -5,6 +5,7 @@ import { failureReasonOf } from "@/core/run-events.ts";
 import type { SessionRecord } from "@/core/session.ts";
 import type { SessionSpend } from "@/core/spend.ts";
 import type { EventLog } from "@/worker/event-log.ts";
+import { reviewEvents } from "@/worker/review-events.ts";
 
 /** RunLog is what the session and spend stores tell the log, inside the transaction of the write they record. */
 export interface RunLog {
@@ -86,6 +87,9 @@ export class RunEvents implements RunLog {
     const resumed =
       state === "running" && before.state !== "running" && !(before.state === "starting" && before.nativeId);
     if ((first || resumed) && !isFinal(state)) emit("run_started");
+    // The gate and the merge happen after the reviewer ended, at this update's time, not at its `endedAt`.
+    for (const event of reviewEvents(before, after))
+      this.draft(event.kind, id, task, after.heartbeatAt, { detail: { state }, ...event.over });
     if (before.state === state) return;
     if (state === "waiting") emit("run_waiting_recorded");
     else if (state === "blocked") emit("run_activity_changed", { activity: "blocked" });
