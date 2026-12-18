@@ -27,6 +27,18 @@ export function placeholder(log: EventLog, seq: number): SensitiveFields {
   return out;
 }
 
+/**
+ * joinSensitive builds an event from its stored envelope and sensitive row. A digest with no stored fields is a
+ * redacted event: it reads as placeholders, never as missing.
+ */
+export function joinSensitive(log: EventLog, row: Record<string, unknown>): LogEvent {
+  const envelope = JSON.parse(String(row.envelope)) as Omit<LogEvent, "sensitive">;
+  let sensitive: SensitiveFields | null = null;
+  if (row.fields !== null) sensitive = JSON.parse(String(row.fields)) as SensitiveFields;
+  else if (envelope.sensitive_digest !== null) sensitive = placeholder(log, Number(row.seq));
+  return { ...envelope, sensitive };
+}
+
 function tombstone(seq: number, by: string, fields: string, category: string, now: number): EventDraft {
   return {
     kind: "redaction_tombstone_recorded",

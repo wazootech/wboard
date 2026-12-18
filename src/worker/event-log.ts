@@ -3,8 +3,8 @@ import { EVENT_SCHEMA_VERSION } from "@/core/log/enums.ts";
 import { checkDraft } from "@/core/log/schema.ts";
 import { segmentMarker } from "@/worker/run-segment.ts";
 import { createEventTables } from "@/worker/event-tables.ts";
-import { placeholder } from "@/worker/redact.ts";
-import type { EventDraft, LogEvent, SensitiveFields } from "@/core/log/types.ts";
+import { joinSensitive } from "@/worker/redact.ts";
+import type { EventDraft, LogEvent } from "@/core/log/types.ts";
 import type { SpendSql } from "@/worker/spend.ts";
 
 /** LogSql is a Durable Object's SQL storage with its transaction seam, so a store can append in the transaction of its own write. */
@@ -141,14 +141,7 @@ export class EventLog {
         Math.min(Math.max(1, Math.floor(limit)), MAX_RANGE),
       )
       .toArray();
-    return rows.map((row) => {
-      const envelope = JSON.parse(String(row.envelope)) as Omit<LogEvent, "sensitive">;
-      // A digest with no stored fields is a redacted event: it reads as placeholders, never as missing.
-      let sensitive: SensitiveFields | null = null;
-      if (row.fields !== null) sensitive = JSON.parse(String(row.fields)) as SensitiveFields;
-      else if (envelope.sensitive_digest !== null) sensitive = placeholder(this, Number(row.seq));
-      return { ...envelope, sensitive };
-    });
+    return rows.map((row) => joinSensitive(this, row));
   }
 
   /** stats counts the events, those recorded in the last 24 hours, and the database's size in bytes. */
