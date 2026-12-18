@@ -38,15 +38,32 @@ const lease = (record: SessionRecord, place: HostPlace): PresenceInput => ({
  * hostStart starts a writer run on one of the signed-in person's hosts, as part of the review loop (#256). Like a cloud
  * Start, it reserves a session record first, billed to the person, whose own subscription runs it; then it claims the
  * task as the person and sends the host the run. Its done report then gets a reviewer on the same host. Anything that
- * fails after the reservation leaves the record failed and the task free.
+ * fails after the reservation leaves the record failed and the task free. The run needs a granted delegation (#265):
+ * `delegation` names one, and without it Start grants a thin self-delegation for this run before reserving.
  */
-export async function hostStart(deps: HostStartDeps, place: HostPlace, task: string): Promise<void> {
+export async function hostStart(
+  deps: HostStartDeps,
+  place: HostPlace,
+  task: string,
+  delegation?: string,
+): Promise<void> {
   const { session, adapter, internal } = deps;
   if (session.userId === undefined) throw new Error("sign out and in again to start runs on your hosts");
   const pilot = { userId: session.userId, login: session.login };
-  const wanted = newRecord({ pilot, task, model: HOST_MODEL, payer: "personal" }, adapter, deps.now());
+  const bare = newRecord({ pilot, task, model: HOST_MODEL, payer: "personal", delegation }, adapter, deps.now());
+  const { budgetCents: cap, intentKey: intent } = bare;
+  const request = {
+    ...pilot,
+    task,
+    model: HOST_MODEL,
+    payer: "personal" as const,
+    budgetCents: cap,
+    intentKey: intent,
+  };
+  const wanted = { ...bare, delegation: delegation ?? (await internal.grantSelf(request)) };
   const reservation = await internal.reserve({ ...wanted, harness: place.harness });
   if (reservation.kind === "existing") return;
+  if (reservation.kind === "refused") throw new Error(`not started: ${reservation.reason}`);
   if (reservation.kind === "conflict") throw new Error(`${task} already has a session (${reservation.holder.state})`);
   const record = reservation.session;
   try {

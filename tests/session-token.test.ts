@@ -20,6 +20,7 @@ import {
   sessionTokenKey,
 } from "@/worker/session-token.ts";
 import { FakeAdapter } from "./fixtures/fake-adapter.ts";
+import { grantThrough } from "./fixtures/delegation-fixture.ts";
 import { memorySql } from "./fixtures/memory-sql.ts";
 
 const SECRET = "ef".repeat(32);
@@ -44,7 +45,7 @@ const storage = new Map<string, Map<string, unknown>>();
 const presence = (org: string): PresenceStub => {
   if (!objects.has(org)) {
     storage.set(org, new Map());
-    objects.set(org, new PresenceObject(fakeState(storage.get(org)!)));
+    objects.set(org, new PresenceObject(fakeState(storage.get(org)!), { SESSION_SECRET: SECRET }));
   }
   return objects.get(org)!;
 };
@@ -72,11 +73,14 @@ async function register(org: string, over: Partial<SessionRecord> = {}): Promise
     state: "starting",
     capabilities: new FakeAdapter().capabilities,
     budgetCents: 500,
+    delegation: `dlg_t${n}`,
     intentKey: `intent-${n}`,
     startedAt: Date.now(),
     heartbeatAt: Date.now(),
     ...over,
   };
+  // A run needs a granted delegation for its task (#265).
+  expect(await grantThrough(presence(org), org, SECRET, `dlg_t${n}`, record.task)).toBe(true);
   const internal = internalFor(org, presence(org));
   await internal.reserve(record);
   return (await internal.update(record.id, { move: { state: "running" } }))!;

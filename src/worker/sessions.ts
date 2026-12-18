@@ -5,6 +5,7 @@ import { applyAction, awaitsAction, roundAfter } from "@/backend/review-policy/r
 import type { SessionRecord } from "@/core/session.ts";
 import type { SessionUpdate } from "@/worker/session-update.ts";
 import { quietLog, type RunLog } from "@/worker/run-events.ts";
+import { createSessionTables, type DelegationGuard, readSessions, saveSession } from "@/worker/session-tables.ts";
 import type { SpendSql } from "@/worker/spend.ts";
 
 /** REVIEW_SWEEP_MS is how far back the sweep for missed reviews looks: writers that started within it. */
@@ -27,32 +28,23 @@ export class SessionStore {
     private readonly sql: SpendSql,
     private readonly now: () => number = Date.now,
     private readonly log: RunLog = quietLog,
+    private readonly guard: DelegationGuard = () => {},
   ) {
-    sql.exec(`CREATE TABLE IF NOT EXISTS sessions (
-      id TEXT PRIMARY KEY, task TEXT NOT NULL, user_id INTEGER NOT NULL, state TEXT NOT NULL,
-      intent_key TEXT NOT NULL UNIQUE, started_at INTEGER NOT NULL, detail TEXT NOT NULL)`);
-    sql.exec("CREATE INDEX IF NOT EXISTS sessions_task ON sessions (task, state)");
-    sql.exec("CREATE INDEX IF NOT EXISTS sessions_native ON sessions (json_extract(detail, '$.nativeId'))");
+    createSessionTables(sql);
+  }
+
+  /** admit throws unless a new run's delegation exists, is signed, and is granted for its task (#265). */
+  admit(record: SessionRecord): void {
+    if (!record.delegation) throw new Error("a run needs a delegation");
+    this.guard(record.delegation, record.task);
   }
 
   private rows(where: string, ...bindings: (string | number)[]): SessionRecord[] {
-    const rows = this.sql.exec(`SELECT detail FROM sessions WHERE ${where} ORDER BY started_at`, ...bindings);
-    return rows.toArray().map((row) => JSON.parse(String(row.detail)) as SessionRecord);
+    return readSessions(this.sql, where, bindings);
   }
 
-  private save(record: SessionRecord, verb = "INSERT OR REPLACE"): void {
-    const { id, task, userId, state, intentKey, startedAt } = record;
-    this.sql.exec(
-      `${verb} INTO sessions (id, task, user_id, state, intent_key, started_at, detail)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      id,
-      task,
-      userId,
-      state,
-      intentKey,
-      startedAt,
-      JSON.stringify(record),
-    );
+  private save(record: SessionRecord, insert: boolean): void {
+    saveSession(this.sql, record, insert);
   }
 
   /** get returns one session by wboard's ID. */
@@ -128,7 +120,7 @@ export class SessionStore {
    */
   add(record: SessionRecord): void {
     this.log.atomically(() => {
-      this.save(record, "INSERT");
+      this.save(record, true);
       this.log.claimed(record);
     });
   }
@@ -155,7 +147,7 @@ export class SessionStore {
       ...(moved && isFinal(moved.state) && { endedAt: now }),
     };
     this.log.atomically(() => {
-      this.save(next);
+      this.save(next, false);
       this.log.moved(record, next);
     });
     return next;

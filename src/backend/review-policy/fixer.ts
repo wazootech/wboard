@@ -105,9 +105,12 @@ export async function startFixer(
     task,
     model: writer.model,
     payer: writer.payer,
+    delegation: writer.delegation,
   };
   const fixes: FixRecord = { pullRequest, round, reviewer: reviewer.id };
   const intentKey = fixKey(task, pullRequest, round);
+  // A run from before delegations (#265) has none to share, so it spawns no fixer.
+  if (!writer.delegation) return "the writer predates delegations";
   const reservation = await internal.reserve({
     ...newRecord(intent, adapter, deps.now()),
     budgetCents,
@@ -116,6 +119,7 @@ export async function startFixer(
     ...(access.expiresAt !== undefined && { githubExpiresAt: access.expiresAt }),
   });
   if (reservation.kind === "existing") return reservation.session;
+  if (reservation.kind === "refused") return reservation.reason;
   if (reservation.kind === "conflict") return "another session is live on the task";
   const record = reservation.session;
   let nativeId: string | undefined;

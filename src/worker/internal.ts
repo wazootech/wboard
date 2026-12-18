@@ -4,6 +4,7 @@ import { LEASES_PATH, type LeaseRequest } from "@/worker/leases.ts";
 import type { Reservation } from "@/worker/reserve.ts";
 import { ORG_HEADER, type PresenceStub } from "@/worker/route.ts";
 import type { SessionUpdate } from "@/worker/session-update.ts";
+import { SELF_GRANT_PATH, type SelfGrantRequest } from "@/worker/self-grant.ts";
 import { SESSIONS_PATH } from "@/worker/sessions-route.ts";
 import { SPEND_PATH } from "@/worker/spend.ts";
 
@@ -12,6 +13,8 @@ const BASE = "https://presence.internal";
 /** Internal is the Worker's typed access to one org's session registry, leases, and spend. */
 export interface Internal {
   reserve(record: SessionRecord): Promise<Reservation>;
+  /** grantSelf signs and grants the thin delegation a person's own Start runs under, and returns its ID (#265). */
+  grantSelf(request: SelfGrantRequest): Promise<string>;
   update(id: string, change: SessionUpdate): Promise<SessionRecord | undefined>;
   live(): Promise<SessionRecord[]>;
   /** get reads one session by wboard's ID. */
@@ -37,6 +40,12 @@ export function internalFor(org: string, presence: PresenceStub): Internal {
     return response;
   };
   return {
+    async grantSelf(request) {
+      const response = await call("POST", SELF_GRANT_PATH, request);
+      const body = (await response.json()) as { id?: string; error?: string };
+      if (!response.ok || !body.id) throw new Error(`not started: ${body.error ?? "no delegation was granted"}`);
+      return body.id;
+    },
     async reserve(record) {
       const response = await call("POST", `${SESSIONS_PATH}reserve`, record);
       if (response.status === 400) throw new Error("the session record was refused");

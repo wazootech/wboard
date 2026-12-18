@@ -21,11 +21,13 @@ export interface CloudIntent {
   task: string;
   model: string;
   payer: Payer;
+  /** The delegation the run sits under (#192). A start with none is refused at reserve. */
+  delegation?: string;
 }
 
 /** newRecord is the registry record a cloud Start reserves, before the paid session exists. */
 export function newRecord(intent: CloudIntent, adapter: BackendAdapter, now: number): SessionRecord {
-  const { pilot, task, model, payer } = intent;
+  const { pilot, task, model, payer, delegation } = intent;
   return {
     id: `ws_${crypto.randomUUID()}`,
     task,
@@ -37,6 +39,7 @@ export function newRecord(intent: CloudIntent, adapter: BackendAdapter, now: num
     model,
     payer,
     nativeId: "",
+    ...(delegation && { delegation }),
     state: "starting",
     capabilities: adapter.capabilities,
     budgetCents: SESSION_CAP_CENTS,

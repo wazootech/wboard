@@ -50,8 +50,9 @@ export class RunEvents implements RunLog {
     return { kind: "human", profile_id: this.profileOf(userId, login), agent_profile_id: null };
   }
 
-  private draft(kind: EventKind, run: string | null, task: string, at: number, over: Partial<EventDraft>) {
-    const subject = { work_item: task, run_id: run, attempt_id: null, delegation_id: null, message_id: null };
+  private draft(kind: EventKind, run: string | null, task: string, at: number, over: Partial<EventDraft>, dlg = "") {
+    const delegation_id = dlg === "" ? null : dlg;
+    const subject = { work_item: task, run_id: run, attempt_id: null, delegation_id, message_id: null };
     this.log.append({
       kind,
       actor: SYSTEM,
@@ -72,15 +73,16 @@ export class RunEvents implements RunLog {
   claimed(run: SessionRecord): void {
     const { id, task, userId, pilot, startedAt: at } = run;
     const actor = run.review || run.fixes ? SYSTEM : this.human(userId, pilot);
-    this.draft("run_claimed", id, task, at, { actor, detail: { adapter: run.adapter } });
-    this.draft("budget_reserved", id, task, at, { actor, detail: { cents: run.budgetCents, payer: run.payer } });
+    this.draft("run_claimed", id, task, at, { actor, detail: { adapter: run.adapter } }, run.delegation);
+    const reserved = { actor, detail: { cents: run.budgetCents, payer: run.payer } };
+    this.draft("budget_reserved", id, task, at, reserved, run.delegation);
   }
 
   moved(before: SessionRecord, after: SessionRecord): void {
     const { id, task, state } = after;
     const at = after.endedAt ?? after.heartbeatAt;
     const emit = (kind: EventKind, over: Partial<EventDraft> = {}) =>
-      this.draft(kind, id, task, at, { detail: { state }, ...over });
+      this.draft(kind, id, task, at, { detail: { state }, ...over }, after.delegation);
     // A run starts when its backend session first shows, and again at each move back into running. The start is
     // not logged twice: a backend ID that arrives after the move to running, or a move after the ID, adds nothing.
     const first = before.state === "starting" && !before.nativeId && Boolean(after.nativeId);
@@ -89,7 +91,7 @@ export class RunEvents implements RunLog {
     if ((first || resumed) && !isFinal(state)) emit("run_started");
     // The gate and the merge happen after the reviewer ended, at this update's time, not at its `endedAt`.
     for (const event of reviewEvents(before, after))
-      this.draft(event.kind, id, task, after.heartbeatAt, { detail: { state }, ...event.over });
+      this.draft(event.kind, id, task, after.heartbeatAt, { detail: { state }, ...event.over }, after.delegation);
     if (before.state === state) return;
     if (state === "waiting") emit("run_waiting_recorded");
     else if (state === "blocked") emit("run_activity_changed", { activity: "blocked" });

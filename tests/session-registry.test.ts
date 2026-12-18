@@ -5,7 +5,7 @@ import { SessionStore } from "@/worker/sessions.ts";
 import type { Projected } from "@/core/log/inputs.ts";
 import { handleSessions, SESSIONS_PATH } from "@/worker/sessions-route.ts";
 import { FakeAdapter } from "./fixtures/fake-adapter.ts";
-import { memorySql } from "./fixtures/memory-sql.ts";
+import { memorySql, SEEDED } from "./fixtures/memory-sql.ts";
 
 const session = (over: Partial<SessionRecord> = {}): SessionRecord => ({
   id: "ws_1",
@@ -21,6 +21,7 @@ const session = (over: Partial<SessionRecord> = {}): SessionRecord => ({
   state: "running",
   capabilities: new FakeAdapter().capabilities,
   budgetCents: 500,
+  delegation: SEEDED,
   intentKey: "intent-1",
   startedAt: 1_000,
   heartbeatAt: 1_000,
@@ -88,8 +89,10 @@ describe("the session registry", () => {
     const store = new SessionStore(memorySql());
     const at = (path: string, init?: RequestInit) =>
       handleSessions(new Request(`https://presence.internal${SESSIONS_PATH}${path}`, init), store);
-    expect((await at("", { method: "POST", body: JSON.stringify(session()) })).status).toBe(201);
-    expect((await at("", { method: "POST", body: "{}" })).status).toBe(400);
+    expect((await at("reserve", { method: "POST", body: JSON.stringify(session()) })).status).toBe(201);
+    expect((await at("reserve", { method: "POST", body: "{}" })).status).toBe(400);
+    // There is no bare add: a run enters only through a reservation (#265).
+    expect((await at("", { method: "POST", body: JSON.stringify(session({ id: "ws_9" })) })).status).toBe(405);
     expect(((await (await at("ws_1")).json()) as SessionRecord).task).toBe("acme/app#7");
     const moved = await at("ws_1", { method: "PATCH", body: JSON.stringify({ move: { state: "waiting" } }) });
     expect(((await moved.json()) as SessionRecord).state).toBe("waiting");

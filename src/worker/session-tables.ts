@@ -1,0 +1,60 @@
+import type { SessionRecord } from "@/core/session.ts";
+import { createDelegationTables } from "@/worker/delegation-rows.ts";
+import type { SpendSql } from "@/worker/spend.ts";
+
+/** readSessions reads the sessions a filter selects, oldest first. A row from before delegations reads as `legacy`. */
+export function readSessions(sql: SpendSql, where: string, bindings: (string | number)[]): SessionRecord[] {
+  const rows = sql.exec(`SELECT detail, legacy FROM sessions WHERE ${where} ORDER BY started_at`, ...bindings);
+  return rows.toArray().map((row) => {
+    const record = JSON.parse(String(row.detail)) as SessionRecord;
+    return row.legacy === 1 ? { ...record, legacy: true } : record;
+  });
+}
+
+/**
+ * saveSession inserts a session or updates it. An update is an UPDATE, never a REPLACE: a REPLACE fires the insert
+ * trigger and would block ending a run under a retracted delegation.
+ */
+export function saveSession(sql: SpendSql, record: SessionRecord, insert: boolean): void {
+  const { id, task, userId, state, intentKey, startedAt } = record;
+  const detail = JSON.stringify(record);
+  if (insert) {
+    const extra = [record.delegation ?? null, 0, record.profile ?? null];
+    const columns = "id, task, user_id, state, intent_key, started_at, detail, delegation, legacy, profile";
+    const values = [id, task, userId, state, intentKey, startedAt, detail, ...extra];
+    sql.exec(`INSERT INTO sessions (${columns}) VALUES (${values.map(() => "?").join(", ")})`, ...values);
+  } else {
+    const set = "task = ?, user_id = ?, state = ?, intent_key = ?, started_at = ?, detail = ?";
+    sql.exec(`UPDATE sessions SET ${set} WHERE id = ?`, task, userId, state, intentKey, startedAt, detail, id);
+  }
+}
+
+/** DelegationGuard throws unless the delegation may take a new run on the task. The Durable Object wires it to the delegation store. */
+export type DelegationGuard = (delegation: string, task: string) => void;
+
+/**
+ * createSessionTables makes the sessions table, migrates one from before delegations, and installs the orphan trigger
+ * (#265). Existing rows are grandfathered once: `legacy = 1`, no delegation invented, since retrofitted provenance does
+ * not count. Each column is added only if missing (Durable Object SQLite has no `PRAGMA user_version`), so the migration runs once and never marks a new run legacy.
+ */
+export function createSessionTables(sql: SpendSql): void {
+  createDelegationTables(sql); // the trigger names this table, so it must exist first
+  sql.exec(`CREATE TABLE IF NOT EXISTS sessions (
+    id TEXT PRIMARY KEY, task TEXT NOT NULL, user_id INTEGER NOT NULL, state TEXT NOT NULL,
+    intent_key TEXT NOT NULL UNIQUE, started_at INTEGER NOT NULL, detail TEXT NOT NULL,
+    delegation TEXT, legacy INTEGER NOT NULL DEFAULT 0, profile TEXT)`);
+  const columns = sql.exec("PRAGMA table_info(sessions)").toArray();
+  const has = (name: string) => columns.some((column) => column.name === name);
+  if (!has("delegation")) sql.exec("ALTER TABLE sessions ADD COLUMN delegation TEXT");
+  if (!has("profile")) sql.exec("ALTER TABLE sessions ADD COLUMN profile TEXT");
+  // Added last, defaulting to 1, so every existing row is marked by the statement that adds the column. A run that
+  // stopped between statements leaves `legacy` missing, and the next start finishes the job.
+  if (!has("legacy")) sql.exec("ALTER TABLE sessions ADD COLUMN legacy INTEGER NOT NULL DEFAULT 1");
+  sql.exec("CREATE INDEX IF NOT EXISTS sessions_task ON sessions (task, state)");
+  sql.exec("CREATE INDEX IF NOT EXISTS sessions_native ON sessions (json_extract(detail, '$.nativeId'))");
+  sql.exec("CREATE INDEX IF NOT EXISTS sessions_delegation ON sessions (delegation)");
+  sql.exec(`CREATE TRIGGER IF NOT EXISTS sessions_orphan BEFORE INSERT ON sessions
+    WHEN NEW.legacy = 0 AND (NEW.delegation IS NULL
+      OR NOT EXISTS (SELECT 1 FROM delegations WHERE id = NEW.delegation))
+    BEGIN SELECT RAISE(ABORT, 'orphan run'); END`);
+}
