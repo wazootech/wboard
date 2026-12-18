@@ -15,16 +15,12 @@ import type { SpendSql } from "@/worker/spend.ts";
 export class DelegationStore {
   constructor(
     private readonly sql: SpendSql,
-    private readonly events: DelegationEvents,
+    /** events is public so a Start can grant and reserve in one transaction of its events (`events.atomically`). */
+    readonly events: DelegationEvents,
     private readonly key: Uint8Array | null,
     private readonly now: () => number = Date.now,
   ) {
     createDelegationTables(sql);
-  }
-
-  /** atomically runs work and its events in one transaction, so a throw undoes every write in it. */
-  atomically<T>(work: () => T): T {
-    return this.events.atomically(work);
   }
 
   /** get reads a delegation, first expiring it if its time has come (once, with its event). */

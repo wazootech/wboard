@@ -4,7 +4,6 @@ import { CLOUD_RUNNER, type CloudDeps, cloudRunner } from "@/hosted/cloud-start.
 import { cloudStartWithTerms, cloudTerms } from "@/hosted/cloud-terms.ts";
 import { type HostStartDeps, startOnHost } from "@/hosted/host-start.ts";
 import type { ModelList } from "@/hosted/models.ts";
-import { CLOUD_PAYERS, payerChoice } from "@/hosted/paid-start.ts";
 import type { PersonBindings } from "@/hosted/person-bindings.ts";
 import type { PresenceClient } from "@/presence/client.ts";
 import type { Actions, StartRequest } from "@/web/actions.ts";
@@ -88,12 +87,9 @@ function cloudActions(deps: BoardDeps, presence: PresenceClient): Pick<Actions, 
     },
     start: async (request) => {
       if (request.runner !== CLOUD_RUNNER) return local.start(request);
-      return cloudStartWithTerms(cloudDeps, await payerChoice(deps.bindings, request.payer, CLOUD_PAYERS), request);
+      return cloudStartWithTerms(cloudDeps, deps.bindings, request);
     },
-    terms: async (request) => {
-      if (request.runner !== CLOUD_RUNNER) return { fix: "Only a cloud Start shows terms." };
-      return cloudTerms(cloudDeps, await payerChoice(deps.bindings, request.payer, CLOUD_PAYERS), request);
-    },
+    terms: (request) => cloudTerms(cloudDeps, deps.bindings, request),
   };
 }
 

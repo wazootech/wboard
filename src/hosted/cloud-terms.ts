@@ -1,7 +1,9 @@
 import { newRecord } from "@/backend/records.ts";
 import { type PayerChoice, resolvePayer } from "@/backend/payer.ts";
 import type { Payer } from "@/core/spend.ts";
-import { type CloudDeps, cloudStart } from "@/hosted/cloud-start.ts";
+import { CLOUD_RUNNER, type CloudDeps, cloudStart } from "@/hosted/cloud-start.ts";
+import { CLOUD_PAYERS, payerChoice } from "@/hosted/paid-start.ts";
+import type { PersonBindings } from "@/hosted/person-bindings.ts";
 import { TermsChanged } from "@/hosted/start-reserve.ts";
 import type { ChangedTerms, StartRequest, TermsReply, TermsRequest } from "@/web/actions.ts";
 
@@ -19,10 +21,15 @@ function pickPayer(choice: PayerChoice): PayerPick {
 }
 
 /** cloudTerms shows the terms a cloud Start would grant, without granting or reserving anything. */
-export async function cloudTerms(deps: CloudDeps, choice: PayerChoice, request: TermsRequest): Promise<TermsReply> {
+export async function cloudTerms(
+  deps: CloudDeps,
+  bindings: PersonBindings | undefined,
+  request: TermsRequest,
+): Promise<TermsReply> {
+  if (request.runner !== CLOUD_RUNNER) return { fix: "Only a cloud Start shows terms." };
   if (deps.session.userId === undefined) return { fix: "Sign out and in again to start cloud sessions." };
   try {
-    const { payer, reason } = pickPayer(choice);
+    const { payer, reason } = pickPayer(await payerChoice(bindings, request.payer, CLOUD_PAYERS));
     const pilot = { userId: deps.session.userId, login: deps.session.login };
     const run = newRecord({ pilot, task: request.task, model: request.harness, payer }, deps.adapter, deps.now());
     const models = (await deps.models()).models.map((model) => model.id);
@@ -40,10 +47,10 @@ export async function cloudTerms(deps: CloudDeps, choice: PayerChoice, request: 
  */
 export async function cloudStartWithTerms(
   deps: CloudDeps,
-  choice: PayerChoice,
+  bindings: PersonBindings | undefined,
   request: StartRequest,
 ): Promise<ChangedTerms | undefined> {
-  const { payer, reason } = pickPayer(choice);
+  const { payer, reason } = pickPayer(await payerChoice(bindings, request.payer, CLOUD_PAYERS));
   const shown = { termsHash: request.termsHash, payerReason: reason, supersedes: request.supersedes };
   try {
     await cloudStart(deps, request.task, request.harness, payer, undefined, shown);

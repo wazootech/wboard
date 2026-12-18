@@ -115,7 +115,7 @@ function grantAndReserve(
     ...(request.supersedes && { supersedes: request.supersedes as DelegationId }),
   };
   try {
-    return deps.delegations.atomically(() => {
+    return deps.delegations.events.atomically(() => {
       const granted = deps.delegations.grant(delegation, profile);
       const reservation = reserveStart(deps.sessions, { ...run, delegation: granted.id, profile });
       if (reservation.kind !== "new") throw new Undo(reservation);
@@ -128,9 +128,18 @@ function grantAndReserve(
 }
 
 /** handleStartGrant answers `POST /internal/delegations/start`: 200 or 201 with a result, 409 for a conflict or changed terms, 403 refused. */
-export async function handleStartGrant(request: Request, deps: StartGrantDeps): Promise<Response> {
+export async function handleStartGrant(
+  request: Request,
+  delegations: DelegationStore,
+  sessions: SessionStore,
+  env: { SESSION_SECRET?: string },
+  org: string,
+  kv: VaultStorage,
+): Promise<Response> {
   if (request.method !== "POST") return Response.json({ error: "method not allowed" }, { status: 405 });
   try {
+    const key = env.SESSION_SECRET ? signingKey(env.SESSION_SECRET) : null;
+    const deps = { delegations, sessions, key, org, kv, now: Date.now };
     const result = startGrant(deps, (await request.json()) as StartGrantRequest);
     const status = { new: 201, existing: 200, terms: 200, conflict: 409, changed: 409, refused: 403 }[result.kind];
     return Response.json(result, { status });
@@ -138,6 +147,3 @@ export async function handleStartGrant(request: Request, deps: StartGrantDeps): 
     return Response.json({ error: error instanceof Error ? error.message : String(error) }, { status: 409 });
   }
 }
-
-/** signingKeyOf derives the delegation key from SESSION_SECRET, or null without one. */
-export const signingKeyOf = (secret: string | undefined): Uint8Array | null => (secret ? signingKey(secret) : null);
