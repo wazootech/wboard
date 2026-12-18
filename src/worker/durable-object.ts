@@ -26,9 +26,8 @@ import { EVENTS_PATH, handleEvents } from "@/worker/events-route.ts";
 import { handleVault, VAULT_PATH } from "@/worker/vault.ts";
 import { BINDINGS_PATH, handleBindings } from "@/worker/bindings.ts";
 import { actingAs } from "@/worker/acting-as.ts";
-import { signingKey } from "@/core/delegation/sign.ts";
 import { handleSelfGrant, SELF_GRANT_PATH } from "@/worker/self-grant.ts";
-import { guardFor } from "@/worker/delegation-guard.ts";
+import { openSessions } from "@/worker/delegation-guard.ts";
 import type { DelegationStore } from "@/worker/delegations.ts";
 import { DELEGATIONS_PATH, handleDelegations, openDelegations, sweepDelegations } from "@/worker/delegations-route.ts";
 import { HostRuns } from "@/worker/host-runs.ts";
@@ -80,12 +79,7 @@ export class PresenceObject {
   }
 
   private sessions(): SessionStore {
-    return (this.sessionStore ??= new SessionStore(
-      this.ctx.storage.sql,
-      Date.now,
-      this.runLog(),
-      guardFor(() => this.delegations()),
-    ));
+    return (this.sessionStore ??= openSessions(this.ctx.storage.sql, this.runLog(), () => this.delegations()));
   }
 
   // The run events of #195, which name people by profile and look a backend session up in the registry.
@@ -101,16 +95,6 @@ export class PresenceObject {
   // The delegations of #192, signed under a key derived from SESSION_SECRET and logged in the same transaction.
   private delegations(): DelegationStore {
     return (this.delegationStore ??= openDelegations(this.ctx.storage.sql, this.events(), this.env.SESSION_SECRET));
-  }
-
-  // A Start's thin self-delegation, granted before its run is reserved (#265).
-  private selfGrant(request: Request): Promise<Response> {
-    const { SESSION_SECRET: secret = "" } = this.env;
-    const key = secret === "" ? null : signingKey(secret);
-    const kv = this.ctx.storage.kv;
-    const profileOf = (userId: number, login: string) =>
-      profileFor(kv, { login, userId }, Date.now, { refreshLogin: false }).id;
-    return handleSelfGrant(request, this.delegations(), key, this.org || this.ctx.id.name || "", profileOf);
   }
 
   private messages(): MessageStore {
@@ -143,7 +127,8 @@ export class PresenceObject {
     if (path.startsWith(CODES_PATH))
       return Promise.resolve(handleCodes(request, (this.codeStore ??= new CodeStore(this.ctx.storage.sql))));
     if (path.startsWith(EVENTS_PATH)) return Promise.resolve(handleEvents(request, this.events()));
-    if (path === SELF_GRANT_PATH) return this.selfGrant(request);
+    if (path === SELF_GRANT_PATH)
+      return handleSelfGrant(request, this.delegations(), this.env.SESSION_SECRET, this.org, this.ctx.storage.kv);
     if (path.startsWith(DELEGATIONS_PATH)) return handleDelegations(request, this.delegations(), this.events());
     if (path.startsWith(SESSIONS_PATH)) return handleSessions(request, this.sessions(), this.events());
     if (path.startsWith(HOST_RUNS_PATH)) {

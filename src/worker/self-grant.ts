@@ -1,4 +1,6 @@
-import { signatureOf, termsHash } from "@/core/delegation/sign.ts";
+import { profileFor } from "@/worker/profile.ts";
+import type { VaultStorage } from "@/worker/vault.ts";
+import { signatureOf, signingKey, termsHash } from "@/core/delegation/sign.ts";
 import type { Delegation, DelegationId, DelegationTerms, Resolved } from "@/core/delegation/types.ts";
 import type { ProfileId } from "@/core/profile.ts";
 import type { Payer } from "@/core/spend.ts";
@@ -79,14 +81,16 @@ export function selfGrant(
 export async function handleSelfGrant(
   request: Request,
   store: DelegationStore,
-  key: Uint8Array | null,
+  secret: string | undefined,
   org: string,
-  profileOf: (userId: number, login: string) => ProfileId,
+  kv: VaultStorage,
 ): Promise<Response> {
   if (request.method !== "POST") return Response.json({ error: "method not allowed" }, { status: 405 });
   try {
     const body = (await request.json()) as SelfGrantRequest;
-    return Response.json({ id: selfGrant(store, key, org, profileOf(body.userId, body.login), body) });
+    const who = { login: body.login, userId: body.userId };
+    const { id: profile } = profileFor(kv, who, Date.now, { refreshLogin: false });
+    return Response.json({ id: selfGrant(store, secret ? signingKey(secret) : null, org, profile, body) });
   } catch (error) {
     return Response.json({ error: error instanceof Error ? error.message : String(error) }, { status: 409 });
   }
