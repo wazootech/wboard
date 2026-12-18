@@ -116,7 +116,7 @@ export class PresenceObject {
       return Promise.resolve(handleCodes(request, this.codeStore));
     }
     if (path.startsWith(EVENTS_PATH)) return Promise.resolve(handleEvents(request, this.events()));
-    if (path.startsWith(SESSIONS_PATH)) return handleSessions(request, this.sessions());
+    if (path.startsWith(SESSIONS_PATH)) return handleSessions(request, this.sessions(), this.events());
     if (path.startsWith(HOST_RUNS_PATH)) {
       const sockets = () => this.ctx.getWebSockets().map(hubSocket);
       return handleHostRuns(request, { sockets, runs: this.hostRuns() });
@@ -154,7 +154,7 @@ export class PresenceObject {
     if (path.startsWith(LEASES_PATH)) return handleLeases(request, this.hub);
     if (path.startsWith(SPEND_PATH)) {
       this.spendStore ??= new SpendStore(this.ctx.storage.sql, Date.now, this.runLog());
-      return handleSpend(request, this.spendStore);
+      return handleSpend(request, this.spendStore, this.events());
     }
     return this.hub.fetch(request);
   }

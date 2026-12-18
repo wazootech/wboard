@@ -1,6 +1,7 @@
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { buildBoard } from "@/core/board.ts";
+import type { Projected } from "@/core/log/project.ts";
 import { groupByTask, parseSpend, type SessionSpend } from "@/core/spend.ts";
 import type { Task } from "@/core/task.ts";
 import { readTaskSpend } from "@/hosted/spend.ts";
@@ -80,8 +81,10 @@ test("handleSpend records a session and answers spend per task", async () => {
   const store = new SpendStore(memorySql(), () => NOW);
   expect((await handleSpend(call("PUT", spend()), store)).status).toBe(204);
   expect((await handleSpend(call("PUT", { ...spend(), cents: "lots" }), store)).status).toBe(400);
-  const body = (await (await handleSpend(call("GET"), store)).json()) as Record<string, { cents: number }>;
-  expect(body["acme/app#7"]?.cents).toBe(125);
+  const body = (await (await handleSpend(call("GET"), store)).json()) as Projected<Record<string, { cents: number }>>;
+  expect(body.data["acme/app#7"]?.cents).toBe(125);
+  expect(body.cursor).toBe(0);
+  expect(body.inputs.spend).toEqual({ sessions: 1, unknown: 0, knownCents: 125 });
   const other = new Request("https://presence.internal/internal/spend/other");
   expect((await handleSpend(other, store)).status).toBe(404);
 });

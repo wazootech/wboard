@@ -1,4 +1,5 @@
 import type { CardReview } from "@/backend/review-policy/card.ts";
+import type { Projected } from "@/core/log/project.ts";
 import type { TaskSpend } from "@/core/spend.ts";
 import { ORG_HEADER, type PresenceStub } from "@/worker/route.ts";
 import { SESSIONS_PATH } from "@/worker/sessions-route.ts";
@@ -16,7 +17,7 @@ export async function readTaskSpend(org: string, presence: PresenceStub): Promis
   try {
     const response = await presence.fetch(request);
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    return new Map(Object.entries((await response.json()) as Record<string, TaskSpend>));
+    return new Map(Object.entries(((await response.json()) as Projected<Record<string, TaskSpend>>).data));
   } catch (error) {
     console.warn("wboard spend:", error instanceof Error ? error.message : String(error));
     return new Map();
@@ -33,7 +34,7 @@ export async function readTaskReviews(org: string, presence: PresenceStub): Prom
   try {
     const response = await presence.fetch(request);
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    return new Map(Object.entries((await response.json()) as Record<string, CardReview>));
+    return new Map(Object.entries(((await response.json()) as Projected<Record<string, CardReview>>).data));
   } catch (error) {
     console.warn("wboard reviews:", error instanceof Error ? error.message : String(error));
     return new Map();

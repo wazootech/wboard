@@ -1,4 +1,6 @@
-import { groupByTask, parseSpend, type SessionSpend } from "@/core/spend.ts";
+import type { Inputs, Projected } from "@/core/log/project.ts";
+import { groupByTask, parseSpend, type SessionSpend, type TaskSpend } from "@/core/spend.ts";
+import type { EventLog } from "@/worker/event-log.ts";
 import { quietLog, type RunLog } from "@/worker/run-events.ts";
 
 /** SPEND_PATH is where the Worker records and reads session spend in an org's PresenceObject. It is never routed from outside. */
@@ -59,10 +61,21 @@ export class SpendStore {
  * handleSpend answers `/internal/spend/sessions`: PUT records one session's spend, and GET returns the recent spend
  * per task, as `{ "<task>": TaskSpend }`.
  */
-export async function handleSpend(request: Request, store: SpendStore): Promise<Response> {
+export async function handleSpend(request: Request, store: SpendStore, log?: EventLog): Promise<Response> {
   const path = new URL(request.url).pathname.slice(SPEND_PATH.length);
   if (path !== "sessions") return Response.json({ error: "not found" }, { status: 404 });
-  if (request.method === "GET") return Response.json(Object.fromEntries(groupByTask(store.recent())));
+  if (request.method === "GET") {
+    const recent = store.recent();
+    const unknown = recent.filter((spend) => spend.unknown).length;
+    const knownCents = recent.reduce((sum, spend) => sum + (spend.unknown ? 0 : spend.cents), 0);
+    const inputs: Inputs = { spend: { sessions: recent.length, unknown, knownCents } };
+    const body: Projected<Record<string, TaskSpend>> = {
+      cursor: log?.tail() ?? 0,
+      inputs,
+      data: Object.fromEntries(groupByTask(recent)),
+    };
+    return Response.json(body);
+  }
   if (request.method !== "PUT") return new Response("Method not allowed", { status: 405 });
   const spend = parseSpend(await request.json().catch(() => null));
   if (!spend) return Response.json({ error: "bad spend record" }, { status: 400 });
