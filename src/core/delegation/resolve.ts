@@ -7,6 +7,8 @@ export const SHIPPED_DEFAULTS = {
   expiryMs: 24 * 60 * 60 * 1000,
   maxWriteRuns: 3,
   bits: PRESETS.supervised,
+  /** ceilingBits is the org-policy ceiling default (Decision 2); the store builds an Envelope's `ceilingBits` from it when org policy sets none. */
+  ceilingBits: PRESETS.supervised,
 } as const;
 
 /** TermRequest is the terms one layer asks for; absent fields fall through to the next layer. */
@@ -36,6 +38,7 @@ export interface ResolvedTerms {
   maxWriteRuns: Resolved<number>;
   bits: Resolved<PermissionBits>;
   model: Resolved<ModelTerm>;
+  // payer is not resolved here: the payer slice owns it, with the leaving-org-paid approval check.
 }
 
 /** Refusal names the envelope term that refused a value. */
@@ -69,6 +72,13 @@ function pick<T>(get: (r: TermRequest) => T | undefined, inputs: LayerInputs, fa
 
 /** checkEnvelope refuses the first term outside the envelope, naming it. */
 export function checkEnvelope(t: ResolvedTerms, env: Envelope, now: number): Refusal | null {
+  for (const key of ["budgetCeilingCents", "maxWriteRuns"] as const) {
+    const v = t[key].value;
+    if (!Number.isInteger(v) || v < 0) return { term: key, reason: "must be a non-negative integer" };
+  }
+  if (!Number.isFinite(t.expiresAt.value) || t.expiresAt.value <= now) {
+    return { term: "expiresAt", reason: "must be a finite time in the future" };
+  }
   if (t.budgetCeilingCents.value > env.maxBudgetCents) {
     return { term: "budgetCeilingCents", reason: `org policy caps the budget at ${env.maxBudgetCents} cents` };
   }
@@ -96,11 +106,10 @@ export function resolveTerms(inputs: LayerInputs, env: Envelope, now: number): R
     expiresAt: pick((r) => r.expiresAt, inputs, now + d.expiryMs),
     maxWriteRuns: pick((r) => r.maxWriteRuns, inputs, d.maxWriteRuns),
     bits: pick((r) => r.bits, inputs, d.bits),
-    model: pick((r) => r.model, inputs, { allow: env.models, chosen: env.models[0] ?? "" }),
+    model: pick((r) => r.model, inputs, { allow: [...env.models], chosen: env.models[0] ?? "" }),
   };
-  for (const key of ["budgetCeilingCents", "expiresAt", "maxWriteRuns"] as const) {
-    if (!Number.isFinite(terms[key].value)) return { ok: false, refusal: { term: key, reason: "must be finite" } };
-  }
+  terms.bits = { ...terms.bits, value: { ...terms.bits.value } };
+  terms.model = { ...terms.model, value: { allow: [...terms.model.value.allow], chosen: terms.model.value.chosen } };
   const refusal = checkEnvelope(terms, env, now);
   return refusal ? { ok: false, refusal } : { ok: true, terms };
 }

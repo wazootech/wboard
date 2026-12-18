@@ -2,15 +2,28 @@ import type { PermissionBits, Preset } from "@/core/delegation/types.ts";
 
 const KEYS = ["edit", "shell", "network", "externalWrite", "merge"] as const;
 
-const NONE: PermissionBits = { edit: false, shell: false, network: false, externalWrite: false, merge: false };
+const NONE: Readonly<PermissionBits> = Object.freeze({
+  edit: false,
+  shell: false,
+  network: false,
+  externalWrite: false,
+  merge: false,
+});
 
-/** PRESETS maps each preset name to its exact bit set. */
-export const PRESETS: Readonly<Record<Preset, PermissionBits>> = {
+/** PRESETS maps each preset name to its exact, frozen bit set. */
+export const PRESETS: Readonly<Record<Preset, Readonly<PermissionBits>>> = Object.freeze({
   observe: NONE,
-  edit: { ...NONE, edit: true },
-  supervised: { ...NONE, edit: true, externalWrite: true },
-  autonomous: { edit: true, shell: true, network: true, externalWrite: true, merge: true },
-};
+  edit: Object.freeze({ ...NONE, edit: true }),
+  supervised: Object.freeze({ ...NONE, edit: true, externalWrite: true }),
+  autonomous: Object.freeze({ edit: true, shell: true, network: true, externalWrite: true, merge: true }),
+});
+
+/** isPermissionBits reports whether a value is an object with exactly the five boolean bits. */
+export function isPermissionBits(v: unknown): v is PermissionBits {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return false;
+  const rec = v as Record<string, unknown>;
+  return Object.keys(rec).length === KEYS.length && KEYS.every((k) => typeof rec[k] === "boolean");
+}
 
 /** bitNames lists the names of the set bits, in a fixed order. */
 export function bitNames(bits: PermissionBits): string[] {

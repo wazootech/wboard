@@ -5,8 +5,8 @@ import { acceptsNewRuns, EVENT_FOR, isExpired, isTerminal, transition } from "@/
 import type { Action } from "@/core/delegation/lifecycle.ts";
 import { applyNarrowing, checkNarrowing } from "@/core/delegation/narrow.ts";
 import { resolveTerms, SHIPPED_DEFAULTS } from "@/core/delegation/resolve.ts";
-import type { Envelope } from "@/core/delegation/resolve.ts";
-import type { DelegationStatus, DelegationTerms, Preset } from "@/core/delegation/types.ts";
+import type { Envelope, ResolvedTerms } from "@/core/delegation/resolve.ts";
+import type { DelegationStatus, DelegationTerms, NarrowableTerm, Preset } from "@/core/delegation/types.ts";
 
 const HOUR = 3_600_000;
 const env: Envelope = {
@@ -141,4 +141,70 @@ test("the lifecycle table allows only the drawn transitions", () => {
 test("expiry fails closed at expiresAt exactly", () => {
   expect(isExpired(99, 100)).toBe(false);
   expect(isExpired(100, 100)).toBe(true);
+});
+
+test("expiry fails closed on a missing or corrupt expiresAt", () => {
+  expect(isExpired(100, Number.NaN)).toBe(true);
+  expect(isExpired(100, undefined as unknown as number)).toBe(true);
+});
+
+test("narrowing refuses malformed input instead of throwing or storing it", () => {
+  const t = terms();
+  const bad: [NarrowableTerm, unknown][] = [
+    ["bits", null],
+    ["bits", 5],
+    ["bits", {}],
+    ["bits", { edit: "yes", shell: false, network: false, externalWrite: false, merge: false }],
+    ["bits", { ...PRESETS.observe, extra: true }],
+    ["model", null],
+    ["model", 5],
+    ["model", { allow: "m1", chosen: "m1" }],
+    ["budgetCeilingCents", -5],
+    ["maxWriteRuns", 1.5],
+  ];
+  for (const [term, to] of bad) {
+    expect(checkNarrowing(t, term, to).ok).toBe(false);
+    expect(applyNarrowing(t, term, to).ok).toBe(false);
+  }
+});
+
+test("a narrowed value is a copy, not the caller's object", () => {
+  const to = { ...PRESETS.observe };
+  const r = applyNarrowing(terms(), "bits", to);
+  if (!r.ok) throw new Error("unexpected refusal");
+  expect(r.terms.bits.value).toEqual(to);
+  expect(r.terms.bits.value).not.toBe(to);
+});
+
+test("resolved terms never share the preset table or the envelope", () => {
+  const r = resolveTerms({}, env, 0);
+  if (!r.ok) throw new Error("unexpected refusal");
+  expect(r.terms.bits.value).not.toBe(PRESETS.supervised);
+  expect(r.terms.model.value.allow).not.toBe(env.models);
+  expect(Object.isFrozen(PRESETS.observe)).toBe(true);
+});
+
+test("nonsense numeric terms are refused with the term named", () => {
+  const cases: [keyof ResolvedTerms, Parameters<typeof resolveTerms>[0]][] = [
+    ["budgetCeilingCents", { person: { budgetCeilingCents: -1 } }],
+    ["maxWriteRuns", { person: { maxWriteRuns: 1.5 } }],
+    ["budgetCeilingCents", { person: { budgetCeilingCents: Number.NaN } }],
+    ["expiresAt", { person: { expiresAt: -10 } }],
+  ];
+  for (const [term, inputs] of cases) {
+    const r = resolveTerms(inputs, env, 0);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.refusal.term).toBe(term);
+  }
+});
+
+test("every resolved default is finite, and an empty model allowlist is refused", () => {
+  const r = resolveTerms({}, env, 100);
+  if (!r.ok) throw new Error("unexpected refusal");
+  for (const v of [r.terms.budgetCeilingCents.value, r.terms.expiresAt.value, r.terms.maxWriteRuns.value]) {
+    expect(Number.isFinite(v)).toBe(true);
+  }
+  const empty = resolveTerms({}, { ...env, models: [] }, 100);
+  expect(empty.ok).toBe(false);
+  if (!empty.ok) expect(empty.refusal.term).toBe("model");
 });

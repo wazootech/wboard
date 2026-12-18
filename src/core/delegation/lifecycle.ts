@@ -1,10 +1,12 @@
+import type { EventKind } from "@/core/log/enums.ts";
 import type { DelegationStatus } from "@/core/delegation/types.ts";
 
 /** Action is one lifecycle transition a delegation can take. */
 export type Action = "confirm" | "park" | "clear" | "supersede" | "expire" | "retract";
 
-/** EventKind is a #195 log kind a delegation state change appends. */
-export type EventKind =
+/** DelegationEventKind is a #195 log kind a delegation state change appends. */
+export type DelegationEventKind = Extract<
+  EventKind,
   | "delegation_draft_created"
   | "delegation_confirmed"
   | "delegation_granted"
@@ -12,7 +14,8 @@ export type EventKind =
   | "budget_parked"
   | "delegation_superseded"
   | "delegation_expired"
-  | "delegation_retracted";
+  | "delegation_retracted"
+>;
 
 type Table = Readonly<Record<DelegationStatus, Partial<Record<Action, DelegationStatus>>>>;
 
@@ -27,7 +30,7 @@ export const TRANSITIONS: Table = {
 };
 
 /** EVENT_FOR names the event each action appends. Manual Start appends `delegation_granted` directly. */
-export const EVENT_FOR: Readonly<Record<Action, EventKind>> = {
+export const EVENT_FOR: Readonly<Record<Action, DelegationEventKind>> = {
   confirm: "delegation_confirmed",
   park: "budget_parked",
   clear: "delegation_narrowed",
@@ -51,7 +54,7 @@ export function acceptsNewRuns(status: DelegationStatus): boolean {
   return status === "granted";
 }
 
-/** isExpired is derived at every check, so it fails closed: expired at `expiresAt` exactly. */
+/** isExpired is derived at every check, so it fails closed: expired at `expiresAt` exactly, and whenever either value is not a number. */
 export function isExpired(now: number, expiresAt: number): boolean {
-  return now >= expiresAt;
+  return !(now < expiresAt);
 }

@@ -51,8 +51,10 @@ export interface DelegationTerms {
   budgetCeilingCents: Resolved<number>;
   /** expiresAt is epoch ms; finite. */
   expiresAt: Resolved<number>;
+  /** maxWriteRuns is the write-run cap; #193 counts against it. */
   maxWriteRuns: Resolved<number>;
   bits: Resolved<PermissionBits>;
+  /** model is the allowlist and chosen model; structured model identity is a later slice. */
   model: Resolved<ModelTerm>;
   // Reserved shapes, always null or empty until the slices that own them land.
   definitionHash: string | null;
@@ -93,9 +95,12 @@ export interface Delegation {
   intentKey: string;
 }
 
+/** NarrowableTerm is a term that can narrow in place; every other term needs a superseding delegation. */
+export type NarrowableTerm = "budgetCeilingCents" | "expiresAt" | "maxWriteRuns" | "bits" | "model";
+
 /** Narrowing is one logged in-place reduction. */
 export interface Narrowing {
-  term: keyof DelegationTerms;
+  term: NarrowableTerm;
   from: unknown;
   to: unknown;
   by: ProfileId;
