@@ -159,6 +159,11 @@
         gap: var(--wz-space-1-5);
         margin-top: var(--wz-space-1-5);
       }
+      .start-terms {
+        margin-top: var(--wz-space-0-5);
+        color: var(--wz-text-muted);
+        font-size: var(--wz-text-caption);
+      }
       .start-note {
         margin: var(--wz-space-1-5) var(--wz-space-3);
         color: var(--wz-text-muted);
@@ -289,53 +294,84 @@
           body: `Page: ${location.pathname}\n${feedbackLogin ? `Login: @${feedbackLogin}\n` : ""}\nWhat happened, and what did you expect?\n`,
         });
 
-      // A 409 with `confirm` means someone else would pay than expected; nothing starts until the person says yes,
-      // and their yes comes back as a one-run choice of that payer.
+      // What a cloud Start would grant, per task and choice, so the card shows the terms before the click (#267) and the
+      // click grants exactly them. A 409 with new terms replaces them here; nothing needs a confirm dialog.
       const shownTerms = new Map();
-      async function start(task, choice, button, payer) {
+      const termsLine = (shown) => {
+        if (!shown.terms) return shown.fix ? `Cannot start: ${shown.fix}` : "";
+        const { terms, labels } = shown;
+        const hours = Math.max(1, Math.round((terms.expiresAt.value - Date.now()) / 3_600_000));
+        return [
+          terms.workItem,
+          shown.switched || labels.payer,
+          `up to $${(terms.budgetCeilingCents.value / 100).toFixed(2)}`,
+          `${hours}h`,
+          `${terms.maxWriteRuns.value} write runs`,
+          labels.bits,
+        ].join(" · ");
+      };
+      async function loadTerms(task, choice, payer) {
         const [runner, harness] = choice.split("|");
+        const query = new URLSearchParams({ runner, task, harness, ...(payer && { payer }) });
+        const shown = await fetch(`api/start-terms?${query}`).then(
+          (r) => r.json(),
+          () => ({}),
+        );
+        shownTerms.set(`${task}|${choice}`, { ...shown, payer });
+        return shownTerms.get(`${task}|${choice}`);
+      }
+      // Times round to the hour, so a click just after the hour changes only the expiry.
+      const sameButTime = (a, b) => {
+        const strip = (shown) => JSON.stringify({ ...shown.terms, expiresAt: 0 });
+        return a.terms && b.terms && strip(a) === strip(b);
+      };
+      async function start(task, choice, button, line) {
+        const [runner, harness] = choice.split("|");
+        const key = `${task}|${choice}`;
         button.disabled = true;
         button.textContent = "Starting…";
-        // A cloud Start grants the terms it shows (#266): ask for them, and send their hash back with the click.
-        let termsHash = shownTerms.get(task);
-        if (runner === "cloud" && !termsHash) {
-          const query = new URLSearchParams({ runner, task, harness, ...(payer && { payer }) });
-          const shown = await fetch(`api/start-terms?${query}`).then(
-            (r) => r.json(),
-            () => ({}),
-          );
-          if (!shown.termsHash) {
-            button.textContent = `Failed: ${shown.fix || "no terms"}`;
-            return;
-          }
-          // Someone other than the wanted payer would pay: nothing starts until the person says yes.
-          if (shown.switched && !window.confirm(`${shown.switched}. Start anyway?`)) {
-            button.disabled = false;
-            button.textContent = "Start";
-            return;
-          }
-          termsHash = shown.termsHash;
-        }
-        const response = await fetch("api/start", {
-          method: "POST",
-          headers: { "content-type": "application/json", "x-wboard-token": token },
-          body: JSON.stringify({ runner, task, harness, payer, termsHash }),
-        });
-        const body = await response.json().catch(() => ({}));
-        shownTerms.delete(task);
-        if (response.status === 409 && body.changed) {
-          button.disabled = false;
-          button.textContent = "Terms changed. Start again";
-          return;
-        }
-        if (response.status === 409 && body.confirm) {
-          if (window.confirm(`${body.confirm.reason}. Start anyway?`))
-            return start(task, choice, button, body.confirm.instead);
+        // A presence-only start (a local host, a claim, a hook) has no delegation: nothing to show or grant.
+        let shown = runner === "cloud" ? shownTerms.get(key) || (await loadTerms(task, choice)) : undefined;
+        if (shown && !shown.termsHash) {
+          line.textContent = termsLine(shown) || "No terms";
           button.disabled = false;
           button.textContent = "Start";
           return;
         }
-        button.textContent = response.ok ? "Sent" : `Failed: ${body.error || response.status}`;
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const payer = shown && shown.payer;
+          const response = await fetch("api/start", {
+            method: "POST",
+            headers: { "content-type": "application/json", "x-wboard-token": token },
+            body: JSON.stringify({ runner, task, harness, payer, termsHash: shown && shown.termsHash }),
+          });
+          const body = await response.json().catch(() => ({}));
+          if (response.status === 409 && body.changed) {
+            const next = { ...body, payer, switched: shown.switched };
+            shownTerms.set(key, next);
+            // Only the hour rolled over: grant the same terms again without a word.
+            if (attempt === 0 && sameButTime(shown, next)) {
+              shown = next;
+              continue;
+            }
+            line.textContent = termsLine(next);
+            button.disabled = false;
+            button.textContent = "Start with these terms";
+            return;
+          }
+          if (response.status === 409 && body.confirm) {
+            // Someone else would pay: the card says so, and the next click is the approval, as a one-run choice.
+            const next = { ...(shown || {}), payer: body.confirm.instead, switched: body.confirm.reason };
+            shownTerms.set(key, next);
+            line.textContent = termsLine(next) || body.confirm.reason;
+            button.disabled = false;
+            button.textContent = "Start with this payer";
+            return;
+          }
+          shownTerms.delete(key);
+          button.textContent = response.ok ? "Sent" : `Failed: ${body.error || response.status}`;
+          return;
+        }
       }
 
       // startOptionsStart
@@ -460,8 +496,25 @@
         );
         if (selected) select.value = selected;
         const button = el("button", { type: "button" }, "Start");
-        button.addEventListener("click", () => start(task.id, select.value, button));
-        return el("div", { className: "start" }, select, button);
+        const line = el("div", { className: "start-terms" });
+        // Show the terms before the click; a presence-only choice says so instead.
+        const paint = async () => {
+          const choice = select.value;
+          if (!choice.startsWith("cloud|")) {
+            line.textContent = "Presence only: no delegation, no spend recorded, no external write by wboard";
+            return;
+          }
+          const key = `${task.id}|${choice}`;
+          if (shownTerms.has(key)) line.textContent = termsLine(shownTerms.get(key));
+          else {
+            line.textContent = "Loading terms…";
+            line.textContent = termsLine(await loadTerms(task.id, choice));
+          }
+        };
+        select.addEventListener("change", paint);
+        paint();
+        button.addEventListener("click", () => start(task.id, select.value, button, line));
+        return el("div", { className: "start-block" }, el("div", { className: "start" }, select, button), line);
       }
 
       // Past sessions come from the linked pull requests' Claude-Session commit trailers.
