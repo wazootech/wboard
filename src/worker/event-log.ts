@@ -146,12 +146,16 @@ export class EventLog {
     }));
   }
 
+  /** tail is the last `seq`, 0 for an empty log. The sequence has no gaps, so it is also the count. */
+  tail(): number {
+    return Number(this.sql.exec("SELECT MAX(seq) AS n FROM events").toArray()[0]?.n ?? 0);
+  }
+
   /** stats counts the events, those recorded in the last 24 hours, and the database's size in bytes. */
   stats(): EventStats {
     const since = this.now() - DAY_MS;
-    // The sequence has no gaps, so the tail is the count; the recorded_at index bounds the last day's count to its rows.
-    const tail = this.sql.exec("SELECT MAX(seq) AS n FROM events").toArray()[0];
+    // The recorded_at index bounds the last day's count to its rows.
     const recent = this.sql.exec("SELECT COUNT(*) AS n FROM events WHERE recorded_at >= ?", since).toArray()[0];
-    return { count: Number(tail?.n ?? 0), last24h: Number(recent?.n ?? 0), databaseSize: this.sql.databaseSize };
+    return { count: this.tail(), last24h: Number(recent?.n ?? 0), databaseSize: this.sql.databaseSize };
   }
 }

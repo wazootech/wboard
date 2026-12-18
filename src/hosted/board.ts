@@ -16,7 +16,7 @@ import { buildBoard } from "@/core/board.ts";
 import type { Fetch } from "@/github/client.ts";
 import { fetchBoardConfig } from "@/hosted/board-config.ts";
 import type { Session } from "@/hosted/session.ts";
-import { readTaskReviews, readTaskSpend } from "@/hosted/spend.ts";
+import { provenance, readTaskReviews, readTaskSpend } from "@/hosted/spend.ts";
 import { readSnapshots, requestTasks } from "@/hosted/tasks.ts";
 import { humanMessage } from "@/web/human-message.ts";
 import { createMessageClient } from "@/presence/messages.ts";
@@ -135,9 +135,9 @@ export function hostedBoard(deps: BoardDeps): WebDeps {
   const presence = createPresenceClient(INTERNAL, session.accessToken, toPresence(deps));
   const stream: BoardStream = async (emit) => {
     const config = await boardConfig(org, session.accessToken, deps.fetch);
-    const [response, records, spend, reviews] = await Promise.all([
+    const [response, [records, evaluatedAt], spend, reviews] = await Promise.all([
       requestTasks(deps.board, session.accessToken, config),
-      presence.list(),
+      presence.list().then((list) => [list, Date.now()] as const),
       readTaskSpend(org, deps.presence),
       readTaskReviews(org, deps.presence),
     ]);
@@ -145,7 +145,12 @@ export function hostedBoard(deps: BoardDeps): WebDeps {
     mirror.apply({ type: "snapshot", records });
     const holders = mirror.holders();
     await readSnapshots(response, ({ tasks, readAt, done }) =>
-      emit({ columns: buildBoard(tasks, holders, spend, reviews), readAt, done }),
+      emit({
+        columns: buildBoard(tasks, holders, spend.data, reviews.data),
+        readAt,
+        done,
+        ...provenance([spend, reviews], { records: records.length, evaluatedAt }, readAt),
+      }),
     );
   };
   const board = async () => {
