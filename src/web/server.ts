@@ -14,7 +14,7 @@ export interface BoardView {
   /** readAt is when the tasks were read from GitHub, in milliseconds since the epoch. */
   readAt: number;
   done: boolean;
-  /** cursor is the event log position the board's holders, spend, and reviews reflect. */
+  /** cursor is the event log position the board's spend and reviews reflect (holders come from the presence snapshot in `inputs`). */
   cursor?: number;
   /** inputs names what the board read besides the log: presence, registry, spend, and the GitHub facts. */
   inputs?: Inputs;

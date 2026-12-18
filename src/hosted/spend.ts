@@ -8,7 +8,24 @@ import { SPEND_PATH } from "@/worker/spend.ts";
 const SESSIONS = `https://presence.internal${SPEND_PATH}sessions`;
 
 /** CardRead is a per-task read as a map, with the log position and inputs the PresenceObject reported. */
-export type CardRead<T> = Projected<Map<string, T>>;
+export type CardRead<T> = Projected<Map<string, T>> & {
+  /** failed names the read when it failed; absent on success. */
+  failed?: string;
+};
+
+function isProjected(body: unknown): body is Projected<Record<string, unknown>> {
+  const b = body as Record<string, unknown> | null;
+  return (
+    typeof b === "object" &&
+    b !== null &&
+    typeof b.cursor === "number" &&
+    Number.isFinite(b.cursor) &&
+    typeof b.inputs === "object" &&
+    b.inputs !== null &&
+    typeof b.data === "object" &&
+    b.data !== null
+  );
+}
 
 async function read<T>(org: string, presence: PresenceStub, url: string, what: string): Promise<CardRead<T>> {
   const request = new Request(url);
@@ -16,27 +33,32 @@ async function read<T>(org: string, presence: PresenceStub, url: string, what: s
   try {
     const response = await presence.fetch(request);
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const body = (await response.json()) as Projected<Record<string, T>>;
-    return { cursor: body.cursor, inputs: body.inputs, data: new Map(Object.entries(body.data)) };
+    const body: unknown = await response.json();
+    if (!isProjected(body)) throw new Error("unexpected response shape");
+    return { cursor: body.cursor, inputs: body.inputs, data: new Map(Object.entries(body.data) as [string, T][]) };
   } catch (error) {
     console.warn(`wboard ${what}:`, error instanceof Error ? error.message : String(error));
-    return { cursor: 0, inputs: {}, data: new Map() };
+    return { cursor: 0, inputs: {}, data: new Map(), failed: what };
   }
 }
 
 /**
- * provenance is the log position and inputs a board reflects: the reads' own inputs, the holders snapshot
- * (`holders` records, evaluated now), and the GitHub tasks read at `readAt`.
+ * provenance is the log position and inputs a board reflects: the reads' own inputs, the presence snapshot
+ * (captured once beside the read), and the GitHub tasks read at `readAt`. The cursor is the lowest of the reads that
+ * succeeded, since the board reflects no more than that; failed reads are named in `inputs.failed`.
  */
 export function provenance(
   reads: ReadonlyArray<CardRead<unknown>>,
-  holders: number,
+  presence: { records: number; evaluatedAt: number },
   readAt: number,
 ): { cursor: number; inputs: Inputs } {
-  const inputs: Inputs = Object.assign({}, ...reads.map((r) => r.inputs));
-  inputs.presence = { evaluatedAt: Date.now(), liveRuns: holders };
+  const ok = reads.filter((r) => !r.failed);
+  const inputs: Inputs = Object.assign({}, ...ok.map((r) => r.inputs));
+  inputs.presence = presence;
   inputs.board = { facts: ["tasks"], readAt };
-  return { cursor: Math.max(0, ...reads.map((r) => r.cursor)), inputs };
+  const failed = reads.flatMap((r) => (r.failed ? [r.failed] : []));
+  if (failed.length > 0) inputs.failed = failed;
+  return { cursor: ok.length > 0 ? Math.min(...ok.map((r) => r.cursor)) : 0, inputs };
 }
 
 /**

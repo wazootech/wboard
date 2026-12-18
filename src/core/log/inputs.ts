@@ -1,7 +1,8 @@
 /** PresenceInput is the lease and heartbeat snapshot a read used (the runs live in it), and when it was evaluated, in ms. */
 export interface PresenceInput {
   evaluatedAt: number;
-  liveRuns: number;
+  /** records is how many presence records (people's leases and runs) the snapshot held. */
+  records: number;
 }
 
 /** RegistryInput is the session registry snapshot a read used: the tasks it covers, and when it was read, in ms. */
@@ -19,6 +20,7 @@ export interface SpendInput {
 
 /** BoardInput is the GitHub facts the board read, and when. */
 export interface BoardInput {
+  /** facts is a placeholder (tasks) until the projection slice names issues, pull requests, and fields. */
   facts: string[];
   readAt: number;
 }
@@ -29,6 +31,8 @@ export interface Inputs {
   registry?: RegistryInput;
   spend?: SpendInput;
   board?: BoardInput;
+  /** failed names the reads that failed, so a missing input is not mistaken for an empty one. */
+  failed?: string[];
 }
 
 /** Projected is a read with the log position it reflects and the inputs it did not take from the log. */

@@ -135,9 +135,9 @@ export function hostedBoard(deps: BoardDeps): WebDeps {
   const presence = createPresenceClient(INTERNAL, session.accessToken, toPresence(deps));
   const stream: BoardStream = async (emit) => {
     const config = await boardConfig(org, session.accessToken, deps.fetch);
-    const [response, records, spend, reviews] = await Promise.all([
+    const [response, [records, evaluatedAt], spend, reviews] = await Promise.all([
       requestTasks(deps.board, session.accessToken, config),
-      presence.list(),
+      presence.list().then((list) => [list, Date.now()] as const),
       readTaskSpend(org, deps.presence),
       readTaskReviews(org, deps.presence),
     ]);
@@ -149,7 +149,7 @@ export function hostedBoard(deps: BoardDeps): WebDeps {
         columns: buildBoard(tasks, holders, spend.data, reviews.data),
         readAt,
         done,
-        ...provenance([spend, reviews], records.length, readAt),
+        ...provenance([spend, reviews], { records: records.length, evaluatedAt }, readAt),
       }),
     );
   };
