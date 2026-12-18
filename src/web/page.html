@@ -306,7 +306,7 @@
           labels.payer,
           `up to $${(terms.budgetCeilingCents.value / 100).toFixed(2)}`,
           `expires in ${hours}h`,
-          `${terms.maxWriteRuns.value} write runs`,
+          `${terms.maxWriteRuns.value} write ${terms.maxWriteRuns.value === 1 ? "run" : "runs"}`,
           labels.bits,
         ].join(" · ");
       };
@@ -321,35 +321,50 @@
           `Expires: ${new Date(terms.expiresAt.value).toLocaleString()}`,
           `Write runs: ${terms.maxWriteRuns.value}`,
           `Model: ${terms.model.value.chosen}`,
-          `Permissions: ${labels.bits}`,
+          `Permissions: ${labels.bits} (${
+            Object.entries(terms.bits.value || {})
+              .filter(([, on]) => on === true)
+              .map(([bit]) => bit)
+              .join(", ") || "none"
+          })`,
         ].join("\n");
       };
       // Times round to the hour, so a click just after the hour changes only the expiry and the approval stamp.
+      // Exactly one hour later is that; any longer gap is a different expiry the person has not seen.
+      const HOUR_MS = 3_600_000;
       const sameButTime = (a, b) => {
+        if (!a.terms || !b.terms) return false;
+        if (b.terms.expiresAt.value - a.terms.expiresAt.value !== HOUR_MS) return false;
+        const gap = (shown) => (shown.terms.payer.value.approval || {}).at;
+        const [from, to] = [gap(a), gap(b)];
+        if ((from === undefined) !== (to === undefined) || (from !== undefined && to - from !== HOUR_MS)) return false;
         const strip = (shown) => {
           const { terms } = shown;
           const value = terms.payer.value;
           const payer = value.approval ? { ...value, approval: { ...value.approval, at: 0 } } : value;
           return JSON.stringify({ ...terms, expiresAt: 0, payer: { ...terms.payer, value: payer } });
         };
-        return Boolean(a.terms && b.terms && strip(a) === strip(b));
+        return strip(a) === strip(b);
       };
       // Only a reply that carries a hash can be started from, so a failure or a fix is never kept: the next look asks
       // again. A look already in flight is shared, and a payer named by a confirm asks fresh.
-      function makeTermsCache(fetchTerms) {
+      // An entry fetched in an earlier hour is dropped, since its times are rounded to the hour it was read in.
+      function makeTermsCache(fetchTerms, clock = Date.now) {
         const ready = new Map();
         const pending = new Map();
+        const hourOf = () => Math.floor(clock() / 3_600_000);
         return {
           peek: (key) => ready.get(key),
-          set: (key, entry) => ready.set(key, entry),
+          set: (key, entry) => ready.set(key, { ...entry, hour: hourOf() }),
           drop: (key) => ready.delete(key),
           load(task, choice, payer) {
             const key = `${task}|${choice}`;
+            if (ready.has(key) && ready.get(key).hour !== hourOf()) ready.delete(key);
             if (!payer && ready.has(key)) return Promise.resolve(ready.get(key));
             if (!payer && pending.has(key)) return pending.get(key);
             const asked = fetchTerms(task, choice, payer).then((shown) => {
               const entry = { ...shown, payer };
-              if (entry.termsHash) ready.set(key, entry);
+              if (entry.termsHash) ready.set(key, { ...entry, hour: hourOf() });
               if (pending.get(key) === asked) pending.delete(key);
               return entry;
             });
@@ -394,6 +409,8 @@
             // Only the hour rolled over: grant the same terms again without a word.
             if (attempt === 0 && sameButTime(shown, next)) {
               shown = next;
+              line.textContent = termsLine(next);
+              line.title = termsTitle(next);
               continue;
             }
             line.textContent = termsLine(next);

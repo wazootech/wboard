@@ -59,8 +59,14 @@ test("a reply without terms says what to fix, or that none came", () => {
 
 test("only the hour rolling over is the same terms", () => {
   expect(sameButTime(shown(), shown({ expiresAt: 25 * HOUR }))).toBe(true);
-  expect(sameButTime(shown({ payer: "personal", at: 0 }), shown({ payer: "personal", at: HOUR }))).toBe(true);
+  expect(
+    sameButTime(shown({ payer: "personal", at: 0 }), shown({ payer: "personal", at: HOUR, expiresAt: 25 * HOUR })),
+  ).toBe(true);
   expect(sameButTime(shown(), shown({ payer: "personal" }))).toBe(false);
+  // A board left open for hours: the new expiry is not the one the card showed, so it is never silently granted.
+  expect(sameButTime(shown(), shown({ expiresAt: 29 * HOUR }))).toBe(false);
+  expect(sameButTime(shown({ payer: "personal", at: 0 }), shown({ payer: "personal", at: 5 * HOUR }))).toBe(false);
+  expect(sameButTime(shown(), shown({ expiresAt: 23 * HOUR }))).toBe(false);
   expect(sameButTime(shown(), {})).toBe(false);
 });
 
@@ -86,6 +92,26 @@ test("a fix is not kept, and looks in flight are shared", async () => {
   expect((await cache.load("t", "cloud|m")).fix).toBe("connect a key");
   const [a, b] = await Promise.all([cache.load("t", "cloud|m"), cache.load("t", "cloud|m")]);
   expect(a).toBe(b);
+  expect(calls).toBe(2);
+});
+
+test("an entry read in an earlier hour is asked for again", async () => {
+  let calls = 0;
+  let now = 0;
+  type Make = (fetchTerms: () => Promise<Shown>, clock: () => number) => Cache;
+  const cache = (makeTermsCache as unknown as Make)(
+    async () => {
+      calls++;
+      return shown();
+    },
+    () => now,
+  );
+  await cache.load("t", "cloud|m");
+  now = HOUR - 1;
+  await cache.load("t", "cloud|m");
+  expect(calls).toBe(1);
+  now = 5 * HOUR;
+  await cache.load("t", "cloud|m");
   expect(calls).toBe(2);
 });
 
