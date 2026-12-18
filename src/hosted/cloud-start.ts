@@ -52,15 +52,22 @@ const lease = (record: SessionRecord, url?: string): PresenceInput => ({
  * allowlist, reserves the start so a repeat or a race pays for nothing (#91), claims the task as the person, and only
  * then starts the paid session. Anything that fails after the reservation leaves the session failed and the task free.
  */
-export async function cloudStart(deps: CloudDeps, task: string, model: string, payer: Payer = "org"): Promise<void> {
+export async function cloudStart(
+  deps: CloudDeps,
+  task: string,
+  model: string,
+  payer: Payer = "org",
+  delegation?: string, // the granted delegation the run sits under; Start grants it (#266), and a start without one is refused
+): Promise<void> {
   const { session, adapter, internal } = deps;
   if (session.userId === undefined) throw new Error("sign out and in again to start cloud sessions");
   if (!parseTask(task)) throw new Error(`not a task: ${task}`);
   if (!(await deps.models()).models.some((choice) => choice.id === model)) throw new Error(`${model} is not allowed`);
   const pilot = { userId: session.userId, login: session.login };
-  const wanted = newRecord({ pilot, task, model, payer }, adapter, deps.now());
+  const wanted = newRecord({ pilot, task, model, payer, delegation }, adapter, deps.now());
   const reservation = await internal.reserve(wanted);
   if (reservation.kind === "existing") return;
+  if (reservation.kind === "refused") throw new Error(`not started: ${reservation.reason}`);
   if (reservation.kind === "conflict")
     throw new Error(`${task} already has a cloud session (${reservation.holder.state})`);
   const record = reservation.session;

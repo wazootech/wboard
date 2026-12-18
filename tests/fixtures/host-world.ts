@@ -23,7 +23,7 @@ import { reserveStart } from "@/worker/reserve.ts";
 import { SessionStore } from "@/worker/sessions.ts";
 import { fakeGitHub } from "./fake-github.ts";
 import { memoryKv } from "./memory-kv.ts";
-import { memorySql } from "./memory-sql.ts";
+import { memorySql, SEEDED } from "./memory-sql.ts";
 
 /** TASK and PR are the task and pull request the host world works on, as fakeGitHub answers them. */
 export const TASK = "acme/app#7";
@@ -129,7 +129,7 @@ export function hostWorld(
   const adapter = hostAdapter(link);
   const spend: SessionSpend[] = [];
   const internal: Internal = {
-    reserve: async (record) => reserveStart(store, record),
+    reserve: async (record) => reserveStart(store, { delegation: SEEDED, ...record }),
     update: async (id, change) => store.update(id, change),
     live: async () => store.live(),
     get: async (id) => store.get(id),

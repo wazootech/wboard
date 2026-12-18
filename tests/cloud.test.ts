@@ -10,7 +10,7 @@ import type { Internal } from "@/worker/internal.ts";
 import { reserveStart } from "@/worker/reserve.ts";
 import { SessionStore } from "@/worker/sessions.ts";
 import { FakeAdapter } from "./fixtures/fake-adapter.ts";
-import { memorySql } from "./fixtures/memory-sql.ts";
+import { memorySql, SEEDED } from "./fixtures/memory-sql.ts";
 
 const PR = "https://github.com/acme/app/pull/9";
 
@@ -22,7 +22,7 @@ function world(now = { at: 1_000_000 }) {
   const spend: SessionSpend[] = [];
   const claims: (PresenceInput | "released")[] = [];
   const internal: Internal = {
-    reserve: async (record) => reserveStart(store, record),
+    reserve: async (record) => reserveStart(store, { delegation: SEEDED, ...record }),
     update: async (id, change) => store.update(id, change),
     live: async () => store.live(),
     get: async (id) => store.get(id),

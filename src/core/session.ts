@@ -35,6 +35,12 @@ export interface SessionRecord {
   reason?: string;
   capabilities: Capabilities;
   usage?: Usage;
+  /** The delegation that authorized the run (#192). Every new run has one; only `legacy` runs have none. */
+  delegation?: string;
+  /** True for a run that predates delegations (#265): never backfilled, shown as pre-delegation, spawns no reviewer or fixer. */
+  legacy?: boolean;
+  /** The pilot's profile ID, stored beside the account ID in `userId` (#192). */
+  profile?: string;
   /** The hard cap, in cents. */
   budgetCents: number;
   /** Repeating a start with this key returns this session instead of paying for another (#91). */

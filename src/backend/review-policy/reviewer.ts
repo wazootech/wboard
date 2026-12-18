@@ -118,7 +118,13 @@ export async function startReview(
   if (round === undefined) return undefined;
   const model = reviewerFor(writer.model, settings.policy);
   const pilot = { userId: writer.userId, login: writer.pilot };
-  const intent = { pilot, task: writer.task, model: model ?? "none", payer: writer.payer };
+  const intent = {
+    pilot,
+    task: writer.task,
+    model: model ?? "none",
+    payer: writer.payer,
+    delegation: writer.delegation,
+  };
   const review: ReviewRecord = { pullRequest, round, writer: writer.id };
   const budgetCents = Math.max(0, writer.budgetCents - (writer.usage?.cents ?? 0));
   const intentKey = reviewKey(writer.task, pullRequest, round);
@@ -133,6 +139,8 @@ export async function startReview(
   const allow = allowed ?? (read && "reason" in read ? read : undefined);
   if (allow?.retry)
     return void console.warn("wboard review:", writer.task, pullRequest, "will retry:", allow.reason.slice(0, 200));
+  // A run from before delegations (#265) has none to share, so it spawns no reviewer.
+  if (!writer.delegation) return;
   const reservation = await internal.reserve({
     ...newRecord(intent, adapter, deps.now()),
     budgetCents,
@@ -140,6 +148,7 @@ export async function startReview(
     review,
   });
   if (reservation.kind === "existing") return reservation.session;
+  if (reservation.kind === "refused") return void console.warn("wboard review:", writer.task, reservation.reason);
   if (reservation.kind === "conflict") return void console.warn("wboard review:", writer.task, "has a live session");
   const record = reservation.session;
   const fail = (reason: string) => {

@@ -8,8 +8,10 @@ import type { SessionStore } from "@/worker/sessions.ts";
  *   for a backend session.
  * - `existing`: the same intent was already started; here is that session, and nothing new may be paid for.
  * - `conflict`: another intent's session is still live on the task.
+ * - `refused`: the run has no granted delegation (#265), so nothing was registered and nothing may be paid for.
  */
 export type Reservation =
+  | { kind: "refused"; reason: string }
   | { kind: "new"; session: SessionRecord }
   | { kind: "existing"; session: SessionRecord }
   | { kind: "conflict"; holder: SessionRecord };
@@ -24,11 +26,16 @@ export function reserveStart(store: SessionStore, wanted: SessionRecord): Reserv
   const holder = store.live().find((record) => record.task === wanted.task);
   if (holder) return { kind: "conflict", holder };
   const session: SessionRecord = { ...wanted, state: "starting" };
+  try {
+    store.admit(session);
+  } catch (error) {
+    return { kind: "refused", reason: error instanceof Error ? error.message : String(error) };
+  }
   store.add(session);
   return { kind: "new", session };
 }
 
-const STATUS: Record<Reservation["kind"], number> = { new: 201, existing: 200, conflict: 409 };
+const STATUS: Record<Reservation["kind"], number> = { new: 201, existing: 200, conflict: 409, refused: 403 };
 
 /** reservationResponse answers a reserve request: 201 for a new session, 200 for the same intent, 409 for a conflict. */
 export function reservationResponse(reservation: Reservation): Response {

@@ -10,7 +10,7 @@ import { reserveStart } from "@/worker/reserve.ts";
 import { SessionStore } from "@/worker/sessions.ts";
 import { FakeAdapter } from "./fake-adapter.ts";
 import { fakeGitHub } from "./fake-github.ts";
-import { memorySql } from "./memory-sql.ts";
+import { memorySql, SEEDED } from "./memory-sql.ts";
 
 /** TASK is the writer's task in the review world. */
 export const TASK = "acme/app#7";
@@ -23,7 +23,7 @@ export function world(writer: Partial<SessionRecord> = {}, settings: Partial<Rev
   const adapter = new FakeAdapter();
   const spend: SessionSpend[] = [];
   const internal: Internal = {
-    reserve: async (record) => reserveStart(store, record),
+    reserve: async (record) => reserveStart(store, { delegation: SEEDED, ...record }),
     update: async (id, change) => store.update(id, change),
     live: async () => store.live(),
     get: async (id) => store.get(id),
@@ -43,7 +43,11 @@ export function world(writer: Partial<SessionRecord> = {}, settings: Partial<Rev
   };
   const deps: SyncDeps = { adapter, internal, now: () => now.at, review };
   const pilot = { userId: 42, login: "ada" };
-  const base = newRecord({ pilot, task: TASK, model: "claude-sonnet-5-5", payer: "org" }, adapter, now.at);
+  const base = newRecord(
+    { pilot, task: TASK, model: "claude-sonnet-5-5", payer: "org", delegation: SEEDED },
+    adapter,
+    now.at,
+  );
   const record = { ...base, nativeId: "w_1", state: "running" as const, ...writer };
   store.add(record);
   adapter.sessions.set("w_1", {

@@ -26,6 +26,7 @@ import { EVENTS_PATH, handleEvents } from "@/worker/events-route.ts";
 import { handleVault, VAULT_PATH } from "@/worker/vault.ts";
 import { BINDINGS_PATH, handleBindings } from "@/worker/bindings.ts";
 import { actingAs } from "@/worker/acting-as.ts";
+import type { DelegationId } from "@/core/delegation/types.ts";
 import type { DelegationStore } from "@/worker/delegations.ts";
 import { DELEGATIONS_PATH, handleDelegations, openDelegations, sweepDelegations } from "@/worker/delegations-route.ts";
 import { HostRuns } from "@/worker/host-runs.ts";
@@ -77,7 +78,10 @@ export class PresenceObject {
   }
 
   private sessions(): SessionStore {
-    return (this.sessionStore ??= new SessionStore(this.ctx.storage.sql, Date.now, this.runLog()));
+    return (this.sessionStore ??= new SessionStore(this.ctx.storage.sql, Date.now, this.runLog(), (id, task) => {
+      const granted = this.delegations().guard(id as DelegationId);
+      if (granted.granted.workItem !== task) throw new Error("the delegation is for another work item");
+    }));
   }
 
   // The run events of #195, which name people by profile and look a backend session up in the registry.

@@ -40,13 +40,19 @@ const lease = (record: SessionRecord, place: HostPlace): PresenceInput => ({
  * task as the person and sends the host the run. Its done report then gets a reviewer on the same host. Anything that
  * fails after the reservation leaves the record failed and the task free.
  */
-export async function hostStart(deps: HostStartDeps, place: HostPlace, task: string): Promise<void> {
+export async function hostStart(
+  deps: HostStartDeps,
+  place: HostPlace,
+  task: string,
+  delegation?: string, // the granted delegation the run sits under (#266); a start without one is refused
+): Promise<void> {
   const { session, adapter, internal } = deps;
   if (session.userId === undefined) throw new Error("sign out and in again to start runs on your hosts");
   const pilot = { userId: session.userId, login: session.login };
-  const wanted = newRecord({ pilot, task, model: HOST_MODEL, payer: "personal" }, adapter, deps.now());
+  const wanted = newRecord({ pilot, task, model: HOST_MODEL, payer: "personal", delegation }, adapter, deps.now());
   const reservation = await internal.reserve({ ...wanted, harness: place.harness });
   if (reservation.kind === "existing") return;
+  if (reservation.kind === "refused") throw new Error(`not started: ${reservation.reason}`);
   if (reservation.kind === "conflict") throw new Error(`${task} already has a session (${reservation.holder.state})`);
   const record = reservation.session;
   try {

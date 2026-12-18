@@ -3,6 +3,7 @@ import { newRecord } from "@/backend/records.ts";
 import { startReview } from "@/backend/review-policy/reviewer.ts";
 import type { SessionRecord } from "@/core/session.ts";
 import { syncOrg } from "@/worker/cloud-sync.ts";
+import { SEEDED } from "./fixtures/memory-sql.ts";
 import { PR, TASK, world } from "./fixtures/review-world.ts";
 
 type World = ReturnType<typeof world>;
@@ -19,7 +20,11 @@ const USAGE = {
 /** writerRecord is a second writer on the task's pull request, with no fixes, that started a second ago. */
 function writerRecord(w: World, id: string): SessionRecord {
   const pilot = { userId: 42, login: "ada" };
-  const base = newRecord({ pilot, task: TASK, model: "claude-sonnet-5-5", payer: "org" }, w.adapter, w.now.at);
+  const base = newRecord(
+    { pilot, task: TASK, model: "claude-sonnet-5-5", payer: "org", delegation: SEEDED },
+    w.adapter,
+    w.now.at,
+  );
   return { ...base, id, intentKey: id, nativeId: id, usage: USAGE };
 }
 

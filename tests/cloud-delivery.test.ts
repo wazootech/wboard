@@ -14,7 +14,7 @@ import { handleMessages } from "@/worker/messages-route.ts";
 import { reserveStart } from "@/worker/reserve.ts";
 import { SessionStore } from "@/worker/sessions.ts";
 import { FakeAdapter } from "./fixtures/fake-adapter.ts";
-import { memorySql } from "./fixtures/memory-sql.ts";
+import { memorySql, SEEDED } from "./fixtures/memory-sql.ts";
 
 const TASK = "acme/app#7";
 const profile = (id: ProfileId, accountId: number, login: string): Profile => ({
@@ -37,7 +37,7 @@ async function world(capabilities?: Capabilities) {
   );
   const adapter = capabilities ? new FakeAdapter(capabilities) : new FakeAdapter();
   const internal: Internal = {
-    reserve: async (record) => reserveStart(sessions, record),
+    reserve: async (record) => reserveStart(sessions, { delegation: SEEDED, ...record }),
     update: async (id, change) => sessions.update(id, change),
     live: async () => sessions.live(),
     get: async (id) => sessions.get(id),

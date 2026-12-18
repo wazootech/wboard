@@ -18,6 +18,7 @@ const isRecord = (value: unknown): value is SessionRecord => {
     typeof record.id === "string" &&
     typeof record.task === "string" &&
     typeof record.userId === "number" &&
+    typeof record.delegation === "string" &&
     typeof record.intentKey === "string" &&
     typeof record.state === "string" &&
     typeof record.startedAt === "number"
@@ -32,7 +33,8 @@ const isRecord = (value: unknown): value is SessionRecord => {
  *   `GET ?unacted=<adapter>` its reviewers wboard has yet to act on, and `GET ?reviews` each task's review (#158), as
  *   `Projected<Record<string, CardReview>>`.
  * - `GET <id>` reads one session.
- * - `POST` registers a session, and `POST reserve` registers it only if its intent and task are free (#91).
+ * - `POST reserve` registers a session only if its intent and task are free (#91) and its delegation is granted (#265).
+ *   There is no bare add: a run enters only through a reservation.
  * - `PATCH <id>` applies a SessionUpdate and returns the session.
  */
 export async function handleSessions(request: Request, store: SessionStore, log?: EventLog): Promise<Response> {
@@ -57,12 +59,10 @@ export async function handleSessions(request: Request, store: SessionStore, log?
     const record = store.get(id);
     return record ? json(200, record) : json(404, { error: "no such session" });
   }
-  if (request.method === "POST" && (id === "" || id === "reserve")) {
+  if (request.method === "POST" && id === "reserve") {
     const record: unknown = await request.json().catch(() => null);
     if (!isRecord(record)) return json(400, { error: "bad session record" });
-    if (id === "reserve") return reservationResponse(reserveStart(store, record));
-    store.add(record);
-    return json(201, record);
+    return reservationResponse(reserveStart(store, record));
   }
   if (request.method === "PATCH" && id !== "") {
     const change = ((await request.json().catch(() => null)) ?? {}) as SessionUpdate;

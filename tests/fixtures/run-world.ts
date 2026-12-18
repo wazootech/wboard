@@ -6,7 +6,7 @@ import { SessionStore } from "@/worker/sessions.ts";
 import { SpendStore } from "@/worker/spend.ts";
 import { NOW } from "./event-draft.ts";
 import { FakeAdapter } from "./fake-adapter.ts";
-import { memorySql } from "./memory-sql.ts";
+import { memorySql, SEEDED } from "./memory-sql.ts";
 
 export const PROFILE = "prof_00000000-0000-4000-8000-000000000042";
 
@@ -38,6 +38,7 @@ export const session = (over: Partial<SessionRecord> = {}): SessionRecord => ({
   harness: "claude",
   model: "model-a",
   payer: "org",
+  delegation: SEEDED,
   nativeId: "",
   githubActor: "ada",
   state: "starting",
