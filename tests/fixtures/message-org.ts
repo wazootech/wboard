@@ -35,15 +35,7 @@ export const lease = (login: string, session: string, task: string): PresenceRec
 
 /** cloud is a running cloud session piloted by `pilot` (account `userId`) on `task`. */
 export const cloud = (id: string, pilot: string, userId: number, task: string): SessionRecord =>
-  ({
-    id,
-    pilot,
-    userId,
-    task,
-    harness: "claude",
-    adapter: "managed-agents",
-    state: "running",
-  }) as SessionRecord;
+  ({ id, pilot, userId, task, harness: "claude", adapter: "managed-agents", state: "running" }) as SessionRecord;
 
 /**
  * messageOrg is one org's message API on an in-memory store. Tokens name people: ada (1), Bob (2), cy (3), root (4,
@@ -108,25 +100,15 @@ export function messageOrg(logged = false) {
     },
   };
   const call = (token: string, method: string, path: string, body?: unknown, session?: string) => {
-    const headers: Record<string, string> = {
-      authorization: `bearer ${token}`,
-    };
+    const headers: Record<string, string> = { authorization: `bearer ${token}` };
     if (session) headers[SESSION_HEADER] = session;
-    const init = {
-      method,
-      headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
-    };
+    const init = { method, headers, body: body === undefined ? undefined : JSON.stringify(body) };
     return handleMessagesApi(new Request(`https://p.test/v1/messages${path}`, init), deps);
   };
   /** asToken calls the API as a cloud session's token would, through the Worker's session access. */
   const asToken = (session: string, method: string, path: string, body?: unknown) => {
     const record = registry.live.find((record) => record.id === session);
-    const claim = {
-      session,
-      task: record?.task ?? "acme/app#8",
-      login: record?.pilot ?? "Bob",
-    };
+    const claim = { session, task: record?.task ?? "acme/app#8", login: record?.pilot ?? "Bob" };
     const request = new Request(`https://p.test${AS_SESSION_PATH}/v1/messages${path}`, {
       method,
       headers: { [CLAIM_HEADER]: JSON.stringify(claim) },
@@ -152,18 +134,5 @@ export function messageOrg(logged = false) {
     const { messages } = await page(asToken(session, "GET", "/board"));
     return Object.fromEntries(messages.map((message: MessageView) => [message.id, message.body]));
   };
-  return {
-    store,
-    log,
-    people,
-    ids,
-    registry,
-    ended,
-    call,
-    asToken,
-    send,
-    page,
-    bodies,
-    tokenBodies,
-  };
+  return { store, log, people, ids, registry, ended, call, asToken, send, page, bodies, tokenBodies };
 }
