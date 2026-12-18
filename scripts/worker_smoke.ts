@@ -134,7 +134,7 @@ try {
   await driveHosted(url.origin, within);
   await driveMcp(url.origin);
   await driveSpend(mf);
-  await driveEvents(mf);
+  await driveEvents(mf, HOSTED_BINDINGS.SESSION_SECRET);
   await driveMessages(mf, url.origin);
   await driveMessageApi(new URL("acme", url).toString());
   await driveSessionToken(mf, url.origin, HOSTED_BINDINGS.SESSION_SECRET);

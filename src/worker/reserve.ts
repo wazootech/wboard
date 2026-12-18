@@ -23,14 +23,14 @@ export type Reservation =
 export function reserveStart(store: SessionStore, wanted: SessionRecord): Reservation {
   const same = store.byIntent(wanted.intentKey);
   if (same) return { kind: "existing", session: same };
-  const holder = store.live().find((record) => record.task === wanted.task);
-  if (holder) return { kind: "conflict", holder };
   const session: SessionRecord = { ...wanted, state: "starting" };
   try {
     store.admit(session);
   } catch (error) {
     return { kind: "refused", reason: error instanceof Error ? error.message : String(error) };
   }
+  const holder = store.live().find((record) => record.task === wanted.task);
+  if (holder) return { kind: "conflict", holder };
   store.add(session);
   return { kind: "new", session };
 }

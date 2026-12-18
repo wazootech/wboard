@@ -57,12 +57,25 @@ export class SessionStore {
       this.sql.exec(
         `INSERT INTO sessions (id, task, user_id, state, intent_key, started_at, detail, delegation, legacy, profile)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        ...[id, task, userId, state, intentKey, startedAt, detail, ...extra],
+        id,
+        task,
+        userId,
+        state,
+        intentKey,
+        startedAt,
+        detail,
+        ...extra,
       );
     } else {
       this.sql.exec(
         "UPDATE sessions SET task = ?, user_id = ?, state = ?, intent_key = ?, started_at = ?, detail = ? WHERE id = ?",
-        ...[task, userId, state, intentKey, startedAt, detail, id],
+        task,
+        userId,
+        state,
+        intentKey,
+        startedAt,
+        detail,
+        id,
       );
     }
   }

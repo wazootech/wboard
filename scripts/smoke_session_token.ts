@@ -6,6 +6,7 @@
 
 import type { Miniflare } from "miniflare";
 import type { SessionRecord } from "@/core/session.ts";
+import { grantDelegation } from "./smoke_delegation.ts";
 import { sessionTokenIssuer, sessionTokenKey } from "@/worker/session-token.ts";
 
 function expect(ok: boolean, what: string): void {
@@ -38,6 +39,7 @@ export async function driveSessionToken(mf: Miniflare, origin: string, secret: s
     model: "m",
     payer: "org",
     nativeId: "",
+    delegation: "dlg_smoke_token",
     state: "starting",
     capabilities,
     budgetCents: 500,
@@ -46,6 +48,7 @@ export async function driveSessionToken(mf: Miniflare, origin: string, secret: s
     heartbeatAt: now,
   };
   const sessions = "https://presence.internal/internal/sessions/";
+  await grantDelegation(stub, secret, "dlg_smoke_token", record.task);
   const reserved = await stub.fetch(`${sessions}reserve`, { method: "POST", body: JSON.stringify(record) });
   expect(reserved.status === 201, `reserving got HTTP ${reserved.status}`);
   const key = await sessionTokenKey(secret);
