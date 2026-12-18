@@ -3,8 +3,10 @@ import { hostPlace } from "@/backend/host-adapter.ts";
 import { hostStart } from "@/hosted/host-start.ts";
 import type { RunMessage } from "@/presence/run-wire.ts";
 import { syncOrg } from "@/worker/cloud-sync.ts";
+import { hostReview } from "@/worker/host-sync.ts";
 import { HEAD_SHA } from "./fixtures/fake-github.ts";
-import { HOST_FINDINGS, hostWorld, isHost, PR, TASK } from "./fixtures/host-world.ts";
+import { CREDENTIALS, MERGING } from "./fixtures/review-acting.ts";
+import { HOST_FINDINGS, hostWorld, isHost, PR, RUNS, TASK } from "./fixtures/host-world.ts";
 
 const PLACE = { login: "ada", machine: "box", harness: "claude-code" };
 
@@ -46,6 +48,7 @@ describe("the review loop on a person's host (#256)", () => {
     // No API money is spent: every spend line is zero cents, with the run's token counts.
     expect(w.spend.every((line) => line.cents === 0)).toBe(true);
     expect(w.spend.some((line) => line.inputTokens === 100)).toBe(true);
+    expect(w.spend.find((line) => line.session === records[0]?.nativeId)?.harness).toBe("claude-code");
   });
 
   test("the host builds each prompt; the fixer's holds the findings, which never reach the server", async () => {
@@ -67,13 +70,13 @@ describe("the review loop on a person's host (#256)", () => {
       "claude-sonnet-5-5",
     ]);
     const slash = (text = "") => text.replaceAll("\\", "/");
-    expect(slash(writer?.argv.at(-1))).toContain("/w/worktrees/app/wboard-7");
-    expect(writer?.argv.at(-1)).not.toContain("/workspace/repo");
+    expect(slash(writer?.input)).toContain("/w/worktrees/app/wboard-7");
+    expect(writer?.input).not.toContain("/workspace/repo");
     expect(writer?.env).toEqual({ WBOARD_RUN: writer?.run.id ?? "", WBOARD_ROLE: "writer" });
     expect(slash(reviewer?.cwd)).toBe("/w/worktrees/app/wboard-7-review");
-    expect(reviewer?.argv.at(-1)).toContain("Review pull request");
+    expect(reviewer?.input).toContain("Review pull request");
     expect(reviewer?.env.GH_TOKEN).toBe("");
-    expect(fixer?.argv.at(-1)).toContain(HOST_FINDINGS);
+    expect(fixer?.input).toContain(HOST_FINDINGS);
     // The server sent structured fields only, and the host sent back no findings and no transcript.
     expect(w.toHost.join("\n")).not.toContain("Review pull request");
     expect(w.toHost.join("\n")).not.toContain("local-only-finding");
@@ -101,5 +104,57 @@ describe("the review loop on a person's host (#256)", () => {
     w.sockets.length = 0;
     await expect(hostStart(w.starts, PLACE, TASK)).rejects.toThrow("box is not connected");
     expect(w.records()).toMatchObject([{ state: "failed", adapter: "host" }]);
+  });
+});
+
+/** runLoop runs a host world from Start through four syncs, settling the host between them. */
+async function runLoop(w: ReturnType<typeof hostWorld>) {
+  await hostStart(w.starts, PLACE, TASK);
+  for (let i = 0; i < 4; i++) {
+    await w.settle();
+    w.now.at += 1_000;
+    await syncOrg(w.deps);
+  }
+}
+
+describe("a host verdict is advisory (#256)", () => {
+  test("a host review never merges with the org's credential, even with auto-merge on", async () => {
+    const w = hostWorld(loop, { policy: MERGING, ...CREDENTIALS });
+    await runLoop(w);
+    const last = w.records().find((record) => record.review?.round === 2);
+    expect(last?.review).toMatchObject({ verdict: "merge", action: { outcome: "human" } });
+    expect(w.gh.calls.filter((call) => call.method === "PUT")).toEqual([]);
+  });
+
+  test("hostReview drops the merge credential and turns auto-merge off", () => {
+    const settings = hostReview(
+      { policy: MERGING, payer: "org", fetch: fetch, allowedModels: async () => [], ...CREDENTIALS },
+      "acme",
+    );
+    expect(settings?.merge).toBeUndefined();
+    expect(settings?.policy.autoMerge).toBe(false);
+    expect(settings?.payer).toBe("personal");
+  });
+});
+
+describe("a long prompt (#256)", () => {
+  const long = "+".repeat(50_000);
+  test("goes on stdin when the command has no {prompt}", async () => {
+    const w = hostWorld(loop);
+    w.gh.options.diff = long;
+    await runLoop(w);
+    const reviewer = w.launched.find(({ run }) => run.role.kind === "reviewer");
+    expect(reviewer?.input?.length).toBeGreaterThan(40_000);
+    expect(reviewer?.argv.join(" ").length).toBeLessThan(200);
+  });
+
+  test("is refused, with the fix named, when {prompt} would put it on the command line", async () => {
+    const withPrompt = { "claude-code": [...(RUNS["claude-code"] ?? []), "{prompt}"] };
+    const w = hostWorld(loop, {}, withPrompt);
+    w.gh.options.diff = long;
+    await runLoop(w);
+    expect(w.launched.map(({ run }) => run.role.kind)).toEqual(["writer"]);
+    const reviewer = w.records().find((record) => record.review);
+    expect(reviewer).toMatchObject({ state: "failed", reason: expect.stringContaining("drop {prompt}") });
   });
 });

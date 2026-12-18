@@ -33,7 +33,7 @@ export const PR = "https://github.com/acme/app/pull/9";
 export const HOST_FINDINGS = "BLOCKING: src/x.ts:1 local-only-finding-7f3a; set x to 2.";
 
 /** RUNS is the headless command the fake host is configured with. */
-export const RUNS = { "claude-code": ["claude", "-p", "--output-format", "json", "--model", "{model}", "{prompt}"] };
+export const RUNS = { "claude-code": ["claude", "-p", "--output-format", "json", "--model", "{model}"] };
 
 /** claudeJson is Claude Code's `--output-format json` for a run whose final message is `result`. */
 export const claudeJson = (result: string): string =>
@@ -52,6 +52,8 @@ export interface Launched {
   argv: string[];
   cwd: string;
   env: Record<string, string>;
+  /** input is what the run got on stdin: its prompt, when the command has no `{prompt}`. */
+  input?: string;
 }
 
 /** fakeSocket is a host's registered socket; `sent` holds what the server sent it. */
@@ -69,10 +71,14 @@ function fakeSocket(login: string, machine: string, onSend: (text: string) => vo
  * socket. The host side runs the real `handleRun` with a fake harness whose final message `reply` picks per run, and
  * reports back through the same socket path a real host's messages take.
  */
-export function hostWorld(reply: (run: RunMessage) => string) {
+export function hostWorld(
+  reply: (run: RunMessage) => string,
+  settings: Partial<ReviewSettings> = {},
+  runs: Record<string, string[]> = RUNS,
+) {
   const now = { at: 1_000_000 };
   const store = new SessionStore(memorySql(), () => now.at);
-  const runs = new HostRuns(memoryKv(), () => now.at);
+  const store_ = new HostRuns(memoryKv(), () => now.at);
   const toServer: string[] = [];
   const toHost: string[] = [];
   const launched: Launched[] = [];
@@ -87,7 +93,7 @@ export function hostWorld(reply: (run: RunMessage) => string) {
     org: "acme",
     sources: [{ search: "x" }],
     server: "http://p",
-    host: { root: "/w", harnesses: { "claude-code": ["claude", "{prompt}"] }, runs: RUNS },
+    host: { root: "/w", harnesses: { "claude-code": ["claude", "{prompt}"] }, runs },
   });
   const socket: HubSocket = fakeSocket("ada", "box", (text) => {
     toHost.push(text);
@@ -97,7 +103,7 @@ export function hostWorld(reply: (run: RunMessage) => string) {
   const report = (status: HostStatus) => {
     const text = JSON.stringify(status);
     toServer.push(text);
-    hostSocketMessage(socket, text, () => runs);
+    hostSocketMessage(socket, text, () => store_);
   };
   const hostDeps = (run: RunMessage): RunDeps => ({
     config,
@@ -111,13 +117,15 @@ export function hostWorld(reply: (run: RunMessage) => string) {
     log: () => {},
     running: new Map<string, Running>(),
     report,
-    process: (argv, cwd, env) => {
-      launched.push({ run, argv, cwd, env });
+    process: (argv, cwd, env, input) => {
+      launched.push({ run, argv, cwd, env, ...(input !== undefined && { input }) });
       return { done: Promise.resolve({ code: 0, stdout: claudeJson(reply(run)) }), kill: () => {} };
     },
   });
   const sockets = [socket];
-  const link = hostLinkFor("acme", { fetch: (request) => handleHostRuns(request, { sockets: () => sockets, runs }) });
+  const link = hostLinkFor("acme", {
+    fetch: (request) => handleHostRuns(request, { sockets: () => sockets, runs: store_ }),
+  });
   const adapter = hostAdapter(link);
   const spend: SessionSpend[] = [];
   const internal: Internal = {
@@ -136,6 +144,7 @@ export function hostWorld(reply: (run: RunMessage) => string) {
     payer: "org",
     fetch: gh.fetcher,
     allowedModels: async () => [],
+    ...settings,
   };
   const deps: SyncDeps = { adapter, internal, now: () => now.at, review: hostReview(org, "acme") };
   const leases: PresenceInput[] = [];
@@ -151,7 +160,22 @@ export function hostWorld(reply: (run: RunMessage) => string) {
     while (pending.length > 0) await pending.shift();
   };
   const records = (): SessionRecord[] => store.forTask(TASK);
-  return { now, store, runs, sockets, toServer, toHost, launched, settle, deps, starts, spend, leases, records, gh };
+  return {
+    now,
+    store,
+    runs: store_,
+    sockets,
+    toServer,
+    toHost,
+    launched,
+    settle,
+    deps,
+    starts,
+    spend,
+    leases,
+    records,
+    gh,
+  };
 }
 
 /** isHost says a record ran through the host adapter. */

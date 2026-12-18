@@ -10,11 +10,15 @@ import type { PresenceStub } from "@/worker/route.ts";
  * hostReview is the org's review settings for runs on people's hosts (#256). A host run bills the person's own Claude
  * subscription, so its payer is `personal`. Its fixer pushes with the person's own git credentials on their machine,
  * so wboard mints nothing for it: the empty token here never leaves the Worker, because the host adapter sends no
- * credential. Merging stays the org's.
+ * credential. It has no merge credential and auto-merge is off: the author's own host gave the verdict.
  */
 export function hostReview(settings: ReviewSettings | undefined, org: string): ReviewSettings | undefined {
   if (!settings) return undefined;
-  return { ...settings, payer: "personal", fix: orgScoped(org, async () => ({ token: "" })) };
+  // A host reviewer runs on the author's own machine, so its verdict is advisory: it never merges with the org's
+  // credential, and a MERGE goes to a person.
+  const { merge: _merge, ...rest } = settings;
+  const policy = { ...settings.policy, autoMerge: false };
+  return { ...rest, policy, payer: "personal", fix: orgScoped(org, async () => ({ token: "" })) };
 }
 
 /** syncHosts runs the review loop for one org's runs on people's hosts, on the same cron as the cloud's. */

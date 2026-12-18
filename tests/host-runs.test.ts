@@ -66,6 +66,21 @@ describe("the org keeps host run statuses (#256)", () => {
   });
 });
 
+test("a run placed on alice's laptop never goes to bob's machine of the same name", async () => {
+  const runs = new HostRuns(memoryKv());
+  const [alice, bob]: string[][] = [[], []];
+  const sockets = [socketOf("bob", "laptop", bob), socketOf("alice", "laptop", alice)];
+  const request = new Request(`https://p${HOST_RUNS_PATH}send`, {
+    method: "POST",
+    body: JSON.stringify({ login: "alice", machine: "laptop", run: { ...run, by: "alice" } }),
+  });
+  expect((await handleHostRuns(request, { sockets: () => sockets, runs })).status).toBe(202);
+  expect(bob).toEqual([]);
+  expect(alice).toHaveLength(1);
+  expect(hostSocketMessage(sockets[0]!, status("hr_1", { state: "ended" }), () => runs)).toBe(true);
+  expect(runs.read("hr_1", true)?.status.state).toBe("starting");
+});
+
 describe("parseStatus", () => {
   test("reads a report as a last line, drops unknown verdicts, caps text, and zeroes cost", () => {
     expect(parseStatus(status("a", { state: "ended", report: { kind: "done", detail: "not a link" } }))).toEqual({

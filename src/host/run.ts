@@ -1,7 +1,7 @@
 import { dollars, readReport } from "@/backend/goal.ts";
 import { findingsOf, readVerdict } from "@/backend/review-policy/verdict.ts";
 import type { Config } from "@/config/types.ts";
-import { readOutput, type RunProcess, type Running } from "@/host/headless.ts";
+import { ARGV_MAX, HEARTBEAT_MS, readOutput, type RunProcess, type Running } from "@/host/headless.ts";
 import { fillCommand, type Place, placeTask } from "@/host/plan.ts";
 import { type PrepDeps, prepareRole } from "@/host/run-prep.ts";
 import { type HostStatus, REASON_MAX, type RunMessage } from "@/presence/run-wire.ts";
@@ -68,12 +68,22 @@ export async function handleRun(message: RunMessage, deps: RunDeps): Promise<Hos
   try {
     const place = placeTask({ org: deps.config.org, host: section }, message.task, deps.exists);
     const { cwd, prompt, env } = await prepareRole(message, place, deps);
+    // A command without `{prompt}` gets the prompt on stdin, as `claude -p` reads it: a reviewer's diff is too long
+    // for a Windows command line.
+    const stdin = command.some((part) => part.includes("{prompt}")) ? undefined : prompt;
     const argv = fillCommand(command, { prompt, cwd, task: place.task, model: message.model });
+    const length = argv.reduce((sum, part) => sum + part.length + 1, 0);
+    if (length > ARGV_MAX) {
+      const reason = `the ${message.role.kind}'s command line would be ${length} characters, past ${ARGV_MAX}; drop {prompt} from host.runs.${harness} so the prompt goes on stdin`;
+      return ended(id, reason, { failed: true });
+    }
     // No WBOARD_TASK: wboard's hooks leave the run alone, and the lease stays the one the server holds for it.
-    const running = deps.process(argv, cwd, { WBOARD_RUN: id, WBOARD_ROLE: message.role.kind, ...env });
+    const running = deps.process(argv, cwd, { WBOARD_RUN: id, WBOARD_ROLE: message.role.kind, ...env }, stdin);
     deps.running.set(id, running);
-    deps.report({ type: "status", id, state: "running" });
-    const { code, stdout } = await running.done;
+    const alive = () => deps.report({ type: "status", id, state: "running" });
+    alive();
+    const heartbeat = setInterval(alive, HEARTBEAT_MS);
+    const { code, stdout } = await running.done.finally(() => clearInterval(heartbeat));
     const stopped = deps.running.get(id) !== running;
     deps.running.delete(id);
     return stopped ? ended(id, "stopped", { failed: true }) : finish(message, place, code, stdout, deps);

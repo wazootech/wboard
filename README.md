@@ -580,10 +580,11 @@ host:
       - "{model}"
       - --allowedTools
       - "Read,Grep,Glob,Edit,Write,Bash(git:*),Bash(gh:*),Bash(bun:*)"
-      - "{prompt}"
 ```
 
-`{model}` is also replaced here. The allowlist lets a writer or fixer read and edit the worktree and run git, `gh` and
+`{model}` is also replaced here. A command without `{prompt}` gets the prompt on stdin, which `claude -p` reads. Use
+that: a reviewer's prompt holds the issue and the diff, and Windows refuses a command line past 32,767 characters. The
+host refuses a run whose filled command line would pass 30,000. The allowlist lets a writer or fixer read and edit the worktree and run git, `gh` and
 bun, and nothing else, without `--dangerously-skip-permissions`. A command for another harness must print the run's
 final message and exit.
 
@@ -599,7 +600,8 @@ then:
 - keeps a reviewer's findings in the checkout's `.git/wboard/` folder for the fixer, and sends the board only the last
   line's reading and token counts. Transcripts and findings never leave the machine.
 
-Without a `runs:` entry for the harness, Start opens the harness as before, and the host refuses review-loop runs. A run
+A host reviewer runs on your own machine, so its verdict is advisory: a `MERGE` from it goes to a person, never to
+auto-merge. Without a `runs:` entry for the harness, Start opens the harness as before, and the host refuses review-loop runs. A run
 whose host is disconnected and silent for 30 minutes fails, and the card goes to a person.
 
 The daemon used to be called the runner. `wboard runner` and a `runner:` section still work for one release as aliases of

@@ -8,15 +8,25 @@ export interface Running {
   kill(): void;
 }
 
-/** RunProcess starts a program with an argument array, in a folder, with extra environment, and captures stdout. */
-export type RunProcess = (argv: string[], cwd: string, env: Record<string, string>) => Running;
+/**
+ * RunProcess starts a program with an argument array, in a folder, with extra environment, and captures stdout. With
+ * `input`, it writes it to the program's stdin and closes it, as a prompt too long for a command line goes.
+ */
+export type RunProcess = (argv: string[], cwd: string, env: Record<string, string>, input?: string) => Running;
+
+/** killTree ends a run and, on Windows, every process it started, which killing the top process alone leaves running. */
+function killTree(pid: number, kill: () => void): void {
+  if (process.platform !== "win32") return kill();
+  const result = Bun.spawnSync(["taskkill", "/T", "/F", "/PID", String(pid)], { stdout: "ignore", stderr: "ignore" });
+  if (result.exitCode !== 0) kill();
+}
 
 /** runProcess is the real RunProcess. Like a plain start, it never goes through a shell. */
-export const runProcess: RunProcess = (argv, cwd, env) => {
+export const runProcess: RunProcess = (argv, cwd, env, input) => {
   const child = Bun.spawn(resolveShim(argv), {
     cwd,
     env: childEnv(process.env, env),
-    stdin: "ignore",
+    stdin: input === undefined ? "ignore" : new Blob([input]),
     stdout: "pipe",
     stderr: "ignore",
   });
@@ -24,8 +34,14 @@ export const runProcess: RunProcess = (argv, cwd, env) => {
     code,
     stdout,
   }));
-  return { done, kill: () => child.kill() };
+  return { done, kill: () => killTree(child.pid, () => child.kill()) };
 };
+
+/** ARGV_MAX is the most characters a role run's command line may hold; Windows refuses one past 32,767. */
+export const ARGV_MAX = 30_000;
+
+/** HEARTBEAT_MS is how often a host says a run still lives, so a brief disconnect never reads as 30 minutes silent. */
+export const HEARTBEAT_MS = 5 * 60_000;
 
 /** RunOutput is what a headless run printed: its final message, and, from Claude Code's JSON, counts and list cost. */
 export interface RunOutput {
