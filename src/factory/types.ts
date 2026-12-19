@@ -1,0 +1,53 @@
+/** SPEC_VERSION is the one Open Factory Spec version wboard reads. */
+export const SPEC_VERSION = "0.2.0";
+
+/** FactoryFiles is what a read of the default branch at one commit returns, before any parsing. */
+export interface FactoryFiles {
+  /** factory: the text of `factory.yaml`. */
+  factory: string;
+  /** workers: the text of each `workers/<name>/worker.md`, keyed by directory name. */
+  workers: Readonly<Record<string, string>>;
+  /** directories: the names of the directories at the repository root. */
+  directories: readonly string[];
+}
+
+/** Refusal names one section that wboard will not honour and why. It never carries a file value. */
+export interface Refusal {
+  /** section: the file and key path, with every character in `[A-Za-z0-9_.-]` or `/`, `:`. */
+  section: string;
+  /** reason: a fixed sentence. */
+  reason: string;
+}
+
+/** FactoryRole is one declared worker, resolved against the factory defaults. */
+export interface FactoryRole {
+  name: string;
+  /** kind: the worker's role in the factory; `custom` when omitted or null. */
+  kind: string;
+  /** model: the effective model after the cascade, never empty. */
+  model: string;
+  /** promptHash: SHA-256 of the LF-normalised body of `worker.md`. */
+  promptHash: string;
+  /** spawnableBy: declared worker names, sorted, recorded and unenforced; null when omitted. */
+  spawnableBy: string[] | null;
+}
+
+/** ParsedFactory is a factory that wboard can honour in full. */
+export interface ParsedFactory {
+  specVersion: string;
+  name: string;
+  /** repositories: every listed repository, sorted, `owner/name` on GitHub and `forge:owner/name` elsewhere. */
+  repositories: string[];
+  /** roles: sorted by name. The foreman is among them and is not startable. */
+  roles: FactoryRole[];
+  /** coordinator: the foreman's name. */
+  coordinator: string;
+  /** ignored: names of warned and ignored sections, at most 20, each at most 80 characters. */
+  ignored: string[];
+}
+
+/** FactoryParse is the outcome of a parse: a factory, or every reason it is refused. */
+export type FactoryParse = { ok: true; factory: ParsedFactory } | { ok: false; refusals: Refusal[] };
+
+/** YamlResult is a safe YAML read: the value, or a fixed reason it was refused. */
+export type YamlResult = { ok: true; value: unknown } | { ok: false; reason: string };
