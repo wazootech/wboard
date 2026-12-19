@@ -47,7 +47,7 @@ export function newRecord(intent: CloudIntent, adapter: BackendAdapter, now: num
     budgetCents: SESSION_CAP_CENTS,
     // One intent per person, task, payer, and minute: a double click or a retry within it starts nothing new (#91),
     // and a confirmed retry on another payer is a new intent, not the failed one (#93).
-    intentKey: `${pilot.userId}|${task}|${payer}|${Math.floor(now / 60_000)}`,
+    intentKey: `${pilot.userId}|${task}|${payer}|${model}|${Math.floor(now / 60_000)}`,
     startedAt: now,
     heartbeatAt: now,
   };

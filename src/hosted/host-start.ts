@@ -7,10 +7,10 @@ import { firstAttempt } from "@/core/attempt.ts";
 import { stateFromNative } from "@/core/lifecycle.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { Session } from "@/hosted/session.ts";
-import { reserveRun } from "@/hosted/start-reserve.ts";
+import { reserveRun, TermsChanged } from "@/hosted/start-reserve.ts";
 import type { PresenceClient } from "@/presence/client.ts";
 import type { PresenceInput } from "@/presence/types.ts";
-import type { StartRequest } from "@/web/actions.ts";
+import type { ChangedTerms, StartRequest } from "@/web/actions.ts";
 import type { Internal } from "@/worker/internal.ts";
 
 /** HOST_MODEL is the model a writer on a person's host runs on (#256). */
@@ -49,6 +49,7 @@ export async function hostStart(
   place: HostPlace,
   task: string,
   delegation?: string,
+  supersedes?: string,
 ): Promise<void> {
   const { session, adapter, internal } = deps;
   if (session.userId === undefined) throw new Error("sign out and in again to start runs on your hosts");
@@ -57,7 +58,8 @@ export async function hostStart(
   // The attempt is built after the harness and place are known, so it names them from the start.
   const placed = { ...bare, harness: place.harness, meta: hostMeta(place) };
   const wanted = { ...placed, attempts: [firstAttempt(placed)] };
-  const reservation = await reserveRun(internal, wanted, [HOST_MODEL], delegation);
+  const shown = supersedes ? { supersedes } : {};
+  const reservation = await reserveRun(internal, wanted, [HOST_MODEL], delegation, shown);
   if (reservation.kind === "existing") return;
   if (reservation.kind === "refused") throw new Error(`not started: ${reservation.reason}`);
   if (reservation.kind === "conflict") throw new Error(`${task} already has a session (${reservation.holder.state})`);
@@ -91,12 +93,19 @@ export async function startOnHost(
   deps: HostStartDeps,
   request: StartRequest,
   plain: (request: StartRequest) => Promise<void>,
-): Promise<void> {
+): Promise<ChangedTerms | undefined> {
   const runner = (await deps.presence.runners()).find((info) => info.id === request.runner);
-  if (!runner?.runs?.includes(request.harness) || deps.session.userId === undefined) return plain(request);
-  return hostStart(
-    deps,
-    { login: deps.session.login, machine: runner.machine, harness: request.harness },
-    request.task,
-  );
+  if (!runner?.runs?.includes(request.harness) || deps.session.userId === undefined) {
+    return plain(request).then(() => undefined);
+  }
+  const place = { login: deps.session.login, machine: runner.machine, harness: request.harness };
+  try {
+    await hostStart(deps, place, request.task, undefined, request.supersedes);
+    return undefined;
+  } catch (error) {
+    // The open delegation refused this host run: name the term, so the page can offer to start with new terms.
+    if (error instanceof TermsChanged)
+      return { ...error.view, changed: error.changed ?? ["terms"], reason: error.reason };
+    throw error;
+  }
 }

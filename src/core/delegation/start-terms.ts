@@ -30,6 +30,8 @@ export interface StartTermsView {
   termsHash: string;
   /** labels are computed, never stored. */
   labels: { bits: string; payer: string };
+  /** continues is set when the work item's open delegation takes this Start, so no new terms are granted. */
+  continues?: { delegation: string; writeRuns: number; max: number };
 }
 
 /** StartTerms is the shown terms, or the envelope term that refused them. */

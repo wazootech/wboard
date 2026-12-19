@@ -1,10 +1,12 @@
 import { signatureOf, signingKey } from "@/core/delegation/sign.ts";
+import { openFor } from "@/core/delegation/transitions.ts";
 import { startTerms, type StartTermsView } from "@/core/delegation/start-terms.ts";
 import type { Delegation, DelegationId } from "@/core/delegation/types.ts";
 import type { ProfileId } from "@/core/profile.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { DelegationStore } from "@/worker/delegations.ts";
 import { type Reservation, reserveStart } from "@/worker/reserve.ts";
+import { continueUnder } from "@/worker/start-continue.ts";
 import type { RunStore } from "@/worker/runs.ts";
 import { profileFor } from "@/worker/profile.ts";
 import type { VaultStorage } from "@/worker/vault.ts";
@@ -30,7 +32,9 @@ export interface StartGrantRequest {
 
 /** StartResult is a reservation, the terms a preview asked for, or the new terms when the shown ones no longer hold. */
 export type StartResult =
-  Reservation | ({ kind: "terms" } & StartTermsView) | ({ kind: "changed"; changed: string[] } & StartTermsView);
+  | Reservation
+  | ({ kind: "terms" } & StartTermsView)
+  | ({ kind: "changed"; changed: string[]; reason?: string } & StartTermsView);
 
 /** StartGrantDeps is what granting and reserving one Start needs inside the object. */
 export interface StartGrantDeps {
@@ -70,12 +74,17 @@ function checked(request: StartGrantRequest): string | undefined {
 export function startGrant(deps: StartGrantDeps, request: StartGrantRequest): StartResult {
   const bad = checked(request);
   if (bad) throw new Error(bad);
-  const { run } = request;
+  // Starting with new terms is its own intent, so it is not mistaken for the Start it replaces.
+  const run = request.supersedes
+    ? { ...request.run, intentKey: `${request.run.intentKey}|${request.supersedes}` }
+    : request.run;
   const same = deps.sessions.byIntent(run.intentKey);
   if (same && !request.preview) return { kind: "existing", session: same };
   const holder = deps.sessions.live().find((record) => record.task === run.task);
   if (holder && !request.preview) return { kind: "conflict", holder };
   const profile = profileFor(deps.kv, { login: run.pilot, userId: run.userId }, deps.now, { refreshLogin: false }).id;
+  const open = request.supersedes ? undefined : openFor(deps.delegations.forTask(run.task));
+  if (open) return continueUnder(deps, request, open, profile);
   const shown = startTerms({
     task: run.task,
     model: run.model,
@@ -91,14 +100,7 @@ export function startGrant(deps: StartGrantDeps, request: StartGrantRequest): St
   if (request.preview) return { kind: "terms", ...view };
   if (request.termsHash !== undefined && request.termsHash !== view.termsHash)
     return { kind: "changed", changed: ["terms"], ...view };
-  return grantAndReserve(deps, request, view, profile);
-}
-
-/** reusable is the pilot's granted delegation for the task under the resolved terms, so a retry grants nothing new. */
-function reusable(deps: StartGrantDeps, task: string, hash: string, profile: ProfileId): Delegation | undefined {
-  return deps.delegations
-    .forTask(task)
-    .find((d) => d.status === "granted" && d.delegator === profile && d.termsHash === hash);
+  return grantAndReserve(deps, { ...request, run }, view, profile);
 }
 
 function grantAndReserve(
@@ -109,8 +111,6 @@ function grantAndReserve(
 ): StartResult {
   if (!deps.key) throw new Error("delegations need SESSION_SECRET, which is not set");
   const { run } = request;
-  const held = reusable(deps, run.task, view.termsHash, profile);
-  if (held) return reserveStart(deps.sessions, { ...run, delegation: held.id, profile }, deps.delegations);
   const base = { org: deps.org, id: `dlg_${crypto.randomUUID()}` as DelegationId, delegator: profile };
   const delegation: Delegation = {
     ...base,

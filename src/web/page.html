@@ -301,7 +301,17 @@
         if (!shown.terms) return shown.fix ? `Cannot start: ${shown.fix}` : shown.error || "Terms unavailable";
         const { terms, labels } = shown;
         const hours = Math.max(1, Math.round((terms.expiresAt.value - now) / 3_600_000));
+        const { continues } = shown;
+        const under = continues
+          ? [`Continue under ${continues.delegation} · ${continues.writeRuns} of ${continues.max} write runs used`]
+          : [];
+        const refused =
+          shown.continues && shown.changed && shown.reason
+            ? [`Refused: ${shown.changed.join(", ")} ${shown.reason}`]
+            : [];
         return [
+          ...under,
+          ...refused,
           terms.workItem,
           labels.payer,
           `up to $${(terms.budgetCeilingCents.value / 100).toFixed(2)}`,
@@ -357,26 +367,33 @@
           peek: (key) => ready.get(key),
           set: (key, entry) => ready.set(key, { ...entry, hour: hourOf() }),
           drop: (key) => ready.delete(key),
-          load(task, choice, payer) {
+          load(task, choice, payer, supersedes) {
             const key = `${task}|${choice}`;
+            const fresh = payer || supersedes;
             if (ready.has(key) && ready.get(key).hour !== hourOf()) ready.delete(key);
-            if (!payer && ready.has(key)) return Promise.resolve(ready.get(key));
-            if (!payer && pending.has(key)) return pending.get(key);
-            const asked = fetchTerms(task, choice, payer).then((shown) => {
-              const entry = { ...shown, payer };
+            if (!fresh && ready.has(key)) return Promise.resolve(ready.get(key));
+            if (!fresh && pending.has(key)) return pending.get(key);
+            const asked = fetchTerms(task, choice, payer, supersedes).then((shown) => {
+              const entry = { ...shown, payer, supersedes };
               if (entry.termsHash) ready.set(key, { ...entry, hour: hourOf() });
               if (pending.get(key) === asked) pending.delete(key);
               return entry;
             });
-            if (!payer) pending.set(key, asked);
+            if (!fresh) pending.set(key, asked);
             return asked;
           },
         };
       }
       // startTermsEnd
-      const shownTerms = makeTermsCache(async (task, choice, payer) => {
+      const shownTerms = makeTermsCache(async (task, choice, payer, supersedes) => {
         const [runner, harness] = choice.split("|");
-        const query = new URLSearchParams({ runner, task, harness, ...(payer && { payer }) });
+        const query = new URLSearchParams({
+          runner,
+          task,
+          harness,
+          ...(payer && { payer }),
+          ...(supersedes && { supersedes }),
+        });
         return fetch(`api/start-terms?${query}`)
           .then((r) => r.json())
           .catch(() => ({}));
@@ -384,15 +401,37 @@
       async function start(task, choice, button, line) {
         const [runner, harness] = choice.split("|");
         const key = `${task}|${choice}`;
+        const wantsNew = button.dataset.supersede === "1";
+        delete button.dataset.supersede;
         button.disabled = true;
         button.textContent = "Starting…";
+        // The open delegation refused this Start: the person asks for new terms, sees them, then starts on them.
+        const offerNew = (next) => {
+          line.textContent = termsLine(next);
+          line.title = termsTitle(next);
+          button.dataset.supersede = "1";
+          button.disabled = false;
+          button.textContent = "Start with new terms";
+        };
         // A presence-only start (a local host, a claim, a hook) has no delegation: nothing to show or grant.
         let shown = runner === "cloud" ? await shownTerms.load(task, choice) : undefined;
-        if (shown && !shown.termsHash) {
+        // A host has no terms to show first: its refusal offered new terms, and this click supersedes the open one.
+        const refused = runner === "cloud" ? undefined : shownTerms.peek(key);
+        if (wantsNew && refused && refused.continues) shown = { supersedes: refused.continues.delegation };
+        if (shown && !shown.termsHash && !shown.supersedes) {
           line.textContent = termsLine(shown);
           line.title = "";
           button.disabled = false;
           button.textContent = "Start";
+          return;
+        }
+        if (shown && shown.continues && shown.changed && shown.reason && !shown.supersedes) {
+          if (!wantsNew) return offerNew(shown);
+          shown = await shownTerms.load(task, choice, shown.payer, shown.continues.delegation);
+          line.textContent = termsLine(shown);
+          line.title = termsTitle(shown);
+          button.disabled = false;
+          button.textContent = shown.termsHash ? "Start with these terms" : "Start";
           return;
         }
         for (let attempt = 0; attempt < 2; attempt++) {
@@ -400,12 +439,20 @@
           const response = await fetch("api/start", {
             method: "POST",
             headers: { "content-type": "application/json", "x-wboard-token": token },
-            body: JSON.stringify({ runner, task, harness, payer, termsHash: shown && shown.termsHash }),
+            body: JSON.stringify({
+              runner,
+              task,
+              harness,
+              payer,
+              termsHash: shown && shown.termsHash,
+              supersedes: shown && shown.supersedes,
+            }),
           });
           const body = await response.json().catch(() => ({}));
           if (response.status === 409 && body.changed) {
-            const next = { ...body, payer };
+            const next = { ...body, payer, supersedes: shown && shown.supersedes };
             shownTerms.set(key, next);
+            if (next.continues && !next.supersedes && next.reason) return offerNew(next);
             // Only the hour rolled over: grant the same terms again without a word.
             if (attempt === 0 && sameButTime(shown, next)) {
               shown = next;
