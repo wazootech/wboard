@@ -9,6 +9,7 @@ import { credentialsFor, type ReviewCredentials } from "@/backend/review-policy/
 import { allowlistRefusal, reviewRead } from "@/backend/review-policy/retry.ts";
 import { delegationLeft } from "@/backend/review-policy/remaining.ts";
 import { reviewerFor } from "@/backend/review-policy/pairing.ts";
+import { stopIfEnded } from "@/backend/review-policy/retract.ts";
 import { stopSession } from "@/backend/review-policy/stop.ts";
 import { DEFAULT_REVIEW_POLICY, MAX_ROUNDS, type ReviewPolicy } from "@/backend/review-policy/policy.ts";
 import { pullIn, reviewKey } from "@/backend/review-policy/pull.ts";
@@ -177,6 +178,8 @@ export async function startReview(
     const { url, meta } = started;
     const move = { state: stateFromNative(started.status) };
     const updated = await internal.update(record.id, { nativeId, url, meta, move, review: bound });
+    // A retraction that landed while the review was starting already ended the record: stop the session.
+    await stopIfEnded(adapter, updated, nativeId);
     await internal.recordSpend(openingSpend(record, nativeId));
     return updated;
   } catch (error) {

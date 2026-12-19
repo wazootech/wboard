@@ -2,6 +2,7 @@ import type { BackendAdapter, StartSpec } from "@/backend/contract.ts";
 import { branchFor, goalFor } from "@/backend/goal.ts";
 import { type HostPlace, hostMeta } from "@/backend/host-adapter.ts";
 import { newRecord, openingSpend } from "@/backend/records.ts";
+import { stopIfEnded } from "@/backend/review-policy/retract.ts";
 import { stateFromNative } from "@/core/lifecycle.ts";
 import type { SessionRecord } from "@/core/session.ts";
 import type { Session } from "@/hosted/session.ts";
@@ -67,7 +68,9 @@ export async function hostStart(
     const spec: StartSpec = { ...base, role: { kind: "writer" }, placedWith: hostMeta(place) };
     const started = await adapter.start(spec);
     const move = { state: stateFromNative(started.status) };
-    await internal.update(record.id, { nativeId: started.nativeId, meta: started.meta, move });
+    const updated = await internal.update(record.id, { nativeId: started.nativeId, meta: started.meta, move });
+    // A retraction that landed while the run was starting already ended the record: stop the run.
+    if (await stopIfEnded(adapter, updated, started.nativeId)) return;
     await internal.recordSpend(openingSpend(record, started.nativeId));
   } catch (error) {
     const reason = error instanceof Error ? error.message.slice(0, 200) : "the run did not start";

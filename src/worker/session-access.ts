@@ -102,7 +102,11 @@ export async function handleSessionAccess(request: Request, deps: SessionAccessD
     const body = request.method === "GET" || request.method === "HEAD" ? undefined : await request.text();
     const forwarded = inner(request, path, body);
     forwarded.headers.set(SESSION_HEADER, record.id);
-    return deps.messagesApi(forwarded, { login: record.pilot, userId: record.userId });
+    const answer = await deps.messagesApi(forwarded, { login: record.pilot, userId: record.userId });
+    // A task's chain holds delegations other people granted too; a session token sees only its own.
+    if (path !== "/v1/delegations" || !answer.ok) return answer;
+    const chain = (await answer.json()) as { id: string }[];
+    return Response.json(chain.filter((d) => d.id === record.delegation));
   }
   if (request.method === "PUT" && TASK_PATH.test(path)) return putOwnTask(request, path, record, deps);
   return error(403, "a session token reaches only the message API and its own task");

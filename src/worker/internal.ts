@@ -1,6 +1,7 @@
 import type { DelegationSpend } from "@/core/delegation/types.ts";
 import type { SessionRecord } from "@/core/session.ts";
 import type { SessionSpend } from "@/core/spend.ts";
+import { DELEGATIONS_PATH } from "@/worker/delegations-route.ts";
 import { LEASES_PATH, type LeaseRequest } from "@/worker/leases.ts";
 import type { Reservation } from "@/worker/reserve.ts";
 import { ORG_HEADER, type PresenceStub } from "@/worker/route.ts";
@@ -31,6 +32,8 @@ export interface Internal {
   unacted(adapter: string): Promise<SessionRecord[]>;
   /** delegationSpend is what a delegation has settled, reserved, and left (#268), or undefined for an unknown one. */
   delegationSpend(id: string): Promise<DelegationSpend | undefined>;
+  /** delegationStatus reads a delegation's status, or undefined for an unknown one (#269). Sync stops runs under a retracted one. */
+  delegationStatus?(id: string): Promise<string | undefined>;
   /** lease renews or releases a lease a session holds, and says whether it held it. */
   lease(action: "renew" | "release", request: LeaseRequest): Promise<boolean>;
   recordSpend(spend: SessionSpend): Promise<void>;
@@ -80,6 +83,10 @@ export function internalFor(org: string, presence: PresenceStub): Internal {
     async delegationSpend(id) {
       const response = await call("GET", `${SESSIONS_PATH}?spend=${encodeURIComponent(id)}`);
       return response.ok ? ((await response.json()) as DelegationSpend) : undefined;
+    },
+    async delegationStatus(id) {
+      const response = await call("GET", `${DELEGATIONS_PATH}${encodeURIComponent(id)}`);
+      return response.ok ? ((await response.json()) as { status: string }).status : undefined;
     },
     async lease(action, request) {
       return ((await (await call("POST", `${LEASES_PATH}${action}`, request)).json()) as { held: boolean }).held;

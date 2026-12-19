@@ -9,6 +9,7 @@ import { reviewKey } from "@/backend/review-policy/pull.ts";
 import type { FixRecord } from "@/backend/review-policy/record.ts";
 import type { ReviewDeps } from "@/backend/review-policy/reviewer.ts";
 import { placedAfter } from "@/backend/review-policy/placement.ts";
+import { stopIfEnded } from "@/backend/review-policy/retract.ts";
 import { stopSession } from "@/backend/review-policy/stop.ts";
 import { stateFromNative } from "@/core/lifecycle.ts";
 import type { SessionRecord } from "@/core/session.ts";
@@ -142,6 +143,8 @@ export async function startFixer(
     nativeId = started.nativeId;
     const move = { state: stateFromNative(started.status) };
     const updated = await internal.update(record.id, { nativeId, url: started.url, meta: started.meta, move });
+    // A retraction that landed while the fix was starting already ended the record: stop the session.
+    await stopIfEnded(adapter, updated, nativeId);
     await internal.recordSpend(openingSpend(record, nativeId));
     return updated ?? record;
   } catch (error) {

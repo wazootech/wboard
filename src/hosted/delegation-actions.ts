@@ -1,6 +1,6 @@
 import type { BackendAdapter } from "@/backend/contract.ts";
 import { hostAdapter } from "@/backend/host-adapter.ts";
-import { stopSession } from "@/backend/review-policy/stop.ts";
+import { endRetracted } from "@/backend/review-policy/retract.ts";
 import type { Delegation } from "@/core/delegation/types.ts";
 import { type DelegationView, viewOf } from "@/core/delegation/view.ts";
 import { isFinal } from "@/core/lifecycle.ts";
@@ -34,21 +34,13 @@ async function refusal(response: Response): Promise<Refused> {
   return new Refused(status, message);
 }
 
-/** stopLiveRuns ends each live run under a retracted delegation: the backend stops it now, then its record ends `stopped`. */
+/** stopLiveRuns ends each live run under a retracted delegation; one whose stop failed stays live for the next sync. */
 async function stopLiveRuns(deps: DelegationActionDeps, internal: Internal, d: Delegation): Promise<void> {
   const runs = (await internal.forTask(d.granted.workItem)).filter((r) => r.delegation === d.id && !isFinal(r.state));
   for (const run of runs) {
     const adapter = deps.adapters.find((a) => a.id === run.adapter);
-    if (adapter && run.nativeId) {
-      const failed = await stopSession(adapter, run.nativeId);
-      // A stop that failed leaves the run live so the next sync tries again; its session token already fails.
-      if (failed) {
-        console.warn("wboard retract: could not stop", run.id);
-        continue;
-      }
-    }
-    await internal.update(run.id, { move: { state: "stopped", endedBy: "stop", reason: "retraction" } });
-    await internal.lease("release", { task: run.task, session: run.id });
+    if (!(await endRetracted(adapter, internal, run, Date.now())))
+      console.warn("wboard retract: could not stop", run.id);
   }
 }
 
@@ -111,6 +103,7 @@ export function delegationActions(deps: DelegationActionDeps): DelegationActions
       const runs = (await internal.forTask(d.granted.workItem)).filter((r) => r.delegation === id);
       return { delegation: await view(d), runs: runs.map(runLine) };
     },
+    // A narrowing from the web never clears a parked delegation's binding: a parked delegation ends by supersession or retraction.
     async narrow(id, term, to) {
       return view(await change(id, (who) => ({ narrow: { term, to, ...who } })));
     },
