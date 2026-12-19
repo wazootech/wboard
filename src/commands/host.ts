@@ -5,6 +5,7 @@ import { ConfigError } from "@/config/parse.ts";
 import type { Config } from "@/config/types.ts";
 import { githubToken } from "@/github/client.ts";
 import { createPresenceClient, type PresenceClient } from "@/presence/client.ts";
+import type { HostStatus } from "@/presence/run-wire.ts";
 import type { StartMessage } from "@/presence/runners.ts";
 import { connectHost } from "@/host/connect.ts";
 import { ensureWorktree, execSync, spawnDetached, type Exec, type Spawn } from "@/host/launch.ts";
@@ -38,6 +39,22 @@ export function aliasNotices(command?: boolean, key?: boolean): string[] {
   if (key)
     notices.push("alias used: the `runner:` section of wboard.yml is now `host:`; the old key goes in a later release");
   return notices;
+}
+
+/**
+ * runLine is the host log line for an ended run: why it ended, then the run's result when it printed one. A reviewer's
+ * verdict and summary, with `BLOCKERS 0` for a MERGE, which cannot carry a blocker (#140); a writer's or fixer's DONE or
+ * BLOCKED line. These are the short fields already sent to the board, never transcript text.
+ */
+export function runLine(id: string, status: HostStatus): string {
+  const head = `${id} ${status.failed ? "failed" : "ended"}: ${status.reason ?? status.state}`;
+  const { review, report } = status;
+  if (review) {
+    const blockers = review.verdict === "merge" ? ", BLOCKERS 0" : "";
+    return `${head}; verdict ${review.verdict}${blockers}${review.summary ? `: ${review.summary}` : ""}`;
+  }
+  if (report) return `${head}; ${report.kind === "done" ? "DONE" : "BLOCKED"} ${report.detail}`;
+  return head;
 }
 
 /** handleStart claims the task, prepares its worktree, and launches the harness. It returns what happened. */
@@ -121,7 +138,7 @@ export async function host(options: { config?: string; alias?: boolean }): Promi
       onRun: (message, report) => {
         log(`running the ${message.role.kind} for ${message.task} (${message.id})`);
         void handleRun(message, { ...runDeps, report }).then((status) => {
-          log(`${message.id} ${status.failed ? "failed" : "ended"}: ${status.reason ?? status.state}`);
+          log(runLine(message.id, status));
           report(status);
         });
       },
