@@ -12,7 +12,8 @@ import { writeRunRefusal } from "@/worker/write-runs.ts";
  *   for a backend session.
  * - `existing`: the same intent was already started; here is that run, and nothing new may be paid for.
  * - `conflict`: another intent's run is still live on the task.
- * - `refused`: the run has no granted delegation (#265), so nothing was registered and nothing may be paid for.
+ * - `refused`: the run has no granted delegation (#265), or its delegation reached the write-run maximum (#299) or
+ *   the budget ceiling (#268) and is now parked, so nothing was registered and nothing may be paid for.
  */
 export type Reservation =
   | { kind: "refused"; reason: string }

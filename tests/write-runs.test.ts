@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { HOST_ADAPTER } from "@/backend/host-adapter.ts";
+import { firstAttempt } from "@/core/attempt.ts";
 import { signingKey } from "@/core/delegation/sign.ts";
 import type { DelegationId } from "@/core/delegation/types.ts";
 import type { RunRecord } from "@/core/run.ts";
@@ -98,4 +100,29 @@ test("narrowing the maximum to the count refuses the next write run and changes 
   expect(w.spend().writeRuns).toBe(1);
 });
 
-test.skip("a run with two attempts counts once (enable with #294)", () => {});
+test("a run with two attempts counts once", () => {
+  const w = world();
+  const first = w.run("a");
+  const first1 = firstAttempt(first);
+  const second = { ...first1, id: "ws_a.2", ordinal: 2, reason: "retry" as const };
+  w.runs.add({ ...first, attempts: [first1, second] });
+  expect(w.spend().writeRuns).toBe(1);
+});
+
+test("a host writer and a host fixer each take a slot", () => {
+  const w = world();
+  w.runs.add(w.run("h1", { adapter: HOST_ADAPTER }));
+  w.runs.add(w.run("h2", { adapter: HOST_ADAPTER, fixes: w.fixes }));
+  expect(w.spend()).toMatchObject({ writeRuns: 2, fixerRuns: 1 });
+});
+
+test("a refusal from a live holder or a retracted delegation adds no row", () => {
+  const w = world();
+  w.runs.add(w.run("live", { state: "running" }));
+  expect(w.start("x").kind).toBe("conflict");
+  expect(w.spend().writeRuns).toBe(1);
+  w.runs.update("ws_live", { move: { state: "completed", endedBy: "adapter" } });
+  w.delegations.retract(ID, ADA, "done");
+  expect(w.start("z").kind).toBe("refused");
+  expect(w.spend().writeRuns).toBe(1);
+});
