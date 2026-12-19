@@ -55,6 +55,65 @@ describe("incomplete blocks", () => {
   });
 });
 
+describe("hunkless blocks whose content is not shown", () => {
+  const add = (id: string) => `diff --git a/f b/f\nnew file mode 100644\nindex 0000000..${id}\n`;
+  const del = (id: string) => `diff --git a/f b/f\ndeleted file mode 100644\nindex ${id}..0000000\n`;
+  test("an add with a non-empty blob id has no identity", () => {
+    expect(parseDiff(add("1234567"))).toBeUndefined();
+    expect(parseDiff(add("7654321"))).toBeUndefined();
+  });
+  test("an empty add and an empty delete get an identity", () => {
+    expect(patchIdentityOf(input(add("e69de29")))).toMatch(/^wbdiff-v1:/);
+    expect(patchIdentityOf(input(del("e69de29")))).toMatch(/^wbdiff-v1:/);
+  });
+  test("a delete with a non-empty blob id has no identity", () => {
+    expect(parseDiff(del("1234567"))).toBeUndefined();
+  });
+  test("a mode change whose blob changed has no identity", () => {
+    const d = "diff --git a/f b/f\nold mode 100644\nnew mode 100755\nindex 1111111..2222222\n";
+    expect(parseDiff(d)).toBeUndefined();
+    expect(parseDiff(d.replace("2222222", "1111111"))?.[0]?.change).toBe("mode");
+  });
+  test("a rename below 100% with no hunks has no identity", () => {
+    const r = (pct: number) =>
+      `diff --git a/a b/b\nsimilarity index ${pct}%\nrename from a\nrename to b\nindex 1111111..1111111\n`;
+    expect(parseDiff(r(80))).toBeUndefined();
+    expect(parseDiff(r(100))).toHaveLength(1);
+  });
+  test("GIT binary patch has no identity", () => {
+    const d = "diff --git a/f b/f\nindex 1111111..2222222 100644\nGIT binary patch\nliteral 1\nIc0\n";
+    expect(parseDiff(d)).toBeUndefined();
+  });
+});
+
+describe("binary files by old and new path", () => {
+  const mod = binary("f");
+  const del =
+    "diff --git a/f b/f\ndeleted file mode 100644\nindex 1111111..0000000\nBinary files a/f and /dev/null differ\n";
+  test("a modified binary is keyed by its new path", () => {
+    expect(patchIdentityOf(input(mod, 1, { binaryShas: { f: "aa" } }))).not.toBe(
+      patchIdentityOf(input(mod, 1, { binaryShas: { f: "bb" } })),
+    );
+  });
+  test("a deleted binary is keyed by its old path", () => {
+    expect(patchIdentityOf(input(del, 1, { binaryShas: { f: "aa" } }))).toMatch(/^wbdiff-v1:/);
+    expect(patchIdentityOf(input(del))).toBeUndefined();
+  });
+});
+
+describe("two hunks", () => {
+  const head = "diff --git a/f b/f\nindex 1111111..2222222 100644\n--- a/f\n+++ b/f\n";
+  const two = `${head}@@ -1 +1 @@\n-a\n+b\n@@ -9 +9 @@\n-c\n+d\n`;
+  const one = `${head}@@ -1,2 +1,2 @@\n-a\n+b\n-c\n+d\n`;
+  test("a boundary token separates hunks", () => {
+    expect(parseDiff(two)?.[0]?.lines.filter((l) => l.boundary)).toHaveLength(2);
+    expect(patchIdentityOf(input(two))).toMatch(/^wbdiff-v1:/);
+  });
+  test("the same lines in one hunk hash differently", () => {
+    expect(patchIdentityOf(input(two))).not.toBe(patchIdentityOf(input(one)));
+  });
+});
+
 describe("quoted paths", () => {
   const q = '"b/\\303\\251"';
   test("binary change reads the decoded path", () => {

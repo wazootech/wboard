@@ -13,7 +13,7 @@ export interface DiffInput {
   changedFiles: number;
   /** maxFiles is the most files the caller accepts; callers pass MAX_PATHS (300). */
   maxFiles: number;
-  /** binaryShas maps a new path to its GitHub blob sha. */
+  /** binaryShas maps a new path to its GitHub blob sha; for a deleted binary file, key it by the old path. */
   binaryShas: Record<string, string>;
   /** modes maps a new path to its head-tree mode, for a pure rename or copy whose header gives none. */
   modes?: Record<string, string>;

@@ -3,7 +3,8 @@ import { quotedPrefix, tokenOf, unprefixed } from "@/core/verdict/diff-path.ts";
 /** NULL is the path git writes for the missing side of an add or delete. */
 export const NULL = "/dev/null";
 const MODE_LINE = /^(new file mode|deleted file mode|old mode|new mode) ([0-7]{6})$/;
-const INDEX_MODE = /^index [0-9a-f]+\.\.[0-9a-f]+ ([0-7]{6})$/;
+const INDEX_LINE = /^index ([0-9a-f]+)\.\.([0-9a-f]+)(?: ([0-7]{6}))?$/;
+const SIMILARITY = /^similarity index (\d+)%$/;
 const OTHER_HEADER = /^(?:index |similarity index |dissimilarity index )/;
 
 /** Header is what a block's header lines gave. */
@@ -19,6 +20,11 @@ export interface Header {
   oldMode?: string;
   newMode?: string;
   indexMode?: string;
+  /** oldId and newId are the blob ids of the `index` line. */
+  oldId?: string;
+  newId?: string;
+  /** similarity is the percentage of the `similarity index` line. */
+  similarity?: number;
   binary: boolean;
   /** bad is set when a path could not be decoded. */
   bad?: boolean;
@@ -51,14 +57,19 @@ export function headerLine(h: Header, line: string): boolean {
     else if (kind === "deleted file mode") h.deleted = value;
     else if (kind === "old mode") h.oldMode = value;
     else h.newMode = value;
-  } else if (INDEX_MODE.test(line)) h.indexMode = INDEX_MODE.exec(line)?.[1];
+  } else if (INDEX_LINE.test(line)) {
+    const m = INDEX_LINE.exec(line);
+    h.oldId = m?.[1];
+    h.newId = m?.[2];
+    h.indexMode = m?.[3];
+  } else if (SIMILARITY.test(line)) h.similarity = Number(SIMILARITY.exec(line)?.[1]);
   else if (line.startsWith("rename from ")) h.renameFrom = plainPath(h, line.slice(12));
   else if (line.startsWith("rename to ")) h.renameTo = plainPath(h, line.slice(10));
   else if (line.startsWith("copy from ")) h.copyFrom = plainPath(h, line.slice(10));
   else if (line.startsWith("copy to ")) h.copyTo = plainPath(h, line.slice(8));
   else if (line.startsWith("--- ")) h.oldPath = pathOf(h, line.slice(4));
   else if (line.startsWith("+++ ")) h.newPath = pathOf(h, line.slice(4));
-  else if (line.startsWith("Binary files ") || line === "GIT binary patch") h.binary = true;
+  else if (line.startsWith("Binary files ")) h.binary = true;
   else return OTHER_HEADER.test(line);
   return true;
 }

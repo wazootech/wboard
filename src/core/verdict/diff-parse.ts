@@ -34,12 +34,25 @@ function changeOf(h: Header, hasLines: boolean): ChangeType {
   return "modified";
 }
 
+const EMPTY_BLOB = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391";
+
+/** contentUnknown is true when a hunkless, non-binary block changed content the diff does not show. */
+function contentUnknown(h: Header, change: ChangeType): boolean {
+  if (change === "modified") return true;
+  if (change === "added" || change === "deleted") {
+    const id = change === "added" ? h.newId : h.oldId;
+    return id === undefined || !EMPTY_BLOB.startsWith(id);
+  }
+  if (h.oldId !== h.newId) return true;
+  return change !== "mode" && h.similarity !== 100;
+}
+
 /** buildBlock turns a parsed header into a block, or undefined when its paths cannot be told. */
 function buildBlock(h: Header, names: string, lines: HunkLine[], modes: Record<string, string>): DiffBlock | undefined {
   if (h.bad) return undefined;
   const same = namesOf(names);
   const change = changeOf(h, lines.length > 0);
-  if (change === "modified" && lines.length === 0 && !h.binary) return undefined;
+  if (lines.length === 0 && !h.binary && contentUnknown(h, change)) return undefined;
   const oldPath = change === "added" ? NULL : (h.renameFrom ?? h.copyFrom ?? h.oldPath ?? same);
   const newPath = change === "deleted" ? NULL : (h.renameTo ?? h.copyTo ?? h.newPath ?? same);
   if (oldPath === undefined || newPath === undefined) return undefined;
