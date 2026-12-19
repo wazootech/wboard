@@ -12,7 +12,7 @@ const server = await startPresenceServer({
 });
 afterAll(() => server.stop());
 
-test("the client claims, watches, and releases through the Bun server", async () => {
+test("the client claims, watches, and releases through the presence server", async () => {
   const ada = createPresenceClient(server.url, "t-ada");
   const bob = createPresenceClient(server.url, "t-bob");
   const events: PresenceEvent[] = [];

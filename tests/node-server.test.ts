@@ -1,16 +1,19 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import { connect } from "node:net";
 import { WebSocket } from "ws";
 import { serveFetch } from "@/core/http/node-server.ts";
 import { startPresenceServer } from "@/presence/server.ts";
 import { readLines, streamLines } from "@/web/ndjson.ts";
+import { serve } from "@/web/server.ts";
 
+const secondLine = Promise.withResolvers<void>();
 const adapter = await serveFetch(
   async (request) => {
     const url = new URL(request.url);
     if (url.pathname === "/lines") {
       return streamLines<number>(async (emit) => {
         emit(1);
-        await new Promise((resolve) => setTimeout(resolve, 50));
+        await secondLine.promise;
         emit(2);
       });
     }
@@ -32,8 +35,55 @@ describe("node server adapter", () => {
   test("streams NDJSON a line at a time", async () => {
     const response = await fetch(`http://127.0.0.1:${adapter.port}/lines`);
     const values: unknown[] = [];
-    await readLines(response, (value) => values.push(value));
+    const first = Promise.withResolvers<void>();
+    const done = readLines(response, (value) => {
+      values.push(value);
+      if (values.length === 1) first.resolve();
+    });
+    // The first line must arrive while the handler is still holding the second back.
+    await first.promise;
+    expect(values).toEqual([1]);
+    secondLine.resolve();
+    await done;
     expect(values).toEqual([1, 2]);
+  });
+
+  test("keeps an idle event stream open, and unsubscribes when the client leaves", async () => {
+    let notify = () => {};
+    const unsubscribed = Promise.withResolvers<void>();
+    const web = await serve(
+      {
+        board: async () => [],
+        subscribe: (callback) => {
+          notify = callback;
+          return () => unsubscribed.resolve();
+        },
+      },
+      0,
+    );
+    try {
+      const abort = new AbortController();
+      const response = await fetch(`${web.url}/api/events`, { signal: abort.signal });
+      const reader = response.body!.getReader();
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      notify();
+      let text = "";
+      while (!text.includes("event: change")) text += new TextDecoder().decode((await reader.read()).value);
+      abort.abort();
+      await unsubscribed.promise;
+    } finally {
+      web.stop();
+    }
+  });
+
+  test("serve falls back to a free port when the requested one is taken", async () => {
+    const web = await serve({ board: async () => [] }, adapter.port);
+    try {
+      expect(web.url).not.toContain(`:${adapter.port}`);
+      expect((await fetch(`${web.url}/api/board`)).status).toBe(200);
+    } finally {
+      web.stop();
+    }
   });
 
   test("passes the request body and status through", async () => {
@@ -73,5 +123,49 @@ describe("WebSocket paths", () => {
 
   test("a bad token is refused", async () => {
     await expect(open("/v1/events", "t-bad")).rejects.toBeDefined();
+  });
+
+  test("a malformed frame drops that socket and leaves the server up", async () => {
+    const url = new URL(presence.url);
+    const socket = connect(Number(url.port), url.hostname);
+    socket.on("error", () => {});
+    const closed = new Promise((resolve) => socket.once("close", resolve));
+    const upgraded = new Promise((resolve) => socket.once("data", resolve));
+    socket.write(
+      "GET /v1/events HTTP/1.1\r\nhost: x\r\nupgrade: websocket\r\nconnection: Upgrade\r\n" +
+        "sec-websocket-key: dGhlIHNhbXBsZSBub25jZQ==\r\nsec-websocket-version: 13\r\nauthorization: bearer t-ada\r\n\r\n",
+    );
+    await upgraded;
+    // A masked frame with RSV1 set, which no extension negotiated.
+    socket.write(Buffer.from([0xc1, 0x80, 0, 0, 0, 0]));
+    await closed;
+    expect((await fetch(`${presence.url}/healthz`)).status).toBe(200);
+  });
+
+  test("a client that resets while the token is checked leaves the server up", async () => {
+    const release = Promise.withResolvers<void>();
+    const entered = Promise.withResolvers<void>();
+    const slow = await startPresenceServer({
+      org: "acme",
+      hostname: "127.0.0.1",
+      port: 0,
+      verify: async () => (entered.resolve(), await release.promise, "ada"),
+    });
+    try {
+      const url = new URL(slow.url);
+      const socket = connect(Number(url.port), url.hostname);
+      socket.on("error", () => {});
+      socket.write(
+        "GET /v1/events HTTP/1.1\r\nhost: x\r\nupgrade: websocket\r\nconnection: Upgrade\r\n" +
+          "sec-websocket-key: dGhlIHNhbXBsZSBub25jZQ==\r\nsec-websocket-version: 13\r\nauthorization: bearer t\r\n\r\n",
+      );
+      await entered.promise;
+      socket.resetAndDestroy();
+      release.resolve();
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect((await fetch(`${slow.url}/healthz`)).status).toBe(200);
+    } finally {
+      slow.stop();
+    }
   });
 });

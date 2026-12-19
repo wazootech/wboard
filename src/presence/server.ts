@@ -48,8 +48,11 @@ export async function startPresenceServer(options: ServeOptions): Promise<{ url:
   const timer = setInterval(() => {
     for (const task of store.expire()) broadcast({ type: "release", task });
   }, 15_000);
-  const wss = new WebSocketServer({ noServer: true });
+  // Clients only send small hello, ping and status messages.
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
   const attach = (socket: WebSocket, data: SocketData) => {
+    // A bad frame emits `error`; without a listener it would stop the process. `close` still follows.
+    socket.on("error", () => {});
     if (data.kind === "watch") {
       watchers.add(socket);
       socket.send(snapshotText(store));
@@ -69,6 +72,8 @@ export async function startPresenceServer(options: ServeOptions): Promise<{ url:
     });
   };
   const upgrade = async (incoming: IncomingMessage, socket: Duplex, head: Buffer) => {
+    // Node removes its own listeners before `upgrade`; a reset while we await would otherwise be unhandled.
+    socket.on("error", () => socket.destroy());
     const request = toRequest(incoming);
     const kind = SOCKET_PATHS[new URL(request.url).pathname];
     if (!kind) return void (await refuse(socket, await handlePresence(request, { store, runners, verify, broadcast })));

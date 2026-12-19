@@ -51,7 +51,18 @@ async function send(response: Response, outgoing: ServerResponse): Promise<void>
     for (;;) {
       const { done, value } = await reader.read();
       if (done || outgoing.destroyed) break;
-      if (!outgoing.write(value)) await new Promise((resolve) => outgoing.once("drain", resolve));
+      if (!outgoing.write(value)) {
+        await new Promise((resolve) => {
+          const done = () => {
+            outgoing.off("drain", done);
+            outgoing.off("close", done);
+            resolve(undefined);
+          };
+          outgoing.once("drain", done);
+          outgoing.once("close", done);
+        });
+        if (outgoing.destroyed) break;
+      }
     }
   } catch {
     return void outgoing.destroy();
