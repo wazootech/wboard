@@ -24,8 +24,8 @@ export const MAX_FINDINGS = 32;
 /** PATH_MAX caps a finding's path, in characters. */
 export const PATH_MAX = 200;
 
-const FINDING = /^[ \t]*(?:(?:[-*>+#]+|\d{1,3}[.)])[ \t]*)*[*_`]*(BLOCKING|minor|nit)[ \t]*[*_`]*[ \t]*:(.*)$/i;
-const LOCATION = /(?:^|[\s(`'"[*<])([^\s:()`'"[\]*<>]+):(\d{1,9})(?!\d)/;
+const FINDING = /^[ \t]*(?:(?:[-*>+#]|\d{1,3}[.)])[ \t]*)*[*_`]*(BLOCKING|minor|nit)[ \t]*[*_`]*[ \t]*:(.*)$/i;
+const LOCATION = /(?:^|[\s(`'"[*<])([^\s:()`'"[\]*<>][^\s:`'"*<>]*)[`*]*:(\d{1,9})(?!\d)/;
 const LINE_MAX = 4000;
 
 /** safePath says whether a path is a plain repository path: relative, no `..`, no control characters. */
@@ -44,7 +44,9 @@ function locate(rest: string): Pick<FindingMeta, "path" | "line"> {
   const match = rest.match(LOCATION);
   const path = match?.[1] ?? "";
   const line = Number(match?.[2]);
-  return match && /[/.]/.test(path) && safePath(path) && Number.isSafeInteger(line) && line > 0 ? { path, line } : {};
+  return match && /\/|\.[a-z]/i.test(path) && safePath(path) && Number.isSafeInteger(line) && line > 0
+    ? { path, line }
+    : {};
 }
 
 /**

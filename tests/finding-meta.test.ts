@@ -112,3 +112,30 @@ describe("the host status wire carries findings (#318)", () => {
     expect(status({ verdict: "human", summary: "s" })?.review).toEqual({ verdict: "human", summary: "s" });
   });
 });
+
+describe("findingsMeta robustness and locations", () => {
+  for (const ch of ["-", "#", "*"]) {
+    for (const n of [80, 4000]) {
+      test(`${n} '${ch}' reads fast with no findings`, () => {
+        const start = performance.now();
+        const report = findingsMeta(ch.repeat(n));
+        expect(report.items).toHaveLength(0);
+        expect(performance.now() - start).toBeLessThan(200);
+      });
+    }
+  }
+
+  test("reads a backticked location", () => {
+    expect(findingsMeta("minor: `src/a.ts`:42 x").items).toEqual([{ severity: "minor", path: "src/a.ts", line: 42 }]);
+  });
+
+  test("reads brackets in a path", () => {
+    expect(findingsMeta("nit: src/app/[id]/page.ts:4 x").items).toEqual([
+      { severity: "nit", path: "src/app/[id]/page.ts", line: 4 },
+    ]);
+  });
+
+  test("does not read a version as a path", () => {
+    expect(findingsMeta("nit: v1.2:3 x").items).toEqual([{ severity: "nit" }]);
+  });
+});
