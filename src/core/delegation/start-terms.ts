@@ -1,3 +1,4 @@
+import type { DefinitionStamp } from "@/core/definition/types.ts";
 import { labelOf } from "@/core/delegation/bits.ts";
 import { type Refusal, resolveTerms, SHIPPED_DEFAULTS } from "@/core/delegation/resolve.ts";
 import { termsHash } from "@/core/delegation/sign.ts";
@@ -21,6 +22,8 @@ export interface StartTermsInput {
   budgetCents: number;
   profile: ProfileId;
   now: number;
+  /** definition is the identity the grant is stamped with; without it the stamps are null. */
+  definition?: DefinitionStamp;
 }
 
 /** StartTermsView is the terms a person sees before the click, their hash, and the computed labels. */
@@ -74,9 +77,9 @@ export function startTerms(input: StartTermsInput): StartTermsResult {
       layer: "one-run",
     },
     ...terms,
-    definitionHash: null,
-    sourceHashes: null,
-    envelopeHash: null,
+    definitionHash: input.definition?.definitionHash ?? null,
+    sourceHashes: input.definition?.sourceHashes ?? null,
+    envelopeHash: input.definition?.envelopeHash ?? null,
     fallbackPayers: [],
     secretNames: [],
     exitPredicate: null,

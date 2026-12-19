@@ -405,6 +405,8 @@ for a work item's delegations (a session token reads only its own). A session se
 task with, or as its person until it claims one; the sender is never an argument. Claim and update say when messages
 are waiting. The hosted connector serves the same tools.
 
+A delegation records which definition it was granted under. v1 stamps identity only; validity is not checked.
+
 Message bodies are private. `GET /v1/messages/board` pages through the org's messages, newest first (`pageSize` up to
 200, then `pageToken`), and `GET /v1/messages/<id>` shows one. Everyone in the org sees the metadata: sender,
 recipient, kind, state, thread, times, and the last move's `reason` (at most 120 characters). The body goes only to
