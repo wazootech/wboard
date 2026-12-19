@@ -90,7 +90,12 @@ export async function startPresenceServer(options: ServeOptions): Promise<{ url:
   const upgrade = async (incoming: IncomingMessage, socket: Duplex, head: Buffer) => {
     // Node removes its own listeners before `upgrade`; a reset while we await would otherwise be unhandled.
     socket.on("error", () => socket.destroy());
-    const request = toRequest(incoming);
+    let request: Request;
+    try {
+      request = toRequest(incoming);
+    } catch {
+      return void (await refuse(socket, new Response("Bad Request", { status: 400 })));
+    }
     const kind = SOCKET_PATHS[new URL(request.url).pathname];
     if (!kind) return void (await refuse(socket, await handlePresence(request, { store, runners, verify, broadcast })));
     const login = await authenticate(request, verify);

@@ -57,8 +57,9 @@ export async function holdWhile(input: PresenceInput, argv: string[], deps: RunD
   }
 }
 
-function spawnInherited(argv: string[]): Child {
-  const child = start(argv, { stdio: "inherit" });
+/** spawnInherited starts a program on this terminal with its window shown: windowsHide is off, as in spawnDetached. */
+export function spawnInherited(argv: string[], begin: typeof start = start): Child {
+  const child = begin(argv, { stdio: "inherit", windowsHide: false });
   // A child ended by a signal exits 128 + its number, as in a shell; one that fails to start exits NOT_FOUND.
   return { exited: exitCode(child), kill: (signal) => void child.kill(signal) };
 }
