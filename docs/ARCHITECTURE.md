@@ -719,6 +719,16 @@ hash the result. Input is untrusted:
   startable. The repository the work item belongs to must be listed on GitHub; other listed repositories are
   recorded and govern nothing.
 
+### Reading factory.yaml from GitHub (`src/github/factory-read.ts`, #33)
+
+`readFactory(repo, token, fetch)` reads as the starting person, with the OAuth token and never the run's. It probes
+`contents/factory.yaml` on the default branch. A `404` there is "no factory" only if `repos/{o}/{r}` then reads with the
+same token; a `404` on both refuses, since GitHub also answers `404` for a private repository the token cannot see.
+When the file exists it resolves the default branch head once (`commits/{branch}`), lists the tree recursively, and
+reads `factory.yaml` and each `workers/<name>/worker.md` at that SHA, so all files carry one commit. Any other failure,
+a truncated tree, or a symlink or submodule on a read path throws naming the status; a failure never reads as absent.
+It returns the files, the SHA and `[path, sha256 of raw bytes]` pairs for the later hash. It parses and stamps nothing.
+
 ## 12. Secrets
 
 Roles declare secret names and delegations grant a subset for the work item. Runs receive scoped
@@ -756,9 +766,9 @@ nullable fields, and enters when its trigger fires.
   budget or scope. Reserved disjointness and serialization shapes do not authorize them in v1.
 - Triggers and automations (#33), with Start manual in v1. Trigger: the first standing unattended
   automation, arriving with trigger receipts and template caps.
-- Factory import beyond the parse (#33). The parser exists (section 11); reading the files from GitHub, the hash and
-  stamp, the Start path, host delivery of worker instructions and `WBOARD_FACTORY` are the later slices. Trigger: each
-  slice merging. A role on a cloud Start waits until a person wants to run one in the cloud.
+- Factory import beyond the parse (#33). The parser and the GitHub reader exist (section 11); the hash and stamp, the
+  Start path, host delivery of worker instructions and `WBOARD_FACTORY` are the later slices. Trigger: each slice
+  merging. A role on a cloud Start waits until a person wants to run one in the cloud.
 - Extends resolution for home factories (#33). Trigger: the first real second repository
   wanting the same factory. The target shape and its acceptance fixtures are recorded in #33
   now, so the v1 thin import does not paint the pattern into a corner.
