@@ -2,7 +2,9 @@ import { expect, test } from "bun:test";
 import { ciOf, factsFrom } from "@/backend/review-policy/facts-from.ts";
 import type { CheckState } from "@/backend/review-policy/ci.ts";
 import { absentOf, presentOf, unknownOf } from "@/core/scm/fact.ts";
-import { CHECK_STATES } from "@/github/checks.ts";
+import { TransientError } from "@/core/scm/transient.ts";
+import { CHECK_STATES, githubChecksReader } from "@/github/checks.ts";
+import { offlineDirectory } from "@/github/review-source.ts";
 
 test("every GitHub check state maps to a fact and back to the same CI state", () => {
   const table: [CheckState, string][] = [
@@ -32,4 +34,17 @@ test("unknown checks and unknown required checks throw", () => {
     mergeKnown: false,
     ci: "pending",
   });
+});
+
+test("a 403 while reading the branch rules throws a TransientError", async () => {
+  const fetcher = async (url: string | URL | Request) =>
+    String(url).includes("/pulls/")
+      ? Response.json({ base: { ref: "main" } })
+      : new Response("rate limited", { status: 403 });
+  const directory = offlineDirectory();
+  const repo = await directory.resolve("acme/app");
+  if (!repo) throw new Error("no repo");
+  const reader = githubChecksReader({ fetch: fetcher as typeof fetch, directory });
+  const error = await reader.readRequiredChecks({ repo, id: "9" }).catch((e: unknown) => e);
+  expect(error).toBeInstanceOf(TransientError);
 });

@@ -121,6 +121,9 @@ export const DEFAULT_ALWAYS_HUMAN: readonly string[] = Object.freeze([
   "src/core/scm/own-change.ts",
   "src/github/review-read.ts",
   "src/github/review-source.ts",
+  // Which repository's facts are read, and what decides the CI state and the required checks (#362).
+  "src/github/checks.ts",
+  "src/github/directory.ts",
   "**/cloud-sync.*",
   "**/managed-agents*",
   ...SENSITIVE_WORDS.map((word) => `**/*${word}*`),
