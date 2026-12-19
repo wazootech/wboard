@@ -6,6 +6,7 @@ import { TransientError } from "@/core/scm/transient.ts";
 import type { ChangeRef, RepoRef } from "@/core/scm/types.ts";
 import type { ChangeView } from "@/core/scm/view.ts";
 import { GitHubError } from "@/github/client.ts";
+import { pathsOf } from "@/github/diff-paths.ts";
 
 /** ReviewReadDeps are what reading a review's material needs: a read-only token or none, a transport, a directory. */
 export interface ReviewReadDeps {
@@ -50,9 +51,8 @@ export function githubReviewReader(deps: ReviewReadDeps): ReviewReader {
         throw new TransientError(`GitHub GET ${path} failed: ${why}`, { cause });
       });
     if (response.ok) return response;
-    // A 403 says why in its body: a rate limit, or a plan that lacks a feature (#170).
-    const detail = response.status === 403 ? (await response.text().catch(() => "")).slice(0, 300) : "";
-    const message = `GitHub returned HTTP ${response.status} for ${path}${detail ? `: ${detail}` : ""}`;
+    // The message holds the status and path only: a 403 body can name the caller's account or address.
+    const message = `GitHub returned HTTP ${response.status} for ${path}`;
     const transient = response.status === 403 || response.status === 429 || response.status >= 500;
     throw transient ? new TransientError(message) : new GitHubError(message);
   };
@@ -70,15 +70,27 @@ export function githubReviewReader(deps: ReviewReadDeps): ReviewReader {
     },
     readPatch: async (pin) => {
       const range = `${pin.base.id}...${pin.head.id}`;
-      const text = await (await get(pin.change.repo, `/compare/${range}`, "application/vnd.github.diff")).text();
-      const paths = [...text.matchAll(/^diff --git a\/(.+) b\/(.+)$/gm)].flatMap((m) => [m[1] ?? "", m[2] ?? ""]);
-      return { text, paths: [...new Set(paths)], modes: unknownOf("file modes are read with the tree, not the diff") };
+      const text = await body(get(pin.change.repo, `/compare/${range}`, "application/vnd.github.diff"), (r) =>
+        r.text(),
+      );
+      return { text, paths: pathsOf(text), modes: unknownOf("file modes are read with the tree, not the diff") };
     },
   };
 }
 
 const JSON_TYPE = "application/vnd.github+json";
-const json = async (response: Promise<Response>): Promise<unknown> => (await response).json();
+
+/** body reads a response body, turning a failure partway into a TransientError. */
+async function body<T>(response: Promise<Response>, read: (r: Response) => Promise<T>): Promise<T> {
+  const r = await response;
+  try {
+    return await read(r);
+  } catch (cause) {
+    if (cause instanceof SyntaxError) throw new GitHubError("GitHub returned a body that is not JSON");
+    throw new TransientError("GitHub failed while sending a body: network error or timeout", { cause });
+  }
+}
+const json = (response: Promise<Response>): Promise<unknown> => body(response, (r) => r.json());
 
 function viewOf(change: ChangeRef, deps: ReviewReadDeps, raw: unknown): ChangeView {
   const pull = (raw ?? {}) as PullJson;

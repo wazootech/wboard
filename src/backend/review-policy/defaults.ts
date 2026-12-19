@@ -117,6 +117,10 @@ export const DEFAULT_ALWAYS_HUMAN: readonly string[] = Object.freeze([
   // (#150), so they stay here until one can.
   "src/worker/index.ts",
   "src/github/client.ts",
+  // The own-change checks and the material a reviewer is shown, once under review-policy (#361).
+  "src/core/scm/own-change.ts",
+  "src/github/review-read.ts",
+  "src/github/review-source.ts",
   "**/cloud-sync.*",
   "**/managed-agents*",
   ...SENSITIVE_WORDS.map((word) => `**/*${word}*`),
