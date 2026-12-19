@@ -1,3 +1,7 @@
+import { hunkOwed, type Owed, takeLine } from "@/core/verdict/diff-hunk.ts";
+import { namesOf, quotedPrefix, tokenOf, unprefixed } from "@/core/verdict/diff-path.ts";
+import { ownValue } from "@/core/verdict/bytes.ts";
+
 /** ChangeType is how a file changed in a diff. */
 export type ChangeType = "added" | "deleted" | "modified" | "renamed" | "copied" | "mode";
 
@@ -37,12 +41,26 @@ interface Header {
   newMode?: string;
   indexMode?: string;
   binary: boolean;
+  /** bad is set when a path could not be decoded. */
+  bad?: boolean;
 }
 
-/** pathOf strips the `a/` or `b/` prefix and any trailing tab from a `---` or `+++` path. */
-function pathOf(raw: string): string {
-  const path = raw.split("\t")[0] ?? raw;
-  return path === NULL ? NULL : path.replace(/^[ab]\//, "");
+/** pathOf reads a `---` or `+++` path (plain or Git-quoted), without its `a/` or `b/` prefix or trailing tab. */
+function pathOf(h: Header, raw: string): string {
+  let path: string | undefined;
+  if (raw.startsWith('"')) {
+    const q = quotedPrefix(raw);
+    path = q !== undefined && (q.rest === "" || q.rest.startsWith("\t")) ? q.value : undefined;
+  } else path = raw.split("\t")[0] ?? raw;
+  if (path === undefined) h.bad = true;
+  return path === undefined || path === NULL ? NULL : unprefixed(path);
+}
+
+/** plainPath reads a rename or copy path, plain or Git-quoted. */
+function plainPath(h: Header, raw: string): string {
+  const path = tokenOf(raw);
+  if (path === undefined) h.bad = true;
+  return path ?? "";
 }
 
 /** headerLine records one header line; false means the line is not a header line. */
@@ -55,25 +73,15 @@ function headerLine(h: Header, line: string): boolean {
     else if (kind === "old mode") h.oldMode = value;
     else h.newMode = value;
   } else if (INDEX_MODE.test(line)) h.indexMode = INDEX_MODE.exec(line)?.[1];
-  else if (line.startsWith("rename from ")) h.renameFrom = line.slice(12);
-  else if (line.startsWith("rename to ")) h.renameTo = line.slice(10);
-  else if (line.startsWith("copy from ")) h.copyFrom = line.slice(10);
-  else if (line.startsWith("copy to ")) h.copyTo = line.slice(8);
-  else if (line.startsWith("--- ")) h.oldPath = pathOf(line.slice(4));
-  else if (line.startsWith("+++ ")) h.newPath = pathOf(line.slice(4));
+  else if (line.startsWith("rename from ")) h.renameFrom = plainPath(h, line.slice(12));
+  else if (line.startsWith("rename to ")) h.renameTo = plainPath(h, line.slice(10));
+  else if (line.startsWith("copy from ")) h.copyFrom = plainPath(h, line.slice(10));
+  else if (line.startsWith("copy to ")) h.copyTo = plainPath(h, line.slice(8));
+  else if (line.startsWith("--- ")) h.oldPath = pathOf(h, line.slice(4));
+  else if (line.startsWith("+++ ")) h.newPath = pathOf(h, line.slice(4));
   else if (line.startsWith("Binary files ") || line === "GIT binary patch") h.binary = true;
   else return OTHER_HEADER.test(line);
   return true;
-}
-
-/** namesOf reads the path from `a/X b/X`, which a block with no `---` and `+++` lines (a mode change) only has. */
-function namesOf(names: string): string | undefined {
-  if (names.length % 2 === 0) return undefined;
-  const middle = (names.length - 1) / 2;
-  const left = names.slice(0, middle);
-  const right = names.slice(middle + 1);
-  if (names[middle] !== " " || !left.startsWith("a/") || !right.startsWith("b/")) return undefined;
-  return left.slice(2) === right.slice(2) ? left.slice(2) : undefined;
 }
 
 /** changeOf names the change a header describes. */
@@ -88,12 +96,14 @@ function changeOf(h: Header, hasLines: boolean): ChangeType {
 
 /** buildBlock turns a parsed header into a block, or undefined when its paths cannot be told. */
 function buildBlock(h: Header, names: string, lines: HunkLine[], modes: Record<string, string>): DiffBlock | undefined {
+  if (h.bad) return undefined;
   const same = namesOf(names);
   const change = changeOf(h, lines.length > 0);
+  if (change === "modified" && lines.length === 0 && !h.binary) return undefined;
   const oldPath = change === "added" ? NULL : (h.renameFrom ?? h.copyFrom ?? h.oldPath ?? same);
   const newPath = change === "deleted" ? NULL : (h.renameTo ?? h.copyTo ?? h.newPath ?? same);
   if (oldPath === undefined || newPath === undefined) return undefined;
-  const present = h.newMode ?? h.indexMode ?? modes[newPath];
+  const present = h.newMode ?? h.indexMode ?? ownValue(modes, newPath);
   const oldMode = change === "added" ? "" : (h.deleted ?? h.oldMode ?? h.indexMode ?? present);
   const newMode = change === "deleted" ? "" : (h.added ?? h.newMode ?? present);
   return { oldPath, newPath, change, oldMode, newMode, binary: h.binary, lines };
@@ -103,15 +113,20 @@ function buildBlock(h: Header, names: string, lines: HunkLine[], modes: Record<s
 function parseBlock(names: string, rows: string[], modes: Record<string, string>): DiffBlock | undefined {
   const header: Header = { binary: false };
   const lines: HunkLine[] = [];
+  let owed: Owed = [0, 0];
   let inHunks = false;
   for (const row of rows) {
     if (!inHunks && headerLine(header, row.endsWith("\r") ? row.slice(0, -1) : row)) continue;
     if (row.startsWith("@@")) {
+      const next = owed[0] === 0 && owed[1] === 0 ? hunkOwed(row) : undefined;
+      if (!next) return undefined;
+      owed = next;
       inHunks = true;
       lines.push({ boundary: true });
-    } else if (inHunks && /^[ +\-\\]/.test(row)) lines.push({ text: row });
+    } else if (inHunks && takeLine(owed, row)) lines.push({ text: row });
     else return undefined;
   }
+  if (owed[0] !== 0 || owed[1] !== 0) return undefined;
   return buildBlock(header, names, lines, modes);
 }
 

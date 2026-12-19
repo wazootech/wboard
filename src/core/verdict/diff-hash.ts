@@ -1,4 +1,5 @@
 import { sha256Hex } from "@/core/log/hash.ts";
+import { compareBytes, ownValue } from "@/core/verdict/bytes.ts";
 import { type DiffBlock, parseDiff } from "@/core/verdict/diff-parse.ts";
 
 /** PATCH_PREFIX is the version and algorithm prefix of a patch identity. */
@@ -19,15 +20,11 @@ export interface DiffInput {
 }
 
 const TEXT = new TextEncoder();
+const NOT_UTF8 = /\uFFFD|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 
 /** field writes a value as `<byte length>:<bytes>`, so no delimiter can collide. */
 function field(value: string): string {
   return `${TEXT.encode(value).length}:${value}`;
-}
-
-/** compareBytes orders strings bytewise in UTF-8. */
-function compareBytes(a: string, b: string): number {
-  return Buffer.compare(TEXT.encode(a), TEXT.encode(b));
 }
 
 /** recordOf is a block's canonical record, or undefined when a mode or a binary sha is missing. */
@@ -35,7 +32,7 @@ function recordOf(block: DiffBlock, binaryShas: Record<string, string>): string 
   if (block.oldMode === undefined || block.newMode === undefined) return undefined;
   const head = [block.oldPath, block.newPath, block.change, block.oldMode, block.newMode].map(field);
   if (block.binary) {
-    const sha = binaryShas[block.newPath === "/dev/null" ? block.oldPath : block.newPath];
+    const sha = ownValue(binaryShas, block.newPath === "/dev/null" ? block.oldPath : block.newPath);
     return sha === undefined ? undefined : field([...head, field("binary"), field(sha)].join(""));
   }
   const lines = block.lines.map((line) => field(line.boundary ? "@@" : `L${line.text}`));
@@ -45,7 +42,8 @@ function recordOf(block: DiffBlock, binaryShas: Record<string, string>): string 
 /**
  * patchIdentityOf is the patch identity of a pull request: `wbdiff-v1:sha256:<hex>`, or undefined (no identity, which
  * never matches anything) when the diff is missing, too large, miscounted, or has a block with no mode, no binary sha,
- * or no parse. See ARCHITECTURE section 9 for the rule.
+ * or no parse, or the diff is not valid UTF-8 (a decoded response holds U+FFFD or a lone surrogate, so the bytes are
+ * lost and a person reviews it; a genuine U+FFFD goes to a person too). See ARCHITECTURE section 9 for the rule.
  *
  * Per `diff --git` block it records the old and new path (`/dev/null` for an add or delete), the change type, the old
  * and new mode, every hunk line byte-exact (`+`, `-` and context lines, with trailing CR and the no-newline marker), a
@@ -55,7 +53,7 @@ function recordOf(block: DiffBlock, binaryShas: Record<string, string>): string 
  * in UTF-8 and hashed with SHA-256.
  */
 export function patchIdentityOf(input: DiffInput): string | undefined {
-  if (input.diff === undefined || input.changedFiles > input.maxFiles) return undefined;
+  if (input.diff === undefined || input.changedFiles > input.maxFiles || NOT_UTF8.test(input.diff)) return undefined;
   const blocks = parseDiff(input.diff, input.modes);
   if (!blocks || blocks.length !== input.changedFiles) return undefined;
   blocks.sort((a, b) => compareBytes(a.newPath, b.newPath) || compareBytes(a.oldPath, b.oldPath));
