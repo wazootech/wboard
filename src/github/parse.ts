@@ -1,4 +1,4 @@
-import { sessionUrls } from "@/github/sessions.ts";
+import { sessionUrls } from "@/core/sessions.ts";
 import { taskId, type Checks, type Pull, type PullState, type Review, type Task } from "@/core/task.ts";
 
 type Node = Record<string, unknown>;

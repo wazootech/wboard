@@ -2,7 +2,7 @@ import type { DelegationView } from "@/core/delegation/view.ts";
 import type { RunKind } from "@/core/run.ts";
 import type { Delivery } from "@/core/delivery.ts";
 import type { Address, MessageRecord, Priority } from "@/core/message.ts";
-import type { Fetch } from "@/github/client.ts";
+import type { Fetch } from "@/core/fetch.ts";
 import { PresenceError } from "@/presence/client.ts";
 
 /** SESSION_HEADER names the caller's own session on message calls. The server checks it against registration. */

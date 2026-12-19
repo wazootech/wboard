@@ -1,7 +1,7 @@
 import { ConfigError } from "@/config/parse.ts";
 import type { Activity } from "@/core/activity.ts";
 import { parseTaskId } from "@/core/task.ts";
-import { isSessionUrl } from "@/github/sessions.ts";
+import { isSessionUrl } from "@/core/sessions.ts";
 import type { PresenceInput } from "@/presence/types.ts";
 
 /** HoldFields are a claim's fields before they are checked. The holder's login never appears: presence verifies it. */

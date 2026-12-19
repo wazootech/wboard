@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import type { Fetch } from "@/core/fetch.ts";
 import { which } from "@/core/proc/which.ts";
 
 /** GitHubError is a failed GitHub API call. It never includes the token. */
@@ -24,8 +25,7 @@ export function githubToken(): string {
   return token;
 }
 
-/** Fetch is the fetch function GitHub calls go through, replaceable in tests. */
-export type Fetch = (input: string, init: RequestInit) => Promise<Response>;
+export type { Fetch };
 
 /** GitHub runs GraphQL queries with one token. */
 export interface GitHub {
