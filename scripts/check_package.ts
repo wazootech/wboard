@@ -58,6 +58,10 @@ try {
   succeed(temp, ["bun", "add", spec]);
   checkCommand(temp, ["bun", "node_modules/.bin/wboard"]);
   checkCommand(temp, ["bun", "x", "wboard"]);
+  const installed = join(temp, "node_modules", "@wazootech", "wboard");
+  if (!existsSync(join(installed, "dist", "cli.js"))) throw new Error("the package has no dist/cli.js");
+  if (existsSync(join(installed, "src"))) throw new Error("the package ships src/");
+  checkCommand(temp, ["node", join(installed, "dist", "cli.js")]);
   console.log(`${NAME} installs and runs with Bun.`);
 } finally {
   await rm(temp, { recursive: true, force: true });

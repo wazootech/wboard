@@ -19,7 +19,7 @@ Chrome or Edge; set `CHROME` to its path if it is somewhere else).
 ## Get started
 
 wboard runs per GitHub org. Join a board your org already runs, or run your own. Either way you need
-[Node](https://nodejs.org) 22 or newer (or [Bun](https://bun.com) 1.4.5) and a signed-in [`gh`](https://cli.github.com).
+[Node](https://nodejs.org) 22 or newer and a signed-in [`gh`](https://cli.github.com).
 
 ### Join a board
 
@@ -29,7 +29,7 @@ else to be added to.
 1. Install wboard:
 
    ```sh
-   bun add -g @wazootech/wboard
+   npm install -g @wazootech/wboard
    ```
 
 2. Save this as `~/.config/wboard/wboard.yml`, with your org, its board's address, and the project board it tracks
@@ -76,17 +76,17 @@ Something wrong or missing? Press **Feedback** on the board or in Settings.
 
 ## Install
 
-Needs [Node](https://nodejs.org) 22 or newer (or [Bun](https://bun.com) 1.4.5 or newer), and a GitHub token
+Needs [Node](https://nodejs.org) 22 or newer, and a GitHub token
 (`GITHUB_TOKEN`, `GH_TOKEN`, or a signed-in `gh`). The package ships built to `dist/`.
 
 ```sh
 npm install -g @wazootech/wboard
 ```
 
-Or run it once without installing: `npx @wazootech/wboard ls` (`bunx` works too).
+Or run it once without installing: `npx @wazootech/wboard ls` (`bunx --bun @wazootech/wboard` runs it on Bun).
 
-To work on it, clone it, then set up, check, and test with one command (`bun link` puts your checkout on your
-`PATH` as `wboard`):
+To work on it, clone it, then set up, check, and test with one command (`bun run build && bun link` puts your checkout on your
+`PATH` as `wboard`; rebuild after edits, or run `bun src/cli.ts`):
 
 ```sh
 git clone https://github.com/wazootech/wboard && cd wboard

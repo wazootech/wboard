@@ -35,8 +35,11 @@ export function toRequest(incoming: IncomingMessage, abort?: AbortController, li
   const url = `${originOf(incoming.headers.host)}${incoming.url ?? "/"}`;
   const method = incoming.method ?? "GET";
   const bodiless = method === "GET" || method === "HEAD";
-  const whole = Readable.toWeb(incoming) as ReadableStream;
-  const body = bodiless ? undefined : limit ? limitedBody(incoming, limit) : whole;
+  const body = bodiless
+    ? undefined
+    : limit
+      ? limitedBody(incoming, limit)
+      : (Readable.toWeb(incoming) as ReadableStream);
   const init: RequestInit & { duplex?: "half" } = { method, headers, body, duplex: "half" };
   if (abort) init.signal = abort.signal;
   try {

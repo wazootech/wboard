@@ -6,6 +6,9 @@ export const MAX_BODY_BYTES = 128 * 1024 * 1024;
 /** BadRequest is thrown for a request that cannot be turned into a Request; it is answered with 400. */
 export class BadRequest extends Error {}
 
+/** BodyTooLarge is the error a body stream fails with once it passes its limit; it is answered with 413. */
+export class BodyTooLarge extends Error {}
+
 /** BodyLimit tracks one request body against its limit. */
 export interface BodyLimit {
   max: number;
@@ -36,9 +39,10 @@ export function limitedBody(incoming: IncomingMessage, limit: BodyLimit): Readab
       seen += value.byteLength;
       if (seen > limit.max) {
         limit.exceeded = true;
-        return controller.error(new BadRequest("request body too large"));
+        return controller.error(new BodyTooLarge("request body too large"));
       }
       controller.enqueue(value);
     },
+    cancel: () => void incoming.destroy(),
   });
 }

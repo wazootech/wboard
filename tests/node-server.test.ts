@@ -1,7 +1,9 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import type { IncomingMessage } from "node:http";
 import { connect } from "node:net";
+import { Readable } from "node:stream";
 import { WebSocket } from "ws";
-import { serveFetch } from "@/core/http/node-server.ts";
+import { serveFetch, toRequest } from "@/core/http/node-server.ts";
 import { startPresenceServer } from "@/presence/server.ts";
 import { readLines, streamLines } from "@/web/ndjson.ts";
 import { serve } from "@/web/server.ts";
@@ -120,6 +122,23 @@ describe("node server adapter limits", () => {
     }
     const good = "GET /echo HTTP/1.1\r\nHost: localhost:80\r\nConnection: close\r\n\r\n";
     expect(await raw(adapter.port, good)).toContain("201");
+  });
+
+  test("answers 400 to an upgrade with a malformed Host", async () => {
+    const lines = ["GET /v1/events HTTP/1.1", "Host: a/b", "Connection: Upgrade", "Upgrade: websocket"];
+    const head = [...lines, "Sec-WebSocket-Version: 13", `Sec-WebSocket-Key: ${nonce()}`, "", ""].join("\r\n");
+    expect(await raw(Number(new URL(presence.url).port), head)).toContain("400");
+  });
+
+  test("reads a body only through the limited stream", async () => {
+    const incoming = Object.assign(Readable.from([Buffer.from("ab"), Buffer.from("cd")]), {
+      headers: { host: "x" },
+      method: "POST",
+      url: "/",
+    }) as unknown as IncomingMessage;
+    const request = toRequest(incoming, undefined, { max: 100, exceeded: false });
+    expect(incoming.listenerCount("data")).toBe(0);
+    expect(await request.text()).toBe("abcd");
   });
 
   test("answers 413 for a body over the limit, declared or streamed", async () => {

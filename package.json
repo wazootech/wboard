@@ -25,7 +25,7 @@
     "access": "public"
   },
   "scripts": {
-    "build": "bun build src/cli.ts --target node --splitting --packages external --outdir dist",
+    "build": "bun -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && bun build src/cli.ts --target node --splitting --packages external --outdir dist",
     "prepack": "bun run build",
     "check": "bun check --no-script",
     "ci": "bun run fmt:check && bun run lint && bun run lint:imports && bun run check && bun run test",
