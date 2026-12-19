@@ -7,10 +7,17 @@ test("a person's Start logs the claim and reserved budget under their profile, m
   sessions.add(session());
   const [claimed, reserved] = log.range(0, 10);
   expect([claimed?.kind, reserved?.kind]).toEqual(["run_claimed", "budget_reserved"]);
+  expect(claimed?.detail).toEqual({ adapter: "fake", kind: "cloud" });
   expect(reserved?.detail).toEqual({ cents: 500, payer: "org" });
   expect(reserved?.actor).toEqual({ kind: "human", profile_id: PROFILE, agent_profile_id: null });
   expect(minted).toContain(42);
   expect(JSON.stringify(log.range(0, 10))).not.toContain('"ada"');
+});
+
+test("a host run's claim records the local kind", () => {
+  const { sessions, log } = world();
+  sessions.add(session({ adapter: "host", kind: "local" }));
+  expect(log.range(0, 10)[0]?.detail).toEqual({ adapter: "host", kind: "local" });
 });
 
 test("a reviewer or fixer reserved by the cron is a system actor with no profile", () => {

@@ -35,6 +35,7 @@ export function newRecord(intent: CloudIntent, adapter: BackendAdapter, now: num
     pilot: pilot.login,
     githubActor: pilot.login,
     adapter: adapter.id,
+    kind: adapter.id === HOST_ADAPTER ? "local" : "cloud",
     harness: "claude",
     model,
     payer,

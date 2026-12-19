@@ -73,7 +73,14 @@ export class RunEvents implements RunLog {
   claimed(run: RunRecord): void {
     const { id, task, userId, pilot, startedAt: at } = run;
     const actor = run.review || run.fixes ? SYSTEM : this.human(userId, pilot);
-    this.draft("run_claimed", id, task, at, { actor, detail: { adapter: run.adapter } }, run.delegation);
+    this.draft(
+      "run_claimed",
+      id,
+      task,
+      at,
+      { actor, detail: { adapter: run.adapter, kind: run.kind } },
+      run.delegation,
+    );
     const reserved = { actor, detail: { cents: run.budgetCents, payer: run.payer } };
     this.draft("budget_reserved", id, task, at, reserved, run.delegation);
   }

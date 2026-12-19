@@ -1,3 +1,4 @@
+import { readRun } from "@/core/run-read.ts";
 import type { RunRecord } from "@/core/run.ts";
 import { createDelegationTables } from "@/worker/delegation-rows.ts";
 import type { SpendSql } from "@/worker/spend.ts";
@@ -6,7 +7,7 @@ import type { SpendSql } from "@/worker/spend.ts";
 export function readRuns(sql: SpendSql, where: string, bindings: (string | number)[]): RunRecord[] {
   const rows = sql.exec(`SELECT detail, legacy FROM sessions WHERE ${where} ORDER BY started_at`, ...bindings);
   return rows.toArray().map((row) => {
-    const record = JSON.parse(String(row.detail)) as RunRecord;
+    const record = readRun(JSON.parse(String(row.detail)));
     return row.legacy === 1 ? { ...record, legacy: true } : record;
   });
 }

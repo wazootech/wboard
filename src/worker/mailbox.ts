@@ -67,6 +67,7 @@ export function liveSessions(registry: Registry): LiveRun[] {
       harness: record.harness,
       task: record.task,
       adapter: record.adapter,
+      kind: record.kind,
       delivery: cloudDelivery(record.capabilities),
       ...(record.legacy && { legacy: true as const }),
       ...(delegation && { delegation }),
