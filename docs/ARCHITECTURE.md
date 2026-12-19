@@ -102,6 +102,37 @@ with, not blocking, unless explicitly listed as blocking (#197).
   item, delegation, or run, and labels carry sender intent (#198).
 - **Board.** The org surface and command. The CLI shorthand is wb, and wboard remains the full name
   (#196).
+- **Inbox.** A person's or task's mailbox of messages, open by default, keyed by address
+  (`<kind>:<id>`). It holds what others sent, and nothing else (`src/core/message.ts`,
+  `src/worker/mailbox.ts`).
+- **Needs you.** A derived signal, never a mailbox. A review status, and the board's count of
+  work waiting on a person: a hold that failed CI, changes requested, a stale hold, or a review
+  handed to them (`src/backend/review-policy/card.ts`, `src/web/page.html`). It is not
+  the inbox, and a message never sets it.
+- **Execution adapter.** The code behind `BackendAdapter` in `src/backend/`: it starts, steers,
+  reads and stops one kind of session, such as Managed Agents. Backend is the loose word for the
+  same thing, so use execution adapter in new text (#196).
+
+Outside terms map to wboard terms as follows. Open Factory Spec links are to
+[SPEC.md at v0.2.0](https://github.com/warpdotdev/open-factory-spec/blob/b1eb020dfc8de1c475c6bfdc8d2a9b6274370785/SPEC.md#L20-L31),
+and Vercel Board links are to the
+[messages doc](https://github.com/vercel/board/blob/30ec6de38d5bf17ce2b7999d0e2ed4347e784c7b/packages/board/docs/01-board/04-messages.md#L13-L18).
+
+| Outside term | Source                                     | wboard term                                 |
+| ------------ | ------------------------------------------ | ------------------------------------------- |
+| Factory      | Open Factory Spec: the `factory.yaml` tree | Factory definition (section 11)             |
+| Worker       | Open Factory Spec: `workers/<name>`        | Role                                        |
+| Foreman      | Open Factory Spec: `workerRole`            | Not used. No foreman primitive              |
+| Stage        | Open Factory Spec: `stages/<name>.md`      | Stage, only for a declared workflow node    |
+| Runner       | Open Factory Spec: `runners/<name>`        | Runner, an execution environment definition |
+| Automation   | Open Factory Spec: `automations/`          | Trigger                                     |
+| Scorer       | Open Factory Spec: `scorers/`              | Evaluator                                   |
+| Environment  | Open Factory Spec: sandbox or runner       | Runner                                      |
+| Channel      | Vercel Board: a path messages post to      | Channel, derived from scope, not chosen     |
+| Thread       | Vercel Board: replies to a message         | Not used                                    |
+| Label        | Vercel Board: key-value pair on a message  | Label, sender intent on a message           |
+| Lease        | Vercel Board                               | Lease, held by a run (section 7)            |
+| Message      | Vercel Board                               | Message, private body (section 10)          |
 
 There is no foreman primitive, and orchestration is deterministic runtime code. A coordinator, if
 one exists, is a run under a delegation, may only subdivide granted authority, and can never widen
