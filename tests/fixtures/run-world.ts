@@ -24,7 +24,7 @@ export function world() {
     minted.push(userId);
     return userId === 42 ? PROFILE : `prof_00000000-0000-4000-8000-${String(userId).padStart(12, "0")}`;
   };
-  const events = new RunEvents(log, profileOf, (id) => sessions.byNativeId(id)?.id);
+  const events = new RunEvents(log, profileOf, (id) => sessions.byNativeId(id));
   const sessions = new RunStore(sql, () => NOW, events);
   const spend = new SpendStore(sql, () => NOW, events);
   return { sql, log, sessions, spend, minted };

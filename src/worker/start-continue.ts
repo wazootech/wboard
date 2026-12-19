@@ -39,14 +39,16 @@ export function continueUnder(
   const { remainingCents } = deps.sessions.spendFor(open.id, effective.budgetCeilingCents.value);
   const check = retryWithin(effective, { ...run, remainingCents, host: run.adapter === HOST_ADAPTER });
   if (!check.ok) return { kind: "changed", changed: [check.term], reason: check.reason, ...view };
+  // Only a writer's Start is checked: the cron's reviewers and fixers reserve elsewhere, with no board config in
+  // that path and a shipped review policy, so v1 does not re-check them (ARCHITECTURE section 11). The check runs
+  // before the preview returns, so the card shows the refusal before the click.
+  const pinned = open.granted.definitionHash;
+  const stamp = request.definition;
+  if (pinned && !stamp) console.warn(`start on ${open.id} sent no definition stamp; the pin is not checked`);
+  else if (pinned && stamp && pinned !== stamp.definitionHash)
+    return { kind: "changed", changed: ["definition"], reason: CHANGED, ...view };
   if (request.preview) return { kind: "terms", ...view };
   if (request.termsHash !== undefined && request.termsHash !== open.termsHash)
     return { kind: "changed", changed: ["terms"], ...view };
-  // Only a writer's Start is checked: the cron's reviewers and fixers reserve elsewhere, with no board config in
-  // that path and a shipped review policy, so v1 does not re-check them (ARCHITECTURE section 11).
-  const pinned = open.granted.definitionHash;
-  if (!request.definition) console.warn(`start on ${open.id} sent no definition stamp; the pin is not checked`);
-  else if (pinned && pinned !== request.definition.definitionHash)
-    return { kind: "changed", changed: ["definition"], reason: CHANGED, ...view };
   return reserveStart(deps.sessions, { ...run, delegation: open.id, profile }, deps.delegations);
 }

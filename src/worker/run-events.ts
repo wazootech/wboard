@@ -18,8 +18,8 @@ export class RunEvents implements RunLog {
     private readonly log: EventLog,
     /** The profile of a GitHub account, minted if it has none, so a person's act always names who is accountable. */
     private readonly profileOf: (userId: number, login: string) => string,
-    /** The wboard run ID of a backend session ID, if one is registered. */
-    private readonly runOf: (nativeId: string) => string | undefined,
+    /** The wboard run of a backend session ID, if one is registered. */
+    private readonly runOf: (nativeId: string) => RunRecord | undefined,
   ) {}
 
   atomically<T>(work: () => T): T {
@@ -131,14 +131,17 @@ export class RunEvents implements RunLog {
   /** settled logs a run's final spend. What the harness did not report is null, never zero (ARCHITECTURE §5). */
   settled(spend: SessionSpend): void {
     const { session, task, payer, unknown } = spend;
-    const run = this.runOf(session) ?? null;
+    const found = this.runOf(session);
+    const run = found?.id ?? null;
+    const definition_hash = found?.definition?.hash ?? null;
     const at = spend.endedAt ?? spend.startedAt;
     const cents = unknown ? null : spend.cents;
-    this.draft("budget_settled", run, task, at, { detail: { cents, payer } });
+    this.draft("budget_settled", run, task, at, { definition_hash, detail: { cents, payer } });
     const none = unknown === "usage";
     const input_tokens = none ? null : spend.inputTokens;
     const output_tokens = none ? null : spend.outputTokens;
     this.draft("spend_recorded", run, task, at, {
+      definition_hash,
       detail: { cents, payer, model: spend.model, input_tokens, output_tokens },
     });
   }
