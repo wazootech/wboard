@@ -28,6 +28,8 @@ export interface ToolDeps {
   machine?: string;
   /** messages reaches the org's messages as this session. Without it, the messaging tools are left out. */
   messages?: () => MessageClient;
+  /** note writes the line for a use of a deprecated tool name; it defaults to stderr. The Worker passes console.warn. */
+  note?: (line: string) => void;
 }
 
 /** identify maps the connecting client to a harness and agent name, unless `names` gives them. */
@@ -90,6 +92,6 @@ export function createTools(deps: ToolDeps): Tool[] {
       inputSchema: { type: "object", properties: { task: TASK }, required: ["task"] },
       run: async (args) => (await deps.presence().release(text(args.task) ?? ""), `released ${text(args.task)}`),
     },
-    ...(deps.messages ? createMessageTools({ messages: deps.messages }) : []),
+    ...(deps.messages ? createMessageTools({ messages: deps.messages, note: deps.note }) : []),
   ];
 }

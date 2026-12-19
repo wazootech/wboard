@@ -42,7 +42,7 @@ export function viewOf(d: Delegation, spend?: DelegationSpend): DelegationView {
 
 const dollars = (cents: number) => `$${(cents / 100).toFixed(2).replace(/\.00$/, "")}`;
 
-/** underLine is `under dlg_… (granted, $1.20 of $5)` for a run's line in `wboard_sessions`. */
+/** underLine is `under dlg_… (granted, $1.20 of $5)` for a run's line in `wboard_runs` (alias `wboard_sessions`). */
 export function underLine(id: string, status: string, spent: number, ceiling: number): string {
   return `under ${id} (${status}, ${dollars(spent)} of ${dollars(ceiling)})`;
 }

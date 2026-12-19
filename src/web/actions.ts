@@ -21,7 +21,7 @@ export interface StartRequest {
 }
 
 /** TermsRequest is what the page asks to see before a Start. */
-export type TermsRequest = Pick<StartRequest, "runner" | "task" | "harness" | "payer">;
+export type TermsRequest = Pick<StartRequest, "runner" | "task" | "harness" | "payer" | "supersedes">;
 
 /** TermsReply is the terms a Start would grant, their hash, and the computed labels, or what to fix first. */
 export interface TermsReply extends Partial<StartTermsView> {
@@ -29,12 +29,17 @@ export interface TermsReply extends Partial<StartTermsView> {
   switched?: string;
   /** fix says why Start cannot proceed, in words the person can act on. */
   fix?: string;
+  /** changed names the terms the open delegation cannot take, with `reason`; the page offers to start with new terms. */
+  changed?: string[];
+  reason?: string;
 }
 
 /** ChangedTerms is a Start's refusal when the terms changed since they were shown; nothing started. */
 export interface ChangedTerms extends StartTermsView {
   /** changed names the terms that no longer hold. */
   changed: string[];
+  /** reason says why the terms were refused, when a retry would widen the open delegation. */
+  reason?: string;
 }
 
 /** MessageRequest is what the page sends to message a task's holders from its card. */
@@ -143,13 +148,16 @@ async function showTerms(request: Request, actions: Actions | undefined): Promis
   if (request.method !== "GET") return json(405, { error: "method not allowed" });
   if (!actions?.terms) return json(404, { error: "this board shows no terms" });
   const query = new URL(request.url).searchParams;
-  const [runner, task, harness, payer] = ["runner", "task", "harness", "payer"].map(
+  const [runner, task, harness, payer, supersedes] = ["runner", "task", "harness", "payer", "supersedes"].map(
     (key) => query.get(key) ?? undefined,
   );
   if (!runner || !task || !harness) return json(400, { error: "send runner, task, and harness" });
   if (payer !== undefined && payer !== "org" && payer !== "personal") return json(400, { error: "pick who pays" });
   try {
-    return json(200, await actions.terms({ runner, task, harness, ...(payer && { payer }) }));
+    return json(
+      200,
+      await actions.terms({ runner, task, harness, ...(payer && { payer }), ...(supersedes && { supersedes }) }),
+    );
   } catch (error) {
     return json(502, { error: error instanceof Error ? error.message : String(error) });
   }

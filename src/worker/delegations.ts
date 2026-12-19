@@ -1,9 +1,17 @@
 import { applyNarrowing } from "@/core/delegation/narrow.ts";
 import { verified } from "@/core/delegation/sign.ts";
-import { fresh, NARROWABLE, narrowedCopy, OPEN, retractedCopy } from "@/core/delegation/transitions.ts";
+import {
+  checkSingleOpen,
+  fresh,
+  NARROWABLE,
+  narrowedCopy,
+  OPEN,
+  retractedCopy,
+} from "@/core/delegation/transitions.ts";
 import type { Delegation, DelegationId, Narrowing, Parked } from "@/core/delegation/types.ts";
 import { checkLoggable, type DelegationEvents } from "@/worker/delegation-events.ts";
-import { createDelegationTables, loadDelegation, saveDelegation } from "@/worker/delegation-rows.ts";
+import { type SupersedeDeps, supersedeOpen } from "@/worker/delegation-supersede.ts";
+import { createDelegationTables, idsForWorkItem, loadDelegation, saveDelegation } from "@/worker/delegation-rows.ts";
 import type { SpendSql } from "@/worker/spend.ts";
 
 /**
@@ -37,8 +45,7 @@ export class DelegationStore {
 
   /** forTask lists a work item's delegations, oldest first. */
   forTask(workItem: string): Delegation[] {
-    const rows = this.sql.exec("SELECT id FROM delegations WHERE work_item = ? ORDER BY rowid", workItem).toArray();
-    return rows.map((row) => this.mustGet(String(row.id)));
+    return idsForWorkItem(this.sql, workItem).map((id) => this.mustGet(id));
   }
 
   private mustGet(id: string): Delegation {
@@ -82,7 +89,8 @@ export class DelegationStore {
     const at = this.now();
     const next: Delegation = { ...base, status: "granted", grantedAt: at, grantedBy: by as Delegation["grantedBy"] };
     return this.events.atomically(() => {
-      if (next.supersedes) this.replace(next.supersedes, next, by, at);
+      if (next.supersedes) supersedeOpen(this.supersession, next, by, at);
+      checkSingleOpen(this.forTask(next.granted.workItem), next);
       if (drafted) {
         saveDelegation(this.sql, next);
         this.events.confirmed(next, by, at);
@@ -92,14 +100,13 @@ export class DelegationStore {
     });
   }
 
-  private replace(oldId: string, next: Delegation, by: string, at: number): void {
-    const old = this.mustGet(oldId);
-    if (!OPEN.includes(old.status)) throw new Error(`a ${old.status} delegation cannot be superseded`);
-    if (old.org !== next.org || old.granted.workItem !== next.granted.workItem)
-      throw new Error("a delegation supersedes only one for the same work item");
-    const done: Delegation = { ...old, status: "superseded", supersededBy: next.id };
-    saveDelegation(this.sql, done);
-    this.events.superseded(done, next.id, at, by);
+  private get supersession(): SupersedeDeps {
+    return {
+      sql: this.sql,
+      events: this.events,
+      get: (id) => this.mustGet(id),
+      forTask: (workItem) => this.forTask(workItem),
+    };
   }
 
   /**

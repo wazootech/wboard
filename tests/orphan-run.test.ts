@@ -70,6 +70,7 @@ test("reserving under a draft, parked, expired, retracted, or superseded delegat
   grant("dlg_parked");
   delegations.park("dlg_parked" as DelegationId, "ceiling");
   expect(refused("parked").reason).toContain("parked");
+  delegations.retract("dlg_parked" as DelegationId, ADA, "next");
   grant("dlg_retracted");
   delegations.retract("dlg_retracted" as DelegationId, ADA, "no longer wanted");
   expect(refused("retracted").reason).toContain("retracted");
@@ -77,7 +78,7 @@ test("reserving under a draft, parked, expired, retracted, or superseded delegat
   grant("dlg_new", { supersedes: "dlg_old" as DelegationId });
   expect(refused("old").reason).toContain("superseded");
   expect(reserveStart(sessions, run("n", "dlg_new")).kind).toBe("new");
-  grant("dlg_late");
+  grant("dlg_late", { supersedes: "dlg_new" as DelegationId });
   clock.now = NOW + 3_600_000; // fails closed at expiresAt exactly
   expect(refused("late").reason).toContain("expired");
   expect(sessions.live().map((record) => record.id)).toEqual(["ws_n"]);

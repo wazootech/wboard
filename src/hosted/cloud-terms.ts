@@ -33,12 +33,23 @@ export async function cloudTerms(
     const pilot = { userId: deps.session.userId, login: deps.session.login };
     const run = newRecord({ pilot, task: request.task, model: request.harness, payer }, deps.adapter, deps.now());
     const models = (await deps.models()).models.map((model) => model.id);
-    const result = await deps.internal.start({ run, models, payerReason: reason, preview: true });
+    const result = await deps.internal.start({
+      run,
+      models,
+      payerReason: reason,
+      preview: true,
+      supersedes: request.supersedes,
+    });
+    if (result.kind === "changed") {
+      const { terms, termsHash, labels, continues, changed, reason: refused } = result;
+      return { terms, termsHash, labels, continues, changed, reason: refused };
+    }
     if (result.kind !== "terms") return { fix: "The terms could not be read." };
     return {
       terms: result.terms,
       termsHash: result.termsHash,
       labels: result.labels,
+      ...(result.continues && { continues: result.continues }),
       ...(reason && { switched: reason }),
     };
   } catch (error) {
@@ -61,7 +72,8 @@ export async function cloudStartWithTerms(
     await cloudStart(deps, request.task, request.harness, payer, undefined, shown);
     return undefined;
   } catch (error) {
-    if (error instanceof TermsChanged) return { ...error.view, changed: ["terms"] };
+    if (error instanceof TermsChanged)
+      return { ...error.view, changed: error.changed ?? ["terms"], reason: error.reason };
     throw error;
   }
 }
