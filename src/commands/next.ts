@@ -1,6 +1,6 @@
 import { loadConfig } from "@/config/load.ts";
 import { suggestNext, type Suggestion } from "@/core/next.ts";
-import { createGitHub, githubToken } from "@/github/client.ts";
+import { createGitHub, GitHubError, githubToken } from "@/github/client.ts";
 import { collectTasks } from "@/github/sources.ts";
 import { githubReadActor } from "@/github/viewer.ts";
 import { emit, renderNext } from "@/output/render.ts";
@@ -9,6 +9,7 @@ import { createPresenceClient } from "@/presence/client.ts";
 /** viewerLogin asks GitHub whose token this is; empty when GitHub names no one. */
 export async function viewerLogin(token: string): Promise<string> {
   const actor = await githubReadActor(token)();
+  if (actor.state === "unknown") throw new GitHubError(actor.reason);
   return actor.state === "present" ? actor.value.handle : "";
 }
 

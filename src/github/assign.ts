@@ -20,18 +20,20 @@ export function githubAssign(deps: AssignDeps): SourceWriter["assign"] {
     "user-agent": "wboard",
   };
   return async (request) => {
-    try {
-      return await run(request);
-    } catch (error) {
-      const found = deps.directory.locatorOf(request.item.repo);
-      const label = found ? `${found}#${request.item.id}` : `item ${request.item.id}`;
-      const reason = error instanceof Error ? error.name : "error";
-      return { ok: false, refusal: "unavailable", detail: `could not assign ${label} (${reason})` };
-    }
-  };
-  async function run(request: Parameters<SourceWriter["assign"]>[0]): ReturnType<SourceWriter["assign"]> {
     const locator = deps.directory.locatorOf(request.item.repo);
     const name = locator ? `${locator}#${request.item.id}` : `item ${request.item.id}`;
+    try {
+      return await run(request, locator, name);
+    } catch (error) {
+      const reason = error instanceof Error ? error.name : "error";
+      return { ok: false, refusal: "unavailable", detail: `could not assign ${name} (${reason})` };
+    }
+  };
+  async function run(
+    request: Parameters<SourceWriter["assign"]>[0],
+    locator: string | undefined,
+    name: string,
+  ): ReturnType<SourceWriter["assign"]> {
     const as = { account: request.account, handle: request.handle };
     if (!locator)
       return { ok: false, refusal: "unavailable", detail: `could not read ${name} to assign it (no repository)` };
@@ -57,6 +59,11 @@ export function githubAssign(deps: AssignDeps): SourceWriter["assign"] {
     if (!result.ok) {
       const refusal = result.status === 401 || result.status === 403 ? "not_granted" : "unavailable";
       return { ok: false, refusal, detail: `could not assign ${name} (HTTP ${result.status})` };
+    }
+    const reply = (await result.json().catch(() => undefined)) as { assignees?: { login?: unknown }[] } | undefined;
+    const held = reply?.assignees?.some((a) => String(a.login).toLowerCase() === request.handle.toLowerCase());
+    if (Array.isArray(reply?.assignees) && !held) {
+      return { ok: false, refusal: "not_granted", detail: `could not assign ${name} (not assigned)` };
     }
     return { ok: true, value: { assigned: true }, as };
   }

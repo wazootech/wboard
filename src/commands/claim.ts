@@ -49,16 +49,19 @@ export function holdInput(task: string, options: HoldOptions, defaultActivity: A
 export async function assignIfFree(token: string, task: string, login: string): Promise<string | undefined> {
   const parsed = parseTaskId(task);
   if (!parsed) return undefined;
+  const directory = transitionalDirectory(token);
+  let repo: Awaited<ReturnType<typeof directory.resolve>>;
   try {
-    const directory = transitionalDirectory(token);
-    const repo = await directory.resolve(`${parsed.owner}/${parsed.repo}`);
-    if (!repo) return `could not read ${task} to assign it (HTTP 404)`;
-    const item: WorkItemRef = { repo, kind: "issue", id: String(parsed.number) };
-    const result = await githubAssign({ token, directory })({ item, account: login, handle: login, onlyIfFree: true });
-    return result.ok ? undefined : result.detail;
+    repo = await directory.resolve(`${parsed.owner}/${parsed.repo}`);
   } catch (error) {
-    return `could not assign ${task} (${error instanceof Error ? error.name : "error"})`;
+    const status = error instanceof Error ? /HTTP (\d+)/.exec(error.message)?.[1] : undefined;
+    return `could not read ${task} to assign it (${status ? `HTTP ${status}` : "network error or timeout"})`;
   }
+  if (!repo) return `could not read ${task} to assign it (HTTP 404)`;
+  const item: WorkItemRef = { repo, kind: "issue", id: String(parsed.number) };
+  // The wrapper has only the login, so `account` is the login and the result's `as` must not be recorded.
+  const result = await githubAssign({ token, directory })({ item, account: login, handle: login, onlyIfFree: true });
+  return result.ok ? undefined : result.detail;
 }
 
 /** claim takes a task, assigning it on GitHub when unassigned unless `assign` is false. */

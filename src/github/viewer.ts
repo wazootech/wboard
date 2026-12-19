@@ -1,4 +1,4 @@
-import { absentOf, presentOf } from "@/core/scm/fact.ts";
+import { absentOf, presentOf, unknownOf } from "@/core/scm/fact.ts";
 import type { SourceReader } from "@/core/scm/provider.ts";
 import { createGitHub, type Fetch } from "@/github/client.ts";
 
@@ -9,9 +9,8 @@ export function githubReadActor(token: string, fetcher?: Fetch): SourceReader["r
       viewer?: { login?: unknown; databaseId?: unknown };
     } | null;
     const { login, databaseId } = data?.viewer ?? {};
-    if (typeof login !== "string" || !login || typeof databaseId !== "number") {
-      return absentOf("GitHub returned no viewer");
-    }
+    if (typeof login !== "string" || !login) return absentOf("GitHub returned no viewer");
+    if (typeof databaseId !== "number") return unknownOf("GitHub returned a viewer with no numeric ID");
     return presentOf({ account: String(databaseId), handle: login });
   };
 }

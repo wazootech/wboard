@@ -74,17 +74,34 @@ describe("githubAssign", () => {
   });
 });
 
-describe("assignIfFree never throws", () => {
+describe("assignIfFree reports every failure as a warning", () => {
   type Answer = Response | "timeout";
   const repoOk = (url: string) => (url.endsWith("/repos/acme/app") ? Response.json({ id: 5 }) : undefined);
-  const cases: [string, (url: string, method: string) => Answer][] = [
-    ["lookup timeout", () => "timeout"],
-    ["lookup 403", () => new Response("no", { status: 403 })],
-    ["lookup 500", () => new Response("no", { status: 500 })],
-    ["issue read timeout", (u) => repoOk(u) ?? "timeout"],
-    ["assign timeout", (u, m) => repoOk(u) ?? (m === "POST" ? "timeout" : Response.json({ assignees: [] }))],
+  const status = (code: number) => new Response("no", { status: code });
+  const free = () => Response.json({ assignees: [] });
+  const read = "could not read acme/app#7 to assign it";
+  const cases: [string, (url: string, method: string) => Answer, string | undefined][] = [
+    ["lookup timeout", () => "timeout", `${read} (network error or timeout)`],
+    ["lookup 401", () => status(401), `${read} (HTTP 401)`],
+    ["lookup 403", () => status(403), `${read} (HTTP 403)`],
+    ["lookup 404", () => status(404), `${read} (HTTP 404)`],
+    ["lookup 500", () => status(500), `${read} (HTTP 500)`],
+    ["issue read 500", (u) => repoOk(u) ?? status(500), `${read} (HTTP 500)`],
+    ["issue read timeout", (u) => repoOk(u) ?? "timeout", "could not assign acme/app#7 (TimeoutError)"],
+    [
+      "assign 403",
+      (u, m) => repoOk(u) ?? (m === "POST" ? status(403) : free()),
+      "could not assign acme/app#7 (HTTP 403)",
+    ],
+    [
+      "assign timeout",
+      (u, m) => repoOk(u) ?? (m === "POST" ? "timeout" : free()),
+      "could not assign acme/app#7 (TimeoutError)",
+    ],
+    ["free", (u, m) => repoOk(u) ?? (m === "POST" ? new Response("{}", { status: 201 }) : free()), undefined],
+    ["taken", (u) => repoOk(u) ?? Response.json({ assignees: [{ login: "bob" }] }), undefined],
   ];
-  for (const [name, answer] of cases) {
+  for (const [name, answer, expected] of cases) {
     test(name, async () => {
       const original = globalThis.fetch;
       globalThis.fetch = (async (url: string, init?: RequestInit) => {
@@ -93,14 +110,24 @@ describe("assignIfFree never throws", () => {
         return result;
       }) as unknown as typeof fetch;
       try {
-        const warning = await assignIfFree(TOKEN, "acme/app#7", "ada");
-        expect(warning).toContain("acme/app#7");
-        expect(warning).not.toContain(TOKEN);
+        expect(await assignIfFree(TOKEN, "acme/app#7", "ada")).toBe(expected);
       } finally {
         globalThis.fetch = original;
       }
     });
   }
+});
+
+describe("githubAssign reply check", () => {
+  test("a 2xx that leaves the handle unassigned is not_granted", async () => {
+    const w = world([]);
+    const original = w.fetcher;
+    w.fetcher = async (url, init) =>
+      init.method === "POST"
+        ? Response.json({ assignees: [{ login: "someone" }] }, { status: 201 })
+        : original(url, init);
+    expect(await assign(w)).toMatchObject({ ok: false, refusal: "not_granted" });
+  });
 });
 
 describe("githubReadActor", () => {
@@ -112,6 +139,10 @@ describe("githubReadActor", () => {
   test("reads the viewer's ID and login", async () => {
     const fact = await githubReadActor(TOKEN, graphql({ viewer: { login: "Ada", databaseId: 9 } }))();
     expect(fact).toEqual({ state: "present", value: { account: "9", handle: "Ada" } });
+  });
+
+  test("a viewer without a numeric ID is unknown", async () => {
+    expect((await githubReadActor(TOKEN, graphql({ viewer: { login: "Ada" } }))()).state).toBe("unknown");
   });
 
   test("a reply without a viewer is absent", async () => {
