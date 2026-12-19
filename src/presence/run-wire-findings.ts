@@ -1,4 +1,4 @@
-import { type FindingMeta, type FindingsReport, MAX_FINDINGS, PATH_MAX } from "@/core/verdict/finding-meta.ts";
+import { type FindingMeta, type FindingsReport, MAX_FINDINGS, safePath } from "@/core/verdict/finding-meta.ts";
 
 const SEVERITIES: readonly unknown[] = ["blocking", "minor", "nit"];
 const COUNT_MAX = 10_000;
@@ -9,7 +9,7 @@ function item(value: unknown): FindingMeta | undefined {
   const f = (value ?? {}) as Record<string, unknown>;
   if (!SEVERITIES.includes(f.severity)) return undefined;
   const { path, line } = f;
-  if (path !== undefined && (typeof path !== "string" || path.length > PATH_MAX)) return undefined;
+  if (path !== undefined && (typeof path !== "string" || !safePath(path))) return undefined;
   if (line !== undefined && !(Number.isSafeInteger(line) && (line as number) > 0)) return undefined;
   return {
     severity: f.severity as FindingMeta["severity"],

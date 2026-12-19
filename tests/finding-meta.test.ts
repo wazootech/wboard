@@ -33,6 +33,19 @@ describe("findingsMeta (#318)", () => {
       expect(findingsMeta(`minor: ${path}:3 x`).items).toEqual([{ severity: "minor" }]);
   });
 
+  test("counts a finding longer than the line cap", () => {
+    const report = findingsMeta(`minor: ${"x".repeat(5000)}\n${MERGE}`);
+    expect(report.minor).toBe(1);
+  });
+
+  test("reads more markdown forms and trims markup from paths", () => {
+    for (const line of ["- **nit**: x", "`minor:` x", "+ minor: x", "### minor: x", "**minor:** x"])
+      expect(findingsMeta(line).items).toHaveLength(1);
+    expect(findingsMeta("minor: [src/a.ts:3] x").items).toEqual([{ severity: "minor", path: "src/a.ts", line: 3 }]);
+    expect(findingsMeta("minor: **src/a.ts:3** x").items).toEqual([{ severity: "minor", path: "src/a.ts", line: 3 }]);
+    expect(findingsMeta("minor: at 10:30 x").items).toEqual([{ severity: "minor" }]);
+  });
+
   test("counts stay exact past the cap", () => {
     const report = findingsMeta(Array.from({ length: 40 }, () => "nit: x").join("\n"));
     expect(report.nit).toBe(40);
@@ -85,6 +98,7 @@ describe("the host status wire carries findings (#318)", () => {
       { ...findings, items: [{ severity: "fatal" }] },
       { ...findings, items: [{ severity: "nit", path: "a".repeat(201) }] },
       { ...findings, items: [{ severity: "nit", line: 0 }] },
+      { ...findings, items: [{ severity: "nit", path: "../x" }] },
       "nope",
     ];
     for (const value of bad)

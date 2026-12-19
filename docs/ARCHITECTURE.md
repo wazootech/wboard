@@ -400,7 +400,8 @@ same machine, ITERATE gets a fixer there, and the next round follows, recorded u
 server sends a host only structured fields: task, role, model, budget, and pilot. The host builds every prompt with the
 functions the cloud uses, runs the role headless, reads the last line itself, and reports only that reading and token
 counts; transcripts never leave the machine. A reviewer's findings stay on the host for the fixer that answers them,
-and the server holds only the verdict's summary. A host reviewer reads the issue and diff with the person's token and
+and the server holds only the verdict's summary, the findings' counts, paths and line numbers, and a hash of the output,
+never their text; the run's status sits in Durable Object storage until the run is forgotten. A host reviewer reads the issue and diff with the person's token and
 runs without their GitHub credentials. A host verdict comes from the author's own machine, so it is advisory: a host
 review holds no merge credential and never auto-merges, and a person merges. A host run bills the person's own subscription: it records token counts at zero
 cents, since no API money is spent, so the budget never parks it and the round cap bounds the loop. A host that is gone
