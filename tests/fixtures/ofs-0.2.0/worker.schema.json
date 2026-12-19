@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "worker.schema.json",
+  "title": "workers/<name>/worker.md frontmatter (0.2.0)",
+  "type": "object",
+  "additionalProperties": false,
+  "patternProperties": { "^x-": {} },
+  "properties": {
+    "extends": { "$ref": "common.schema.json#/$defs/sharedWorkerRef" },
+    "params": {
+      "type": "object",
+      "propertyNames": { "$ref": "common.schema.json#/$defs/nonEmptyString" },
+      "additionalProperties": { "$ref": "common.schema.json#/$defs/promptParam" }
+    },
+    "description": { "$ref": "common.schema.json#/$defs/optionalText" },
+    "workerRole": { "$ref": "common.schema.json#/$defs/workerRole" },
+    "spawnableBy": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "$ref": "common.schema.json#/$defs/nonEmptyString" }
+    },
+    "model": { "$ref": "common.schema.json#/$defs/modelOverride" },
+    "harness": { "$ref": "common.schema.json#/$defs/harnessOverride" },
+    "runner": { "$ref": "common.schema.json#/$defs/runnerRef" },
+    "secrets": { "$ref": "common.schema.json#/$defs/secrets" },
+    "mcpServers": { "$ref": "common.schema.json#/$defs/mcpServers" },
+    "requiredRepos": { "$ref": "common.schema.json#/$defs/requiredRepos" },
+    "hooks": { "$ref": "common.schema.json#/$defs/hooks" },
+    "networkPolicy": { "$ref": "common.schema.json#/$defs/networkPolicy" }
+  },
+  "dependentRequired": { "params": ["extends"] },
+  "allOf": [{ "$ref": "common.schema.json#/$defs/modelXorHarnessOptional" }]
+}

@@ -1,0 +1,105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "factory.schema.json",
+  "title": "factory.yaml (0.2.0)",
+  "type": "object",
+  "required": ["schemaVersion", "name", "repositories", "workerDefaults"],
+  "additionalProperties": false,
+  "patternProperties": { "^x-": {} },
+  "properties": {
+    "schemaVersion": { "type": "string", "const": "0.2.0" },
+    "name": { "$ref": "common.schema.json#/$defs/nonEmptyString" },
+    "description": { "$ref": "common.schema.json#/$defs/optionalText" },
+    "codeForges": { "type": "array", "uniqueItems": true, "items": { "$ref": "common.schema.json#/$defs/codeForge" } },
+    "repositories": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "required": ["owner", "name"],
+        "additionalProperties": false,
+        "patternProperties": { "^x-": {} },
+        "properties": {
+          "owner": { "$ref": "common.schema.json#/$defs/nonEmptyString" },
+          "name": { "$ref": "common.schema.json#/$defs/nonEmptyString" },
+          "codeForge": { "$ref": "common.schema.json#/$defs/codeForge" },
+          "deferred": { "type": "boolean", "default": false }
+        }
+      }
+    },
+    "secrets": { "$ref": "common.schema.json#/$defs/uniqueSecrets" },
+    "mcpServers": { "$ref": "common.schema.json#/$defs/mcpServers" },
+    "hooks": { "$ref": "common.schema.json#/$defs/hooks" },
+    "networkPolicy": { "$ref": "common.schema.json#/$defs/networkPolicy" },
+    "cloudProviders": { "$ref": "#/$defs/cloudProviders" },
+    "integrations": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "required": ["type"],
+        "additionalProperties": false,
+        "patternProperties": { "^x-": {} },
+        "properties": { "type": { "$ref": "common.schema.json#/$defs/nonEmptyString" } }
+      }
+    },
+    "workerDefaults": {
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": { "^x-": {} },
+      "properties": {
+        "model": { "$ref": "common.schema.json#/$defs/modelDefault" },
+        "harness": { "$ref": "common.schema.json#/$defs/harnessDefault" },
+        "runner": { "$ref": "common.schema.json#/$defs/runnerRef" },
+        "secrets": { "$ref": "common.schema.json#/$defs/secrets" },
+        "mcpServers": { "$ref": "common.schema.json#/$defs/mcpServers" },
+        "hooks": { "$ref": "common.schema.json#/$defs/hooks" }
+      },
+      "allOf": [{ "$ref": "common.schema.json#/$defs/modelXorHarnessRequired" }]
+    },
+    "scorerDefaults": {
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": { "^x-": {} },
+      "properties": {
+        "model": { "$ref": "common.schema.json#/$defs/nonEmptyString" },
+        "runner": { "$ref": "common.schema.json#/$defs/runnerRef" },
+        "secrets": { "$ref": "common.schema.json#/$defs/secrets" },
+        "mcpServers": { "$ref": "common.schema.json#/$defs/mcpServers" }
+      }
+    },
+    "blueprint": { "$ref": "#/$defs/blueprint" }
+  },
+  "$defs": {
+    "cloudProviders": {
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": { "^x-": {} },
+      "properties": {
+        "gcp": {
+          "type": "object",
+          "required": ["projectNumber", "workloadIdentityFederationPoolId", "workloadIdentityFederationProviderId"],
+          "additionalProperties": false,
+          "patternProperties": { "^x-": {} },
+          "properties": {
+            "projectNumber": { "$ref": "common.schema.json#/$defs/nonEmptyString" },
+            "serviceAccountEmail": { "$ref": "common.schema.json#/$defs/nonEmptyString" },
+            "workloadIdentityFederationPoolId": { "$ref": "common.schema.json#/$defs/nonEmptyString" },
+            "workloadIdentityFederationProviderId": { "$ref": "common.schema.json#/$defs/nonEmptyString" }
+          }
+        },
+        "aws": {
+          "type": "object",
+          "required": ["roleArn"],
+          "additionalProperties": false,
+          "patternProperties": { "^x-": {} },
+          "properties": { "roleArn": { "$ref": "common.schema.json#/$defs/nonEmptyString" } }
+        }
+      }
+    },
+    "blueprint": {
+      "type": "object",
+      "description": "Abridged in this vendored copy: wboard refuses every blueprint before reading its shape, so the graph definitions are not carried."
+    }
+  }
+}
