@@ -140,6 +140,11 @@ export interface BackendAdapter {
   interrupt?(nativeId: string): Promise<void>;
   /** Ends the session for good. Every adapter can stop a session. */
   stop(nativeId: string): Promise<void>;
+  /**
+   * Says whether the run's place is back: it has answered since `since` (ms). Only a person's host has one (#374);
+   * an open connection alone is no proof, as a sleeping computer's stays half-open.
+   */
+  reachable?(meta: AdapterMeta | undefined, since?: number): Promise<boolean>;
   /** Reports usage so far. Present when `reportsUsage`. */
   usage?(nativeId: string): Promise<Usage>;
   /**
