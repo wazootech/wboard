@@ -15,6 +15,7 @@ const IMPORT_ALLOWED: Allowance[] = [
   // `src/host/run-prep.ts` and `src/worker/review-*` need no entry yet; the slices that add one do so here.
   "src/backend/review-policy/",
   "src/hosted/",
+  "src/worker/review-followup.ts",
 ];
 
 /** API_ALLOWED lists where GitHub's hosts may appear in text besides `src/github/`. It may only shrink. */
