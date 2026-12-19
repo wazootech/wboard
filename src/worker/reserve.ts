@@ -1,4 +1,5 @@
 import { HOST_ADAPTER } from "@/backend/host-adapter.ts";
+import { withBits } from "@/core/attempt.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { DelegationId } from "@/core/delegation/types.ts";
 import type { DelegationStore } from "@/worker/delegations.ts";
@@ -27,9 +28,9 @@ export function reserveStart(store: RunStore, wanted: RunRecord, delegations?: D
   const same = store.byIntent(wanted.intentKey);
   if (same) return { kind: "existing", session: same };
   if (!wanted.delegation) return { kind: "refused", reason: "a run needs a delegation" };
-  const session: RunRecord = { ...wanted, state: "starting" };
+  let session: RunRecord = { ...wanted, state: "starting" };
   try {
-    store.admit(session);
+    session = withBits(session, store.admit(session));
   } catch (error) {
     return { kind: "refused", reason: error instanceof Error ? error.message : String(error) };
   }

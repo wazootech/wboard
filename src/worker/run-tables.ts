@@ -1,3 +1,4 @@
+import type { PermissionBits } from "@/core/delegation/types.ts";
 import { readRun } from "@/core/run-read.ts";
 import type { RunRecord } from "@/core/run.ts";
 import { createDelegationTables } from "@/worker/delegation-rows.ts";
@@ -30,8 +31,8 @@ export function saveRun(sql: SpendSql, record: RunRecord, insert: boolean): void
   }
 }
 
-/** DelegationGuard throws unless the delegation may take a new run on the task. The Durable Object wires it to the delegation store. */
-export type DelegationGuard = (delegation: string, task: string) => void;
+/** DelegationGuard throws unless the delegation may take a new run on the task, and returns its effective bits. The Durable Object wires it to the delegation store. */
+export type DelegationGuard = (delegation: string, task: string) => PermissionBits | undefined;
 
 /**
  * createRunTables makes the sessions table, migrates one from before delegations, and installs the orphan trigger

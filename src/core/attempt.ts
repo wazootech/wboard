@@ -38,7 +38,15 @@ export interface AttemptRecord {
   terminationReason?: FailureReason;
   startedAt: number;
   endedAt?: number;
-  started: { adapter: string; harness: string; model: string; ceiling?: PermissionBits; effective?: PermissionBits };
+  started: {
+    adapter: string;
+    harness: string;
+    model: string;
+    /** The delegation's effective bits when the attempt started. A legacy run, with no delegation, has none. */
+    ceiling?: PermissionBits;
+    /** Equal to `ceiling` today, because no harness fallback narrows it. */
+    effective?: PermissionBits;
+  };
   native: NativeRef;
 }
 
@@ -97,6 +105,14 @@ export function endAttempt(before: RunRecord, after: RunRecord, attempts: Attemp
           ...(reason && { terminationReason: reason }),
         },
   );
+}
+
+/** withBits snapshots the delegation's effective bits on a new run's first attempt. No bits leaves the run as it was. */
+export function withBits<T extends Pick<RunRecord, "attempts">>(run: T, bits: PermissionBits | undefined): T {
+  const [first, ...rest] = run.attempts;
+  if (!bits || !first) return run;
+  const started = { ...first.started, ceiling: bits, effective: bits };
+  return { ...run, attempts: [{ ...first, started }, ...rest] };
 }
 
 /** StoredAttempts is a run as stored, possibly from before attempts. */

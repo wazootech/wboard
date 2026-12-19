@@ -3,7 +3,8 @@ import { readFixer, readReviewer } from "@/backend/review-policy/record.ts";
 import type { RunRecord } from "@/core/run.ts";
 import { PROFILE, session, world } from "./fixtures/run-world.ts";
 
-const ends = (log: ReturnType<typeof world>["log"]) => log.range(0, 100).filter((event) => event.terminal_code);
+const ends = (log: ReturnType<typeof world>["log"]) =>
+  log.range(0, 100).filter((event) => event.terminal_code && event.kind.startsWith("run_"));
 
 test("a lease lapse, a stop, and each machine cause log their failure reason and actor", () => {
   const { sessions, log } = world();
@@ -67,7 +68,7 @@ test("a segment marker holds none of the next event's terminal code, failure rea
     expect(marker.subject.work_item).toBe(marker.subject.run_id === "ws_1" ? "acme/app#7" : "acme/app#8");
   }
   expect(ends(log)).toHaveLength(1);
-  expect(markers[0]?.detail).toEqual({ from_seq: 3, to_seq: 4 });
+  expect(markers[0]?.detail).toEqual({ from_seq: 4, to_seq: 6 });
 });
 
 test("a failed append rolls back a claim, an update, and a spend record", () => {
