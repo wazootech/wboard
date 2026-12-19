@@ -30,6 +30,7 @@ function requirementMiss(record: VerdictRecord, changedPaths: readonly string[])
     if (!evidence.some((e) => e.negativeControl && e.checks?.includes(name))) return "negative_control_missing";
   }
   const wanted = requirement.coverage === "every_changed_path" ? changedPaths : requirement.coverage.paths;
+  if (requirement.coverage === "every_changed_path" && wanted.length === 0) return "scope_not_checked";
   if (wanted.some((path) => !coverage.covers.includes(path))) return "scope_not_checked";
   return undefined;
 }

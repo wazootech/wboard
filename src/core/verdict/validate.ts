@@ -1,5 +1,6 @@
 import type { VerdictRecord } from "@/core/verdict/record.ts";
 import { agentProfileParts } from "@/core/verdict/ids.ts";
+import { fieldsRefusal } from "@/core/verdict/fields.ts";
 import { NON_RUN_KINDS } from "@/core/verdict/producer.ts";
 import type { Evidence } from "@/core/verdict/types.ts";
 
@@ -29,7 +30,10 @@ export type VerdictRefusal =
   | "same_family_mismatch"
   | "vouched_check_not_holding"
   | "finding_totals_invalid"
-  | "reason_on_decided_verdict";
+  | "reason_on_decided_verdict"
+  | "duplicate_check"
+  | "field_not_metadata"
+  | "pass_with_broken_check";
 
 /** ValidationContext is what the delegation resolved: the definition hash, and the hashes it must not be. */
 export interface ValidationContext {
@@ -114,12 +118,17 @@ function statusRefusal(r: VerdictRecord): VerdictRefusal | undefined {
   const blocking = r.findingTotals.blocking > 0 || r.findings.some((f) => f.severity === "blocking");
   if (blocking && r.status === "pass") return "pass_with_blocking";
   if (blocking && r.status === "pass_with_notes") return "pass_with_notes_with_blocking";
+  if (r.status === "pass" && r.checks.some((c) => c.status === "broken")) return "pass_with_broken_check";
   return undefined;
 }
 
 /** validateVerdict returns the reason a record is refused at write time, or undefined when it may be appended. */
 export function validateVerdict(record: VerdictRecord, context: ValidationContext): VerdictRefusal | undefined {
   return (
-    producerRefusal(record) ?? statusRefusal(record) ?? definitionRefusal(record, context) ?? evidenceRefusal(record)
+    producerRefusal(record) ??
+    fieldsRefusal(record) ??
+    statusRefusal(record) ??
+    definitionRefusal(record, context) ??
+    evidenceRefusal(record)
   );
 }

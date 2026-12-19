@@ -66,6 +66,32 @@ describe("validateVerdict refuses", () => {
     const checks = [{ name: "ci", status: "not_checked" as const }];
     expect(validateVerdict(record({ checks }), CONTEXT)).toBe("not_checked_counted_as_holds");
   });
+  test("a repeated check name, in either order", () => {
+    for (const statuses of [
+      ["not_checked", "holds"],
+      ["holds", "not_checked"],
+      ["broken", "holds"],
+    ] as const) {
+      const checks = statuses.map((status) => ({ name: "ci", status }));
+      expect(validateVerdict(record({ checks }), CONTEXT)).toBe("duplicate_check");
+    }
+  });
+  test("a path, check name or textHash that is not metadata", () => {
+    const long = "x".repeat(201);
+    const find = (f: object) =>
+      record({
+        findings: [{ severity: "nit" as const, ...f }],
+        findingTotals: { blocking: 0, minor: 0, nit: 1 },
+      });
+    expect(validateVerdict(find({ path: long }), CONTEXT)).toBe("field_not_metadata");
+    expect(validateVerdict(find({ path: "a\nb" }), CONTEXT)).toBe("field_not_metadata");
+    expect(validateVerdict(find({ textHash: "free text" }), CONTEXT)).toBe("field_not_metadata");
+    expect(validateVerdict(record({ checks: [{ name: long, status: "holds" }] }), CONTEXT)).toBe("field_not_metadata");
+  });
+  test("a pass with a broken check", () => {
+    const checks = [{ name: "lint", status: "broken" as const }];
+    expect(validateVerdict(record({ checks, evidence: [] }), CONTEXT)).toBe("pass_with_broken_check");
+  });
   test("a reviewer run with no run, person or placement", () => {
     for (const over of [{ runId: null }, { personProfile: null }, { placement: null }]) {
       expect(validateVerdict(record({ verifier: producer(over) }), CONTEXT)).toBe("reviewer_run_without_run");
@@ -84,7 +110,9 @@ describe("validateVerdict refuses", () => {
   });
   test("a vouched check that is broken or unlisted", () => {
     const broken = [{ name: "ci", status: "broken" as const }];
-    expect(validateVerdict(record({ checks: broken }), CONTEXT)).toBe("vouched_check_not_holding");
+    expect(validateVerdict(record({ checks: broken, status: "pass_with_notes" }), CONTEXT)).toBe(
+      "vouched_check_not_holding",
+    );
     expect(validateVerdict(record({ checks: [] }), CONTEXT)).toBe("vouched_check_not_holding");
   });
   test("a negative control or check name over 200 characters", () => {
@@ -171,6 +199,7 @@ describe("requirement", () => {
     expect(capStatus(strict, paths, 1).inconclusiveReason).toBe("negative_control_missing");
   });
   test("a changed path outside covers caps at inconclusive", () => {
+    expect(capStatus(record(), [], 1).inconclusiveReason).toBe("scope_not_checked");
     expect(capStatus(record(), ["a.ts", "b.ts"], 1).inconclusiveReason).toBe("scope_not_checked");
   });
   test("a live waiver covers a miss; an expired or empty one does not", () => {
