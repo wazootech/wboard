@@ -1,7 +1,12 @@
 import { expect, test } from "bun:test";
 import { signingKey } from "@/core/delegation/sign.ts";
 import type { DelegationId } from "@/core/delegation/types.ts";
+import { EXPORT_FORMAT, type ExportHeader, exportLines, verifyExport } from "@/core/log/export.ts";
+import { rebuildRuns } from "@/core/log/project.ts";
 import { checkDraft } from "@/core/log/schema.ts";
+import { verifyRange } from "@/core/log/verify.ts";
+import type { RunRecord } from "@/core/run.ts";
+import { RunEvents } from "@/worker/run-events.ts";
 import { DelegationEvents } from "@/worker/delegation-events.ts";
 import { guardFor } from "@/worker/delegation-guard.ts";
 import { DelegationStore } from "@/worker/delegations.ts";
@@ -79,7 +84,11 @@ test("a writer, a reviewer and a fixer snapshot their delegation's bits on their
   const { sql, log } = world();
   const ID = "dlg_bits" as DelegationId;
   const delegations = new DelegationStore(sql, new DelegationEvents(log), signingKey("s"), () => NOW);
-  delegations.grant(signedDelegation("s", "acme", ID, "acme/app#7", NOW), ADA);
+  const granted = signedDelegation("s", "acme", ID, "acme/app#7", NOW);
+  // Non-default bits, so a snapshot of the wrong delegation's bits would differ.
+  const odd = { edit: false, shell: true, network: true, externalWrite: false, merge: false };
+  const effective = { ...granted.effective, bits: { ...granted.effective.bits, value: odd } };
+  delegations.grant({ ...granted, effective }, ADA);
   const store = new RunStore(
     sql,
     () => NOW,
@@ -107,4 +116,74 @@ test("a legacy run, with no delegation, has no ceiling", () => {
   const { sessions } = world();
   sessions.add(session());
   expect(sessions.get("ws_1")?.attempts[0]?.started.ceiling).toBeUndefined();
+});
+
+test("the log rebuilt for a run reads back one start and one end with the ordinal and reason", () => {
+  const { sessions, log } = world();
+  sessions.add(session());
+  sessions.update("ws_1", { move: { state: "running" } });
+  sessions.update("ws_1", { move: { state: "completed", endedBy: "release" } });
+  const events = log.range(0, 100);
+  const starts = events.filter((event) => event.kind === "attempt_started");
+  const ends = events.filter((event) => event.kind === "attempt_completed");
+  expect(starts.map((event) => event.detail)).toEqual([{ ordinal: 1, start_reason: "initial" }]);
+  expect(ends.map((event) => event.detail)).toEqual([{ ordinal: 1 }]);
+  expect(starts[0]?.subject.attempt_id).toBe(ends[0]?.subject.attempt_id);
+  expect(rebuildRuns(events).value.get("ws_1")).toMatchObject({ state: "completed", terminal: true });
+});
+
+test("export and verification pass with the attempt events in the chain", () => {
+  const { sessions, log } = world();
+  sessions.add(session());
+  sessions.update("ws_1", { move: { state: "running" } });
+  sessions.update("ws_1", { move: { state: "failed", endedBy: "adapter" } });
+  const events = log.range(0, 100);
+  expect(events.map((event) => event.kind)).toContain("attempt_failed");
+  const anchor = events[0]?.prev_hash ?? "";
+  expect(verifyRange(events, anchor).ok).toBe(true);
+  const header: ExportHeader = {
+    format: EXPORT_FORMAT,
+    schema_version: 1,
+    org: "acme",
+    from_seq: events[0]?.seq ?? 0,
+    to_seq: events[events.length - 1]?.seq ?? 0,
+    anchor_prev_hash: anchor,
+    exported_by: ADA,
+    exported_at: NOW,
+  };
+  expect(verifyExport(exportLines(header, events)).ok).toBe(true);
+});
+
+test("a run ends once: a second end or a late update adds no run or attempt end", () => {
+  const { sessions, log } = world();
+  sessions.add(session());
+  sessions.update("ws_1", { move: { state: "completed", endedBy: "release" } });
+  sessions.update("ws_1", { move: { state: "completed", endedBy: "release" } });
+  sessions.update("ws_1", { url: "https://claude.ai/code/session_late" });
+  const kinds = log.range(0, 100).map((event) => event.kind);
+  expect(kinds.filter((kind) => kind === "run_completed")).toHaveLength(1);
+  expect(kinds.filter((kind) => kind === "attempt_completed")).toHaveLength(1);
+});
+
+test("a run reserved with no attempts gets its first attempt, so its log has a start", () => {
+  const { sql, log } = world();
+  const ID = "dlg_none" as DelegationId;
+  const delegations = new DelegationStore(sql, new DelegationEvents(log), signingKey("s"), () => NOW);
+  delegations.grant(signedDelegation("s", "acme", ID, "acme/app#7", NOW), ADA);
+  const events = new RunEvents(
+    log,
+    () => ADA,
+    () => undefined,
+  );
+  const store = new RunStore(
+    sql,
+    () => NOW,
+    events,
+    guardFor(() => delegations),
+  );
+  const { attempts: _none, ...bare } = session({ delegation: ID });
+  const got = reserveStart(store, bare as RunRecord, delegations);
+  if (got.kind !== "new") throw new Error(got.kind);
+  expect(got.session.attempts[0]?.id).toBe("ws_1.1");
+  expect(log.range(0, 100).map((event) => event.kind)).toContain("attempt_started");
 });

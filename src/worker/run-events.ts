@@ -1,3 +1,4 @@
+import { parseAttemptReason } from "@/core/attempt.ts";
 import { isFinal, type RunState } from "@/core/lifecycle.ts";
 import type { EventKind } from "@/core/log/enums.ts";
 import type { Actor, EventDraft } from "@/core/log/types.ts";
@@ -93,7 +94,7 @@ export class RunEvents implements RunLog {
     this.draft("budget_reserved", id, task, at, reserved, run.delegation);
     const first = (run.attempts ?? [])[0];
     if (!first) return;
-    const detail = { ordinal: first.ordinal, start_reason: first.reason };
+    const detail = { ordinal: first.ordinal, start_reason: parseAttemptReason(first.reason) };
     this.draft("attempt_started", id, task, at, { actor, detail }, run.delegation, first.id);
   }
 

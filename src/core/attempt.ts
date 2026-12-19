@@ -44,7 +44,10 @@ export interface AttemptRecord {
     model: string;
     /** The delegation's effective bits when the attempt started. A legacy run, with no delegation, has none. */
     ceiling?: PermissionBits;
-    /** Equal to `ceiling` today, because no harness fallback narrows it. */
+    /**
+     * Equal to `ceiling` today, because no harness fallback narrows it. A reviewer or fixer records its writer's
+     * bits, the delegation it was reserved under, though it has no GitHub write access of its own.
+     */
     effective?: PermissionBits;
   };
   native: NativeRef;
