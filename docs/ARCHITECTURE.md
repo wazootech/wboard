@@ -585,6 +585,21 @@ declarations, so non-Claude workers fail closed rather than clamp or ignore. Loc
 for other harnesses, such as Codex, may show on a local hold and grant no execution, verdict, merge,
 or spawn authority (#33).
 
+### What the hashes cover
+
+Three hashes, each `sha256Hex(canonicalize(input))` over a typed builder's copied fields (`src/core/definition/`). A
+field is in exactly one hash.
+
+| Hash                | Terms field      | Covers                                                                                                                                                             |
+| ------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Resolved definition | `definitionHash` | `schema`, `models.default`, `review.mechanism`, `maxRounds`, `autoMerge`, `deploys`, `publishes`, `pairing` (sorted by key), `alwaysHuman` (sorted, de-duplicated) |
+| Sources             | `sourceHashes`   | `"<path>:<sha256 of raw bytes>"` for each approved file                                                                                                            |
+| Envelope            | `envelopeHash`   | `schema`, configured `models.allow` (sorted), `ceilingBits`, `maxBudgetCents` (shipped), `maxExpiryMs`, `maxWriteRuns`, `payer.offers` (sorted), `payer.default`   |
+
+Left out of every hash: person, payer chosen, model picked, harness, budget ceiling, expiry, bits granted, maximum
+write runs, secret names, timestamps, board sources, hosts and search queries, the paying key's model list,
+`credentialRef`, vault entries, prompts.
+
 ## 12. Secrets
 
 Roles declare secret names and delegations grant a subset for the work item. Runs receive scoped
