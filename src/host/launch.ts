@@ -29,9 +29,17 @@ export function childEnv(
 
 /** spawnDetached is the real Spawn. The child keeps running after the host exits. npm shims run without cmd.exe. */
 export const spawnDetached: Spawn = (argv, cwd, env) => {
-  const child = start(argv, { cwd, env: childEnv(process.env, env), stdio: "ignore", detached: true });
+  // windowsHide is off: a detached harness, such as Windows Terminal, exists to open a window.
+  const child = start(argv, {
+    cwd,
+    env: childEnv(process.env, env),
+    stdio: "ignore",
+    detached: true,
+    windowsHide: false,
+  });
   child.on("error", () => {});
   child.unref();
+  if (child.pid === undefined) throw new Error(`could not start ${argv[0]}`);
 };
 
 /**

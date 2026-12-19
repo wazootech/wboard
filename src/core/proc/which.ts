@@ -1,4 +1,4 @@
-import { statSync } from "node:fs";
+import { lstatSync, statSync } from "node:fs";
 import { posix, win32 } from "node:path";
 
 /** WhichOptions lets tests replace the platform and the file check. */
@@ -7,11 +7,28 @@ export interface WhichOptions {
   isFile?: (path: string) => boolean;
 }
 
+/**
+ * isAlias reports whether a path that cannot be stat-ed is a Windows app execution alias, such as `wt.exe`: a reparse
+ * point that `statSync` refuses with EACCES but `lstatSync` sees. Any entry that is not a directory counts.
+ */
+export function isAlias(
+  path: string,
+  platform: string = process.platform,
+  lstat: (path: string) => { isDirectory(): boolean } = lstatSync,
+): boolean {
+  if (platform !== "win32") return false;
+  try {
+    return !lstat(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
 const fileExists = (path: string): boolean => {
   try {
     return statSync(path).isFile();
-  } catch {
-    return false;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EACCES" && isAlias(path);
   }
 };
 

@@ -1,13 +1,13 @@
 import { type ChildProcess, spawn, type SpawnOptions, spawnSync } from "node:child_process";
 import { constants } from "node:os";
 import { which } from "@/core/proc/which.ts";
-import { resolveShim } from "@/host/shim.ts";
+import { resolveShim } from "@/core/proc/shim.ts";
 
 /** NOT_FOUND is the exit code of a program that cannot be started, as in a shell. */
 export const NOT_FOUND = 127;
 
 /** StartOptions is what a started program may be given: a folder, an environment, and its streams. */
-export type StartOptions = Pick<SpawnOptions, "cwd" | "env" | "stdio" | "detached">;
+export type StartOptions = Pick<SpawnOptions, "cwd" | "env" | "stdio" | "detached" | "windowsHide">;
 
 /** ProgramNotFound is thrown when a program is not on PATH, or cannot be started without a shell. */
 export class ProgramNotFound extends Error {}
@@ -30,13 +30,16 @@ export function resolveProgram(argv: string[], env: Record<string, string | unde
 export function start(argv: string[], options: StartOptions = {}): ChildProcess {
   const env = (options.env ?? process.env) as Record<string, string | undefined>;
   const [path, ...rest] = resolveProgram(argv, env);
-  return spawn(path as string, rest, { ...options, shell: false, windowsHide: true });
+  return spawn(path as string, rest, { windowsHide: true, ...options, shell: false });
 }
 
 /** exitCode resolves with a child's exit code: 128 plus the signal number after a signal, NOT_FOUND if it failed to start. */
 export function exitCode(child: ChildProcess): Promise<number> {
   return new Promise((resolve) => {
-    child.once("error", () => resolve(NOT_FOUND));
+    // An 'error' after a successful start (a failed kill, say) is not a failed start; wait for 'close' then.
+    child.once("error", () => {
+      if (child.pid === undefined) resolve(NOT_FOUND);
+    });
     child.once("close", (code, signal) => {
       const number = signal ? constants.signals[signal as keyof typeof constants.signals] : 0;
       resolve(code ?? 128 + (number ?? 0));
@@ -64,6 +67,8 @@ export function runSync(argv: string[]): Ran {
     shell: false,
     windowsHide: true,
     encoding: "utf8",
+    maxBuffer: Infinity,
   });
-  return { code: result.status ?? 1, stderr: (result.stderr ?? "").trim() };
+  const stderr = (result.stderr ?? "").trim();
+  return { code: result.status ?? 1, stderr: stderr || (result.error?.message ?? "") };
 }
