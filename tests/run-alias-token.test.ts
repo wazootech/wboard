@@ -60,6 +60,7 @@ test("a session token reads /v1/runs and /v1/sessions alike, and another org's t
     budgetCents: 500,
     delegation: "dlg_alias",
     intentKey: "intent-alias",
+    attempts: [],
     startedAt: now,
     heartbeatAt: now,
   };

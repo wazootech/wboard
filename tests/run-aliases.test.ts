@@ -44,6 +44,7 @@ const run = (over: Partial<RunRecord> = {}): RunRecord => ({
   budgetCents: 500,
   delegation: SEEDED,
   intentKey: "intent-1",
+  attempts: [],
   startedAt: 1_000,
   heartbeatAt: 1_000,
   ...over,
