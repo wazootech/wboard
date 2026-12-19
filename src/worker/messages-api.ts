@@ -40,6 +40,7 @@ export function decodePart(part: string): string | undefined {
 }
 
 /** isMessagesApi says whether a path belongs to the public message API rather than the presence API. */
+// TODO(#329): drop /v1/sessions after one release
 export const isMessagesApi = (path: string): boolean =>
   path === "/v1/runs" || path === "/v1/sessions" || path === "/v1/delegations" || path.startsWith("/v1/messages");
 

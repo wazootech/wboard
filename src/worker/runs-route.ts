@@ -33,7 +33,7 @@ const isRecord = (value: unknown): value is RunRecord => {
 };
 
 /**
- * handleRuns answers `/internal/sessions/`:
+ * handleRuns answers `/internal/runs/` (and `/internal/sessions/`, its alias):
  *
  * - `GET ?task=<task>` lists a task's sessions, `GET ?live` the sessions that have not ended, and
  *   `GET ?unreviewed=<adapter>` that adapter's recent writers whose review never started (#150),

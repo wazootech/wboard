@@ -13,9 +13,8 @@ const runLine = (run: LiveRun) => {
   return `run:${run.id} ${run.login} ${who}${kind}${run.task ? ` on ${run.task}` : ""}${reach}${under}`;
 };
 
-// The local MCP server writes to stderr; the Worker has no process, so it logs with console.warn.
-const defaultNote = (line: string) =>
-  typeof process === "undefined" ? console.warn(line) : void process.stderr.write(`${line}\n`);
+// The local MCP server writes to stderr; the hosted Worker passes console.warn as `note` instead.
+const defaultNote = (line: string) => void process.stderr.write(`${line}\n`);
 
 /** runTools returns wboard_runs, and wboard_sessions, its deprecated alias, which also writes a note per call. */
 export function runTools(messages: () => MessageClient, note: (line: string) => void = defaultNote): Tool[] {

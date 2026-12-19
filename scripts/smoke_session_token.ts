@@ -48,7 +48,7 @@ export async function driveSessionToken(mf: Miniflare, origin: string, secret: s
     startedAt: now,
     heartbeatAt: now,
   };
-  const sessions = "https://presence.internal/internal/sessions/";
+  const sessions = "https://presence.internal/internal/runs/";
   await grantDelegation(stub, secret, "dlg_smoke_token", record.task);
   const reserved = await stub.fetch(`${sessions}reserve`, { method: "POST", body: JSON.stringify(record) });
   expect(reserved.status === 201, `reserving got HTTP ${reserved.status}`);
@@ -75,7 +75,8 @@ export async function driveSessionToken(mf: Miniflare, origin: string, secret: s
   const settings = await fetch(`${origin}/acme/settings`, { headers: { authorization: `Bearer ${token}` } });
   expect(settings.status === 403, `settings answered the token with HTTP ${settings.status}`);
   const end = JSON.stringify({ move: { state: "stopped", endedBy: "stop" } });
-  await stub.fetch(`${sessions}${record.id}`, { method: "PATCH", body: end });
+  // The old prefix, until #329 removes it.
+  await stub.fetch(`https://presence.internal/internal/sessions/${record.id}`, { method: "PATCH", body: end });
   const after = await call("/acme/v1/messages", { ...note, idempotencyKey: "st-2" });
   expect(after.status === 401, `an ended session's token got HTTP ${after.status}`);
 }

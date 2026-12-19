@@ -9,6 +9,7 @@ import { forwardAsSession, sessionFetch } from "@/worker/as-session.ts";
 import { openSessionToken } from "@/worker/session-token.ts";
 
 /** SESSION_TOOLS are the tools a session token gets: claim and update for its own task, and the four messaging tools. */
+// TODO(#329): drop wboard_sessions after one release
 export const SESSION_TOOLS: ReadonlySet<string> = new Set([
   "wboard_claim",
   "wboard_update",
@@ -43,6 +44,7 @@ export async function sessionTools(
   const tools = createTools({
     presence: () => presence,
     messages: () => messages,
+    note: (line) => console.warn(line),
     next: async () => [],
     client: () => ({}),
     session: claim.session,

@@ -10,7 +10,7 @@ export interface MessageDeps {
   messages: () => MessageClient;
   /** newKey makes an idempotency key when the caller gives none. */
   newKey?: () => string;
-  /** note writes the line for a use of a deprecated tool name; it defaults to stderr, or console.warn in a Worker. */
+  /** note writes the line for a use of a deprecated tool name; it defaults to stderr; the Worker passes console.warn. */
   note?: (line: string) => void;
 }
 
@@ -53,7 +53,10 @@ export function createMessageTools(deps: MessageDeps): Tool[] {
       inputSchema: {
         type: "object",
         properties: {
-          to: { type: "string", description: "session:<id>, task:owner/repo#123, or person:<github login>" },
+          to: {
+            type: "string",
+            description: "run:<id> (session:<id> also works), task:owner/repo#123, or person:<github login>",
+          },
           body: { type: "string", description: "The message, at most 4000 characters" },
           kind: {
             type: "string",
@@ -67,7 +70,8 @@ export function createMessageTools(deps: MessageDeps): Tool[] {
       },
       async run(args) {
         const to = parseAddress(text(args.to) ?? "");
-        if (!to) throw new Error("name the recipient as session:<id>, task:owner/repo#123, or person:<login>");
+        if (!to)
+          throw new Error("name the recipient as run:<id> (or session:<id>), task:owner/repo#123, or person:<login>");
         const kind = text(args.kind) ?? "note";
         if (isHumanKind(kind)) throw new Error(`the ${HUMAN_KIND} kind is reserved for a person's message from a card`);
         const { created, message } = await deps.messages().send({

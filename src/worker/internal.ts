@@ -60,7 +60,8 @@ export function internalFor(org: string, presence: PresenceStub): Internal {
       if (response.status === 400) throw new Error("the session record was refused");
       const body = (await response.json()) as Reservation & { run?: RunRecord };
       // Read `run`, then `session`, for one release. TODO(#329): remove after one release
-      return body.run && "session" in body ? { ...body, session: body.run } : body;
+      if (body.kind === "new" || body.kind === "existing") return { ...body, session: body.run ?? body.session };
+      return body;
     },
     async update(id, change) {
       const response = await call("PATCH", `${RUNS_PATH}${encodeURIComponent(id)}`, change);
