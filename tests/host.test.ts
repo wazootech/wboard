@@ -6,7 +6,7 @@ import { createPresenceClient, type PresenceClient } from "@/presence/client.ts"
 import { RunnerRegistry, type StartMessage } from "@/presence/runners.ts";
 import type { PresenceInput, PresenceRecord } from "@/presence/types.ts";
 import { connectHost, parseRegistered, parseStart } from "@/host/connect.ts";
-import { childEnv, ensureWorktree } from "@/host/launch.ts";
+import { childEnv } from "@/host/launch.ts";
 import { planLaunch, PlanError } from "@/host/plan.ts";
 import { allowed, handleAction } from "@/web/actions.ts";
 
