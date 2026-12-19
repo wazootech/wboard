@@ -37,6 +37,8 @@ export interface HostStatus {
   reason?: string;
   report?: SessionReport;
   review?: ReviewReport;
+  /** blockers is the reviewer's own BLOCKERS count, read on the host for its log line; the server does not read it. */
+  blockers?: number;
   usage?: Usage;
 }
 

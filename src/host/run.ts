@@ -1,5 +1,5 @@
 import { dollars, readReport } from "@/backend/goal.ts";
-import { findingsOf, readVerdict } from "@/backend/review-policy/verdict.ts";
+import { blockersOf, findingsOf, readVerdict } from "@/backend/review-policy/verdict.ts";
 import type { Config } from "@/config/types.ts";
 import { ARGV_MAX, HEARTBEAT_MS, readOutput, type RunProcess, type Running } from "@/host/headless.ts";
 import { fillCommand, type Place, placeTask } from "@/host/plan.ts";
@@ -23,7 +23,7 @@ export interface RunDeps extends PrepDeps {
   report: (status: HostStatus) => void;
 }
 
-type Extra = Pick<HostStatus, "failed" | "report" | "review" | "usage">;
+type Extra = Pick<HostStatus, "failed" | "report" | "review" | "blockers" | "usage">;
 
 const ended = (id: string, reason: string, extra: Extra = {}): HostStatus => ({
   type: "status",
@@ -43,7 +43,8 @@ function finish(message: RunMessage, place: Place, code: number, stdout: string,
   if (role.kind === "reviewer") {
     const review = readVerdict(out.text);
     if (review?.verdict === "iterate") deps.findings.save(place.repoDir, id, findingsOf(out.text));
-    if (review) return ended(id, "end_turn", { review, ...usage });
+    const blockers = blockersOf(out.text);
+    if (review) return ended(id, "end_turn", { review, ...(blockers !== undefined && { blockers }), ...usage });
   } else {
     const report = readReport(out.text);
     if (report) return ended(id, "end_turn", { report, ...usage });
