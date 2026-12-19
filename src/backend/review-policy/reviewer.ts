@@ -179,9 +179,8 @@ export async function startReview(
     const move = { state: stateFromNative(started.status) };
     const updated = await internal.update(record.id, { nativeId, url, meta, move, review: bound });
     // A retraction that landed while the review was starting already ended the record: stop the session.
-    await stopIfEnded(adapter, updated, nativeId);
     await internal.recordSpend(openingSpend(record, nativeId));
-    return updated;
+    return stopIfEnded(adapter, updated, nativeId).then(() => updated);
   } catch (error) {
     const reason = `the review did not start: ${errorText(error)}`;
     if (!nativeId || !(await stopSession(adapter, nativeId))) return fail(reason);

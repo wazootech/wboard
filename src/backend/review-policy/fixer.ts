@@ -144,9 +144,8 @@ export async function startFixer(
     const move = { state: stateFromNative(started.status) };
     const updated = await internal.update(record.id, { nativeId, url: started.url, meta: started.meta, move });
     // A retraction that landed while the fix was starting already ended the record: stop the session.
-    await stopIfEnded(adapter, updated, nativeId);
     await internal.recordSpend(openingSpend(record, nativeId));
-    return updated ?? record;
+    return stopIfEnded(adapter, updated, nativeId).then(() => updated ?? record);
   } catch (error) {
     const reason = `the fix did not start: ${errorText(error)}`.slice(0, 200);
     // As with a reviewer: a paid session that could not be stopped stays live with its ID, so sync reads it.
