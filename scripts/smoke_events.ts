@@ -62,7 +62,8 @@ export async function driveEvents(mf: Miniflare, secret: string): Promise<void> 
     heartbeatAt: Date.now(),
   };
   await send("POST", "sessions/reserve", session, 201);
-  if ((await count()) !== base + 3) throw new Error("reserving a session did not log its claim, budget and attempt start");
+  if ((await count()) !== base + 3)
+    throw new Error("reserving a session did not log its claim, budget and attempt start");
   await send("PATCH", "sessions/ws_events", { nativeId: "sesn_events" }, 200);
   await send("PATCH", "sessions/ws_events", { move: { state: "lost", endedBy: "lease-expiry" } }, 200);
   if ((await count()) !== base + 6)
