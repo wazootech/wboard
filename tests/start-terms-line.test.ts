@@ -70,6 +70,15 @@ test("only the hour rolling over is the same terms", () => {
   expect(sameButTime(shown(), {})).toBe(false);
 });
 
+test("a continuation shows the definition, or that it is not stamped", () => {
+  const continues = { delegation: "dlg_1", writeRuns: 1, max: 3 };
+  const base = shown();
+  const stamped = { ...base, continues, terms: { ...base.terms!, definitionHash: `3fa9c2${"a".repeat(58)}` } };
+  expect(termsLine(stamped as Shown, 0)).toContain("definition 3fa9c2…");
+  expect(termsLine({ ...base, continues } as Shown, 0)).toContain("not stamped (granted before #194)");
+  expect(termsLine(base, 0)).not.toContain("stamped");
+});
+
 test("a changed payer shows the new payer's label, not the old one", () => {
   const next = shown({ payer: "personal", label: "you pay: the org is out of budget" });
   expect(termsLine(next, 0)).toContain("you pay: the org is out of budget");

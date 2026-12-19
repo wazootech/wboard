@@ -1,3 +1,4 @@
+import type { DefinitionStamp } from "@/core/definition/types.ts";
 import type { StartTermsView } from "@/core/delegation/start-terms.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { Reservation } from "@/worker/reserve.ts";
@@ -11,6 +12,21 @@ export interface ShownTerms {
   payerReason?: string;
   /** supersedes is the open delegation a Start with new terms replaces. */
   supersedes?: string;
+  /** definition is the stamp the terms carry; a preview and its grant use the same one. */
+  definition?: DefinitionStamp;
+}
+
+/**
+ * withStamp adds the current definition stamp to the shown terms, when there is a source of one. A run given a
+ * delegation grants nothing, so it reads nothing.
+ */
+export async function withStamp(
+  shown: ShownTerms,
+  stamp?: () => Promise<DefinitionStamp | undefined>,
+  delegation?: string,
+): Promise<ShownTerms> {
+  const definition = delegation ? undefined : await stamp?.();
+  return definition ? { ...shown, definition } : shown;
 }
 
 /** TermsChanged is a Start refused because the terms changed since they were shown; nothing was granted or started. */

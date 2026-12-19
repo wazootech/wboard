@@ -5,9 +5,10 @@ import { newRecord, openingSpend } from "@/backend/records.ts";
 import { stopIfEnded } from "@/backend/review-policy/retract.ts";
 import { firstAttempt } from "@/core/attempt.ts";
 import { stateFromNative } from "@/core/lifecycle.ts";
+import type { DefinitionStamp } from "@/core/definition/types.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { Session } from "@/hosted/session.ts";
-import { reserveRun, TermsChanged } from "@/hosted/start-reserve.ts";
+import { reserveRun, TermsChanged, withStamp } from "@/hosted/start-reserve.ts";
 import type { PresenceClient } from "@/presence/client.ts";
 import type { PresenceInput } from "@/presence/types.ts";
 import type { ChangedTerms, StartRequest } from "@/web/actions.ts";
@@ -25,6 +26,8 @@ export interface HostStartDeps {
   /** presence is the org's presence API as the signed-in person, so the lease is theirs. */
   presence: PresenceClient;
   now: () => number;
+  /** stamp reads the definition identity a new delegation is granted under (#303). */
+  stamp?: () => Promise<DefinitionStamp | undefined>;
 }
 
 const lease = (record: RunRecord, place: HostPlace): PresenceInput => ({
@@ -58,7 +61,7 @@ export async function hostStart(
   // The attempt is built after the harness and place are known, so it names them from the start.
   const placed = { ...bare, harness: place.harness, meta: hostMeta(place) };
   const wanted = { ...placed, attempts: [firstAttempt(placed)] };
-  const shown = supersedes ? { supersedes } : {};
+  const shown = await withStamp(supersedes ? { supersedes } : {}, deps.stamp, delegation);
   const reservation = await reserveRun(internal, wanted, [HOST_MODEL], delegation, shown);
   if (reservation.kind === "existing") return;
   if (reservation.kind === "refused") throw new Error(`not started: ${reservation.reason}`);

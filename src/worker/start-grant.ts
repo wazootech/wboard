@@ -1,3 +1,5 @@
+import type { DefinitionStamp } from "@/core/definition/types.ts";
+import { checked } from "@/worker/start-check.ts";
 import { signatureOf, signingKey } from "@/core/delegation/sign.ts";
 import { openFor } from "@/core/delegation/transitions.ts";
 import { startTerms, type StartTermsView } from "@/core/delegation/start-terms.ts";
@@ -28,6 +30,8 @@ export interface StartGrantRequest {
   preview?: boolean;
   /** supersedes names the open delegation these terms replace, when a person starts with new terms. */
   supersedes?: string;
+  /** definition is the identity the terms are stamped with (#303). */
+  definition?: DefinitionStamp;
 }
 
 /** StartResult is a reservation, the terms a preview asked for, or the new terms when the shown ones no longer hold. */
@@ -52,17 +56,6 @@ class Undo extends Error {
   constructor(readonly reservation: Reservation) {
     super("not a new run");
   }
-}
-
-function checked(request: StartGrantRequest): string | undefined {
-  const { run, models } = request;
-  if (typeof run?.task !== "string" || !/^[^/\s]+\/[^#\s]+#\d+$/.test(run.task)) return "name a task as owner/repo#123";
-  if (typeof run.userId !== "number" || typeof run.pilot !== "string") return "a run names its pilot";
-  if (run.payer !== "org" && run.payer !== "personal") return "pick who pays";
-  if (!Array.isArray(models) || !models.includes(run.model)) return `${run.model} is not allowed`;
-  if (request.termsHash !== undefined && typeof request.termsHash !== "string") return "termsHash is a string";
-  if (request.supersedes !== undefined && typeof request.supersedes !== "string") return "supersedes is a string";
-  return undefined;
 }
 
 /**
@@ -94,6 +87,7 @@ export function startGrant(deps: StartGrantDeps, request: StartGrantRequest): St
     budgetCents: run.budgetCents,
     profile,
     now: deps.now(),
+    definition: request.definition,
   });
   if (!shown.ok) throw new Error(`org policy refuses ${shown.refusal.term}: ${shown.refusal.reason}`);
   const { view } = shown;

@@ -96,6 +96,7 @@ export async function demoTerms({ task }: { task: string }) {
     payer: "org",
     budgetCents: 300,
     profile: "prof_demo",
+    definition: { definitionHash: "3fa9c2".padEnd(64, "0"), envelopeHash: "7be41d".padEnd(64, "0"), sourceHashes: [] },
     now: Date.now(),
   });
   return result.ok ? result.view : { fix: "the demo board shows no terms" };
