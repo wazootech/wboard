@@ -160,6 +160,40 @@ describe("githubPollEvents", () => {
       ["1", true],
     ]);
   });
+  test("keeps an item that another project still lists", async () => {
+    const two = parseConfig({
+      org: "acme",
+      sources: [
+        { project: 1, status: ["Todo"] },
+        { project: 2, status: ["Todo"] },
+      ],
+    });
+    const byProject: Record<number, unknown[]> = {
+      1: [{ updatedAt: "2026-12-01T00:00:00Z", status: { name: "Todo" }, content: issue(1, "2026-12-01T00:00:00Z") }],
+      2: [{ updatedAt: "2026-12-10T00:00:00Z", status: { name: "Done" }, content: issue(1, "2026-12-01T00:00:00Z") }],
+    };
+    const fetcher: Fetch = async (_url, init) => {
+      const { number } = JSON.parse(String(init?.body)).variables as { number: number };
+      const nodes = byProject[number] ?? [];
+      return Response.json({
+        data: { organization: { projectV2: { items: { pageInfo: { hasNextPage: false }, nodes } } } },
+      });
+    };
+    const run = githubPollEvents({ github: createGitHub("t", fetcher), config: two, directory });
+    const page = await run(String(Date.parse("2026-12-05T00:00:00Z")), 10);
+    expect(page.items.map((e) => [e.subject.id, e.removed])).toEqual([["1", false]]);
+    byProject[1] = [];
+    const gone = await run(String(Date.parse("2026-12-05T00:00:00Z")), 10);
+    expect(gone.items.map((e) => [e.subject.id, e.removed])).toEqual([["1", true]]);
+  });
+  test("a cut page with recent times resumes inside the overlap", async () => {
+    const recent = new Date(Date.now() - 1000).toISOString();
+    const older = new Date(Date.now() - 5000).toISOString();
+    const rows = [issue(1, older), issue(2, recent)].map((content) => ({ status: { name: "Todo" }, content }));
+    const run = githubPollEvents({ github: createGitHub("t", reply(rows)), config, directory });
+    const page = await run("0", 1);
+    expect(Number(page.next)).toBeLessThan(Date.parse(recent));
+  });
   test("refuses a search source", async () => {
     const searching = parseConfig({ org: "acme", sources: [{ search: "is:open" }] });
     const run = githubPollEvents({ github: createGitHub("t", reply([])), config: searching, directory });

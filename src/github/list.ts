@@ -1,4 +1,5 @@
 import type { ProjectSource, Source } from "@/config/types.ts";
+import { CapabilityError } from "@/core/scm/capability.ts";
 import type { SourceReader } from "@/core/scm/provider.ts";
 import type { SourceEvent } from "@/core/scm/view.ts";
 import type { Task } from "@/core/task.ts";
@@ -16,7 +17,8 @@ function count(text: string, what: string): number {
 
 /** projectOf returns a project source, and refuses a search source, which has no changed-since read. */
 function projectOf(source: Source, what: string): ProjectSource {
-  if (!("project" in source)) throw new Error(`a search source has no ${what}; only project sources do`);
+  if (!("project" in source))
+    throw new CapabilityError("events", `a search source has no ${what}; only project sources do`);
   return source;
 }
 
@@ -53,7 +55,8 @@ const OVERLAP = 60_000;
 /**
  * githubPollEvents reports project items changed since the cursor, which is a time in ms as a string (null reads from
  * the start). Every changed item is read. A page ends after the last time it reaches, so tied times are never split,
- * and the next cursor is one past it. A caught-up cursor trails the clock by a minute; the stable `source` key lets the
+ * and the next cursor is one past it, held back by the overlap when recent. `next` is never null: it is always a
+ * resume point, and a caller stops on an empty page. A caught-up cursor trails the clock by a minute; the stable `source` key lets the
  * caller drop the repeats.
  */
 export function githubPollEvents(deps: ListDeps): SourceReader["pollEvents"] {
@@ -70,6 +73,15 @@ export function githubPollEvents(deps: ListDeps): SourceReader["pollEvents"] {
         byItem.set(task.id, { task, at: Math.max(at, known?.at ?? 0), kept: wanted || (known?.kept ?? false) });
       }
     }
+    // An item another source still lists is kept, even when that source's item did not change since the cursor.
+    const dropped = [...byItem.values()].filter((entry) => !entry.kept);
+    if (dropped.length > 0 && deps.config.sources.length > 1) {
+      const listed = new Set<string>();
+      for (const source of deps.config.sources) {
+        for await (const band of readSource(deps.github, deps.config, source)) band.forEach((t) => listed.add(t.id));
+      }
+      for (const entry of dropped) entry.kept = listed.has(entry.task.id);
+    }
     const events: SourceEvent[] = [];
     for (const { task, at, kept } of byItem.values()) {
       const repo = await repoOf(deps, task);
@@ -83,7 +95,10 @@ export function githubPollEvents(deps: ListDeps): SourceReader["pollEvents"] {
     while (end < events.length && events[end]?.at === events[end - 1]?.at) end++;
     const page = events.slice(0, end);
     const last = page.at(-1);
-    const next = end < events.length && last ? last.at + 1 : Math.max(since, started - OVERLAP);
+    const next =
+      end < events.length && last
+        ? Math.max(since, Math.min(last.at + 1, started - OVERLAP))
+        : Math.max(since, started - OVERLAP);
     return { items: page, next: String(next) };
   };
 }
