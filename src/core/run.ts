@@ -1,5 +1,6 @@
 import type { AdapterMeta, Capabilities, Usage } from "@/backend/contract.ts";
 import type { FixRecord, ReviewRecord } from "@/backend/review-policy/record.ts";
+import type { AttemptRecord } from "@/core/attempt.ts";
 import type { Cause, EndedBy, RunState } from "@/core/lifecycle.ts";
 import type { Payer } from "@/core/spend.ts";
 
@@ -26,6 +27,8 @@ export interface RunRecord {
   harness: string;
   model: string;
   payer: Payer;
+  /** The run's attempts, oldest first. Written on every new run; a record from before it reads through `readRun`. */
+  attempts: AttemptRecord[];
   /** The session's ID at its backend. */
   nativeId: string;
   /** A link to watch it, when the backend has one. */

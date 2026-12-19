@@ -66,6 +66,7 @@ async function register(org: string, over: Partial<RunRecord> = {}): Promise<Run
     pilot: "ada",
     adapter: "fake",
     kind: "cloud",
+    attempts: [],
     harness: "claude",
     model: "model-a",
     payer: "org",
