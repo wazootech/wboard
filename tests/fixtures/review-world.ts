@@ -11,23 +11,49 @@ import { reserveStart } from "@/worker/reserve.ts";
 import { RunStore } from "@/worker/runs.ts";
 import { FakeAdapter } from "./fake-adapter.ts";
 import { fakeGitHub } from "./fake-github.ts";
+import { signingKey } from "@/core/delegation/sign.ts";
+import { DelegationEvents } from "@/worker/delegation-events.ts";
+import { DelegationStore } from "@/worker/delegations.ts";
+import { EventLog } from "@/worker/event-log.ts";
+import { ADA, signedDelegation } from "./delegation-fixture.ts";
 import { memorySql, SEEDED } from "./memory-sql.ts";
+
+/** GRANTED is the id of the real delegation a world holds when it is given a write-run maximum. */
+export const GRANTED = "dlg_granted" as DelegationId;
 
 /** TASK is the writer's task in the review world. */
 export const TASK = "acme/app#7";
 /** PR is the pull request the writer reports done. */
 export const PR = "https://github.com/acme/app/pull/9";
 /** world is a registry with one writer session on TASK, a fake backend, and review on with the default policy. */
-export function world(writer: Partial<RunRecord> = {}, settings: Partial<ReviewSettings> = {}) {
+export function world(
+  writer: Partial<RunRecord> = {},
+  settings: Partial<ReviewSettings> = {},
+  limits?: { maxWriteRuns: number },
+) {
   const now = { at: 1_000_000 };
-  const store = new RunStore(memorySql(), () => now.at);
+  const sql = memorySql();
+  const store = new RunStore(sql, () => now.at);
+  // With limits, runs sit under a real granted delegation, so reserving checks the write-run maximum (#299).
+  const log = new EventLog(
+    sql,
+    () => "acme",
+    () => now.at,
+  );
+  const delegations = new DelegationStore(sql, new DelegationEvents(log), signingKey("s"), () => now.at);
+  if (limits) {
+    delegations.grant(signedDelegation("s", "acme", GRANTED, TASK, now.at), ADA);
+    delegations.narrow(GRANTED, { term: "maxWriteRuns", to: limits.maxWriteRuns, by: ADA as never });
+  }
+  const under = limits ? GRANTED : SEEDED;
+  const checked = limits && delegations;
   const adapter = new FakeAdapter();
   const spend: SessionSpend[] = [];
   /** ceiling is the delegation's budget ceiling in cents, independent of the writer's own cap. */
   const ceiling = { cents: writer.budgetCents ?? 500 };
   const internal: Internal = {
-    start: async ({ run }) => reserveStart(store, { ...run, delegation: SEEDED }),
-    reserve: async (record) => reserveStart(store, { delegation: SEEDED, ...record }),
+    start: async ({ run }) => reserveStart(store, { ...run, delegation: under }, checked),
+    reserve: async (record) => reserveStart(store, { delegation: under, ...record }, checked),
     delegationSpend: async (id) => store.spendFor(id as DelegationId, ceiling.cents),
     update: async (id, change) => store.update(id, change),
     live: async () => store.live(),
@@ -49,7 +75,7 @@ export function world(writer: Partial<RunRecord> = {}, settings: Partial<ReviewS
   const deps: SyncDeps = { adapter, internal, now: () => now.at, review };
   const pilot = { userId: 42, login: "ada" };
   const base = newRecord(
-    { pilot, task: TASK, model: "claude-sonnet-5-5", payer: "org", delegation: SEEDED },
+    { pilot, task: TASK, model: "claude-sonnet-5-5", payer: "org", delegation: under },
     adapter,
     now.at,
   );

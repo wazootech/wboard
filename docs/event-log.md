@@ -65,7 +65,12 @@ Worker's caller sees an error, not an HTTP 500), and a retried cron call finds n
   `profileFor` (never refreshing the login) if they had none, so a money event always names who is accountable. A reviewer
   or fixer reserved by the cron (`record.review` or `record.fixes`) is `system`. **Every `system` event has a null
   `profile_id`**, as `Actor.profile_id` documents; the payer names who paid. A stop (`endedBy: "stop"`) is `human` with the pilot's profile.
-- `RunStore.add` (which `reserveStart` calls): `run_claimed` (adapter, kind) and `budget_reserved` (cents, payer).
+- `RunStore.add` (which `reserveStart` calls): `run_claimed` (adapter, kind), `budget_reserved` (cents, payer), and
+  `attempt_started` (ordinal, `start_reason`; the log refuses a key named `reason`) for the run's first attempt, whose ID is its `attempt_id`. It is logged at claim,
+  not at first start, so a run that fails while starting still has a matched start and end.
+- When a run ends, `RunStore.update` also logs `attempt_completed` (run completed) or `attempt_failed` (failed, stopped,
+  or lost), with detail `ordinal`, the same `terminal_code` and `failure_reason` as the run's own event, and the attempt's
+  `attempt_id`. Other run events keep a null `attempt_id` for now.
 - `RunStore.update`: `run_started` when a starting run first has a backend ID, and at every real move into
   `running` (so a run back from `blocked` or `waiting` reads as running); only the start is de-duplicated.
   `run_waiting_recorded`; `run_activity_changed` with activity `blocked` (until #90 and #191 move it out of lifecycle); and
@@ -85,8 +90,8 @@ Worker's caller sees an error, not an HTTP 500), and a retried cron call finds n
   only the work item and run, and its terminal code, failure reason, activity, and definition hash are null.
 - **Alarm.** The hub saves a lapsed lease before it tells the registry, and retries an ending that threw at the next alarm
   (30 seconds on; the pending list is in memory, so an evicted object relies on the cron's sync of live runs).
-- **No backfill.** The log has none, so runs live at deploy have no earlier attempt events (slice 6 of #191 starts emitting attempt events, for later
-  attempts only).
+- **No backfill.** The log has none, so a run live at deploy has an attempt that ends in the log with no earlier
+  `attempt_started`.
 - Lease renewals, heartbeats, and usage readings never emit.
 
 ## Message, verdict, gate, and merge emission (#236)

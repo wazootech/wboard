@@ -310,6 +310,10 @@ superseding delegation, without invalidating verdicts already produced (#193). T
 default two, is the fixer share inside the maximum. Whichever cap binds first stops the loop, and
 delegation detail and the gate record name the binding cap (#193, #140).
 
+The slot is the run's row: the count is read from the rows, never stored, and a delegation parks (binding
+`write-runs`) on a write run attempted past the maximum, not when the count merely reaches it, so the last
+writer's reviewer still starts.
+
 The write lease is exclusive per work item, enforced by a fencing token that increases monotonically
 with every lease grant, transfer, stuck replacement, and human claim. Writes that matter, including
 branch pushes, pull request writes, external posts, and verdict production, check the current token,

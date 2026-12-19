@@ -14,7 +14,11 @@ export function delegationSpend(id: DelegationId, ceilingCents: number, runs: Ru
   let settledCents = 0;
   let reservedCents = 0;
   let unknownRuns = 0;
+  let writeRuns = 0;
+  let fixerRuns = 0;
   for (const run of mine) {
+    if (!run.review) writeRuns++;
+    if (run.fixes) fixerRuns++;
     if (!isFinal(run.state)) {
       reservedCents += run.adapter === HOST_ADAPTER ? 0 : run.budgetCents;
       continue;
@@ -27,5 +31,15 @@ export function delegationSpend(id: DelegationId, ceilingCents: number, runs: Ru
     }
   }
   const remainingCents = Math.max(0, ceilingCents - settledCents - reservedCents);
-  return { delegation: id, ceilingCents, settledCents, reservedCents, remainingCents, unknownRuns, runs: mine.length };
+  return {
+    delegation: id,
+    ceilingCents,
+    settledCents,
+    reservedCents,
+    remainingCents,
+    unknownRuns,
+    runs: mine.length,
+    writeRuns,
+    fixerRuns,
+  };
 }

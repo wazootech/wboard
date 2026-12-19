@@ -62,12 +62,20 @@ export function viewText(v: DelegationView): string {
       (v.spend.unknownRuns ? `, ${v.spend.unknownRuns} runs with no cost reading` : "")
     : "spend unknown";
   const chain = [v.supersedes && `supersedes ${v.supersedes}`, v.supersededBy && `superseded by ${v.supersededBy}`];
+  const max = v.terms.maxWriteRuns.value;
+  const runs = v.spend
+    ? `write runs ${v.spend.writeRuns} of ${max} (${v.spend.fixerRuns} fixer)`
+    : `max write runs ${max}`;
   const why = v.retracted?.reason ? ` (${v.retracted.reason})` : "";
   return [
     `${v.id} ${v.status}${why} on ${v.workItem}, delegator ${v.delegator}`,
     `preset ${v.labels.preset}, payer ${v.labels.payer}, expires ${new Date(v.expiresAt).toISOString()}`,
-    `max write runs ${v.terms.maxWriteRuns.value}, model ${v.terms.model.value.chosen}, ${v.labels.definition}`,
+    runs,
+    `model ${v.terms.model.value.chosen}, ${v.labels.definition}`,
     spend,
+    v.parked && `parked: ${v.parked.binding}, ${v.parked.decision}`,
     ...chain.filter(Boolean),
-  ].join("\n");
+  ]
+    .filter(Boolean)
+    .join("\n");
 }

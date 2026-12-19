@@ -4,7 +4,7 @@ import { type CardReview, reviewsByTask } from "@/backend/review-policy/card.ts"
 import { reviewKey } from "@/backend/review-policy/pull.ts";
 import { applyAction, awaitsAction, roundAfter } from "@/backend/review-policy/record.ts";
 import { delegationSpend } from "@/core/delegation/spend.ts";
-import type { DelegationId, DelegationSpend } from "@/core/delegation/types.ts";
+import type { DelegationId, DelegationSpend, PermissionBits } from "@/core/delegation/types.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { RunUpdate } from "@/worker/run-update.ts";
 import { quietLog, type RunLog } from "@/worker/run-events.ts";
@@ -31,15 +31,15 @@ export class RunStore {
     private readonly sql: SpendSql,
     private readonly now: () => number = Date.now,
     private readonly log: RunLog = quietLog,
-    private readonly guard: DelegationGuard = () => {},
+    private readonly guard: DelegationGuard = () => undefined,
   ) {
     createRunTables(sql);
   }
 
   /** admit throws unless a new run's delegation exists, is signed, and is granted for its task (#265). */
-  admit(record: RunRecord): void {
+  admit(record: RunRecord): PermissionBits | undefined {
     if (!record.delegation) throw new Error("a run needs a delegation");
-    this.guard(record.delegation, record.task);
+    return this.guard(record.delegation, record.task);
   }
 
   private rows(where: string, ...bindings: (string | number)[]): RunRecord[] {
