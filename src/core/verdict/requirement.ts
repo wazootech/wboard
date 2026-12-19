@@ -47,7 +47,8 @@ export function capStatus(
   waiver?: Waiver,
 ): Capped {
   const miss = requirementMiss(record, changedPaths);
-  if (!miss || waiverHolds(waiver, now) || record.status === "fail") {
+  const lowerable = record.status === "pass" || record.status === "pass_with_notes";
+  if (!miss || waiverHolds(waiver, now) || !lowerable) {
     return { status: record.status, inconclusiveReason: record.inconclusiveReason };
   }
   return { status: "inconclusive", inconclusiveReason: miss };

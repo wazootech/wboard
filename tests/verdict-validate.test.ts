@@ -66,6 +66,46 @@ describe("validateVerdict refuses", () => {
     const checks = [{ name: "ci", status: "not_checked" as const }];
     expect(validateVerdict(record({ checks }), CONTEXT)).toBe("not_checked_counted_as_holds");
   });
+  test("a reviewer run with no run, person or placement", () => {
+    for (const over of [{ runId: null }, { personProfile: null }, { placement: null }]) {
+      expect(validateVerdict(record({ verifier: producer(over) }), CONTEXT)).toBe("reviewer_run_without_run");
+    }
+  });
+  test("a verifier family or harness that disagrees with its profile", () => {
+    expect(validateVerdict(record({ verifier: producer({ family: "gpt" }) }), CONTEXT)).toBe(
+      "producer_profile_mismatch",
+    );
+    expect(validateVerdict(record({ verifier: producer({ harness: "x" }) }), CONTEXT)).toBe(
+      "producer_profile_mismatch",
+    );
+  });
+  test("a sameFamily that disagrees with the profiles", () => {
+    expect(validateVerdict(record({ sameFamily: false }), CONTEXT)).toBe("same_family_mismatch");
+  });
+  test("a vouched check that is broken or unlisted", () => {
+    const broken = [{ name: "ci", status: "broken" as const }];
+    expect(validateVerdict(record({ checks: broken }), CONTEXT)).toBe("vouched_check_not_holding");
+    expect(validateVerdict(record({ checks: [] }), CONTEXT)).toBe("vouched_check_not_holding");
+  });
+  test("a negative control or check name over 200 characters", () => {
+    const long = "x".repeat(201);
+    const base = { kind: "review" as const, pointer: "p", grade: 2 as const };
+    const control = { mutation: long, observedFailure: "f" };
+    const evidence = [{ ...base, negativeControl: control }];
+    expect(validateVerdict(record({ evidence }), CONTEXT)).toBe("evidence_text_too_long");
+    const names = [{ ...base, checks: [long] }];
+    expect(validateVerdict(record({ evidence: names }), CONTEXT)).toBe("evidence_text_too_long");
+  });
+  test("finding totals that are negative or below the listed findings", () => {
+    const findings = [{ severity: "nit" as const }];
+    expect(validateVerdict(record({ findings, findingTotals: { blocking: -1, minor: 0, nit: 1 } }), CONTEXT)).toBe(
+      "finding_totals_invalid",
+    );
+    expect(validateVerdict(record({ findings }), CONTEXT)).toBe("finding_totals_invalid");
+  });
+  test("a reason on a verdict that is not inconclusive", () => {
+    expect(validateVerdict(record({ inconclusiveReason: "needs_person" }), CONTEXT)).toBe("reason_on_decided_verdict");
+  });
   test("more than 32 findings", () => {
     const findings = Array.from({ length: 33 }, () => ({ severity: "nit" as const }));
     expect(validateVerdict(record({ findings }), CONTEXT)).toBe("too_many_findings");
@@ -92,6 +132,21 @@ describe("validateVerdict accepts", () => {
   });
   test("an unstamped definition on both sides", () => {
     expect(validateVerdict(record({ definitionHash: null }), CONTEXT)).toBeUndefined();
+  });
+  test("limits met exactly: 200 characters, 32 findings, grades 1 and 5", () => {
+    const edge = "x".repeat(200);
+    const base = { kind: "review" as const, pointer: edge, stoppedAt: edge, checks: ["ci"] };
+    for (const grade of [1, 5] as const) {
+      expect(validateVerdict(record({ evidence: [{ ...base, grade }] }), CONTEXT)).toBeUndefined();
+    }
+    const findings = Array.from({ length: 32 }, () => ({ severity: "nit" as const }));
+    const findingTotals = { blocking: 0, minor: 0, nit: 32 };
+    expect(validateVerdict(record({ findings, findingTotals }), CONTEXT)).toBeUndefined();
+  });
+  test("totals above the listed findings", () => {
+    const findingTotals = { blocking: 0, minor: 0, nit: 40 };
+    const findings = [{ severity: "nit" as const }];
+    expect(validateVerdict(record({ findings, findingTotals }), CONTEXT)).toBeUndefined();
   });
   test("a stamped definition equal to the resolved one", () => {
     expect(validateVerdict(record({ definitionHash: "def" }), { ...CONTEXT, definitionHash: "def" })).toBeUndefined();
@@ -127,6 +182,15 @@ describe("requirement", () => {
   test("a fail stays a fail", () => {
     const strict = record({ status: "fail", requirement: { ...DEFAULT_REQUIREMENT, minGrade: 4 } });
     expect(capStatus(strict, paths, 1).status).toBe("fail");
+  });
+  test("an inconclusive verdict keeps its own reason", () => {
+    const strict = record({
+      status: "inconclusive",
+      inconclusiveReason: "needs_person",
+      evidence: [],
+      requirement: { ...DEFAULT_REQUIREMENT, minGrade: 4 },
+    });
+    expect(capStatus(strict, paths, 1)).toEqual({ status: "inconclusive", inconclusiveReason: "needs_person" });
   });
   test("both status names are distinct types", () => {
     expect([legacy, modern]).toEqual(["merge", "pass"]);

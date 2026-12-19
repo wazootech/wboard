@@ -16,6 +16,13 @@ export interface AgentProfileParts {
   harness: string;
 }
 
+/** agentProfileParts splits an agent profile ID into its parts, or returns undefined when it is not five. */
+export function agentProfileParts(id: AgentProfileId): AgentProfileParts | undefined {
+  const [role, vendor, family, slug, harness, ...rest] = id.split(":");
+  if (!harness || rest.length > 0) return undefined;
+  return { role, vendor, family, slug, harness };
+}
+
 /** agentProfileOf joins the parts as `role:vendor:family:slug:harness`, so the same parts give the same ID. */
 export function agentProfileOf(parts: AgentProfileParts): AgentProfileId {
   const { role, vendor, family, slug, harness } = parts;

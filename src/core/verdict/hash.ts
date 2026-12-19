@@ -38,7 +38,8 @@ function evidenceFields(e: Evidence): Canonical {
     stoppedAt: orNull(e.stoppedAt),
     negativeControl: control ? { mutation: control.mutation, observedFailure: control.observedFailure } : null,
     checks: orNull(e.checks),
-    formal: orNull(e.formal),
+    // formal has an open key set, so its entries are copied as they are.
+    formal: e.formal ? Object.fromEntries(Object.entries(e.formal)) : null,
   };
 }
 
