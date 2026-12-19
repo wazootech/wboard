@@ -126,6 +126,15 @@ export function readVerdict(text: string): ReviewReport | undefined {
   return { verdict: contradicts(verdict, summary) ? "human" : verdict, summary: summary.slice(0, SUMMARY_MAX) };
 }
 
+const COUNT_LINE = /^BLOCKERS:[ \t]+(\d{1,6})[ \t]*$/;
+
+/** blockersOf is the number on the `BLOCKERS: <n>` line right above a reviewer's last line, or undefined without one. */
+export function blockersOf(text: string): number | undefined {
+  const lines = text.split(/\r?\n/).filter((line) => line.trim() !== "");
+  const match = lines.at(-2)?.match(COUNT_LINE);
+  return match ? Number(match[1]) : undefined;
+}
+
 /** FINDINGS_MAX caps the findings wboard hands a fixer session, in characters. */
 export const FINDINGS_MAX = 16_000;
 

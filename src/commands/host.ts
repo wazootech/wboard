@@ -13,6 +13,7 @@ import { fileFindings } from "@/host/findings.ts";
 import { withoutCredentials } from "@/host/no-credentials.ts";
 import { runProcess, type Running } from "@/host/headless.ts";
 import { handleRun, stopRun } from "@/host/run.ts";
+import { runLine } from "@/host/run-line.ts";
 import { SeenRuns, seenFile } from "@/host/seen.ts";
 import type { Fetch } from "@/github/client.ts";
 
@@ -121,7 +122,7 @@ export async function host(options: { config?: string; alias?: boolean }): Promi
       onRun: (message, report) => {
         log(`running the ${message.role.kind} for ${message.task} (${message.id})`);
         void handleRun(message, { ...runDeps, report }).then((status) => {
-          log(`${message.id} ${status.failed ? "failed" : "ended"}: ${status.reason ?? status.state}`);
+          log(runLine(message.id, status));
           report(status);
         });
       },
