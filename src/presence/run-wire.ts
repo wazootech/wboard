@@ -1,6 +1,7 @@
 import type { NativeState, RunRole, Usage } from "@/backend/contract.ts";
 import { readReport, type SessionReport } from "@/backend/goal.ts";
 import { type ReviewReport, SUMMARY_MAX } from "@/backend/review-policy/verdict.ts";
+import { parseFindings, parseOutputHash } from "@/presence/run-wire-findings.ts";
 
 /**
  * The host run wire (#256): the server asks a person's host to run one role headless, and the host reports back only
@@ -123,7 +124,15 @@ export function parseStatus(text: string): HostStatus | undefined {
     typeof r.kind === "string" ? readReport(`WBOARD: ${r.kind.toUpperCase()} ${String(r.detail ?? "")}`) : undefined;
   const w = (v.review ?? {}) as Fields;
   const summary = typeof w.summary === "string" ? w.summary.slice(0, SUMMARY_MAX) : "";
-  const review = VERDICTS.includes(w.verdict) ? { verdict: w.verdict as ReviewReport["verdict"], summary } : undefined;
+  const [findings, outputHash] = [parseFindings(w.findings), parseOutputHash(w.outputHash)];
+  const review = VERDICTS.includes(w.verdict)
+    ? {
+        verdict: w.verdict as ReviewReport["verdict"],
+        summary,
+        ...(findings && { findings }),
+        ...(outputHash && { outputHash }),
+      }
+    : undefined;
   const counted = v.usage === undefined ? undefined : usage(v.usage);
   return {
     type: "status",
