@@ -1,6 +1,7 @@
 import { isPing, parseRun, parseStatus, PONG_TEXT, type StopMessage } from "@/presence/run-wire.ts";
 import type { HubSocket } from "@/worker/hub.ts";
 import type { HostRuns } from "@/worker/host-runs.ts";
+import { hostSocket } from "@/worker/host-socket.ts";
 
 /** HOST_RUNS_PATH is where the Worker sends, reads, and stops runs on people's hosts (#256). Never routed from outside. */
 export const HOST_RUNS_PATH = "/internal/host-runs/";
@@ -12,14 +13,6 @@ export interface HostRunsDeps {
 }
 
 const json = (status: number, body: unknown) => Response.json(body, { status });
-
-/** hostSocket finds the newest registered socket of `login`'s host `machine`. */
-export function hostSocket(sockets: HubSocket[], login: string, machine: string): HubSocket | undefined {
-  return sockets.findLast((socket) => {
-    const tag = socket.tag();
-    return tag?.kind === "runner" && tag.login === login && tag.runner?.machine === machine;
-  });
-}
 
 async function send(request: Request, deps: HostRunsDeps): Promise<Response> {
   const body = (await request.json().catch(() => null)) as { login?: unknown; machine?: unknown; run?: unknown } | null;
