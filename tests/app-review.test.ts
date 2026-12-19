@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { AllowlistUnavailable } from "@/backend/review-policy/allowlist.ts";
 import { CONFIG_PERMISSIONS, REVIEW_PERMISSIONS } from "@/backend/review-policy/app-access.ts";
-import { appFix, FIX_PERMISSIONS, orgScoped } from "@/backend/review-policy/credentials.ts";
+import { appFix, FIX_PERMISSIONS, MERGE_PERMISSIONS, orgScoped } from "@/backend/review-policy/credentials.ts";
 import { reviewSettingsFor } from "@/backend/review-policy/reviewer.ts";
 import { GitHubApp, newAppCache } from "@/github/app-token.ts";
 import type { Fetch } from "@/github/client.ts";
@@ -66,6 +66,18 @@ describe("review settings with and without the App (#183)", () => {
     ]);
     expect(await fix.access("evil/app#7")).toBeUndefined();
     expect(fake.mints()).toHaveLength(2);
+  });
+
+  test("with the merge App, merging uses its repo-scoped token, not the merge secret (#157)", async () => {
+    const fake = fakeApp();
+    const mergeEnv = { GITHUB_MERGE_APP_ID: "4242", GITHUB_MERGE_APP_PRIVATE_KEY: testKeys().pkcs8 };
+    const env = { ...appEnv(), ...mergeEnv, GITHUB_MERGE_TOKEN_ACME: "secret" };
+    const merge = reviewSettingsFor(env, fake.fetcher, "acme")!.merge!;
+    expect((await merge.access(TASK))?.token).toMatch(/^ghs_/);
+    expect(fake.mints().map((call) => call.body)).toEqual([{ repositories: ["app"], permissions: MERGE_PERMISSIONS }]);
+    expect(await merge.access("evil/app#7")).toBeUndefined();
+    const half = { GITHUB_MERGE_APP_ID: "4242", GITHUB_MERGE_TOKEN_ACME: "secret" };
+    expect(await reviewSettingsFor(half, fake.fetcher, "acme")!.merge!.access(TASK)).toEqual({ token: "secret" });
   });
 });
 

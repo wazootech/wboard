@@ -349,13 +349,19 @@ person. Without the App, no fixer starts, and a person fixes. To set it up:
    Cloudflare dashboard. The key can be PKCS#1 as downloaded, or PKCS#8. Then delete the file.
 1. Check that `GITHUB_APP_ID` in `wrangler.jsonc` is the App's ID (`6178297` for wboard-at-wazoo).
 
-The App is not a bypass actor on any branch rule, so it cannot merge past the review rule. Auto-merge needs a separate
-merge App ([#157](https://github.com/wazootech/wboard/issues/157)); until then, merging uses the per-org secret
+The App is not a bypass actor on any branch rule, so it cannot merge past the review rule. Auto-merge uses a separate
+**merge App** ([#157](https://github.com/wazootech/wboard/issues/157)): with `GITHUB_MERGE_APP_ID` (a var in
+`wrangler.jsonc`) and the secret `GITHUB_MERGE_APP_PRIVATE_KEY` set, the Worker merges with a token that App mints for
+the pull request's repository alone, with Contents and Pull requests write and Checks and Commit statuses read. Only
+the Worker's merge step uses it; no session gets it. To set it up, create a second GitHub App in the org with those
+repository permissions, install it on the org's repositories, add it as a bypass actor on the default branch's rules,
+then set its ID and key as for the wboard App above. Without the merge App, merging uses the per-org secret
 `GITHUB_MERGE_TOKEN_<ORG>`, named with the org's login in upper case and `_` for any other character (`wazootech` gives
 `GITHUB_MERGE_TOKEN_WAZOOTECH`). Only the Worker uses it, only for that org's tasks, and no session gets it. Without
 the App, it also reads the pull request's facts. It needs Contents read and write, Pull requests read and write, Checks
-and Commit statuses read, and Metadata read, on the org's repositories, and it must be allowed to merge past the
-default branch's rules, or GitHub blocks the merge and a person takes it. Without it, a person merges.
+and Commit statuses read, and Metadata read, on the org's repositories. Either way, the merge credential must be
+allowed to merge past the default branch's rules, or GitHub blocks the merge and a person takes it. Without either, a
+person merges.
 
 - **Your own key.** Open **Settings** and paste an Anthropic API key. wboard checks that it works,
   seals it with a key derived from `SESSION_SECRET`, and keeps it in the org's PresenceObject under your wboard

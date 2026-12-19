@@ -10,10 +10,15 @@ import type { Fetch } from "@/github/client.ts";
  * `GITHUB_REVIEW_TOKEN`, or anonymously, as before.
  */
 
-/** AppEnv is the Worker's App settings: the App ID, a var, and its private key as PEM, a secret. */
+/**
+ * AppEnv is the Worker's App settings: each App's ID, a var, and its private key as PEM, a secret. The merge App (#157)
+ * is a second App, allowed to merge past the default branch's rules, that only the Worker's merge step uses.
+ */
 export interface AppEnv {
   GITHUB_APP_ID?: string;
   GITHUB_APP_PRIVATE_KEY?: string;
+  GITHUB_MERGE_APP_ID?: string;
+  GITHUB_MERGE_APP_PRIVATE_KEY?: string;
 }
 
 /** CONFIG_PERMISSIONS read the org's `.github/wboard.yml`. */
@@ -28,12 +33,19 @@ export const REVIEW_PERMISSIONS: Permissions = {
   statuses: "read",
 };
 
-/** appFrom is the Worker's App, or undefined unless both its ID and its key are set. */
-export function appFrom(env: AppEnv, fetcher: Fetch): GitHubApp | undefined {
-  const appId = env.GITHUB_APP_ID?.trim();
-  const privateKey = env.GITHUB_APP_PRIVATE_KEY?.trim();
+const appWith = (id: string | undefined, key: string | undefined, fetcher: Fetch): GitHubApp | undefined => {
+  const appId = id?.trim();
+  const privateKey = key?.trim();
   return appId && privateKey ? new GitHubApp({ appId, privateKey, fetch: fetcher }) : undefined;
-}
+};
+
+/** appFrom is the Worker's App, or undefined unless both its ID and its key are set. */
+export const appFrom = (env: AppEnv, fetcher: Fetch): GitHubApp | undefined =>
+  appWith(env.GITHUB_APP_ID, env.GITHUB_APP_PRIVATE_KEY, fetcher);
+
+/** mergeAppFrom is the Worker's merge App (#157), or undefined unless both its ID and its key are set. */
+export const mergeAppFrom = (env: AppEnv, fetcher: Fetch): GitHubApp | undefined =>
+  appWith(env.GITHUB_MERGE_APP_ID, env.GITHUB_MERGE_APP_PRIVATE_KEY, fetcher);
 
 /** appReadToken reads one of an org's repositories with an App token that may only read what a review needs. */
 export const appReadToken =

@@ -6,9 +6,10 @@ import type { GitHubApp, Permissions } from "@/github/app-token.ts";
  * The Worker's GitHub credentials for acting on a review (#158). The cron has no person's token, so it needs its own,
  * and it keeps two apart, each per org:
  *
- * - `GITHUB_MERGE_TOKEN_<ORG>` merges. Only the Worker uses it; no session ever gets it.
+ * - The merge App (#157) merges, with a token it mints for the pull request's repository alone; without it,
+ *   `GITHUB_MERGE_TOKEN_<ORG>` merges. Only the Worker uses either; no session ever gets them.
  * - A fixer pushes with a token the wboard GitHub App mints for the task's repository alone (#183): an hour long, with
- *   no rule bypass. The App can never merge past the review rule; merging needs a separate merge App (#157).
+ *   no rule bypass. That App can never merge past the review rule.
  *
  * `<ORG>` is the org's login in upper case, with every character but a letter or a digit as `_`, so `wazootech` reads
  * `GITHUB_MERGE_TOKEN_WAZOOTECH`. Without the secret or the App, a person merges or fixes.
@@ -33,6 +34,17 @@ export const MERGE_SECRET = "GITHUB_MERGE_TOKEN";
 /** FIX_PERMISSIONS are what a fixer's App token may do: push its branch and update its pull request. */
 export const FIX_PERMISSIONS: Permissions = { contents: "write", pull_requests: "write" };
 
+/**
+ * MERGE_PERMISSIONS are what a merge App token may do: read the pull request's facts and CI, and merge it. The App's
+ * bypass of the default branch's rules is set on the rule, not here.
+ */
+export const MERGE_PERMISSIONS: Permissions = {
+  contents: "write",
+  pull_requests: "write",
+  checks: "read",
+  statuses: "read",
+};
+
 /** orgSecret names an org's secret: the prefix, then the org's login in upper case with `_` for anything else. */
 export const orgSecret = (prefix: string, org: string): string =>
   `${prefix}_${org.toUpperCase().replace(/[^A-Z0-9]/g, "_")}`;
@@ -53,15 +65,23 @@ export function orgScoped(org: string, mint: (repo: string) => Promise<GitHubAcc
 export const appFix = (app: GitHubApp, org: string): GitHubWrite =>
   orgScoped(org, (repo) => app.token({ org, repo, permissions: FIX_PERMISSIONS, fresh: true }));
 
-/** credentialsFor reads one org's merge secret, and its fix credential from the App when there is one. */
+/** appMerge is the merge credential from the merge App: a token for the pull request's repository only. */
+export const appMerge = (app: GitHubApp, org: string): GitHubWrite =>
+  orgScoped(org, (repo) => app.token({ org, repo, permissions: MERGE_PERMISSIONS }));
+
+/**
+ * credentialsFor is one org's merge credential, from the merge App when there is one, else its merge secret, and its
+ * fix credential from the App when there is one.
+ */
 export function credentialsFor(
   env: Readonly<Record<string, unknown>>,
   org: string,
   app?: GitHubApp,
+  mergeApp?: GitHubApp,
 ): ReviewCredentials {
   const value = env[orgSecret(MERGE_SECRET, org)];
   const token = typeof value === "string" ? value.trim() : "";
-  const merge = token ? orgScoped(org, async () => ({ token })) : undefined;
+  const merge = mergeApp ? appMerge(mergeApp, org) : token ? orgScoped(org, async () => ({ token })) : undefined;
   const fix = app ? appFix(app, org) : undefined;
   return { ...(merge && { merge }), ...(fix && { fix }) };
 }
