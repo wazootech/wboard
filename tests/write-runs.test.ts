@@ -126,3 +126,19 @@ test("a refusal from a live holder or a retracted delegation adds no row", () =>
   expect(w.start("z").kind).toBe("refused");
   expect(w.spend().writeRuns).toBe(1);
 });
+
+test("a retry at the maximum under an open delegation stays parked, and a superseding grant counts afresh", () => {
+  const w = world();
+  for (const n of ["a", "b", "c"]) w.runs.add(w.run(n));
+  expect(w.start("x").kind).toBe("refused");
+  expect(w.start("y").kind).toBe("refused");
+  expect(w.delegations.get(ID)?.status).toBe("parked");
+  expect(w.spend().writeRuns).toBe(3);
+  const next = "dlg_wr2" as DelegationId;
+  w.delegations.grant({ ...signedDelegation("s", "acme", next, TASK, NOW), supersedes: ID }, ADA);
+  expect(w.delegations.get(ID)?.status).toBe("superseded");
+  expect(w.runs.spendFor(next, 500).writeRuns).toBe(0);
+  const fresh = reserveStart(w.runs, { ...w.run("z", { state: "starting" }), delegation: next }, w.delegations);
+  expect(fresh.kind).toBe("new");
+  expect(w.runs.spendFor(next, 500).writeRuns).toBe(1);
+});

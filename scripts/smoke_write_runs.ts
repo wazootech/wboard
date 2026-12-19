@@ -2,7 +2,7 @@ import type { Miniflare } from "miniflare";
 import { grantDelegation } from "./smoke_delegation.ts";
 
 const BASE = "https://presence.internal/internal";
-const TASK = "acme/app#11";
+const TASK = "acme/app#31";
 const ID = "dlg_write_runs";
 const RACERS = 5;
 
