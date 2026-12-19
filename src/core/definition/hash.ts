@@ -1,4 +1,9 @@
-import { type DefinitionInput, type DefinitionStamp, type EnvelopeInput } from "@/core/definition/types.ts";
+import {
+  type DefinitionInput,
+  type DefinitionStamp,
+  type EnvelopeInput,
+  type FactoryStamp,
+} from "@/core/definition/types.ts";
 import { type Canonical, canonicalize } from "@/core/log/canonical.ts";
 import { sha256Hex } from "@/core/log/hash.ts";
 
@@ -15,6 +20,7 @@ const DEFINITION_KEYS: ReadonlySet<string> = new Set([
   "publishes",
   "pairing",
   "alwaysHuman",
+  "factory",
 ]);
 const ENVELOPE_KEYS: ReadonlySet<string> = new Set([
   "schema",
@@ -41,7 +47,7 @@ export function canonicalInput(input: DefinitionInput | EnvelopeInput): string {
  * a path listed twice with different hashes, and on a joined list longer than 200 characters.
  */
 export function stampOf(
-  inputs: { definition: DefinitionInput; envelope: EnvelopeInput },
+  inputs: { definition: DefinitionInput; envelope: EnvelopeInput; factory?: FactoryStamp },
   sources: readonly string[],
 ): DefinitionStamp {
   const sourceHashes = [...new Set(sources)].sort();
@@ -56,5 +62,6 @@ export function stampOf(
     definitionHash: sha256Hex(canonicalInput(inputs.definition)),
     envelopeHash: sha256Hex(canonicalInput(inputs.envelope)),
     sourceHashes,
+    ...(inputs.factory ? { factory: inputs.factory } : {}),
   };
 }

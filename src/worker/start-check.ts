@@ -34,5 +34,17 @@ export function checkStamp(stamp: DefinitionStamp | undefined): string | undefin
   )
     return "a definition stamp holds at most two sources of at most 200 characters";
   if (sources.join(",").length > MAX_TEXT) return "the stamp's sources are over 200 characters";
+  return checkFactory(stamp.factory);
+}
+
+/** checkFactory says why a sent factory stamp is malformed, or undefined when it is absent or sound. */
+function checkFactory(factory: unknown): string | undefined {
+  if (factory === undefined) return undefined;
+  if (typeof factory !== "object" || factory === null || Array.isArray(factory)) return "a factory stamp is an object";
+  const { name, specVersion, ignored } = factory as Record<string, unknown>;
+  if (typeof name !== "string" || name.length > 80 || typeof specVersion !== "string" || specVersion.length > 20)
+    return "a factory stamp names the factory and its spec version";
+  if (!Array.isArray(ignored) || ignored.length > 20 || ignored.some((s) => typeof s !== "string" || s.length > 80))
+    return "a factory stamp lists at most 20 ignored names of at most 80 characters";
   return undefined;
 }
