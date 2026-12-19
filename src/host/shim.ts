@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { win32 } from "node:path";
+import { which } from "@/core/proc/which.ts";
 
 /** ShimDeps lets tests replace the platform, the PATH lookup, and file access. */
 export interface ShimDeps {
@@ -12,7 +13,7 @@ export interface ShimDeps {
 /** realShimDeps looks things up on this machine. */
 export const realShimDeps: ShimDeps = {
   platform: process.platform,
-  which: (command) => Bun.which(command),
+  which: (command) => which(command),
   read: (path) => readFileSync(path, "utf8"),
   exists: existsSync,
 };
