@@ -1,6 +1,6 @@
 import type { NativeStatus } from "@/backend/contract.ts";
 
-/** RunState is where a session is in its life (#90). The last four are final: a final session never changes again. */
+/** RunState is where a run is in its life (#90). The last four are final: a final run never changes again. */
 export type RunState = "starting" | "running" | "waiting" | "blocked" | "completed" | "failed" | "stopped" | "lost";
 
 /**

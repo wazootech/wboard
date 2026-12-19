@@ -12,7 +12,7 @@ export interface DelegationsRead {
   run(id: string): LiveRun["delegation"];
 }
 
-/** delegationsRead reads delegations from the org's store, and each one's spend from its session registry. */
+/** delegationsRead reads delegations from the org's store, and each one's spend from its run registry. */
 export function delegationsRead(delegations: () => DelegationStore, sessions: () => RunStore): DelegationsRead {
   const view = (store: DelegationStore, id: string) => {
     const d = store.get(id);

@@ -8,7 +8,7 @@ import { reservationResponse, reserveStart } from "@/worker/reserve.ts";
 import type { RunUpdate } from "@/worker/run-update.ts";
 import type { RunStore } from "@/worker/runs.ts";
 
-/** RUNS_PATH is where the Worker reads and writes an org's session registry. It is never routed from outside. */
+/** RUNS_PATH is where the Worker reads and writes an org's run registry. It is never routed from outside. */
 export const RUNS_PATH = "/internal/sessions/";
 
 const json = (status: number, body: unknown) => Response.json(body, { status });

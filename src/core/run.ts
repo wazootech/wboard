@@ -4,7 +4,7 @@ import type { Cause, EndedBy, RunState } from "@/core/lifecycle.ts";
 import type { Payer } from "@/core/spend.ts";
 
 /**
- * RunRecord is one session in the org's registry (#89). Unlike a lease, it outlives its task: releasing the task,
+ * RunRecord is one run in the org's registry (#89). Unlike a lease, it outlives its task: releasing the task,
  * failing, or being replaced leaves the record and its provenance in place. It holds names and counts, never text.
  */
 export interface RunRecord {

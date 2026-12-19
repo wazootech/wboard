@@ -12,7 +12,7 @@ import { SPEND_PATH } from "@/worker/spend.ts";
 
 const BASE = "https://presence.internal";
 
-/** Internal is the Worker's typed access to one org's session registry, leases, and spend. */
+/** Internal is the Worker's typed access to one org's run registry, leases, and spend. */
 export interface Internal {
   reserve(record: RunRecord): Promise<Reservation>;
   /**
