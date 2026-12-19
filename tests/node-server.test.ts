@@ -6,6 +6,9 @@ import { startPresenceServer } from "@/presence/server.ts";
 import { readLines, streamLines } from "@/web/ndjson.ts";
 import { serve } from "@/web/server.ts";
 
+/** nonce is a random WebSocket handshake value. */
+const nonce = () => Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("base64");
+
 const secondLine = Promise.withResolvers<void>();
 const adapter = await serveFetch(
   async (request) => {
@@ -133,7 +136,7 @@ describe("WebSocket paths", () => {
     const upgraded = new Promise((resolve) => socket.once("data", resolve));
     socket.write(
       "GET /v1/events HTTP/1.1\r\nhost: x\r\nupgrade: websocket\r\nconnection: Upgrade\r\n" +
-        "sec-websocket-key: dGhlIHNhbXBsZSBub25jZQ==\r\nsec-websocket-version: 13\r\nauthorization: bearer t-ada\r\n\r\n",
+        `sec-websocket-key: ${nonce()}\r\nsec-websocket-version: 13\r\nauthorization: bearer t-ada\r\n\r\n`,
     );
     await upgraded;
     // A masked frame with RSV1 set, which no extension negotiated.
@@ -157,7 +160,7 @@ describe("WebSocket paths", () => {
       socket.on("error", () => {});
       socket.write(
         "GET /v1/events HTTP/1.1\r\nhost: x\r\nupgrade: websocket\r\nconnection: Upgrade\r\n" +
-          "sec-websocket-key: dGhlIHNhbXBsZSBub25jZQ==\r\nsec-websocket-version: 13\r\nauthorization: bearer t\r\n\r\n",
+          `sec-websocket-key: ${nonce()}\r\nsec-websocket-version: 13\r\nauthorization: bearer t\r\n\r\n`,
       );
       await entered.promise;
       socket.resetAndDestroy();
