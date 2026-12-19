@@ -377,8 +377,8 @@ A settled run's failure record uses three aligned axes: terminal state from #90,
 failure reason, and blocker kind or explicit none where no blocker applied. This document states the
 invariant, #193 owns the reason and blocker enumeration for the retry chain, and #195 owns the event
 kind list and shared failure reason values. An unknown axis value is a retryable error at write
-time, and no free-text reason stands in for a closed value. Each retry links its predecessor reason
-and blocker both ways (#193, #195, #90).
+time, and no free-text reason stands in for a closed value. Each retry links its predecessor and that
+run's reason now; the blocker axis is deferred to section 13 (#193, #195, #90).
 
 ## 9. Verdict and merge gate
 

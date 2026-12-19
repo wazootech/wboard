@@ -4,6 +4,8 @@ import { retriesOf } from "@/core/delegation/retries.ts";
 import type { Cause, EndedBy, RunState } from "@/core/lifecycle.ts";
 import { FAILURE_REASONS, type FailureReason } from "@/core/log/enums.ts";
 import { cloudStart } from "@/hosted/cloud-start.ts";
+import { viewOf, viewText } from "@/core/delegation/view.ts";
+import { exportPage } from "@/worker/export-log.ts";
 import { reserveStart } from "@/worker/reserve.ts";
 import { startWorld } from "./fixtures/start-world.ts";
 
@@ -37,6 +39,9 @@ const CASES: [RunState, EndedBy | undefined, Cause | undefined, FailureReason | 
   ["stopped", "stop", undefined, "human_stop"],
   ["lost", "lease-expiry", undefined, "lease_expired"],
   ["failed", undefined, "session_death", "session_death"],
+  ["failed", undefined, "retries_exhausted", "provider_recovery_exhausted"],
+  ["failed", undefined, "budget_reached", "budget_exhausted"],
+  ["failed", "adapter", undefined, null],
   ["completed", undefined, undefined, null],
 ];
 
@@ -83,15 +88,43 @@ test("a chain of three reads in both directions", async () => {
   ]);
 });
 
-test("every reason a run can end with is canonical and logs unchanged", async () => {
+interface Exported {
+  kind: string;
+  subject: { run_id: string | null };
+  failure_reason: string | null;
+  detail: Record<string, unknown>;
+}
+
+test("every reason a run can end with is canonical and round-trips through the export with retry_of", async () => {
   for (const [state, endedBy, cause, reason] of CASES) {
     const w = startWorld();
-    await start(w);
+    const first = await start(w);
     end(w, state, endedBy, cause);
-    if (!reason) continue;
-    expect(FAILURE_REASONS).toContain(reason);
-    expect(w.log.range(0, 1000).map((event) => event.failure_reason)).toContain(reason);
+    const second = await start(w);
+    const page = exportPage(w.log, "acme", `prof_${"a".repeat(8)}-aaaa-aaaa-aaaa-${"a".repeat(12)}`, 0, 1000, w.now.at);
+    const events = (page ?? "")
+      .split("\n")
+      .filter(Boolean)
+      .slice(1)
+      .map((line) => JSON.parse(line) as Exported);
+    if (reason) {
+      expect(FAILURE_REASONS).toContain(reason);
+      expect(events.map((event) => event.failure_reason)).toContain(reason);
+    }
+    const claimed = (id: string) => events.find((e) => e.kind === "run_claimed" && e.subject.run_id === id);
+    expect(claimed(second.id)?.detail.retry_of).toBe(first.id);
+    expect(claimed(first.id)?.detail).not.toHaveProperty("retry_of");
   }
+});
+
+test("the readable view lists each retry with its reason", async () => {
+  const w = startWorld();
+  const a = await start(w);
+  end(w, "failed", undefined, "timeout");
+  const b = await start(w);
+  const d = w.delegations.get(b.delegation as string);
+  const text = viewText(viewOf(d!, w.store.spendFor(b.delegation as `dlg_${string}`, 1000)));
+  expect(text).toContain(`${b.id} retries ${a.id} (timeout)`);
 });
 
 test("an old row with no retryOf reads, and updating it adds none", async () => {

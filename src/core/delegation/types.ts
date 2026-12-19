@@ -136,7 +136,7 @@ export interface DelegationSpend {
   retries: RetryLink[];
 }
 
-/** RetryLink is one retry: the run, the run it follows, and why that one ended (derived on read, null if it completed). */
+/** RetryLink is one retry: the run, the run it follows, and why that one ended (derived on read, null if it completed or ended with no recorded cause). */
 export interface RetryLink {
   run: string;
   retryOf: string;

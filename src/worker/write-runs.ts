@@ -30,5 +30,5 @@ export function predecessorOf(runs: RunRecord[], wanted: RunRecord): RunRecord |
   return runs
     .filter((r) => r.delegation === wanted.delegation && r.id !== wanted.id && isWriter(r) && isFinal(r.state))
     .filter((r) => r.startedAt <= wanted.startedAt)
-    .sort((a, b) => b.startedAt - a.startedAt)[0];
+    .at(-1);
 }
