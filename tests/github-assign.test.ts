@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Fetch } from "@/core/fetch.ts";
 import type { AssignRequest } from "@/core/scm/provider.ts";
+import { assignIfFree } from "@/commands/claim.ts";
 import { githubAssign } from "@/github/assign.ts";
 import { transitionalDirectory } from "@/github/directory.ts";
 import { githubReadActor } from "@/github/viewer.ts";
@@ -71,6 +72,35 @@ describe("githubAssign", () => {
     expect(result).toEqual({ ok: false, refusal: "not_granted", detail: "could not assign acme/app#7 (HTTP 403)" });
     expect(JSON.stringify(result)).not.toContain(TOKEN);
   });
+});
+
+describe("assignIfFree never throws", () => {
+  type Answer = Response | "timeout";
+  const repoOk = (url: string) => (url.endsWith("/repos/acme/app") ? Response.json({ id: 5 }) : undefined);
+  const cases: [string, (url: string, method: string) => Answer][] = [
+    ["lookup timeout", () => "timeout"],
+    ["lookup 403", () => new Response("no", { status: 403 })],
+    ["lookup 500", () => new Response("no", { status: 500 })],
+    ["issue read timeout", (u) => repoOk(u) ?? "timeout"],
+    ["assign timeout", (u, m) => repoOk(u) ?? (m === "POST" ? "timeout" : Response.json({ assignees: [] }))],
+  ];
+  for (const [name, answer] of cases) {
+    test(name, async () => {
+      const original = globalThis.fetch;
+      globalThis.fetch = (async (url: string, init?: RequestInit) => {
+        const result = answer(String(url), init?.method ?? "GET");
+        if (result === "timeout") throw new DOMException("timeout", "TimeoutError");
+        return result;
+      }) as unknown as typeof fetch;
+      try {
+        const warning = await assignIfFree(TOKEN, "acme/app#7", "ada");
+        expect(warning).toContain("acme/app#7");
+        expect(warning).not.toContain(TOKEN);
+      } finally {
+        globalThis.fetch = original;
+      }
+    });
+  }
 });
 
 describe("githubReadActor", () => {

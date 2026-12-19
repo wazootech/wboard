@@ -20,6 +20,16 @@ export function githubAssign(deps: AssignDeps): SourceWriter["assign"] {
     "user-agent": "wboard",
   };
   return async (request) => {
+    try {
+      return await run(request);
+    } catch (error) {
+      const found = deps.directory.locatorOf(request.item.repo);
+      const label = found ? `${found}#${request.item.id}` : `item ${request.item.id}`;
+      const reason = error instanceof Error ? error.name : "error";
+      return { ok: false, refusal: "unavailable", detail: `could not assign ${label} (${reason})` };
+    }
+  };
+  async function run(request: Parameters<SourceWriter["assign"]>[0]): ReturnType<SourceWriter["assign"]> {
     const locator = deps.directory.locatorOf(request.item.repo);
     const name = locator ? `${locator}#${request.item.id}` : `item ${request.item.id}`;
     const as = { account: request.account, handle: request.handle };
@@ -49,5 +59,5 @@ export function githubAssign(deps: AssignDeps): SourceWriter["assign"] {
       return { ok: false, refusal, detail: `could not assign ${name} (HTTP ${result.status})` };
     }
     return { ok: true, value: { assigned: true }, as };
-  };
+  }
 }
