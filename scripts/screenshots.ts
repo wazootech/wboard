@@ -72,7 +72,7 @@ const actions = {
   },
 };
 await Bun.write(`${OUT}/.keep`, "");
-const server = serve({ board: async () => columns, actions }, 0);
+const server = await serve({ board: async () => columns, actions }, 0);
 // The settings page as a signed-in member sees it, from made-up answers. octocat is GitHub's own sample account.
 const SETTINGS_API: Record<string, unknown> = {
   "/demo/api/credentials": { anthropic: { connected: true, canConnect: true, orgKey: true, payer: "org" } },

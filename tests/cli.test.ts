@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { checkOptions, parseCommandLine, UsageError } from "@/cli/options.ts";
 import { configPaths } from "@/config/load.ts";
-import { startPresenceServer } from "@/presence/bun-server.ts";
+import { startPresenceServer } from "@/presence/server.ts";
 
 const CLI = join(import.meta.dir, "..", "src", "cli.ts");
 
@@ -29,13 +29,18 @@ describe("help", () => {
   });
 });
 
-describe("activity flag", () => {
-  const server = startPresenceServer({
+const startOne = () =>
+  startPresenceServer({
     org: "acme",
     hostname: "127.0.0.1",
     port: 0,
     verify: async (token) => (token === "t-ada" ? "ada" : undefined),
   });
+const activityServer = await startOne();
+const hostServer = await startOne();
+
+describe("activity flag", () => {
+  const server = activityServer;
   const dir = mkdtempSync(join(tmpdir(), "wboard-cli-"));
   const config = join(dir, "wboard.yml");
   writeFileSync(config, `org: acme\nserver: ${server.url}\nsources:\n  - search: is:open\n`);
@@ -142,12 +147,7 @@ describe("WBOARD_CONFIG", () => {
 });
 
 describe("host and runner", () => {
-  const server = startPresenceServer({
-    org: "acme",
-    hostname: "127.0.0.1",
-    port: 0,
-    verify: async (token) => (token === "t-ada" ? "ada" : undefined),
-  });
+  const server = hostServer;
   const dir = mkdtempSync(join(tmpdir(), "wboard-host-"));
   afterAll(() => {
     server.stop();

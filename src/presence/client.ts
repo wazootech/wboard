@@ -1,3 +1,4 @@
+import { WebSocket } from "ws";
 import { parseTaskId } from "@/core/task.ts";
 import type { Fetch } from "@/github/client.ts";
 import type { RunnerInfo } from "@/presence/runners.ts";
@@ -77,6 +78,7 @@ export function createPresenceClient(base: string, token: string, fetcher: Fetch
       const open = () => {
         if (closed) return;
         socket = new WebSocket(`${base.replace(/^http/, "ws")}/v1/events`, { headers });
+        socket.on("error", () => {});
         socket.onmessage = (message) => onEvent(readEvent(JSON.parse(String(message.data)) as PresenceEvent));
         socket.onclose = () => void setTimeout(open, 5_000);
       };

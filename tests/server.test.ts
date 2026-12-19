@@ -1,10 +1,10 @@
 import { afterAll, expect, test } from "bun:test";
 import { holdInput } from "@/commands/claim.ts";
-import { startPresenceServer } from "@/presence/bun-server.ts";
+import { startPresenceServer } from "@/presence/server.ts";
 import { createPresenceClient, PresenceError } from "@/presence/client.ts";
 import type { PresenceEvent } from "@/presence/types.ts";
 
-const server = startPresenceServer({
+const server = await startPresenceServer({
   org: "acme",
   hostname: "127.0.0.1",
   port: 0,
