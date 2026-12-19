@@ -1,6 +1,6 @@
 import type { Usage } from "@/backend/contract.ts";
 import { childEnv } from "@/host/launch.ts";
-import { resolveShim } from "@/host/shim.ts";
+import { exitCode, runSync, start } from "@/core/proc/spawn.ts";
 
 /** Running is one headless run in progress: its exit code and output once it ends, and a way to end it early. */
 export interface Running {
@@ -15,26 +15,24 @@ export interface Running {
 export type RunProcess = (argv: string[], cwd: string, env: Record<string, string>, input?: string) => Running;
 
 /** killTree ends a run and, on Windows, every process it started, which killing the top process alone leaves running. */
-function killTree(pid: number, kill: () => void): void {
-  if (process.platform !== "win32") return kill();
-  const result = Bun.spawnSync(["taskkill", "/T", "/F", "/PID", String(pid)], { stdout: "ignore", stderr: "ignore" });
-  if (result.exitCode !== 0) kill();
+function killTree(pid: number | undefined, kill: () => void): void {
+  if (process.platform !== "win32" || pid === undefined) return kill();
+  if (runSync(["taskkill", "/T", "/F", "/PID", String(pid)]).code !== 0) kill();
 }
 
 /** runProcess is the real RunProcess. Like a plain start, it never goes through a shell. */
 export const runProcess: RunProcess = (argv, cwd, env, input) => {
-  const child = Bun.spawn(resolveShim(argv), {
+  const child = start(argv, {
     cwd,
     env: childEnv(process.env, env),
-    stdin: input === undefined ? "ignore" : new Blob([input]),
-    stdout: "pipe",
-    stderr: "ignore",
+    stdio: [input === undefined ? "ignore" : "pipe", "pipe", "ignore"],
   });
-  const done = Promise.all([new Response(child.stdout).text(), child.exited]).then(([stdout, code]) => ({
-    code,
-    stdout,
-  }));
-  return { done, kill: () => killTree(child.pid, () => child.kill()) };
+  let stdout = "";
+  child.stdout?.setEncoding("utf8").on("data", (chunk: string) => (stdout += chunk));
+  child.stdin?.on("error", () => {}); // EPIPE: the program ended before reading its input.
+  child.stdin?.end(input);
+  const done = exitCode(child).then((code) => ({ code, stdout }));
+  return { done, kill: () => killTree(child.pid, () => void child.kill()) };
 };
 
 /** ARGV_MAX is the most characters a role run's command line may hold; Windows refuses one past 32,767. */

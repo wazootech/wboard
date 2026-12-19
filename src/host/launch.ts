@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { PlanError, type Launch } from "@/host/plan.ts";
-import { resolveShim } from "@/host/shim.ts";
+import { runSync, start } from "@/core/proc/spawn.ts";
 
 /** Exec runs a program to completion with an argument array and returns its exit code and stderr. */
 export type Exec = (argv: string[]) => { code: number; stderr: string };
@@ -9,10 +9,7 @@ export type Exec = (argv: string[]) => { code: number; stderr: string };
 export type Spawn = (argv: string[], cwd: string, env: Record<string, string>) => void;
 
 /** execSync is the real Exec. */
-export const execSync: Exec = (argv) => {
-  const result = Bun.spawnSync(argv, { stdout: "ignore", stderr: "pipe" });
-  return { code: result.exitCode ?? 1, stderr: result.stderr.toString().trim() };
-};
+export const execSync: Exec = runSync;
 
 // Variables that name the session the host itself was started from. A started session must not inherit them, or
 // `wboard hook` would link its claim to that other session.
@@ -32,14 +29,8 @@ export function childEnv(
 
 /** spawnDetached is the real Spawn. The child keeps running after the host exits. npm shims run without cmd.exe. */
 export const spawnDetached: Spawn = (argv, cwd, env) => {
-  const child = Bun.spawn(resolveShim(argv), {
-    cwd,
-    env: childEnv(process.env, env),
-    stdin: "ignore",
-    stdout: "ignore",
-    stderr: "ignore",
-    detached: true,
-  });
+  const child = start(argv, { cwd, env: childEnv(process.env, env), stdio: "ignore", detached: true });
+  child.on("error", () => {});
   child.unref();
 };
 

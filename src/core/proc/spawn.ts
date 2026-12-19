@@ -1,0 +1,69 @@
+import { type ChildProcess, spawn, type SpawnOptions, spawnSync } from "node:child_process";
+import { constants } from "node:os";
+import { which } from "@/core/proc/which.ts";
+import { resolveShim } from "@/host/shim.ts";
+
+/** NOT_FOUND is the exit code of a program that cannot be started, as in a shell. */
+export const NOT_FOUND = 127;
+
+/** StartOptions is what a started program may be given: a folder, an environment, and its streams. */
+export type StartOptions = Pick<SpawnOptions, "cwd" | "env" | "stdio" | "detached">;
+
+/** ProgramNotFound is thrown when a program is not on PATH, or cannot be started without a shell. */
+export class ProgramNotFound extends Error {}
+
+/**
+ * resolveProgram turns an argument array into the full path of its program plus its arguments. An npm shim on Windows
+ * becomes `node <script>`. It throws ProgramNotFound for a missing program, and for a `.cmd` or `.bat` it cannot
+ * unwrap, since Node refuses those without a shell and a shell is never used.
+ */
+export function resolveProgram(argv: string[], env: Record<string, string | undefined> = process.env): string[] {
+  const [program, ...rest] = resolveShim(argv);
+  if (!program) throw new ProgramNotFound("no command given");
+  const path = which(program, env);
+  if (!path) throw new ProgramNotFound(`${program}: command not found`);
+  if (/\.(cmd|bat)$/i.test(path)) throw new ProgramNotFound(`${path}: cannot be started without a shell`);
+  return [path, ...rest];
+}
+
+/** start starts a program with an argument array, never through a shell. It throws ProgramNotFound if it is missing. */
+export function start(argv: string[], options: StartOptions = {}): ChildProcess {
+  const env = (options.env ?? process.env) as Record<string, string | undefined>;
+  const [path, ...rest] = resolveProgram(argv, env);
+  return spawn(path as string, rest, { ...options, shell: false, windowsHide: true });
+}
+
+/** exitCode resolves with a child's exit code: 128 plus the signal number after a signal, NOT_FOUND if it failed to start. */
+export function exitCode(child: ChildProcess): Promise<number> {
+  return new Promise((resolve) => {
+    child.once("error", () => resolve(NOT_FOUND));
+    child.once("close", (code, signal) => {
+      const number = signal ? constants.signals[signal as keyof typeof constants.signals] : 0;
+      resolve(code ?? 128 + (number ?? 0));
+    });
+  });
+}
+
+/** Ran is what a finished program left: its exit code and stderr. */
+export interface Ran {
+  code: number;
+  stderr: string;
+}
+
+/** runSync runs a program to completion with an argument array and discards stdout. A missing program gives NOT_FOUND. */
+export function runSync(argv: string[]): Ran {
+  let resolved: string[];
+  try {
+    resolved = resolveProgram(argv);
+  } catch (error) {
+    return { code: NOT_FOUND, stderr: (error as Error).message };
+  }
+  const [path, ...rest] = resolved;
+  const result = spawnSync(path as string, rest, {
+    stdio: ["ignore", "ignore", "pipe"],
+    shell: false,
+    windowsHide: true,
+    encoding: "utf8",
+  });
+  return { code: result.status ?? 1, stderr: (result.stderr ?? "").trim() };
+}
