@@ -1,4 +1,4 @@
-#!/usr/bin/env bun
+#!/usr/bin/env node
 import { HELP } from "@/cli/help.ts";
 import { checkOptions, parseCommandLine, UsageError, type Values } from "@/cli/options.ts";
 import { eachTask, taskArgs } from "@/cli/tasks.ts";
