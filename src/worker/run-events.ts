@@ -137,9 +137,7 @@ export class RunEvents implements RunLog {
     const at = spend.endedAt ?? spend.startedAt;
     const cents = unknown ? null : spend.cents;
     this.draft("budget_settled", run, task, at, { definition_hash, detail: { cents, payer } });
-    const none = unknown === "usage";
-    const input_tokens = none ? null : spend.inputTokens;
-    const output_tokens = none ? null : spend.outputTokens;
+    const [input_tokens, output_tokens] = unknown === "usage" ? [null, null] : [spend.inputTokens, spend.outputTokens];
     this.draft("spend_recorded", run, task, at, {
       definition_hash,
       detail: { cents, payer, model: spend.model, input_tokens, output_tokens },
