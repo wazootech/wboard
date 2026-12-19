@@ -26,7 +26,6 @@ const API_ALLOWED: Allowance[] = [
   // Temporary: these move behind the source-control contract in the later slices of #249.
   "src/backend/managed-agents.ts",
   "src/backend/review-policy/",
-  "src/commands/claim.ts",
 ];
 
 const IMPORT = /from\s*["']@\/github\/|import\s*\(\s*["']@\/github\/|import\s+["']@\/github\//;

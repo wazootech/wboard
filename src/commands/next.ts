@@ -2,13 +2,14 @@ import { loadConfig } from "@/config/load.ts";
 import { suggestNext, type Suggestion } from "@/core/next.ts";
 import { createGitHub, githubToken } from "@/github/client.ts";
 import { collectTasks } from "@/github/sources.ts";
+import { githubReadActor } from "@/github/viewer.ts";
 import { emit, renderNext } from "@/output/render.ts";
 import { createPresenceClient } from "@/presence/client.ts";
 
-/** viewerLogin asks GitHub whose token this is. */
+/** viewerLogin asks GitHub whose token this is; empty when GitHub names no one. */
 export async function viewerLogin(token: string): Promise<string> {
-  const data = (await createGitHub(token).graphql("query { viewer { login } }", {})) as { viewer?: { login?: string } };
-  return data?.viewer?.login ?? "";
+  const actor = await githubReadActor(token)();
+  return actor.state === "present" ? actor.value.handle : "";
 }
 
 /** findNext reads the board and presence, and returns suggestions for the token's user. */

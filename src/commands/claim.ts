@@ -4,7 +4,10 @@ import { ConfigError } from "@/config/parse.ts";
 import { holdBody } from "@/core/hold.ts";
 import type { Activity } from "@/core/activity.ts";
 import { parseTaskId } from "@/core/task.ts";
+import type { WorkItemRef } from "@/core/scm/types.ts";
+import { githubAssign } from "@/github/assign.ts";
 import { githubToken } from "@/github/client.ts";
+import { transitionalDirectory } from "@/github/directory.ts";
 import { createPresenceClient, type PresenceClient } from "@/presence/client.ts";
 import type { PresenceInput } from "@/presence/types.ts";
 
@@ -46,18 +49,12 @@ export function holdInput(task: string, options: HoldOptions, defaultActivity: A
 export async function assignIfFree(token: string, task: string, login: string): Promise<string | undefined> {
   const parsed = parseTaskId(task);
   if (!parsed) return undefined;
-  const base = `https://api.github.com/repos/${parsed.owner}/${parsed.repo}/issues/${parsed.number}`;
-  const headers = { authorization: `bearer ${token}`, accept: "application/vnd.github+json", "user-agent": "wboard" };
-  const issue = await fetch(base, { headers });
-  if (!issue.ok) return `could not read ${task} to assign it (HTTP ${issue.status})`;
-  const { assignees } = (await issue.json()) as { assignees?: unknown[] };
-  if (Array.isArray(assignees) && assignees.length > 0) return undefined;
-  const result = await fetch(`${base}/assignees`, {
-    method: "POST",
-    headers,
-    body: JSON.stringify({ assignees: [login] }),
-  });
-  return result.ok ? undefined : `could not assign ${task} (HTTP ${result.status})`;
+  const directory = transitionalDirectory(token);
+  const repo = await directory.resolve(`${parsed.owner}/${parsed.repo}`);
+  if (!repo) return `could not read ${task} to assign it (HTTP 404)`;
+  const item: WorkItemRef = { repo, kind: "issue", id: String(parsed.number) };
+  const result = await githubAssign({ token, directory })({ item, account: login, handle: login, onlyIfFree: true });
+  return result.ok ? undefined : result.detail;
 }
 
 /** claim takes a task, assigning it on GitHub when unassigned unless `assign` is false. */
