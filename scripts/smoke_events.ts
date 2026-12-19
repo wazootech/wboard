@@ -65,12 +65,13 @@ export async function driveEvents(mf: Miniflare, secret: string): Promise<void> 
   if ((await count()) !== base + 2) throw new Error("reserving a session did not log its claim and budget");
   await send("PATCH", "sessions/ws_events", { nativeId: "sesn_events" }, 200);
   await send("PATCH", "sessions/ws_events", { move: { state: "lost", endedBy: "lease-expiry" } }, 200);
-  if ((await count()) !== base + 4) throw new Error("a session update did not log its start and end");
+  if ((await count()) !== base + 5)
+    throw new Error("a session update did not log its start, its end, and its attempt's end");
   const counts = { inputTokens: 1, outputTokens: 2, cacheReadTokens: 0, cacheWriteTokens: 0, activeSeconds: 3 };
   const spend = { session: "sesn_events", task: "acme/app#9", userId: 7, login: "ada", payer: "org", model: "m" };
   const record = { ...spend, ...counts, harness: "h", cents: 9, startedAt: Date.now(), endedAt: Date.now() };
   await send("PUT", "spend/sessions", record, 204);
-  if ((await count()) !== base + 6) throw new Error("a settled spend did not log its settlement");
+  if ((await count()) !== base + 7) throw new Error("a settled spend did not log its settlement");
   const message = {
     from: { kind: "person", id: "prof_00000000-0000-4000-8000-000000000007" },
     to: { kind: "task", id: "acme/app#9" },
@@ -81,7 +82,7 @@ export async function driveEvents(mf: Miniflare, secret: string): Promise<void> 
   await send("POST", "messages/", message, 201);
   const sent = (await (await stub.fetch(`${BASE}/messages/?to=task:acme/app%239&all`)).json()) as { id: string }[];
   await send("PATCH", `messages/${sent[0]?.id}`, { state: "acknowledged" }, 200);
-  if ((await count()) !== base + 8) throw new Error("a sent and acknowledged message did not log two events");
+  if ((await count()) !== base + 9) throw new Error("a sent and acknowledged message did not log two events");
   await send("POST", "messages/", { ...message, idempotencyKey: "cut", body: "cut \ud800" }, 400);
-  if ((await count()) !== base + 8) throw new Error("an ill-formed message body left an event behind");
+  if ((await count()) !== base + 9) throw new Error("an ill-formed message body left an event behind");
 }

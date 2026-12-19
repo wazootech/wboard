@@ -91,7 +91,7 @@ export class RunEvents implements RunLog {
     );
     const reserved = { actor, detail: { cents: run.budgetCents, payer: run.payer } };
     this.draft("budget_reserved", id, task, at, reserved, run.delegation);
-    const first = run.attempts[0];
+    const first = (run.attempts ?? [])[0];
     if (!first) return;
     const detail = { ordinal: first.ordinal, start_reason: first.reason };
     this.draft("attempt_started", id, task, at, { actor, detail }, run.delegation, first.id);

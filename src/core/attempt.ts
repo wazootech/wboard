@@ -109,7 +109,8 @@ export function endAttempt(before: RunRecord, after: RunRecord, attempts: Attemp
 
 /** withBits snapshots the delegation's effective bits on a new run's first attempt. No bits leaves the run as it was. */
 export function withBits<T extends Pick<RunRecord, "attempts">>(run: T, bits: PermissionBits | undefined): T {
-  const [first, ...rest] = run.attempts;
+  // A body posted by an older caller may carry no attempts at all.
+  const [first, ...rest] = run.attempts ?? [];
   if (!bits || !first) return run;
   const started = { ...first.started, ceiling: bits, effective: bits };
   return { ...run, attempts: [{ ...first, started }, ...rest] };
