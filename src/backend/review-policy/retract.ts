@@ -1,4 +1,5 @@
 import type { BackendAdapter, Usage } from "@/backend/contract.ts";
+import { openingSpend } from "@/backend/records.ts";
 import { stopSession } from "@/backend/review-policy/stop.ts";
 import { isFinal } from "@/core/lifecycle.ts";
 import type { SessionRecord } from "@/core/session.ts";
@@ -30,6 +31,22 @@ export async function endRetracted(
   if (nativeId) await internal.recordSpend(spendFrom(run, usage, now));
   await internal.lease("release", { task: run.task, session: run.id });
   return true;
+}
+
+/**
+ * recordOpened opens a started run's spend line, unless its record had already ended: that session is stopped and no
+ * line is left open. It says whether the run was stopped.
+ */
+export async function recordOpened(
+  adapter: BackendAdapter,
+  internal: Internal,
+  record: SessionRecord,
+  updated: SessionRecord | undefined,
+  nativeId: string,
+): Promise<boolean> {
+  if (await stopIfEnded(adapter, updated, nativeId)) return true;
+  await internal.recordSpend(openingSpend(record, nativeId));
+  return false;
 }
 
 /**
