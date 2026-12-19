@@ -9,6 +9,8 @@ export interface RetryRequest {
   budgetCents: number;
   /** remainingCents is what the delegation's ceiling leaves after the runs already under it. */
   remainingCents: number;
+  /** host is set for a run on the person's own machine, which their subscription pays: payer and budget do not apply. */
+  host?: boolean;
 }
 
 /** RetryCheck is accepted, or refused naming the term the Start would widen. */
@@ -23,6 +25,7 @@ const WIDENING = "needs a superseding delegation";
  */
 export function retryWithin(effective: DelegationTerms, request: RetryRequest): RetryCheck {
   if (!effective.model.value.allow.includes(request.model)) return { ok: false, term: "model", reason: WIDENING };
+  if (request.host) return { ok: true };
   if (effective.payer.value.payer !== request.payer) return { ok: false, term: "payer", reason: WIDENING };
   if (request.budgetCents > request.remainingCents) return { ok: false, term: "budgetCents", reason: WIDENING };
   return { ok: true };

@@ -15,7 +15,11 @@ export interface ShownTerms {
 
 /** TermsChanged is a Start refused because the terms changed since they were shown; nothing was granted or started. */
 export class TermsChanged extends Error {
-  constructor(readonly view: StartTermsView) {
+  constructor(
+    readonly view: StartTermsView,
+    readonly changed?: string[],
+    readonly reason?: string,
+  ) {
     super("the terms changed since they were shown");
   }
 }
@@ -33,7 +37,7 @@ export async function reserveRun(
 ): Promise<Reservation> {
   if (delegation) return internal.reserve({ ...wanted, delegation });
   const result = await internal.start({ run: wanted, models, ...shown });
-  if (result.kind === "changed") throw new TermsChanged(result);
+  if (result.kind === "changed") throw new TermsChanged(result, result.changed, result.reason);
   if (result.kind === "terms") throw new Error("not started: the grant answered a preview");
   return result;
 }

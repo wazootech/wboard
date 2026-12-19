@@ -1,3 +1,4 @@
+import { HOST_ADAPTER } from "@/backend/host-adapter.ts";
 import { labelOf } from "@/core/delegation/bits.ts";
 import { retryWithin } from "@/core/delegation/retry.ts";
 import type { StartTermsView } from "@/core/delegation/start-terms.ts";
@@ -24,12 +25,14 @@ export function continueUnder(
   const { effective } = open;
   const writeRuns = deps.sessions.forTask(run.task).filter((r) => r.delegation === open.id && !r.review).length;
   const continues = { delegation: open.id, writeRuns, max: effective.maxWriteRuns.value };
-  const org = run.payer === "org";
-  const labels = { bits: labelOf(effective.bits.value), payer: org ? "the org pays" : "you pay" };
+  const payerLabel = effective.payer.value.payer === "org" ? "the org pays" : "you pay";
+  const labels = { bits: labelOf(effective.bits.value), payer: payerLabel };
   const view: StartTermsView = { terms: effective, termsHash: open.termsHash, labels, continues };
-  if (request.preview) return { kind: "terms", ...view };
   const { remainingCents } = deps.sessions.spendFor(open.id, effective.budgetCeilingCents.value);
-  const check = retryWithin(effective, { ...run, remainingCents });
+  const check = retryWithin(effective, { ...run, remainingCents, host: run.adapter === HOST_ADAPTER });
   if (!check.ok) return { kind: "changed", changed: [check.term], reason: check.reason, ...view };
+  if (request.preview) return { kind: "terms", ...view };
+  if (request.termsHash !== undefined && request.termsHash !== open.termsHash)
+    return { kind: "changed", changed: ["terms"], ...view };
   return reserveStart(deps.sessions, { ...run, delegation: open.id, profile }, deps.delegations);
 }

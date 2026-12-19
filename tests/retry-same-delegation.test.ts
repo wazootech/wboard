@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import { newRecord } from "@/backend/records.ts";
 import { cloudStart } from "@/hosted/cloud-start.ts";
+import { cloudTerms } from "@/hosted/cloud-terms.ts";
 import { type HostStartDeps, hostStart } from "@/hosted/host-start.ts";
-import { TermsChanged } from "@/hosted/start-reserve.ts";
 import { startGrant } from "@/worker/start-grant.ts";
 import { signedDelegation } from "./fixtures/delegation-fixture.ts";
 import { FakeAdapter } from "./fixtures/fake-adapter.ts";
@@ -21,14 +21,14 @@ function wanted(world: ReturnType<typeof startWorld>, over: { model?: string; pa
 }
 
 /** finish ends the run, so the next Start is not blocked by a live holder. */
-function finish(world: ReturnType<typeof startWorld>) {
+function finish(world: ReturnType<typeof startWorld>, cents = 0) {
   const usage = {
     inputTokens: 0,
     outputTokens: 0,
     cacheReadTokens: 0,
     cacheWriteTokens: 0,
     activeSeconds: 0,
-    cents: 0,
+    cents,
   };
   for (const run of world.store.live()) world.store.update(run.id, { usage, move: { state: "completed" } });
 }
@@ -130,7 +130,33 @@ test("a host Start continues under the open delegation", async () => {
 test("a preview shows continues with the counts", async () => {
   const w = startWorld();
   await cloudStart(w.deps, TASK, MODEL);
+  finish(w);
   const preview = startGrant(w.grants, { ...wanted(w), preview: true });
   expect(preview).toMatchObject({ kind: "terms", continues: { writeRuns: 1, max: 3 } });
-  expect(TermsChanged).toBeDefined();
+});
+
+test("cloudTerms carries continues to the page", async () => {
+  const w = startWorld();
+  await cloudStart(w.deps, TASK, MODEL);
+  finish(w);
+  const reply = await cloudTerms(w.deps, undefined, { runner: "cloud", task: TASK, harness: MODEL });
+  expect(reply.continues).toMatchObject({ writeRuns: 1, max: 3 });
+});
+
+test("after a costly run, the refused retry is previewed, then superseded with fresh terms", async () => {
+  const w = startWorld();
+  await cloudStart(w.deps, TASK, MODEL);
+  const [first] = w.store.forTask(TASK);
+  finish(w, 1);
+  w.now.at += 120_000;
+  const refused = await cloudTerms(w.deps, undefined, { runner: "cloud", task: TASK, harness: MODEL });
+  expect(refused).toMatchObject({ changed: ["budgetCents"], continues: { delegation: first!.delegation! } });
+  const supersedes = first!.delegation!;
+  const fresh = await cloudTerms(w.deps, undefined, { runner: "cloud", task: TASK, harness: MODEL, supersedes });
+  expect(fresh.continues).toBeUndefined();
+  await cloudStart(w.deps, TASK, MODEL, undefined, undefined, { termsHash: fresh.termsHash, supersedes });
+  const [old, next] = w.delegations.forTask(TASK);
+  expect(old?.status).toBe("superseded");
+  expect(next?.status).toBe("granted");
+  expect(w.store.forTask(TASK).filter((r) => r.delegation === next!.id)).toHaveLength(1);
 });
