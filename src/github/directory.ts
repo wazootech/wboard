@@ -66,3 +66,17 @@ export function transitionalDirectory(token: string, fetcher: Fetch = fetch): Re
     locatorOf: (ref) => locators.get(ref.repo),
   };
 }
+
+/**
+ * fixedDirectory is a directory of one repository whose locator is already known, for code that holds `owner/repo` and
+ * reads it with no lookup. Its ref is process-local and never stored.
+ */
+export function fixedDirectory(locator: string): RepoDirectory & { ref: RepoRef } {
+  const name = locator.toLowerCase();
+  const ref: RepoRef = { repo: mintRepoId(), binding: { provider: GITHUB, id: name } };
+  return {
+    ref,
+    resolve: async (found) => (found.trim().toLowerCase() === name ? ref : undefined),
+    locatorOf: () => name,
+  };
+}

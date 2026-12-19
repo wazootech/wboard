@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { DEFAULT_REVIEW_POLICY } from "@/backend/review-policy/policy.ts";
+import type { ReviewPolicy } from "@/backend/review-policy/policy.ts";
 import {
   definitionOf,
   envelopeOf,
@@ -15,10 +15,20 @@ import { checkStamp } from "@/worker/start-check.ts";
 import type { ParsedFactory } from "@/factory/types.ts";
 
 const LEAK = "sentinel-9f3a-leak";
-const TERMS_HASH_NO_FACTORY = ["4a4d092a108a6dc6e65d6c9ba463d3b1", "4c6e8684af94f334f84552c82342ff1d"].join("");
+const TERMS_HASH_NO_FACTORY = ["06444540ef5ea247c14bc689560fde6f", "3283985744ae6d59c69a00e40057a96b"].join("");
 const payer = { offers: ["org", "personal"] as ("org" | "personal")[], default: "org" as const };
 const bytes = new TextEncoder().encode("file");
-const base = definitionOf({ modelsDefault: "m1", review: DEFAULT_REVIEW_POLICY });
+/** FIXED_POLICY is written out here so a change to the shipped defaults never moves the captured hashes. */
+const FIXED_POLICY: ReviewPolicy = {
+  mechanism: "wboard",
+  pairing: { m1: "m1" },
+  maxRounds: 2,
+  autoMerge: false,
+  deploys: false,
+  publishes: false,
+  alwaysHuman: ["docs/**", "src/secret.ts"],
+};
+const base = definitionOf({ modelsDefault: "m1", review: FIXED_POLICY });
 const envelope = envelopeOf({ modelsAllow: ["m1"], payer });
 const sources = [sourceOf("wboard.yml", bytes)];
 
@@ -36,7 +46,7 @@ const parsed: ParsedFactory = {
 
 test("a no-factory input hashes to the literal captured from main", () => {
   const stamp = stampOf({ definition: base, envelope }, sources);
-  expect(stamp.definitionHash).toBe(["facd85d70eceb725ede00b085a263b9f", "ac8fe6dc9baacce01aa0245859c768fd"].join(""));
+  expect(stamp.definitionHash).toBe(["ec7d08cba2e09362bb40f1f0712c7e1a", "636a23dfee7f8b0023fe0e2cd4021878"].join(""));
   expect(stamp.envelopeHash).toBe(["0eaefcd246eb6ce0351e09aeaf20826d", "61b47cb90c4480b78880622a1da6ea14"].join(""));
   expect("factory" in base).toBe(false);
   expect("factory" in stamp).toBe(false);

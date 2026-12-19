@@ -1,9 +1,15 @@
 import { parseTask, type TaskRef } from "@/backend/managed-agents-map.ts";
-import { type CheckState, readChecks } from "@/backend/review-policy/ci.ts";
+import type { CheckState } from "@/backend/review-policy/ci.ts";
+import { factsFrom } from "@/backend/review-policy/facts-from.ts";
 import { MAX_PATHS, type PullFacts } from "@/backend/review-policy/gate.ts";
 import { modeless, modeProblem } from "@/backend/review-policy/modes.ts";
-import { type GitHubRead, githubGet, pullIn, readPull } from "@/backend/review-policy/pull.ts";
+import { type GitHubRead, githubGet, pullIn } from "@/backend/review-policy/pull.ts";
 import type { ReviewRecord } from "@/backend/review-policy/record.ts";
+import { absentOf } from "@/core/scm/fact.ts";
+import { ownChange } from "@/core/scm/own-change.ts";
+import { githubChecksReader } from "@/github/checks.ts";
+import { fixedDirectory } from "@/github/directory.ts";
+import { githubReviewReader } from "@/github/review-read.ts";
 
 /**
  * The facts the gate decides on (#158), read fresh from GitHub when a verdict comes back, never from what the reviewer
@@ -98,32 +104,27 @@ export async function readFacts(read: GitHubRead, task: string, review: ReviewRe
   const ref = parseTask(task);
   const pull = pullIn(task, review.pullRequest);
   if (!ref || pull === undefined) throw new Error("the pull request is not in the task's repository");
-  const live = await readPull(read, ref, task, pull);
-  if (!review.head || live.headSha !== review.head) throw new Error("the pull request changed after its review");
-  const count = live.changedFiles;
+  const directory = fixedDirectory(`${ref.owner}/${ref.repo}`);
+  const change = { repo: directory.ref, id: String(pull) };
+  const deps = { ...read, directory };
+  const checker = githubChecksReader(deps);
+  const view = await githubReviewReader(deps).readChange(change);
+  ownChange(view, task);
+  const head = view.pin.head;
+  if (!review.head || head.id !== review.head) throw new Error("the pull request changed after its review");
+  const count = view.changedCount.state === "present" ? view.changedCount.value : undefined;
   if (count === undefined || !Number.isInteger(count) || count < 1) throw new Error("GitHub gave no count of files");
   if (count > MAX_PATHS) throw new Error(`the pull request changes more than ${MAX_PATHS} files`);
   const diffType = "application/vnd.github.diff";
   const [paths, diff, checks] = await Promise.all([
     listPaths(read, ref, pull, count),
-    githubGet(read, ref, `/compare/${live.baseSha}...${live.headSha}`, diffType).then((r) => r.text()),
-    readChecks(read, ref, live.headSha, live.baseRef),
+    githubGet(read, ref, `/compare/${view.pin.base.id}...${head.id}`, diffType).then((r) => r.text()),
+    checker.readChecks(head, view.target),
   ]);
-  const modes = modeProblem(diff, count, await headModes(read, ref, live.headSha, diff));
+  const modes = modeProblem(diff, count, await headModes(read, ref, head.id, diff));
   const versionBump = paths.some((path) => VERSION_FILES.includes(path.split("/").at(-1) ?? ""));
-  const truncated = review.truncated !== false;
-  const mergeable = live.mergeable === true;
-  const base = { mergeable, mergeKnown: live.mergeable !== undefined, paths, versionBump, deploys: true };
-  const modeFact = modes === undefined ? {} : { modeProblem: modes };
-  const { state: ci, required } = checks;
-  const facts = {
-    ...base,
-    ...modeFact,
-    round: review.round,
-    ciGreen: ci === "green",
-    ci,
-    head: review.head,
-    truncated,
-  };
-  return required === undefined ? facts : { ...facts, requiredChecks: required };
+  const passed = checks.state === "present" && checks.value === "passed";
+  const required = passed ? await checker.readRequiredChecks(change) : absentOf<number>("not read");
+  const patch = { paths, versionBump, ...(modes === undefined ? {} : { modeProblem: modes }) };
+  return factsFrom(view, review, patch, checks, required);
 }

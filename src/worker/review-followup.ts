@@ -1,8 +1,9 @@
 import { parseTask } from "@/backend/managed-agents-map.ts";
 import { readerFor } from "@/backend/review-policy/app-access.ts";
-import { readChecks } from "@/backend/review-policy/ci.ts";
 import type { ReviewAction } from "@/backend/review-policy/record.ts";
 import type { RunRecord } from "@/core/run.ts";
+import { githubChecksReader } from "@/github/checks.ts";
+import { fixedDirectory } from "@/github/directory.ts";
 import type { SyncDeps } from "@/worker/cloud-sync.ts";
 import { actOnReview } from "@/worker/review-act.ts";
 
@@ -40,12 +41,15 @@ async function checkDeploy(deps: SyncDeps, reviewer: RunRecord, action: ReviewAc
     return void (await finish(deps, reviewer, action, { deploy: "failed" }));
   const sha = action.mergeSha;
   const state = await readerFor(deps.review, ref.repo)
-    .then((read) => readChecks(read, ref, sha))
-    .then((checks) => checks.state)
+    .then((read) => {
+      const directory = fixedDirectory(`${ref.owner}/${ref.repo}`);
+      return githubChecksReader({ ...read, directory }).readChecks({ repo: directory.ref, id: sha }, null);
+    })
+    .then((checks) => (checks.state === "present" ? checks.value : checks.state))
     .catch(() => "pending" as const);
   const settling = deps.now() - action.at < DEPLOY_SETTLE_MS;
-  if (state === "green" && !settling) await finish(deps, reviewer, action, { deploy: "passed" });
-  else if (state === "red") await finish(deps, reviewer, action, { deploy: "failed" });
+  if (state === "passed" && !settling) await finish(deps, reviewer, action, { deploy: "passed" });
+  else if (state === "failed") await finish(deps, reviewer, action, { deploy: "failed" });
   else if (deps.now() - action.at > DEPLOY_WAIT_MS) await finish(deps, reviewer, action, { deploy: "unavailable" });
 }
 
