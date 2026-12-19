@@ -18,8 +18,8 @@ import { handleMessagesApi, isMessagesApi } from "@/worker/messages-api.ts";
 import { handleMessages, MESSAGES_PATH } from "@/worker/messages-route.ts";
 import { AS_SESSION_PATH, handleSessionAccess } from "@/worker/session-access.ts";
 import { RunEvents } from "@/worker/run-events.ts";
-import { SessionStore } from "@/worker/sessions.ts";
-import { handleSessions as sessions, SESSIONS_PATH } from "@/worker/sessions-route.ts";
+import { RunStore } from "@/worker/runs.ts";
+import { handleRuns as sessions, RUNS_PATH } from "@/worker/runs-route.ts";
 import { handleSpend, SPEND_PATH, SpendStore } from "@/worker/spend.ts";
 import { durableLogSql, EventLog } from "@/worker/event-log.ts";
 import { EVENTS_PATH, handleEvents } from "@/worker/events-route.ts";
@@ -27,7 +27,7 @@ import { handleVault, VAULT_PATH } from "@/worker/vault.ts";
 import { BINDINGS_PATH, handleBindings } from "@/worker/bindings.ts";
 import { actingAs } from "@/worker/acting-as.ts";
 import { handleStartGrant, START_GRANT_PATH } from "@/worker/start-grant.ts";
-import { openSessions } from "@/worker/delegation-guard.ts";
+import { openRuns } from "@/worker/delegation-guard.ts";
 import type { DelegationStore } from "@/worker/delegations.ts";
 import { DELEGATIONS_PATH, handleDelegations, openDelegations, sweepDelegations } from "@/worker/delegations-route.ts";
 import { delegationsRead } from "@/worker/delegations-api.ts";
@@ -44,7 +44,7 @@ export class PresenceObject {
   private readonly hub: PresenceHub;
   private spendStore?: SpendStore;
   private codeStore?: CodeStore;
-  private sessionStore?: SessionStore;
+  private sessionStore?: RunStore;
   private messageStore?: MessageStore;
   private eventLog?: EventLog;
   private runEvents?: RunEvents;
@@ -77,8 +77,8 @@ export class PresenceObject {
     answerPingsAsleep(ctx);
   }
 
-  private sessions(): SessionStore {
-    return (this.sessionStore ??= openSessions(this.ctx.storage.sql, this.runLog(), () => this.delegations()));
+  private sessions(): RunStore {
+    return (this.sessionStore ??= openRuns(this.ctx.storage.sql, this.runLog(), () => this.delegations()));
   }
 
   // The run events of #195, which name people by profile and look a backend session up in the registry.
@@ -133,7 +133,7 @@ export class PresenceObject {
     if (path === START_GRANT_PATH)
       return handleStartGrant(request, this.delegations(), this.sessions(), this.env, this.org, this.ctx.storage.kv);
     if (path.startsWith(DELEGATIONS_PATH)) return handleDelegations(request, this.delegations(), this.events());
-    if (path.startsWith(SESSIONS_PATH)) return sessions(request, this.sessions(), this.events(), this.delegations());
+    if (path.startsWith(RUNS_PATH)) return sessions(request, this.sessions(), this.events(), this.delegations());
     if (path.startsWith(HOST_RUNS_PATH))
       return handleHostRuns(request, { sockets: () => this.ctx.getWebSockets().map(hubSocket), runs: this.hostRuns() });
     if (path.startsWith(MESSAGES_PATH)) return handleMessages(request, this.messages());

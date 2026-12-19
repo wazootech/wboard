@@ -1,8 +1,8 @@
-import { isFinal, type SessionState } from "@/core/lifecycle.ts";
+import { isFinal, type RunState } from "@/core/lifecycle.ts";
 import type { EventKind } from "@/core/log/enums.ts";
 import type { Actor, EventDraft } from "@/core/log/types.ts";
 import { failureReasonOf } from "@/core/run-events.ts";
-import type { SessionRecord } from "@/core/session.ts";
+import type { RunRecord } from "@/core/run.ts";
 import type { SessionSpend } from "@/core/spend.ts";
 import type { EventLog } from "@/worker/event-log.ts";
 import { reviewEvents } from "@/worker/review-events.ts";
@@ -12,9 +12,9 @@ export interface RunLog {
   /** atomically runs a store's write and its appends together, so a failed append rolls the write back. */
   atomically<T>(work: () => T): T;
   /** claimed records a new run and the budget reserved for it. */
-  claimed(record: SessionRecord): void;
+  claimed(record: RunRecord): void;
   /** moved records what changed between two readings of one run. */
-  moved(before: SessionRecord, after: SessionRecord): void;
+  moved(before: RunRecord, after: RunRecord): void;
   /** settled records a run's final spend, once. */
   settled(spend: SessionSpend): void;
 }
@@ -22,7 +22,7 @@ export interface RunLog {
 /** quietLog records nothing, for a store with no log. */
 export const quietLog: RunLog = { atomically: (work) => work(), claimed() {}, moved() {}, settled() {} };
 
-const ENDS: Partial<Record<SessionState, EventKind>> = {
+const ENDS: Partial<Record<RunState, EventKind>> = {
   completed: "run_completed",
   failed: "run_failed",
   stopped: "run_stopped",
@@ -70,7 +70,7 @@ export class RunEvents implements RunLog {
   }
 
   /** claimed logs a person's Start as `human`; the cron's reviewer and fixer reservations (#140, #158) are `system`. */
-  claimed(run: SessionRecord): void {
+  claimed(run: RunRecord): void {
     const { id, task, userId, pilot, startedAt: at } = run;
     const actor = run.review || run.fixes ? SYSTEM : this.human(userId, pilot);
     this.draft("run_claimed", id, task, at, { actor, detail: { adapter: run.adapter } }, run.delegation);
@@ -78,7 +78,7 @@ export class RunEvents implements RunLog {
     this.draft("budget_reserved", id, task, at, reserved, run.delegation);
   }
 
-  moved(before: SessionRecord, after: SessionRecord): void {
+  moved(before: RunRecord, after: RunRecord): void {
     const { id, task, state } = after;
     const at = after.endedAt ?? after.heartbeatAt;
     const emit = (kind: EventKind, over: Partial<EventDraft> = {}) =>

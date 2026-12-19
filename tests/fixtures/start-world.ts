@@ -10,7 +10,7 @@ import { EventLog } from "@/worker/event-log.ts";
 import type { Internal } from "@/worker/internal.ts";
 import { reserveStart } from "@/worker/reserve.ts";
 import { RunEvents } from "@/worker/run-events.ts";
-import { SessionStore } from "@/worker/sessions.ts";
+import { RunStore } from "@/worker/runs.ts";
 import { type StartGrantDeps, startGrant } from "@/worker/start-grant.ts";
 import { ADA } from "./delegation-fixture.ts";
 import { FakeAdapter } from "./fake-adapter.ts";
@@ -32,7 +32,7 @@ export function startWorld() {
     () => ADA,
     () => undefined,
   );
-  const store = new SessionStore(
+  const store = new RunStore(
     sql,
     () => now.at,
     runs,

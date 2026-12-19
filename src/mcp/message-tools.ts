@@ -4,7 +4,7 @@ import { underLine } from "@/core/delegation/view.ts";
 import { delegationTool } from "@/mcp/delegation-tool.ts";
 import { FENCE_NOTE, fenceBody, headerField } from "@/core/message-text.ts";
 import type { Tool } from "@/mcp/protocol.ts";
-import type { LiveSession, MessageClient, Waiting } from "@/presence/messages.ts";
+import type { LiveRun, MessageClient, Waiting } from "@/presence/messages.ts";
 
 /** MessageDeps is what the message tools reach: this session's message client, and a way to make idempotency keys. */
 export interface MessageDeps {
@@ -19,7 +19,7 @@ const DATA_NOTE =
 
 const text = (value: unknown) => (typeof value === "string" && value !== "" ? value : undefined);
 
-const sessionLine = (session: LiveSession) => {
+const sessionLine = (session: LiveRun) => {
   const who = [session.harness, session.agent, session.adapter].filter(Boolean).join("/");
   const reach = session.delivery ? ` [${session.delivery}: ${DELIVERY_LATENCY[session.delivery]}]` : "";
   const { delegation: d } = session;

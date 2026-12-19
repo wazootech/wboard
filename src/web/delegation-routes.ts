@@ -1,5 +1,5 @@
 import type { DelegationView } from "@/core/delegation/view.ts";
-import type { SessionRecord } from "@/core/session.ts";
+import type { RunRecord } from "@/core/run.ts";
 
 /** Refused is a refusal that carries the HTTP status to answer with: 403 not allowed, 404 unknown, 409 not legal now. */
 export class Refused extends Error {
@@ -14,7 +14,7 @@ export class Refused extends Error {
 /** DelegationDetail is a delegation with the runs under it, which stay readable whatever its status. */
 export interface DelegationDetail {
   delegation: DelegationView;
-  runs: Pick<SessionRecord, "id" | "state" | "harness" | "model" | "startedAt" | "endedAt" | "reason" | "cause">[];
+  runs: Pick<RunRecord, "id" | "state" | "harness" | "model" | "startedAt" | "endedAt" | "reason" | "cause">[];
 }
 
 /** DelegationActions is what the web view does with delegations, as the signed-in person. */

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { newRecord } from "@/backend/records.ts";
 import { startReview } from "@/backend/review-policy/reviewer.ts";
-import type { SessionRecord } from "@/core/session.ts";
+import type { RunRecord } from "@/core/run.ts";
 import { syncOrg } from "@/worker/cloud-sync.ts";
 import { SEEDED } from "./fixtures/memory-sql.ts";
 import { PR, TASK, world } from "./fixtures/review-world.ts";
@@ -18,7 +18,7 @@ const USAGE = {
 };
 
 /** writerRecord is a second writer on the task's pull request, with no fixes, that started a second ago. */
-function writerRecord(w: World, id: string): SessionRecord {
+function writerRecord(w: World, id: string): RunRecord {
   const pilot = { userId: 42, login: "ada" };
   const base = newRecord(
     { pilot, task: TASK, model: "claude-sonnet-5-5", payer: "org", delegation: SEEDED },
@@ -29,7 +29,7 @@ function writerRecord(w: World, id: string): SessionRecord {
 }
 
 /** laterWriter adds a second writer that reported done a second after the last review started. */
-function laterWriter(w: World, id: string): SessionRecord {
+function laterWriter(w: World, id: string): RunRecord {
   w.now.at += 1000;
   const record = { ...writerRecord(w, id), state: "completed" as const, done: PR, endedAt: w.now.at };
   w.store.add(record);

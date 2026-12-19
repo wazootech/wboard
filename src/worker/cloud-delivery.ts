@@ -3,7 +3,7 @@ import { isFinal, transitionFor } from "@/core/lifecycle.ts";
 import { type Address, addressKey, addressText, HUMAN_KIND, type MessageRecord } from "@/core/message.ts";
 import type { ProfileId } from "@/core/profile.ts";
 import { FENCE_NOTE, fenceBody, headerField } from "@/core/message-text.ts";
-import type { SessionRecord } from "@/core/session.ts";
+import type { RunRecord } from "@/core/run.ts";
 import type { MessageAccess } from "@/worker/message-access.ts";
 
 /** MAX_PUSH_ATTEMPTS is how many times wboard pushes one message to a backend before it gives up on it. */
@@ -115,7 +115,7 @@ async function pushOne(pusher: Pusher, message: MessageRecord): Promise<Outcome>
 }
 
 /** deliver is one delivery pass, which deliverMessages guards. */
-async function deliver(deps: DeliveryDeps, record: SessionRecord, status: NativeStatus): Promise<DeliveryResult> {
+async function deliver(deps: DeliveryDeps, record: RunRecord, status: NativeStatus): Promise<DeliveryResult> {
   const { adapter, messages } = deps;
   if (!messages) return NONE;
   const own: Address = { kind: "session", id: record.id };
@@ -147,11 +147,7 @@ async function deliver(deps: DeliveryDeps, record: SessionRecord, status: Native
  * a session that has ended gets nothing, and the messages waiting for it fail. It never throws, so a delivery error
  * cannot keep a sync from renewing or releasing the session's lease; the next sync tries again.
  */
-export function deliverMessages(
-  deps: DeliveryDeps,
-  record: SessionRecord,
-  status: NativeStatus,
-): Promise<DeliveryResult> {
+export function deliverMessages(deps: DeliveryDeps, record: RunRecord, status: NativeStatus): Promise<DeliveryResult> {
   return deliver(deps, record, status).catch((error: unknown) => {
     console.error("wboard delivery:", record.id, errorText(error));
     return NONE;

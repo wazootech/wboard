@@ -3,7 +3,7 @@ import { branchFor, goalFor } from "@/backend/goal.ts";
 import { parseTask } from "@/backend/managed-agents-map.ts";
 import { stopIfEnded } from "@/backend/review-policy/retract.ts";
 import { stateFromNative } from "@/core/lifecycle.ts";
-import type { SessionRecord } from "@/core/session.ts";
+import type { RunRecord } from "@/core/run.ts";
 import { CLOUD_HARNESS, newRecord, openingSpend } from "@/backend/records.ts";
 import type { ModelList } from "@/hosted/models.ts";
 import { reserveRun, type ShownTerms } from "@/hosted/start-reserve.ts";
@@ -38,7 +38,7 @@ export async function cloudRunner(deps: CloudDeps): Promise<RunnerInfo> {
   return { id: CLOUD_RUNNER, login: deps.session.login, machine: "cloud", harnesses: models.map((model) => model.id) };
 }
 
-const lease = (record: SessionRecord, url?: string): PresenceInput => ({
+const lease = (record: RunRecord, url?: string): PresenceInput => ({
   task: record.task,
   session: record.id,
   harness: CLOUD_HARNESS,

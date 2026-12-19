@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { MIN_FIX_CENTS } from "@/backend/review-policy/fixer.ts";
 import { MIN_REVIEW_CENTS } from "@/backend/review-policy/reviewer.ts";
-import type { SessionRecord } from "@/core/session.ts";
+import type { RunRecord } from "@/core/run.ts";
 import { syncOrg } from "@/worker/cloud-sync.ts";
 import { reviewed } from "./fixtures/review-acting.ts";
 import { world } from "./fixtures/review-world.ts";
@@ -16,7 +16,7 @@ const usage = (cents: number) => ({
 });
 
 /** earlier is a settled run under the same delegation as the writer, on another task. */
-const earlier = (writer: SessionRecord, cents: number): SessionRecord => ({
+const earlier = (writer: RunRecord, cents: number): RunRecord => ({
   ...writer,
   id: "ws_earlier",
   nativeId: "e_1",

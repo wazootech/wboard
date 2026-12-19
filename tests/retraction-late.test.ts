@@ -3,7 +3,7 @@ import type { StartSpec } from "@/backend/contract.ts";
 import { startFixer } from "@/backend/review-policy/fixer.ts";
 import { startReview } from "@/backend/review-policy/reviewer.ts";
 import type { DelegationId } from "@/core/delegation/types.ts";
-import type { SessionRecord } from "@/core/session.ts";
+import type { RunRecord } from "@/core/run.ts";
 import { cloudStart } from "@/hosted/cloud-start.ts";
 import { type HostStartDeps, hostStart } from "@/hosted/host-start.ts";
 import { syncOrg } from "@/worker/cloud-sync.ts";
@@ -79,7 +79,7 @@ test("a reviewer that starts after its retraction is stopped and leaves no spend
 
 test("a fixer that starts after its retraction is stopped and leaves no spend line open", async () => {
   const w = reviewWorld({ state: "completed" });
-  const reviewer: SessionRecord = {
+  const reviewer: RunRecord = {
     ...w.writer,
     id: "ws_rv",
     nativeId: "r_1",

@@ -1,5 +1,5 @@
 import { isFinal } from "@/core/lifecycle.ts";
-import type { SessionRecord } from "@/core/session.ts";
+import type { RunRecord } from "@/core/run.ts";
 import type { Identity } from "@/presence/auth.ts";
 import { SESSION_HEADER } from "@/presence/messages.ts";
 import { isMessagesApi } from "@/worker/messages-api.ts";
@@ -19,7 +19,7 @@ export type Vouched = Pick<SessionClaim, "session" | "task" | "login">;
 
 /** SessionAccessDeps is what serving a session's request needs: its registry record, and the APIs it may reach. */
 export interface SessionAccessDeps {
-  session: (id: string) => SessionRecord | undefined;
+  session: (id: string) => RunRecord | undefined;
   /** messagesApi answers the public message API as the verified account `who`: the session's pilot. */
   messagesApi: (request: Request, who: Identity) => Promise<Response>;
   /** presence answers the presence API as the verified account `who`: the session's pilot. */
@@ -29,7 +29,7 @@ export interface SessionAccessDeps {
 }
 
 /** ownDelegation says whether a `/v1/delegations` query names only the session's own delegation or its own task. */
-function ownDelegation(url: URL, record: SessionRecord): boolean {
+function ownDelegation(url: URL, record: RunRecord): boolean {
   const id = url.searchParams.get("id");
   const task = url.searchParams.get("task");
   if (id) return id === record.delegation;
@@ -56,7 +56,7 @@ function vouched(request: Request): Vouched | undefined {
 }
 
 /** liveRecord returns the session a claim names while it is live and still matches the claim, or undefined. */
-export function liveRecord(claim: Vouched, find: SessionAccessDeps["session"]): SessionRecord | undefined {
+export function liveRecord(claim: Vouched, find: SessionAccessDeps["session"]): RunRecord | undefined {
   const record = find(claim.session);
   if (!record || isFinal(record.state)) return undefined;
   return same(record.pilot, claim.login) && same(record.task, claim.task) ? record : undefined;
@@ -69,7 +69,7 @@ function inner(request: Request, path: string, body?: string): Request {
 }
 
 // A session's claim or update always names itself and keeps the link to watch it, whatever the body says.
-async function putOwnTask(request: Request, path: string, record: SessionRecord, deps: SessionAccessDeps) {
+async function putOwnTask(request: Request, path: string, record: RunRecord, deps: SessionAccessDeps) {
   const match = TASK_PATH.exec(path);
   const task = match && `${decodeURIComponent(match[1] ?? "")}/${decodeURIComponent(match[2] ?? "")}#${match[3]}`;
   if (!task || !same(task, record.task))

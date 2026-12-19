@@ -2,7 +2,7 @@ import { parseTask } from "@/backend/managed-agents-map.ts";
 import { readerFor } from "@/backend/review-policy/app-access.ts";
 import { readChecks } from "@/backend/review-policy/ci.ts";
 import type { ReviewAction } from "@/backend/review-policy/record.ts";
-import type { SessionRecord } from "@/core/session.ts";
+import type { RunRecord } from "@/core/run.ts";
 import type { SyncDeps } from "@/worker/cloud-sync.ts";
 import { actOnReview } from "@/worker/review-act.ts";
 
@@ -26,7 +26,7 @@ export const DEPLOY_WAIT_MS = 60 * 60_000;
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** finish ends an action under its own claim, so only the claim's holder or this follow-up changes it. */
-const finish = (deps: SyncDeps, reviewer: SessionRecord, action: ReviewAction, change: Partial<ReviewAction>) =>
+const finish = (deps: SyncDeps, reviewer: RunRecord, action: ReviewAction, change: Partial<ReviewAction>) =>
   deps.internal.update(reviewer.id, { act: { ...action, stage: "done", ...change } });
 
 /**
@@ -34,7 +34,7 @@ const finish = (deps: SyncDeps, reviewer: SessionRecord, action: ReviewAction, c
  * come, no sooner than DEPLOY_SETTLE_MS after the merge, and failed once one fails. Checks still running, cancelled,
  * or not there at all wait; past DEPLOY_WAIT_MS they are unavailable, neither passed nor failed, and a person looks.
  */
-async function checkDeploy(deps: SyncDeps, reviewer: SessionRecord, action: ReviewAction): Promise<void> {
+async function checkDeploy(deps: SyncDeps, reviewer: RunRecord, action: ReviewAction): Promise<void> {
   const ref = parseTask(reviewer.task);
   if (!deps.review || !ref || !action.mergeSha)
     return void (await finish(deps, reviewer, action, { deploy: "failed" }));
@@ -49,7 +49,7 @@ async function checkDeploy(deps: SyncDeps, reviewer: SessionRecord, action: Revi
   else if (deps.now() - action.at > DEPLOY_WAIT_MS) await finish(deps, reviewer, action, { deploy: "unavailable" });
 }
 
-async function followUp(deps: SyncDeps, reviewer: SessionRecord): Promise<void> {
+async function followUp(deps: SyncDeps, reviewer: RunRecord): Promise<void> {
   const action = reviewer.review?.action;
   if (!action) return actOnReview(deps, reviewer);
   if (action.stage === "acting") {

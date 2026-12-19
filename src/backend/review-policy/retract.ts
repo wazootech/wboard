@@ -2,7 +2,7 @@ import type { BackendAdapter, Usage } from "@/backend/contract.ts";
 import { openingSpend } from "@/backend/records.ts";
 import { stopSession } from "@/backend/review-policy/stop.ts";
 import { isFinal } from "@/core/lifecycle.ts";
-import type { SessionRecord } from "@/core/session.ts";
+import type { RunRecord } from "@/core/run.ts";
 import type { Internal } from "@/worker/internal.ts";
 import { spendFrom } from "@/worker/spend-line.ts";
 
@@ -15,7 +15,7 @@ import { spendFrom } from "@/worker/spend-line.ts";
 export async function endRetracted(
   adapter: BackendAdapter | undefined,
   internal: Internal,
-  run: SessionRecord,
+  run: RunRecord,
   now: number,
 ): Promise<boolean> {
   let usage: Usage | undefined;
@@ -40,8 +40,8 @@ export async function endRetracted(
 export async function recordOpened(
   adapter: BackendAdapter,
   internal: Internal,
-  record: SessionRecord,
-  updated: SessionRecord | undefined,
+  record: RunRecord,
+  updated: RunRecord | undefined,
   nativeId: string,
 ): Promise<boolean> {
   if (await stopIfEnded(adapter, updated, nativeId)) return true;
@@ -55,7 +55,7 @@ export async function recordOpened(
  */
 export async function stopIfEnded(
   adapter: BackendAdapter,
-  record: SessionRecord | undefined,
+  record: RunRecord | undefined,
   nativeId: string,
 ): Promise<boolean> {
   if (!record || !isFinal(record.state)) return false;

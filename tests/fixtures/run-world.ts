@@ -1,8 +1,8 @@
-import type { SessionRecord } from "@/core/session.ts";
+import type { RunRecord } from "@/core/run.ts";
 import type { SessionSpend } from "@/core/spend.ts";
 import { EventLog } from "@/worker/event-log.ts";
 import { RunEvents } from "@/worker/run-events.ts";
-import { SessionStore } from "@/worker/sessions.ts";
+import { RunStore } from "@/worker/runs.ts";
 import { SpendStore } from "@/worker/spend.ts";
 import { NOW } from "./event-draft.ts";
 import { FakeAdapter } from "./fake-adapter.ts";
@@ -24,12 +24,12 @@ export function world() {
     return userId === 42 ? PROFILE : `prof_00000000-0000-4000-8000-${String(userId).padStart(12, "0")}`;
   };
   const events = new RunEvents(log, profileOf, (id) => sessions.byNativeId(id)?.id);
-  const sessions = new SessionStore(sql, () => NOW, events);
+  const sessions = new RunStore(sql, () => NOW, events);
   const spend = new SpendStore(sql, () => NOW, events);
   return { sql, log, sessions, spend, minted };
 }
 
-export const session = (over: Partial<SessionRecord> = {}): SessionRecord => ({
+export const session = (over: Partial<RunRecord> = {}): RunRecord => ({
   id: "ws_1",
   task: "acme/app#7",
   userId: 42,

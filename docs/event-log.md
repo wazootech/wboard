@@ -55,7 +55,7 @@ The store is `src/worker/event-log.ts`, in the org's `PresenceObject` beside `se
 
 ## Run and spend emission (#235)
 
-`RunEvents` (`src/worker/run-events.ts`) is what `SessionStore` and `SpendStore` call, inside the transaction of their own
+`RunEvents` (`src/worker/run-events.ts`) is what `RunStore` and `SpendStore` call, inside the transaction of their own
 write, so a failed append rolls the write back. Nothing catches the throw, so the internal route's `fetch` rejects (the
 Worker's caller sees an error, not an HTTP 500), and a retried cron call finds nothing written.
 
@@ -63,8 +63,8 @@ Worker's caller sees an error, not an HTTP 500), and a retried cron call finds n
   `profileFor` (never refreshing the login) if they had none, so a money event always names who is accountable. A reviewer
   or fixer reserved by the cron (`record.review` or `record.fixes`) is `system`. **Every `system` event has a null
   `profile_id`**, as `Actor.profile_id` documents; the payer names who paid. A stop (`endedBy: "stop"`) is `human` with the pilot's profile.
-- `SessionStore.add` (which `reserveStart` calls): `run_claimed` and `budget_reserved` (cents, payer).
-- `SessionStore.update`: `run_started` when a starting run first has a backend ID, and at every real move into
+- `RunStore.add` (which `reserveStart` calls): `run_claimed` and `budget_reserved` (cents, payer).
+- `RunStore.update`: `run_started` when a starting run first has a backend ID, and at every real move into
   `running` (so a run back from `blocked` or `waiting` reads as running); only the start is de-duplicated.
   `run_waiting_recorded`; `run_activity_changed` with activity `blocked` (until #90 and #191 move it out of lifecycle); and
   `run_completed`, `run_failed`, `run_stopped`, or `run_lost` with `terminal_code` and a `failure_reason`.
@@ -103,7 +103,7 @@ Worker's caller sees an error, not an HTTP 500), and a retried cron call finds n
   the board. `MessageStore.salt(id)` reads it, and no route exposes it until the export and verify slice does. The sweep
   deletes it with the message, so a `message_sent` hash can be checked only while the body is kept (30 days). A body with
   a lone surrogate cannot be hashed, so the API answers 400 with the reason and writes nothing.
-- `SessionStore.update`: `verdict_recorded` (verdict, round, head SHA; `verdict_id` null until #199) whenever
+- `RunStore.update`: `verdict_recorded` (verdict, round, head SHA; `verdict_id` null until #199) whenever
   `review.verdict` changes; `gate_decided` (outcome; `merge_gate_blocked` when the outcome is `human`,
   `review_send_back` when it is `iterate`) when `act.stage` becomes `done`; `merge_recorded` (merge SHA) when
   `act.mergeSha` first appears. These are `system` events on the reviewer's run, stamped when the update happened, not

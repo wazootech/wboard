@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { canMove, type MessageDraft, type MessageRecord, parseAddress } from "@/core/message.ts";
 import { KEEP_FINAL_MS, MESSAGE_TTL_MS, MessageStore } from "@/worker/messages.ts";
 import { handleMessages, MESSAGES_PATH } from "@/worker/messages-route.ts";
-import { SessionStore } from "@/worker/sessions.ts";
+import { RunStore } from "@/worker/runs.ts";
 import { memorySql } from "./fixtures/memory-sql.ts";
 
 const draft = (over: Partial<MessageDraft> = {}): MessageDraft => ({
@@ -104,7 +104,7 @@ describe("the message store", () => {
   test("messages outlive the object that stored them and the session's release", () => {
     const sql = memorySql();
     new MessageStore(sql, () => 1_000, ids()).send(draft());
-    new SessionStore(sql).endForTask("acme/app#7", "release");
+    new RunStore(sql).endForTask("acme/app#7", "release");
     const revived = new MessageStore(sql, () => 2_000, ids());
     expect(revived.get("msg_1")?.state).toBe("queued");
     expect(revived.send(draft()).created).toBe(false);

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { ReviewRecord } from "@/backend/review-policy/record.ts";
 import { RunEvents } from "@/worker/run-events.ts";
-import { SessionStore } from "@/worker/sessions.ts";
+import { RunStore } from "@/worker/runs.ts";
 import { NOW } from "./fixtures/event-draft.ts";
 import { PROFILE, session, world } from "./fixtures/run-world.ts";
 
@@ -50,7 +50,7 @@ test("a gate decision logs its outcome, and a person's is merge_gate_blocked", (
 test("a gate decision and a merge are stamped when they were recorded, not when the reviewer ended", () => {
   const w = world();
   let now = NOW;
-  const sessions = new SessionStore(
+  const sessions = new RunStore(
     w.sql,
     () => now,
     new RunEvents(

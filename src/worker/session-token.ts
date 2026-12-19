@@ -1,5 +1,5 @@
 import { isFinal } from "@/core/lifecycle.ts";
-import type { SessionRecord } from "@/core/session.ts";
+import type { RunRecord } from "@/core/run.ts";
 import { deriveKey, seal, unseal } from "@/hosted/crypto.ts";
 
 /**
@@ -50,7 +50,7 @@ export interface SessionToken {
 }
 
 /** IssueSessionToken issues a token for one session record of a fixed org. */
-export type IssueSessionToken = (record: SessionRecord) => Promise<SessionToken>;
+export type IssueSessionToken = (record: RunRecord) => Promise<SessionToken>;
 
 interface Sealed extends SessionClaim {
   kind: "session";
@@ -70,7 +70,7 @@ export const isSessionToken = (token: string): boolean => token.startsWith(SESSI
 export async function issueSessionToken(
   key: CryptoKey,
   org: string,
-  record: SessionRecord,
+  record: RunRecord,
   now: number = Date.now(),
 ): Promise<SessionToken> {
   if (isFinal(record.state)) throw new Error(`session ${record.id} has ended`);

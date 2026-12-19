@@ -10,8 +10,8 @@ export const SESSION_HEADER = "x-wboard-session";
 /** BODY_MAX caps a message body, so a message stays a message and never carries a transcript. */
 export const BODY_MAX = 4_000;
 
-/** LiveSession is one live session as `wboard_sessions` lists it: a lease holder or a registered cloud session. */
-export interface LiveSession {
+/** LiveRun is one live session as `wboard_sessions` lists it: a lease holder or a registered cloud session. */
+export interface LiveRun {
   id: string;
   /** The GitHub login the session acts for. */
   login: string;
@@ -58,7 +58,7 @@ export interface SendResult {
 
 /** MessageClient is one session's access to the org's messages, over the presence API with a GitHub token. */
 export interface MessageClient {
-  sessions(): Promise<LiveSession[]>;
+  sessions(): Promise<LiveRun[]>;
   send(outgoing: Outgoing): Promise<SendResult>;
   /** inbox returns the caller's open messages and marks the undelivered ones seen. */
   inbox(): Promise<MessageRecord[]>;
@@ -94,7 +94,7 @@ export function createMessageClient(
     return { status: response.status, data };
   };
   return {
-    sessions: async () => (await call<LiveSession[]>("GET", "/v1/sessions")).data,
+    sessions: async () => (await call<LiveRun[]>("GET", "/v1/sessions")).data,
     async delegations({ id, task }) {
       const query = id ? `id=${encodeURIComponent(id)}` : `task=${encodeURIComponent(task ?? "")}`;
       return (await call<DelegationView[]>("GET", `/v1/delegations?${query}`)).data;

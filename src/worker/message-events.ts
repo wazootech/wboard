@@ -4,7 +4,7 @@ import type { Actor, EventDraft } from "@/core/log/types.ts";
 import { PROFILE } from "@/core/log/values.ts";
 import type { Address, MessageRecord } from "@/core/message.ts";
 import { isFinal } from "@/core/lifecycle.ts";
-import type { SessionRecord } from "@/core/session.ts";
+import type { RunRecord } from "@/core/run.ts";
 import type { EventLog } from "@/worker/event-log.ts";
 
 /** Acker is the authenticated side of an acknowledgement: the address the caller speaks as, and its verified profile. */
@@ -36,7 +36,7 @@ export class MessageEvents implements MessageLog {
   constructor(
     private readonly log: EventLog,
     /** The registered run of a session ID, if there is one. */
-    private readonly runOf: (id: string) => SessionRecord | undefined,
+    private readonly runOf: (id: string) => RunRecord | undefined,
     /** The profile of a run's owner, by account ID and login. */
     private readonly ownerOf: (userId: number, login: string) => string,
   ) {}
@@ -52,7 +52,7 @@ export class MessageEvents implements MessageLog {
   }
 
   /** actingRun is the run a side speaks as: a live one its verified profile owns, and no other. */
-  private actingRun(side?: Acker): SessionRecord | undefined {
+  private actingRun(side?: Acker): RunRecord | undefined {
     if (side?.address.kind !== "session" || !side.profile) return undefined;
     const run = this.runOf(side.address.id);
     return run && !isFinal(run.state) && this.ownerOf(run.userId, run.pilot) === side.profile ? run : undefined;

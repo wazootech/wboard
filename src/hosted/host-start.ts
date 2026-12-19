@@ -4,7 +4,7 @@ import { type HostPlace, hostMeta } from "@/backend/host-adapter.ts";
 import { newRecord, openingSpend } from "@/backend/records.ts";
 import { stopIfEnded } from "@/backend/review-policy/retract.ts";
 import { stateFromNative } from "@/core/lifecycle.ts";
-import type { SessionRecord } from "@/core/session.ts";
+import type { RunRecord } from "@/core/run.ts";
 import type { Session } from "@/hosted/session.ts";
 import { reserveRun } from "@/hosted/start-reserve.ts";
 import type { PresenceClient } from "@/presence/client.ts";
@@ -26,7 +26,7 @@ export interface HostStartDeps {
   now: () => number;
 }
 
-const lease = (record: SessionRecord, place: HostPlace): PresenceInput => ({
+const lease = (record: RunRecord, place: HostPlace): PresenceInput => ({
   task: record.task,
   session: record.id,
   harness: place.harness,

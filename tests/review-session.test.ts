@@ -9,7 +9,7 @@ import {
   reviewSettingsFor,
   startReview,
 } from "@/backend/review-policy/reviewer.ts";
-import type { SessionRecord } from "@/core/session.ts";
+import type { RunRecord } from "@/core/run.ts";
 import type { Fetch } from "@/github/client.ts";
 import { syncOrg } from "@/worker/cloud-sync.ts";
 import { type HubHost, PresenceHub } from "@/worker/hub.ts";
@@ -81,7 +81,7 @@ describe("starting a reviewer", () => {
   });
 
   test("too little budget, a pull request elsewhere, or a GitHub error leaves the review failed", async () => {
-    const cases: [Partial<SessionRecord>, Partial<ReviewSettings>, string, string][] = [
+    const cases: [Partial<RunRecord>, Partial<ReviewSettings>, string, string][] = [
       [{ budgetCents: 120 + MIN_REVIEW_CENTS - 1 }, {}, PR, "too little budget is left to review"],
       [{}, {}, "https://github.com/evil/app/pull/9", "the pull request is not in the task's repository"],
       [{}, { fetch: fakeGitHub({ status: 404 }).fetcher }, PR, "the review did not start: GitHub returned HTTP 404"],

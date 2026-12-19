@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { SessionRecord } from "@/core/session.ts";
+import type { RunRecord } from "@/core/run.ts";
 import { McpHandler } from "@/mcp/protocol.ts";
 import { createTools } from "@/mcp/tools.ts";
 import type { Identity } from "@/presence/auth.ts";
@@ -36,9 +36,7 @@ function org() {
   );
   const registry: Registry = {
     held: [lease("ada", "s1", "acme/app#7")],
-    live: [
-      { id: "ws_2", pilot: "Bob", task: "acme/app#8", harness: "claude", adapter: "managed-agents" } as SessionRecord,
-    ],
+    live: [{ id: "ws_2", pilot: "Bob", task: "acme/app#8", harness: "claude", adapter: "managed-agents" } as RunRecord],
   };
   const identify = async (token: string) => PEOPLE[token];
   const known = (login: string) => Object.values(PEOPLE).find((who) => who.login.toLowerCase() === login.toLowerCase());
@@ -137,7 +135,7 @@ describe("the messaging tools", () => {
   test("sessions lists cloud sessions and lease holders once each, with how soon a message reaches each", async () => {
     const { client, registry } = org();
     registry.held.push(lease("Bob", "ws_2", "acme/app#8"), lease("ada", "hook-abc", "acme/app#9"));
-    const ws2 = registry.live[0] as SessionRecord;
+    const ws2 = registry.live[0] as RunRecord;
     ws2.capabilities = { ...ws2.capabilities, canPushMessage: true };
     const ada = connect(client("t-ada", "s1"), "s1");
     expect((await ada("wboard_sessions")).split("\n")).toEqual([

@@ -99,6 +99,13 @@ export const DEFAULT_ALWAYS_HUMAN: readonly string[] = Object.freeze([
   "**/SECURITY.md",
   "**/LICENSE*",
   "**/cloud-start.*",
+  // The run registry, the orphan-delegation trigger and the spend read behind the budget ceiling. They were
+  // `*session*` files before the rename (#290), so each is named to stay under the floor.
+  "src/core/run.ts",
+  "src/worker/runs.ts",
+  "src/worker/runs-route.ts",
+  "src/worker/run-tables.ts",
+  "src/worker/run-update.ts",
   // The factory definition and the verdict and gate code are merge policy, never auto-merge eligible (ARCHITECTURE.md
   // section 9). The gate today lives under review-policy, which "policy" below already covers.
   "**/factory.yaml",

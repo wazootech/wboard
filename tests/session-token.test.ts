@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { DurableObjectState } from "@cloudflare/workers-types";
 import type { ProfileId } from "@/core/profile.ts";
 import type { MessageRecord } from "@/core/message.ts";
-import type { SessionRecord } from "@/core/session.ts";
+import type { RunRecord } from "@/core/run.ts";
 import { createHosted } from "@/hosted/index.ts";
 import { SESSION_TOOLS } from "@/hosted/mcp-session.ts";
 import { SESSION_HEADER } from "@/presence/messages.ts";
@@ -57,9 +57,9 @@ const send = (request: Request) => routeToOrg(request, orgs, (org, inner) => pre
 
 let serial = 0;
 /** register adds a running cloud session to an org's registry, as a cloud Start does. */
-async function register(org: string, over: Partial<SessionRecord> = {}): Promise<SessionRecord> {
+async function register(org: string, over: Partial<RunRecord> = {}): Promise<RunRecord> {
   const n = ++serial;
-  const record: SessionRecord = {
+  const record: RunRecord = {
     id: `ws_t${n}`,
     task: `acme/app#${n}`,
     userId: 42,
@@ -86,7 +86,7 @@ async function register(org: string, over: Partial<SessionRecord> = {}): Promise
   return (await internal.update(record.id, { move: { state: "running" } }))!;
 }
 
-const tokenFor = async (record: SessionRecord, org = "acme") => (await sessionTokenIssuer(key, org)(record)).token;
+const tokenFor = async (record: RunRecord, org = "acme") => (await sessionTokenIssuer(key, org)(record)).token;
 
 function api(token: string, path: string, init: { method?: string; body?: unknown; session?: string } = {}) {
   const headers: Record<string, string> = { authorization: `Bearer ${token}`, "content-type": "application/json" };

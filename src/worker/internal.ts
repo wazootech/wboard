@@ -1,35 +1,35 @@
 import type { DelegationSpend } from "@/core/delegation/types.ts";
-import type { SessionRecord } from "@/core/session.ts";
+import type { RunRecord } from "@/core/run.ts";
 import type { SessionSpend } from "@/core/spend.ts";
 import { DELEGATIONS_PATH } from "@/worker/delegations-route.ts";
 import { LEASES_PATH, type LeaseRequest } from "@/worker/leases.ts";
 import type { Reservation } from "@/worker/reserve.ts";
 import { ORG_HEADER, type PresenceStub } from "@/worker/route.ts";
-import type { SessionUpdate } from "@/worker/session-update.ts";
+import type { RunUpdate } from "@/worker/run-update.ts";
 import { START_GRANT_PATH, type StartGrantRequest, type StartResult } from "@/worker/start-grant.ts";
-import { SESSIONS_PATH } from "@/worker/sessions-route.ts";
+import { RUNS_PATH } from "@/worker/runs-route.ts";
 import { SPEND_PATH } from "@/worker/spend.ts";
 
 const BASE = "https://presence.internal";
 
-/** Internal is the Worker's typed access to one org's session registry, leases, and spend. */
+/** Internal is the Worker's typed access to one org's run registry, leases, and spend. */
 export interface Internal {
-  reserve(record: SessionRecord): Promise<Reservation>;
+  reserve(record: RunRecord): Promise<Reservation>;
   /**
    * start grants a Start's delegation and reserves its run in one step (#266), so a refused run leaves no orphan grant.
    * With `preview` it only returns the terms to show.
    */
   start(request: StartGrantRequest): Promise<StartResult>;
-  update(id: string, change: SessionUpdate): Promise<SessionRecord | undefined>;
-  live(): Promise<SessionRecord[]>;
+  update(id: string, change: RunUpdate): Promise<RunRecord | undefined>;
+  live(): Promise<RunRecord[]>;
   /** get reads one session by wboard's ID. */
-  get(id: string): Promise<SessionRecord | undefined>;
+  get(id: string): Promise<RunRecord | undefined>;
   /** forTask lists every session that worked on a task, oldest first. */
-  forTask(task: string): Promise<SessionRecord[]>;
+  forTask(task: string): Promise<RunRecord[]>;
   /** unreviewed lists an adapter's recent writers that reported a pull request done but have no review (#150). */
-  unreviewed(adapter: string): Promise<SessionRecord[]>;
+  unreviewed(adapter: string): Promise<RunRecord[]>;
   /** unacted lists an adapter's reviewers with a verdict wboard has yet to act on, or whose deploy is pending (#158). */
-  unacted(adapter: string): Promise<SessionRecord[]>;
+  unacted(adapter: string): Promise<RunRecord[]>;
   /** delegationSpend is what a delegation has settled, reserved, and left (#268), or undefined for an unknown one. */
   delegationSpend(id: string): Promise<DelegationSpend | undefined>;
   /** delegationStatus reads a delegation's status, or undefined for an unknown one (#269). Sync stops runs under a retracted one. */
@@ -56,32 +56,30 @@ export function internalFor(org: string, presence: PresenceStub): Internal {
       return body;
     },
     async reserve(record) {
-      const response = await call("POST", `${SESSIONS_PATH}reserve`, record);
+      const response = await call("POST", `${RUNS_PATH}reserve`, record);
       if (response.status === 400) throw new Error("the session record was refused");
       return (await response.json()) as Reservation;
     },
     async update(id, change) {
-      const response = await call("PATCH", `${SESSIONS_PATH}${encodeURIComponent(id)}`, change);
-      return response.ok ? ((await response.json()) as SessionRecord) : undefined;
+      const response = await call("PATCH", `${RUNS_PATH}${encodeURIComponent(id)}`, change);
+      return response.ok ? ((await response.json()) as RunRecord) : undefined;
     },
-    live: async () => (await (await call("GET", `${SESSIONS_PATH}?live`)).json()) as SessionRecord[],
+    live: async () => (await (await call("GET", `${RUNS_PATH}?live`)).json()) as RunRecord[],
     async get(id) {
-      const response = await call("GET", `${SESSIONS_PATH}${encodeURIComponent(id)}`);
-      return response.ok ? ((await response.json()) as SessionRecord) : undefined;
+      const response = await call("GET", `${RUNS_PATH}${encodeURIComponent(id)}`);
+      return response.ok ? ((await response.json()) as RunRecord) : undefined;
     },
     async forTask(task) {
-      const response = await call("GET", `${SESSIONS_PATH}?task=${encodeURIComponent(task)}`);
-      if (!response.ok) throw new Error(`GET ${SESSIONS_PATH}?task: HTTP ${response.status}`);
-      return (await response.json()) as SessionRecord[];
+      const response = await call("GET", `${RUNS_PATH}?task=${encodeURIComponent(task)}`);
+      if (!response.ok) throw new Error(`GET ${RUNS_PATH}?task: HTTP ${response.status}`);
+      return (await response.json()) as RunRecord[];
     },
     unreviewed: async (adapter) =>
-      (await (
-        await call("GET", `${SESSIONS_PATH}?unreviewed=${encodeURIComponent(adapter)}`)
-      ).json()) as SessionRecord[],
+      (await (await call("GET", `${RUNS_PATH}?unreviewed=${encodeURIComponent(adapter)}`)).json()) as RunRecord[],
     unacted: async (adapter) =>
-      (await (await call("GET", `${SESSIONS_PATH}?unacted=${encodeURIComponent(adapter)}`)).json()) as SessionRecord[],
+      (await (await call("GET", `${RUNS_PATH}?unacted=${encodeURIComponent(adapter)}`)).json()) as RunRecord[],
     async delegationSpend(id) {
-      const response = await call("GET", `${SESSIONS_PATH}?spend=${encodeURIComponent(id)}`);
+      const response = await call("GET", `${RUNS_PATH}?spend=${encodeURIComponent(id)}`);
       return response.ok ? ((await response.json()) as DelegationSpend) : undefined;
     },
     async delegationStatus(id) {

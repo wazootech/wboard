@@ -1,7 +1,7 @@
 import type { NativeStatus } from "@/backend/contract.ts";
 
-/** SessionState is where a session is in its life (#90). The last four are final: a final session never changes again. */
-export type SessionState = "starting" | "running" | "waiting" | "blocked" | "completed" | "failed" | "stopped" | "lost";
+/** RunState is where a run is in its life (#90). The last four are final: a final run never changes again. */
+export type RunState = "starting" | "running" | "waiting" | "blocked" | "completed" | "failed" | "stopped" | "lost";
 
 /**
  * EndedBy says what ended a session: its backend reported it done, its holder released the task, wboard or a person
@@ -15,10 +15,10 @@ export type EndedBy = "adapter" | "release" | "stop" | "lease-expiry";
  */
 export type Cause = "timeout" | "retries_exhausted" | "budget_reached" | "session_death";
 
-const FINAL = new Set<SessionState>(["completed", "failed", "stopped", "lost"]);
+const FINAL = new Set<RunState>(["completed", "failed", "stopped", "lost"]);
 
 /** isFinal says whether a session has ended for good. */
-export const isFinal = (state: SessionState): boolean => FINAL.has(state);
+export const isFinal = (state: RunState): boolean => FINAL.has(state);
 
 // Idle reasons that mean the session needs a person, or more budget, before it can go on.
 const BLOCKING = new Set(["requires_action", "budget_reached", "paused"]);
@@ -28,7 +28,7 @@ const FAILING = new Set(["retries_exhausted", "error"]);
  * stateFromNative turns a backend's reading into a lifecycle state. `stopping` is true when wboard asked the session
  * to stop, because some backends report a stop exactly as they report a normal end of turn.
  */
-export function stateFromNative(status: NativeStatus, stopping = false): SessionState {
+export function stateFromNative(status: NativeStatus, stopping = false): RunState {
   const reason = status.reason ?? "";
   if (status.failed || FAILING.has(reason)) return "failed";
   switch (status.state) {
@@ -48,7 +48,7 @@ export function stateFromNative(status: NativeStatus, stopping = false): Session
 
 /** Transition is a move to a new state and, for a final one, what caused it. */
 export interface Transition {
-  state: SessionState;
+  state: RunState;
   endedBy?: EndedBy;
   reason?: string;
   cause?: Cause;
@@ -64,7 +64,7 @@ export function causeOf(status: NativeStatus): Cause | undefined {
  * nextState applies a transition, keeping a final state as it is: a session that ended stays ended, so a late reading
  * cannot revive it or rewrite why it ended. It returns undefined when nothing changes.
  */
-export function nextState(current: SessionState, move: Transition): Transition | undefined {
+export function nextState(current: RunState, move: Transition): Transition | undefined {
   if (isFinal(current) || current === move.state) return undefined;
   if (!isFinal(move.state)) return move.reason ? { state: move.state, reason: move.reason } : { state: move.state };
   return {

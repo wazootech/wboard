@@ -1,20 +1,20 @@
 import type { CardReview } from "@/backend/review-policy/card.ts";
 import type { Inputs, Projected } from "@/core/log/inputs.ts";
-import type { SessionRecord } from "@/core/session.ts";
+import type { RunRecord } from "@/core/run.ts";
 import { cursorOf } from "@/worker/cursor.ts";
 import type { DelegationStore } from "@/worker/delegations.ts";
 import type { EventLog } from "@/worker/event-log.ts";
 import { reservationResponse, reserveStart } from "@/worker/reserve.ts";
-import type { SessionUpdate } from "@/worker/session-update.ts";
-import type { SessionStore } from "@/worker/sessions.ts";
+import type { RunUpdate } from "@/worker/run-update.ts";
+import type { RunStore } from "@/worker/runs.ts";
 
-/** SESSIONS_PATH is where the Worker reads and writes an org's session registry. It is never routed from outside. */
-export const SESSIONS_PATH = "/internal/sessions/";
+/** RUNS_PATH is where the Worker reads and writes an org's run registry. It is never routed from outside. */
+export const RUNS_PATH = "/internal/sessions/";
 
 const json = (status: number, body: unknown) => Response.json(body, { status });
 
-const isRecord = (value: unknown): value is SessionRecord => {
-  const record = (value ?? {}) as Partial<SessionRecord>;
+const isRecord = (value: unknown): value is RunRecord => {
+  const record = (value ?? {}) as Partial<RunRecord>;
   return (
     typeof record.id === "string" &&
     typeof record.task === "string" &&
@@ -27,7 +27,7 @@ const isRecord = (value: unknown): value is SessionRecord => {
 };
 
 /**
- * handleSessions answers `/internal/sessions/`:
+ * handleRuns answers `/internal/sessions/`:
  *
  * - `GET ?task=<task>` lists a task's sessions, `GET ?live` the sessions that have not ended, and
  *   `GET ?unreviewed=<adapter>` that adapter's recent writers whose review never started (#150),
@@ -37,16 +37,16 @@ const isRecord = (value: unknown): value is SessionRecord => {
  * - `GET ?spend=<delegation>` returns that delegation's `DelegationSpend` (#268).
  * - `POST reserve` registers a session only if its intent and task are free (#91) and its delegation is granted (#265).
  *   There is no bare add: a run enters only through a reservation.
- * - `PATCH <id>` applies a SessionUpdate and returns the session.
+ * - `PATCH <id>` applies a RunUpdate and returns the session.
  */
-export async function handleSessions(
+export async function handleRuns(
   request: Request,
-  store: SessionStore,
+  store: RunStore,
   log?: EventLog,
   delegations?: DelegationStore,
 ): Promise<Response> {
   const url = new URL(request.url);
-  const id = decodeURIComponent(url.pathname.slice(SESSIONS_PATH.length));
+  const id = decodeURIComponent(url.pathname.slice(RUNS_PATH.length));
   if (request.method === "GET" && id === "") {
     const spent = url.searchParams.get("spend");
     if (spent) {
@@ -79,7 +79,7 @@ export async function handleSessions(
     return reservationResponse(reserveStart(store, record, delegations));
   }
   if (request.method === "PATCH" && id !== "") {
-    const change = ((await request.json().catch(() => null)) ?? {}) as SessionUpdate;
+    const change = ((await request.json().catch(() => null)) ?? {}) as RunUpdate;
     const record = store.update(id, change);
     return record ? json(200, record) : json(404, { error: "no such session" });
   }

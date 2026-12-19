@@ -1,5 +1,5 @@
 import type { StartTermsView } from "@/core/delegation/start-terms.ts";
-import type { SessionRecord } from "@/core/session.ts";
+import type { RunRecord } from "@/core/run.ts";
 import type { Reservation } from "@/worker/reserve.ts";
 import type { Internal } from "@/worker/internal.ts";
 
@@ -26,7 +26,7 @@ export class TermsChanged extends Error {
  */
 export async function reserveRun(
   internal: Internal,
-  wanted: SessionRecord,
+  wanted: RunRecord,
   models: string[],
   delegation: string | undefined,
   shown: ShownTerms = {},

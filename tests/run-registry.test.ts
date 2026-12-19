@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { nextState, stateFromNative } from "@/core/lifecycle.ts";
-import type { SessionRecord } from "@/core/session.ts";
-import { SessionStore } from "@/worker/sessions.ts";
+import type { RunRecord } from "@/core/run.ts";
+import { RunStore } from "@/worker/runs.ts";
 import type { Projected } from "@/core/log/inputs.ts";
-import { handleSessions, SESSIONS_PATH } from "@/worker/sessions-route.ts";
+import { handleRuns, RUNS_PATH } from "@/worker/runs-route.ts";
 import { FakeAdapter } from "./fixtures/fake-adapter.ts";
 import { memorySql, SEEDED } from "./fixtures/memory-sql.ts";
 
-const session = (over: Partial<SessionRecord> = {}): SessionRecord => ({
+const session = (over: Partial<RunRecord> = {}): RunRecord => ({
   id: "ws_1",
   task: "acme/app#7",
   userId: 42,
@@ -51,7 +51,7 @@ describe("lifecycle", () => {
 
 describe("the session registry", () => {
   test("a released task completes its session, and the record outlives the lease", () => {
-    const store = new SessionStore(memorySql(), () => 5_000);
+    const store = new RunStore(memorySql(), () => 5_000);
     store.add(session());
     const [ended] = store.endForTask("acme/app#7", "release");
     expect(ended).toMatchObject({ state: "completed", endedBy: "release", endedAt: 5_000 });
@@ -60,7 +60,7 @@ describe("the session registry", () => {
   });
 
   test("a lapsed lease marks a silent session lost, never completed", () => {
-    const store = new SessionStore(memorySql());
+    const store = new RunStore(memorySql());
     store.add(session());
     store.add(session({ id: "ws_0", intentKey: "intent-0", state: "failed", startedAt: 500 }));
     const ended = store.endForTask("acme/app#7", "lease-expiry");
@@ -71,13 +71,13 @@ describe("the session registry", () => {
   });
 
   test("a late reading cannot revive an ended session", () => {
-    const store = new SessionStore(memorySql());
+    const store = new RunStore(memorySql());
     store.add(session({ state: "stopped", endedBy: "stop" }));
     expect(store.update("ws_1", { move: { state: "running" } })).toMatchObject({ state: "stopped", endedBy: "stop" });
   });
 
   test("one intent key names one session", () => {
-    const store = new SessionStore(memorySql());
+    const store = new RunStore(memorySql());
     store.add(session());
     expect(store.byIntent("intent-1")?.id).toBe("ws_1");
     expect(() => store.add(session({ id: "ws_2" }))).toThrow();
@@ -86,17 +86,17 @@ describe("the session registry", () => {
   });
 
   test("the internal route registers, reads, and updates sessions", async () => {
-    const store = new SessionStore(memorySql());
+    const store = new RunStore(memorySql());
     const at = (path: string, init?: RequestInit) =>
-      handleSessions(new Request(`https://presence.internal${SESSIONS_PATH}${path}`, init), store);
+      handleRuns(new Request(`https://presence.internal${RUNS_PATH}${path}`, init), store);
     expect((await at("reserve", { method: "POST", body: JSON.stringify(session()) })).status).toBe(201);
     expect((await at("reserve", { method: "POST", body: "{}" })).status).toBe(400);
     // There is no bare add: a run enters only through a reservation (#265).
     expect((await at("", { method: "POST", body: JSON.stringify(session({ id: "ws_9" })) })).status).toBe(405);
-    expect(((await (await at("ws_1")).json()) as SessionRecord).task).toBe("acme/app#7");
+    expect(((await (await at("ws_1")).json()) as RunRecord).task).toBe("acme/app#7");
     const moved = await at("ws_1", { method: "PATCH", body: JSON.stringify({ move: { state: "waiting" } }) });
-    expect(((await moved.json()) as SessionRecord).state).toBe("waiting");
-    expect(((await (await at("?live")).json()) as SessionRecord[]).length).toBe(1);
+    expect(((await moved.json()) as RunRecord).state).toBe("waiting");
+    expect(((await (await at("?live")).json()) as RunRecord[]).length).toBe(1);
     expect((await at("?task=acme%2Fapp%237")).status).toBe(200);
     const reviews = (await (await at("?reviews")).json()) as Projected<Record<string, unknown>>;
     expect(reviews.cursor).toBe(0);
@@ -108,9 +108,9 @@ describe("the session registry", () => {
 });
 
 describe("idempotent Start", () => {
-  const reserve = (store: SessionStore, record: SessionRecord) =>
-    handleSessions(
-      new Request(`https://presence.internal${SESSIONS_PATH}reserve`, {
+  const reserve = (store: RunStore, record: RunRecord) =>
+    handleRuns(
+      new Request(`https://presence.internal${RUNS_PATH}reserve`, {
         method: "POST",
         body: JSON.stringify(record),
       }),
@@ -118,18 +118,18 @@ describe("idempotent Start", () => {
     );
 
   test("repeating a Start returns the same session and pays for nothing new", async () => {
-    const store = new SessionStore(memorySql());
+    const store = new RunStore(memorySql());
     const first = await reserve(store, session({ nativeId: "" }));
     expect(first.status).toBe(201);
-    expect(((await first.json()) as { session: SessionRecord }).session.state).toBe("starting");
+    expect(((await first.json()) as { session: RunRecord }).session.state).toBe("starting");
     const again = await reserve(store, session({ id: "ws_2", nativeId: "" }));
     expect(again.status).toBe(200);
-    expect(((await again.json()) as { session: SessionRecord }).session.id).toBe("ws_1");
+    expect(((await again.json()) as { session: RunRecord }).session.id).toBe("ws_1");
     expect(store.forTask("acme/app#7")).toHaveLength(1);
   });
 
   test("racing Starts for one task leave one session and a clear conflict", async () => {
-    const store = new SessionStore(memorySql());
+    const store = new RunStore(memorySql());
     const responses = await Promise.all(
       [1, 2, 3].map((n) => reserve(store, session({ id: `ws_${n}`, intentKey: `intent-${n}`, nativeId: "" }))),
     );
@@ -138,14 +138,14 @@ describe("idempotent Start", () => {
   });
 
   test("a task is free again once its session ends", async () => {
-    const store = new SessionStore(memorySql());
+    const store = new RunStore(memorySql());
     await reserve(store, session({ nativeId: "" }));
     store.endForTask("acme/app#7", "lease-expiry");
     expect((await reserve(store, session({ id: "ws_2", intentKey: "intent-2" }))).status).toBe(201);
   });
 
   test("a reserved session learns its backend ID once", () => {
-    const store = new SessionStore(memorySql());
+    const store = new RunStore(memorySql());
     store.add(session({ nativeId: "" }));
     expect(store.update("ws_1", { nativeId: "native_1" })?.nativeId).toBe("native_1");
     expect(store.update("ws_1", { nativeId: "native_2" })?.nativeId).toBe("native_1");

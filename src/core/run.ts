@@ -1,13 +1,13 @@
 import type { AdapterMeta, Capabilities, Usage } from "@/backend/contract.ts";
 import type { FixRecord, ReviewRecord } from "@/backend/review-policy/record.ts";
-import type { Cause, EndedBy, SessionState } from "@/core/lifecycle.ts";
+import type { Cause, EndedBy, RunState } from "@/core/lifecycle.ts";
 import type { Payer } from "@/core/spend.ts";
 
 /**
- * SessionRecord is one session in the org's registry (#89). Unlike a lease, it outlives its task: releasing the task,
+ * RunRecord is one run in the org's registry (#89). Unlike a lease, it outlives its task: releasing the task,
  * failing, or being replaced leaves the record and its provenance in place. It holds names and counts, never text.
  */
-export interface SessionRecord {
+export interface RunRecord {
   /** wboard's ID for the session. A lease held by the session carries it as its `session`. */
   id: string;
   /** The task it works on, lower-case `owner/repo#123`. */
@@ -27,7 +27,7 @@ export interface SessionRecord {
   url?: string;
   /** Who GitHub shows as acting for it: the pilot by default (#100). */
   githubActor: string;
-  state: SessionState;
+  state: RunState;
   endedBy?: EndedBy;
   /** Why it failed or was stopped, as a code (#195). */
   cause?: Cause;

@@ -1,6 +1,6 @@
 import { startReview } from "@/backend/review-policy/reviewer.ts";
 import { stopSession } from "@/backend/review-policy/stop.ts";
-import type { SessionRecord } from "@/core/session.ts";
+import type { RunRecord } from "@/core/run.ts";
 import type { SyncDeps } from "@/worker/cloud-sync.ts";
 import { spendFrom } from "@/worker/spend-line.ts";
 
@@ -29,7 +29,7 @@ interface Limits {
 }
 
 /** limitsFor gives a reviewer's or a fixer's limits, and none for any other session. */
-function limitsFor(record: SessionRecord): Limits | undefined {
+function limitsFor(record: RunRecord): Limits | undefined {
   if (record.review) return { max: REVIEWER_MAX_MS, hard: REVIEWER_HARD_MS, name: "review" };
   if (record.fixes) return { max: FIXER_MAX_MS, hard: FIXER_HARD_MS, name: "fix" };
   return undefined;
@@ -55,7 +55,7 @@ function expiry(limits: Limits, age: number, stopped: boolean, lost: boolean): s
  * is lost (404) or the reviewer is past REVIEWER_HARD_MS; then it fails anyway, and its budget caps what it can spend.
  * Its final spend uses the usage read now, not the last sync's, when the backend still reports it.
  */
-export async function expireReviewer(deps: SyncDeps, record: SessionRecord, lost = false): Promise<void> {
+export async function expireReviewer(deps: SyncDeps, record: RunRecord, lost = false): Promise<void> {
   const age = deps.now() - record.startedAt;
   const limits = limitsFor(record);
   if (!limits || age <= limits.max) return;

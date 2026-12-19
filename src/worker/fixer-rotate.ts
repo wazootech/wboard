@@ -1,4 +1,4 @@
-import type { SessionRecord } from "@/core/session.ts";
+import type { RunRecord } from "@/core/run.ts";
 import type { SyncDeps } from "@/worker/cloud-sync.ts";
 
 /**
@@ -14,7 +14,7 @@ export const ROTATE_BEFORE_MS = 15 * 60_000;
  * new expiry. A fixer without a known expiry, an adapter that cannot rotate, or a task outside the org is left alone. It
  * throws when minting or rotating fails, and the next sync tries again.
  */
-export async function rotateFixer(deps: SyncDeps, record: SessionRecord): Promise<boolean> {
+export async function rotateFixer(deps: SyncDeps, record: RunRecord): Promise<boolean> {
   const expires = record.githubExpiresAt;
   if (!record.fixes || expires === undefined || expires - deps.now() > ROTATE_BEFORE_MS) return false;
   if (!deps.adapter.rotateGitHub || !record.nativeId) return false;

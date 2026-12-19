@@ -4,7 +4,7 @@ import { endRetracted } from "@/backend/review-policy/retract.ts";
 import type { Delegation } from "@/core/delegation/types.ts";
 import { type DelegationView, viewOf } from "@/core/delegation/view.ts";
 import { isFinal } from "@/core/lifecycle.ts";
-import type { SessionRecord } from "@/core/session.ts";
+import type { RunRecord } from "@/core/run.ts";
 import type { Fetch } from "@/github/client.ts";
 import { isOrgOwner } from "@/hosted/org-role.ts";
 import { type DelegationActions, type DelegationDetail, Refused } from "@/web/delegation-routes.ts";
@@ -44,7 +44,7 @@ async function stopLiveRuns(deps: DelegationActionDeps, internal: Internal, d: D
   }
 }
 
-const runLine = (r: SessionRecord): DelegationDetail["runs"][number] => ({
+const runLine = (r: RunRecord): DelegationDetail["runs"][number] => ({
   id: r.id,
   state: r.state,
   harness: r.harness,

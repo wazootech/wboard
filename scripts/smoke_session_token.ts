@@ -5,7 +5,7 @@
  */
 
 import type { Miniflare } from "miniflare";
-import type { SessionRecord } from "@/core/session.ts";
+import type { RunRecord } from "@/core/run.ts";
 import { grantDelegation } from "./smoke_delegation.ts";
 import { sessionTokenIssuer, sessionTokenKey } from "@/worker/session-token.ts";
 
@@ -28,7 +28,7 @@ export async function driveSessionToken(mf: Miniflare, origin: string, secret: s
   const namespace = await mf.getDurableObjectNamespace("PRESENCE");
   const stub = namespace.get(namespace.idFromName("acme"));
   const now = Date.now();
-  const record: SessionRecord = {
+  const record: RunRecord = {
     id: "ws_smoke",
     task: "acme/app#11",
     userId: 7,

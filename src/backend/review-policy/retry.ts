@@ -2,7 +2,7 @@ import { checkAllowlist } from "@/backend/review-policy/allowlist.ts";
 import { readerFor } from "@/backend/review-policy/app-access.ts";
 import { type GitHubRead, isTransient } from "@/backend/review-policy/pull.ts";
 import type { ReviewSettings } from "@/backend/review-policy/reviewer.ts";
-import type { SessionRecord } from "@/core/session.ts";
+import type { RunRecord } from "@/core/run.ts";
 
 /** REVIEW_RETRY_MS is how long after its writer ended a review is retried for a transient GitHub failure (#183). */
 export const REVIEW_RETRY_MS = 30 * 60_000;
@@ -17,7 +17,7 @@ export interface AllowlistRefusal {
  * windowed is a refusal for a failure: a retry while a transient failure is within REVIEW_RETRY_MS of the writer's
  * end, and otherwise a refusal, which says how long it was tried when it was transient.
  */
-function windowed(reason: string, transient: boolean, writer: SessionRecord, now: number): AllowlistRefusal {
+function windowed(reason: string, transient: boolean, writer: RunRecord, now: number): AllowlistRefusal {
   if (!transient) return { reason, retry: false };
   const waited = now - (writer.endedAt ?? writer.startedAt);
   if (waited <= REVIEW_RETRY_MS) return { reason, retry: true };
@@ -32,7 +32,7 @@ function windowed(reason: string, transient: boolean, writer: SessionRecord, now
 export async function allowlistRefusal(
   model: string,
   settings: ReviewSettings,
-  writer: SessionRecord,
+  writer: RunRecord,
   now: number,
 ): Promise<AllowlistRefusal | undefined> {
   const check = await checkAllowlist(model, settings.allowedModels);
@@ -47,7 +47,7 @@ export async function allowlistRefusal(
 export async function reviewRead(
   settings: ReviewSettings,
   repo: string,
-  writer: SessionRecord,
+  writer: RunRecord,
   now: number,
 ): Promise<GitHubRead | AllowlistRefusal> {
   try {

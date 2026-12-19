@@ -1,6 +1,6 @@
 import type { BackendAdapter } from "@/backend/contract.ts";
 import { HOST_ADAPTER, hostPlace } from "@/backend/host-adapter.ts";
-import type { SessionRecord } from "@/core/session.ts";
+import type { RunRecord } from "@/core/run.ts";
 import type { Payer, SessionSpend } from "@/core/spend.ts";
 
 /** SESSION_CAP_CENTS is each cloud session's hard spend cap: $5, as decided on #39 (caps per person and org are #81). */
@@ -26,7 +26,7 @@ export interface CloudIntent {
 }
 
 /** newRecord is the registry record a cloud Start reserves, before the paid session exists. */
-export function newRecord(intent: CloudIntent, adapter: BackendAdapter, now: number): SessionRecord {
+export function newRecord(intent: CloudIntent, adapter: BackendAdapter, now: number): RunRecord {
   const { pilot, task, model, payer, delegation } = intent;
   return {
     id: `ws_${crypto.randomUUID()}`,
@@ -52,7 +52,7 @@ export function newRecord(intent: CloudIntent, adapter: BackendAdapter, now: num
 }
 
 /** openingSpend is a session's spend line at start, so the board shows its cap before any usage comes in. */
-export function openingSpend(record: SessionRecord, nativeId: string): SessionSpend {
+export function openingSpend(record: RunRecord, nativeId: string): SessionSpend {
   return {
     session: nativeId,
     task: record.task,

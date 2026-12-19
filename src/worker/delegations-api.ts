@@ -1,19 +1,19 @@
 import { type DelegationView, viewOf } from "@/core/delegation/view.ts";
 import type { DelegationId } from "@/core/delegation/types.ts";
-import type { LiveSession } from "@/presence/messages.ts";
+import type { LiveRun } from "@/presence/messages.ts";
 import type { DelegationStore } from "@/worker/delegations.ts";
-import type { SessionStore } from "@/worker/sessions.ts";
+import type { RunStore } from "@/worker/runs.ts";
 
 /** DelegationsRead is how the message API reads delegations: one by ID, or a work item's chain, with spend. */
 export interface DelegationsRead {
   one(id: string): DelegationView | undefined;
   chain(task: string): DelegationView[];
   /** run reads the status and spend of a live run's delegation, for `wboard_sessions`. */
-  run(id: string): LiveSession["delegation"];
+  run(id: string): LiveRun["delegation"];
 }
 
-/** delegationsRead reads delegations from the org's store, and each one's spend from its session registry. */
-export function delegationsRead(delegations: () => DelegationStore, sessions: () => SessionStore): DelegationsRead {
+/** delegationsRead reads delegations from the org's store, and each one's spend from its run registry. */
+export function delegationsRead(delegations: () => DelegationStore, sessions: () => RunStore): DelegationsRead {
   const view = (store: DelegationStore, id: string) => {
     const d = store.get(id);
     return d && viewOf(d, sessions().spendFor(d.id as DelegationId, d.effective.budgetCeilingCents.value));

@@ -12,7 +12,7 @@ import { placedAfter } from "@/backend/review-policy/placement.ts";
 import { recordOpened } from "@/backend/review-policy/retract.ts";
 import { stopSession } from "@/backend/review-policy/stop.ts";
 import { stateFromNative } from "@/core/lifecycle.ts";
-import type { SessionRecord } from "@/core/session.ts";
+import type { RunRecord } from "@/core/run.ts";
 
 /**
  * The fixer session (#158): when a review asks for changes within the round cap, wboard starts a new writer session on
@@ -65,14 +65,14 @@ export function fixGoalFor(input: FixInput, boundary: string = crypto.randomUUID
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** leftCents is what the delegation has left for a fixer (#268), or undefined while the reviewer's cost is unknown. */
-const leftCents = async (internal: Internal, reviewer: SessionRecord): Promise<number | undefined> =>
+const leftCents = async (internal: Internal, reviewer: RunRecord): Promise<number | undefined> =>
   reviewer.usage?.cents === undefined ? undefined : ((await delegationLeft(internal, reviewer)) ?? 0);
 
 function refusal(
   deps: ReviewDeps,
-  reviewer: SessionRecord,
+  reviewer: RunRecord,
   left: number | undefined,
-  writer?: SessionRecord,
+  writer?: RunRecord,
 ): string | undefined {
   if (!writer) return "the writer's session is not on record";
   if (writer.payer !== deps.review?.payer) return `fixes cannot bill ${PAYER_LABEL[writer.payer]} yet`;
@@ -89,10 +89,10 @@ function refusal(
  */
 export async function startFixer(
   deps: ReviewDeps,
-  reviewer: SessionRecord,
+  reviewer: RunRecord,
   findings: string,
   access: GitHubAccess,
-): Promise<SessionRecord | string> {
+): Promise<RunRecord | string> {
   const { adapter, internal, review: settings } = deps;
   const review = reviewer.review;
   if (!settings || !review) return "review is off";
