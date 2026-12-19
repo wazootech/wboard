@@ -48,9 +48,9 @@ export async function handleHostRuns(request: Request, deps: HostRunsDeps): Prom
   if (request.method === "POST" && rest === "send") return send(request, deps);
   if (request.method === "GET" && rest === "online") {
     const { login, machine, since } = Object.fromEntries(url.searchParams);
-    // An open socket is not proof: a sleeping computer's stays half-open. Only a hello accepted after `since` is.
+    // An open socket is not proof: a sleeping computer's stays half-open. Only a hello, ping, or status received after `since` is.
     const tag = login && machine ? hostSocket(deps.sockets(), login, machine)?.tag() : undefined;
-    const at = tag?.kind === "runner" ? (tag.registeredAt ?? 0) : undefined;
+    const at = tag?.kind === "runner" ? Math.max(tag.registeredAt ?? 0, tag.heardAt ?? 0) : undefined;
     return json(200, { online: at !== undefined && at > Number(since ?? 0) });
   }
   const [id, action] = rest.split("/").map(decodeURIComponent);
@@ -99,7 +99,15 @@ export function sendUnstarted(socket: HubSocket, runs: HostRuns): void {
  * hostText handles one socket message: a ping gets a pong and changes nothing, a host's status is stored, and anything
  * else goes to `hub`. A host whose hello `hub` just accepted, after a reconnect or a restart, gets its unstarted runs.
  */
-export function hostText(socket: HubSocket, text: string, runs: () => HostRuns, hub: (text: string) => void): void {
+export function hostText(
+  socket: HubSocket,
+  text: string,
+  runs: () => HostRuns,
+  hub: (text: string) => void,
+  now: () => number = Date.now,
+): void {
+  const heard = socket.tag();
+  if (heard?.kind === "runner" && heard.runner) socket.retag({ ...heard, heardAt: now() });
   if (isPing(text)) return socket.send(PONG_TEXT);
   if (hostSocketMessage(socket, text, runs)) return;
   const tag = socket.tag();
