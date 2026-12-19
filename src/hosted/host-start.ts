@@ -6,7 +6,7 @@ import { stopIfEnded } from "@/backend/review-policy/retract.ts";
 import { stateFromNative } from "@/core/lifecycle.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { Session } from "@/hosted/session.ts";
-import { reserveRun } from "@/hosted/start-reserve.ts";
+import { reserveRun, TermsChanged } from "@/hosted/start-reserve.ts";
 import type { PresenceClient } from "@/presence/client.ts";
 import type { PresenceInput } from "@/presence/types.ts";
 import type { StartRequest } from "@/web/actions.ts";
@@ -54,7 +54,14 @@ export async function hostStart(
   const pilot = { userId: session.userId, login: session.login };
   const bare = newRecord({ pilot, task, model: HOST_MODEL, payer: "personal" }, adapter, deps.now());
   const wanted = { ...bare, harness: place.harness };
-  const reservation = await reserveRun(internal, wanted, [HOST_MODEL], delegation);
+  const reservation = await reserveRun(internal, wanted, [HOST_MODEL], delegation).catch((error) => {
+    if (!(error instanceof TermsChanged)) throw error;
+    const term = error.changed?.join(", ") ?? "terms";
+    const open = error.view.continues?.delegation ?? "the open delegation";
+    throw new Error(
+      `not started: ${open} does not allow this host run (${term}: ${error.reason ?? "terms changed"}); retract it, or start with new terms`,
+    );
+  });
   if (reservation.kind === "existing") return;
   if (reservation.kind === "refused") throw new Error(`not started: ${reservation.reason}`);
   if (reservation.kind === "conflict") throw new Error(`${task} already has a session (${reservation.holder.state})`);

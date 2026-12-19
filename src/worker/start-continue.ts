@@ -29,6 +29,8 @@ export function continueUnder(
   const labels = { bits: labelOf(effective.bits.value), payer: payerLabel };
   const view: StartTermsView = { terms: effective, termsHash: open.termsHash, labels, continues };
   const { remainingCents } = deps.sessions.spendFor(open.id, effective.budgetCeilingCents.value);
+  if (open.status === "parked")
+    return { kind: "changed", changed: ["status"], reason: "needs a superseding delegation", ...view };
   const check = retryWithin(effective, { ...run, remainingCents, host: run.adapter === HOST_ADAPTER });
   if (!check.ok) return { kind: "changed", changed: [check.term], reason: check.reason, ...view };
   if (request.preview) return { kind: "terms", ...view };
