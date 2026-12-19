@@ -1,5 +1,5 @@
 import type { DefinitionStamp } from "@/core/definition/types.ts";
-import { checkStamp } from "@/worker/stamp-check.ts";
+import { checked } from "@/worker/stamp-check.ts";
 import { signatureOf, signingKey } from "@/core/delegation/sign.ts";
 import { openFor } from "@/core/delegation/transitions.ts";
 import { startTerms, type StartTermsView } from "@/core/delegation/start-terms.ts";
@@ -56,17 +56,6 @@ class Undo extends Error {
   constructor(readonly reservation: Reservation) {
     super("not a new run");
   }
-}
-
-function checked(request: StartGrantRequest): string | undefined {
-  const { run, models } = request;
-  if (typeof run?.task !== "string" || !/^[^/\s]+\/[^#\s]+#\d+$/.test(run.task)) return "name a task as owner/repo#123";
-  if (typeof run.userId !== "number" || typeof run.pilot !== "string") return "a run names its pilot";
-  if (run.payer !== "org" && run.payer !== "personal") return "pick who pays";
-  if (!Array.isArray(models) || !models.includes(run.model)) return `${run.model} is not allowed`;
-  if (request.termsHash !== undefined && typeof request.termsHash !== "string") return "termsHash is a string";
-  if (request.supersedes !== undefined && typeof request.supersedes !== "string") return "supersedes is a string";
-  return checkStamp(request.definition);
 }
 
 /**

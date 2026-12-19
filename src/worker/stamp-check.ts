@@ -1,7 +1,20 @@
 import type { DefinitionStamp } from "@/core/definition/types.ts";
+import type { StartGrantRequest } from "@/worker/start-grant.ts";
 
 /** MAX_TEXT is the longest one source entry, and the joined list, may be. */
 const MAX_TEXT = 200;
+
+/** checked says why a Start request is malformed, or undefined when it is sound. */
+export function checked(request: StartGrantRequest): string | undefined {
+  const { run, models } = request;
+  if (typeof run?.task !== "string" || !/^[^/\s]+\/[^#\s]+#\d+$/.test(run.task)) return "name a task as owner/repo#123";
+  if (typeof run.userId !== "number" || typeof run.pilot !== "string") return "a run names its pilot";
+  if (run.payer !== "org" && run.payer !== "personal") return "pick who pays";
+  if (!Array.isArray(models) || !models.includes(run.model)) return `${run.model} is not allowed`;
+  if (request.termsHash !== undefined && typeof request.termsHash !== "string") return "termsHash is a string";
+  if (request.supersedes !== undefined && typeof request.supersedes !== "string") return "supersedes is a string";
+  return checkStamp(request.definition);
+}
 
 /** checkStamp says why a sent definition stamp is malformed, or undefined when it is absent or sound. */
 export function checkStamp(stamp: DefinitionStamp | undefined): string | undefined {
