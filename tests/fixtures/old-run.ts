@@ -46,6 +46,24 @@ const row = (id: string, over: Record<string, unknown>, delegation: string | nul
 /** OLD_ROWS are three rows in the JSON the code wrote before `kind`: a cloud run, a host run, and a legacy run. */
 export const OLD_ROWS: OldRow[] = [
   row("ws_old_cloud", { adapter: "managed-agents", delegation: SEEDED }, SEEDED, 0),
-  row("ws_old_host", { adapter: "host", delegation: SEEDED, nativeId: "host_1" }, SEEDED, 0),
-  row("ws_old_legacy", { adapter: "managed-agents" }, null, 1),
+  row(
+    "ws_old_host",
+    {
+      adapter: "host",
+      delegation: SEEDED,
+      nativeId: "host_1",
+      startedAt: 864_000_002,
+      capabilities: {
+        ...base.capabilities,
+        canPollInbox: false,
+        reportsUsage: true,
+        reportsCost: true,
+        deliveryLatencyMs: 0,
+      },
+      meta: { host: { login: "ada", machine: "laptop", harness: "claude" } },
+    },
+    SEEDED,
+    0,
+  ),
+  row("ws_old_legacy", { adapter: "managed-agents", startedAt: 864_000_004 }, null, 1),
 ];

@@ -63,7 +63,7 @@ Worker's caller sees an error, not an HTTP 500), and a retried cron call finds n
   `profileFor` (never refreshing the login) if they had none, so a money event always names who is accountable. A reviewer
   or fixer reserved by the cron (`record.review` or `record.fixes`) is `system`. **Every `system` event has a null
   `profile_id`**, as `Actor.profile_id` documents; the payer names who paid. A stop (`endedBy: "stop"`) is `human` with the pilot's profile.
-- `RunStore.add` (which `reserveStart` calls): `run_claimed` and `budget_reserved` (cents, payer).
+- `RunStore.add` (which `reserveStart` calls): `run_claimed` (adapter, kind) and `budget_reserved` (cents, payer).
 - `RunStore.update`: `run_started` when a starting run first has a backend ID, and at every real move into
   `running` (so a run back from `blocked` or `waiting` reads as running); only the start is de-duplicated.
   `run_waiting_recorded`; `run_activity_changed` with activity `blocked` (until #90 and #191 move it out of lifecycle); and

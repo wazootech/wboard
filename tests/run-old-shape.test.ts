@@ -14,11 +14,12 @@ function oldWorld(extra: Record<string, unknown> = {}) {
     const detail = JSON.stringify({ ...old.detail, ...extra });
     const columns = "id, task, user_id, state, intent_key, started_at, detail, delegation, legacy";
     sql.exec(
-      `INSERT INTO sessions (${columns}) VALUES (?, ?, 42, ?, ?, ${AT}, ?, ?, ?)`,
+      `INSERT INTO sessions (${columns}) VALUES (?, ?, 42, ?, ?, ?, ?, ?, ?)`,
       old.id,
       old.task,
       old.state,
       old.intentKey,
+      old.detail.startedAt as number,
       detail,
       old.delegation,
       old.legacy,
