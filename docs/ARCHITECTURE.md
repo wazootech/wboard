@@ -617,6 +617,16 @@ Left out of every hash: person, payer chosen, model picked, harness, budget ceil
 write runs, secret names, timestamps, board sources, hosts and search queries, the paying key's model list,
 `credentialRef`, vault entries, prompts.
 
+The singular `definition_hash` (a run's and an event's) is the resolved hash. A run copies its delegation's
+`definitionHash` and `envelopeHash` onto `RunRecord.definition` at reserve; reviewers and fixers copy their
+delegation's pin, and source hashes stay on the delegation. Old rows have none and read as not stamped.
+
+v1 check: at a writer Start that continues an open delegation, a pin that differs from the current resolved hash
+(in either direction) refuses with `the definition changed since grant; start with new terms`, granting and reserving
+nothing. A null pin, or a request with no stamp (logged with a warning), skips the check. Nothing resolves a latest
+or pinned definition in its place; "start with new terms" supersedes, and the chain holds both. Reviewers and fixers
+the cron starts are not re-checked in v1: that path has no board config and the review policy is a shipped constant.
+
 ## 12. Secrets
 
 Roles declare secret names and delegations grant a subset for the work item. Runs receive scoped
@@ -633,6 +643,9 @@ credential from external writes when its grant is revoked. Placement changes inj
 Deferred does not mean undesigned. Each item reserves its shape now in IDs, event types, and
 nullable fields, and enters when its trigger fires.
 
+- Definition validity (model and harness scopes, revalidation, grant gate). Trigger: the first model or harness
+  upgrade under a pinned definition, or the second external org. Also deferred with it: prompts in the hash,
+  re-checking reviewers and fixers, and `factory.yaml`, each when a pinned definition first depends on it.
 - Context-transfer receipt (#201). Trigger: the first real harness switch, fork, or coordinator
   context pass in production. Version 1 reserves the event type and target run field, records no
   receipt bodies, and multi-repository sealing later binds verdicts per scope.

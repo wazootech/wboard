@@ -82,27 +82,33 @@ export class RunEvents implements RunLog {
   claimed(run: RunRecord): void {
     const { id, task, userId, pilot, startedAt: at } = run;
     const actor = run.review || run.fixes ? SYSTEM : this.human(userId, pilot);
+    const definition_hash = run.definition?.hash ?? null;
     this.draft(
       "run_claimed",
       id,
       task,
       at,
-      { actor, detail: { adapter: run.adapter, kind: run.kind, ...(run.retryOf ? { retry_of: run.retryOf } : {}) } },
+      {
+        actor,
+        definition_hash,
+        detail: { adapter: run.adapter, kind: run.kind, ...(run.retryOf ? { retry_of: run.retryOf } : {}) },
+      },
       run.delegation,
     );
-    const reserved = { actor, detail: { cents: run.budgetCents, payer: run.payer } };
+    const reserved = { actor, definition_hash, detail: { cents: run.budgetCents, payer: run.payer } };
     this.draft("budget_reserved", id, task, at, reserved, run.delegation);
     const first = (run.attempts ?? [])[0];
     if (!first) return;
     const detail = { ordinal: first.ordinal, start_reason: parseAttemptReason(first.reason) };
-    this.draft("attempt_started", id, task, at, { actor, detail }, run.delegation, first.id);
+    this.draft("attempt_started", id, task, at, { actor, definition_hash, detail }, run.delegation, first.id);
   }
 
   moved(before: RunRecord, after: RunRecord): void {
     const { id, task, state } = after;
     const at = after.endedAt ?? after.heartbeatAt;
+    const definition_hash = after.definition?.hash ?? null;
     const emit = (kind: EventKind, over: Partial<EventDraft> = {}) =>
-      this.draft(kind, id, task, at, { detail: { state }, ...over }, after.delegation);
+      this.draft(kind, id, task, at, { detail: { state }, definition_hash, ...over }, after.delegation);
     // A run starts when its backend session first shows, and again at each move back into running. The start is
     // not logged twice: a backend ID that arrives after the move to running, or a move after the ID, adds nothing.
     const first = before.state === "starting" && !before.nativeId && Boolean(after.nativeId);
@@ -111,7 +117,14 @@ export class RunEvents implements RunLog {
     if ((first || resumed) && !isFinal(state)) emit("run_started");
     // The gate and the merge happen after the reviewer ended, at this update's time, not at its `endedAt`.
     for (const event of reviewEvents(before, after))
-      this.draft(event.kind, id, task, after.heartbeatAt, { detail: { state }, ...event.over }, after.delegation);
+      this.draft(
+        event.kind,
+        id,
+        task,
+        after.heartbeatAt,
+        { detail: { state }, definition_hash, ...event.over },
+        after.delegation,
+      );
     if (before.state === state) return;
     if (state === "waiting") emit("run_waiting_recorded");
     else if (state === "blocked") emit("run_activity_changed", { activity: "blocked" });
@@ -124,7 +137,15 @@ export class RunEvents implements RunLog {
       const last = after.attempts[after.attempts.length - 1];
       if (!last) return;
       const kind = state === "completed" ? "attempt_completed" : "attempt_failed";
-      this.draft(kind, id, task, at, { ...over, detail: { ordinal: last.ordinal } }, after.delegation, last.id);
+      this.draft(
+        kind,
+        id,
+        task,
+        at,
+        { ...over, definition_hash, detail: { ordinal: last.ordinal } },
+        after.delegation,
+        last.id,
+      );
     }
   }
 

@@ -10,6 +10,9 @@ import type { StartGrantDeps, StartGrantRequest, StartResult } from "@/worker/st
 /** NOT_YOURS is the refusal when someone other than the delegator starts on an open delegation. */
 const NOT_YOURS = "the work item's open delegation belongs to someone else; ask them";
 
+/** CHANGED is the refusal when the current definition differs from the delegation's pin. */
+const CHANGED = "the definition changed since grant; start with new terms";
+
 /**
  * continueUnder runs a Start under the work item's open delegation: a preview shows its terms, a Start inside them
  * reserves under it, and one that would widen them returns the refusal and grants nothing.
@@ -39,5 +42,11 @@ export function continueUnder(
   if (request.preview) return { kind: "terms", ...view };
   if (request.termsHash !== undefined && request.termsHash !== open.termsHash)
     return { kind: "changed", changed: ["terms"], ...view };
+  // Only a writer's Start is checked: the cron's reviewers and fixers reserve elsewhere, with no board config in
+  // that path and a shipped review policy, so v1 does not re-check them (ARCHITECTURE section 11).
+  const pinned = open.granted.definitionHash;
+  if (!request.definition) console.warn(`start on ${open.id} sent no definition stamp; the pin is not checked`);
+  else if (pinned && pinned !== request.definition.definitionHash)
+    return { kind: "changed", changed: ["definition"], reason: CHANGED, ...view };
   return reserveStart(deps.sessions, { ...run, delegation: open.id, profile }, deps.delegations);
 }

@@ -44,8 +44,16 @@ export function reserveStart(store: RunStore, wanted: RunRecord, delegations?: D
   if (full) return { kind: "refused", reason: full };
   const over = ceilingRefusal(store, delegations, session);
   if (over) return { kind: "refused", reason: over };
+  session = withPin(session, delegations);
   store.add(session);
   return { kind: "new", session };
+}
+
+/** withPin copies the delegation's definition and envelope hashes onto the run; a null pin copies nothing (#304). */
+function withPin(run: RunRecord, delegations: DelegationStore | undefined): RunRecord {
+  const granted = delegations && run.delegation ? delegations.get(run.delegation)?.granted : undefined;
+  if (!granted?.definitionHash || !granted.envelopeHash) return run;
+  return { ...run, definition: { hash: granted.definitionHash, envelope: granted.envelopeHash } };
 }
 
 /**
