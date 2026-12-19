@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { buildBoard, type Card, type Holder } from "@/core/board.ts";
 import { parseTask } from "@/github/parse.ts";
 import { hookUrl } from "@/commands/hook.ts";
-import { isSessionUrl, sessionUrls } from "@/github/sessions.ts";
+import { isSessionUrl, sessionUrls } from "@/core/sessions.ts";
 import { formatBoard, holderText } from "@/output/text.ts";
 
 // Made-up session ids; never put real ones here.

@@ -1,5 +1,5 @@
 import { TEAM_FRAGMENT } from "@/github/client.ts";
-import { SESSION_COMMITS } from "@/github/sessions.ts";
+import { SESSION_COMMITS } from "@/core/sessions.ts";
 
 const PULL = `
   number url state isDraft reviewDecision headRefOid

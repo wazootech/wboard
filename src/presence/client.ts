@@ -1,6 +1,6 @@
 import { WebSocket } from "ws";
 import { parseTaskId } from "@/core/task.ts";
-import type { Fetch } from "@/github/client.ts";
+import type { Fetch } from "@/core/fetch.ts";
 import type { RunnerInfo } from "@/presence/runners.ts";
 import {
   readEvent,

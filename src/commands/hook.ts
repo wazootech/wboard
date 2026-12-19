@@ -5,7 +5,7 @@ import { text as readAll } from "node:stream/consumers";
 import { attachedTask, hookSession } from "@/commands/attach.ts";
 import { holdInput, presenceFor } from "@/commands/claim.ts";
 import { inboxOutput } from "@/commands/hook-inbox.ts";
-import { isSessionUrl } from "@/github/sessions.ts";
+import { isSessionUrl } from "@/core/sessions.ts";
 import type { PresenceClient } from "@/presence/client.ts";
 import { createMessageClient, type Waiting } from "@/presence/messages.ts";
 

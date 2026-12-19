@@ -1,4 +1,4 @@
-import type { Fetch } from "@/github/client.ts";
+import type { Fetch } from "@/core/fetch.ts";
 
 /** Verify turns a bearer token into a GitHub login, or undefined when the token is not accepted. */
 export type Verify = (token: string) => Promise<string | undefined>;
