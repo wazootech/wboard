@@ -1,5 +1,5 @@
 import type { GitHubAccess, RunRole, StartSpec } from "@/backend/contract.ts";
-import { branchFor, budgetLines, dollars } from "@/backend/goal.ts";
+import { branchFor, budgetLines, CONFLICT_LINES, dollars } from "@/backend/goal.ts";
 import { PAYER_LABEL } from "@/backend/payer.ts";
 import { newRecord } from "@/backend/records.ts";
 import { modelRefusal } from "@/backend/review-policy/allowlist.ts";
@@ -52,6 +52,7 @@ export function fixGoalFor(input: FixInput, boundary: string = crypto.randomUUID
     ...budgetLines(budgetCents),
     "",
     "Done when: every BLOCKING finding is fixed, the branch is pushed, and its CI is green.",
+    ...CONFLICT_LINES,
     "End your final message with exactly one of these lines:",
     "WBOARD: DONE <the pull request URL>",
     "WBOARD: BLOCKED <one line on what you need from a person>",
