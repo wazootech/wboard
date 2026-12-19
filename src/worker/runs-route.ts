@@ -29,15 +29,15 @@ const isRecord = (value: unknown): value is RunRecord => {
 /**
  * handleRuns answers `/internal/sessions/`:
  *
- * - `GET ?task=<task>` lists a task's sessions, `GET ?live` the sessions that have not ended, and
+ * - `GET ?task=<task>` lists a task's runs, `GET ?live` the runs that have not ended, and
  *   `GET ?unreviewed=<adapter>` that adapter's recent writers whose review never started (#150),
  *   `GET ?unacted=<adapter>` its reviewers wboard has yet to act on, and `GET ?reviews` each task's review (#158), as
  *   `Projected<Record<string, CardReview>>`.
- * - `GET <id>` reads one session.
+ * - `GET <id>` reads one run.
  * - `GET ?spend=<delegation>` returns that delegation's `DelegationSpend` (#268).
- * - `POST reserve` registers a session only if its intent and task are free (#91) and its delegation is granted (#265).
+ * - `POST reserve` registers a run only if its intent and task are free (#91) and its delegation is granted (#265).
  *   There is no bare add: a run enters only through a reservation.
- * - `PATCH <id>` applies a RunUpdate and returns the session.
+ * - `PATCH <id>` applies a RunUpdate and returns the run.
  */
 export async function handleRuns(
   request: Request,

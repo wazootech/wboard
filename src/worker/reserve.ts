@@ -7,10 +7,10 @@ import type { RunStore } from "@/worker/runs.ts";
 /**
  * Reservation is what reserving a start found (#91):
  *
- * - `new`: no session held the intent or the task, so this one is now registered as `starting` and the caller may pay
+ * - `new`: no run held the intent or the task, so this one is now registered as `starting` and the caller may pay
  *   for a backend session.
- * - `existing`: the same intent was already started; here is that session, and nothing new may be paid for.
- * - `conflict`: another intent's session is still live on the task.
+ * - `existing`: the same intent was already started; here is that run, and nothing new may be paid for.
+ * - `conflict`: another intent's run is still live on the task.
  * - `refused`: the run has no granted delegation (#265), so nothing was registered and nothing may be paid for.
  */
 export type Reservation =
@@ -20,8 +20,8 @@ export type Reservation =
   | { kind: "conflict"; holder: RunRecord };
 
 /**
- * reserveStart registers a session for an intent unless one exists. It does no I/O between reading and writing, and a
- * Durable Object runs one request at a time, so two racing Starts for one task always leave one session.
+ * reserveStart registers a run for an intent unless one exists. It does no I/O between reading and writing, and a
+ * Durable Object runs one request at a time, so two racing Starts for one task always leave one run.
  */
 export function reserveStart(store: RunStore, wanted: RunRecord, delegations?: DelegationStore): Reservation {
   const same = store.byIntent(wanted.intentKey);
@@ -57,7 +57,7 @@ function ceilingRefusal(store: RunStore, delegations: DelegationStore | undefine
 
 const STATUS: Record<Reservation["kind"], number> = { new: 201, existing: 200, conflict: 409, refused: 403 };
 
-/** reservationResponse answers a reserve request: 201 for a new session, 200 for the same intent, 409 for a conflict, 403 for a refusal. */
+/** reservationResponse answers a reserve request: 201 for a new run, 200 for the same intent, 409 for a conflict, 403 for a refusal. */
 export function reservationResponse(reservation: Reservation): Response {
   return Response.json(reservation, { status: STATUS[reservation.kind] });
 }

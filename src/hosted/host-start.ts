@@ -38,7 +38,7 @@ const lease = (record: RunRecord, place: HostPlace): PresenceInput => ({
 
 /**
  * hostStart starts a writer run on one of the signed-in person's hosts, as part of the review loop (#256). Like a cloud
- * Start, it reserves a session record first, billed to the person, whose own subscription runs it; then it claims the
+ * Start, it reserves a run record first, billed to the person, whose own subscription runs it; then it claims the
  * task as the person and sends the host the run. Its done report then gets a reviewer on the same host. Anything that
  * fails after the reservation leaves the record failed and the task free. The run needs a granted delegation (#265):
  * `delegation` names one, and without it Start grants a thin self-delegation for this run before reserving.
