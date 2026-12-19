@@ -54,7 +54,7 @@ for (const [state, endedBy, cause, reason] of CASES) {
     expect(first.retryOf).toBeUndefined();
     expect(second.retryOf).toBe(first.id);
     const [link] = w.store.spendFor(second.delegation as `dlg_${string}`, 1000).retries;
-    expect(link).toEqual({ run: second.id, retryOf: first.id, reason });
+    expect(link).toMatchObject({ run: second.id, retryOf: first.id, reason });
   });
 }
 
@@ -83,8 +83,8 @@ test("a chain of three reads in both directions", async () => {
   end(w, "stopped", "stop");
   const c = await start(w);
   expect(retriesOf(w.store.forTask(TASK))).toEqual([
-    { run: b.id, retryOf: a.id, reason: "timeout" },
-    { run: c.id, retryOf: b.id, reason: "human_stop" },
+    { run: b.id, retryOf: a.id, reason: "timeout", ended: "failed" },
+    { run: c.id, retryOf: b.id, reason: "human_stop", ended: "stopped" },
   ]);
 });
 
@@ -125,6 +125,24 @@ test("the readable view lists each retry with its reason", async () => {
   const d = w.delegations.get(b.delegation as string);
   const text = viewText(viewOf(d!, w.store.spendFor(b.delegation as `dlg_${string}`, 1000)));
   expect(text).toContain(`${b.id} retries ${a.id} (timeout)`);
+});
+
+test("the readable view tells a failed run with no cause from a completed one", async () => {
+  const lines: string[] = [];
+  for (const [state, endedBy] of [
+    ["failed", "adapter"],
+    ["completed", undefined],
+  ] as const) {
+    const w = startWorld();
+    const a = await start(w);
+    end(w, state, endedBy);
+    const b = await start(w);
+    const d = w.delegations.get(b.delegation as string);
+    const text = viewText(viewOf(d!, w.store.spendFor(b.delegation as `dlg_${string}`, 1000)));
+    lines.push(text.split("\n").find((l) => l.startsWith(`${b.id} retries ${a.id}`)) ?? "");
+  }
+  expect(lines[0]).toContain("(failed)");
+  expect(lines[1]).toContain("(completed)");
 });
 
 test("an old row with no retryOf reads, and updating it adds none", async () => {

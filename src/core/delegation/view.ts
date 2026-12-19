@@ -75,7 +75,9 @@ export function viewText(v: DelegationView): string {
     spend,
     v.parked && `parked: ${v.parked.binding}, ${v.parked.decision}`,
     ...chain.filter(Boolean),
-    ...(v.spend?.retries ?? []).map((r) => `${r.run} retries ${r.retryOf} (${r.reason ?? "completed"})`),
+    ...(v.spend?.retries ?? []).map(
+      (r) => `${r.run} retries ${r.retryOf} (${r.reason ?? r.ended ?? "no recorded reason"})`,
+    ),
   ]
     .filter(Boolean)
     .join("\n");

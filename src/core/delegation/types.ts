@@ -141,4 +141,6 @@ export interface RetryLink {
   run: string;
   retryOf: string;
   reason: FailureReason | null;
+  /** ended is the predecessor's final state, so a null reason reads as completed or as failed with no cause. */
+  ended: string | null;
 }

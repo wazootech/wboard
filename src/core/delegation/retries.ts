@@ -16,6 +16,7 @@ export function retriesOf(runs: RunRecord[]): RetryLink[] {
       run: run.id,
       retryOf: run.retryOf,
       reason: before ? failureReasonOf(before.endedBy, before.cause) : null,
+      ended: before?.state ?? null,
     });
   }
   return links;
