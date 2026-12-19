@@ -43,17 +43,30 @@ export const spawnDetached: Spawn = (argv, cwd, env) => {
   child.unref();
 };
 
-/** ensureWorktree creates the launch's worktree and branch, or reuses them if they exist. */
+/**
+ * ensureWorktree creates the launch's worktree and branch, or reuses them if they exist. A new branch starts from the
+ * freshly fetched remote, never from the checkout's HEAD; a failed fetch refuses the run.
+ */
 export function ensureWorktree(
   launch: Pick<Launch, "repoDir" | "worktree" | "branch">,
   exec: Exec,
   exists: (path: string) => boolean = existsSync,
 ): void {
   if (exists(launch.worktree)) return;
-  const git = ["git", "-C", launch.repoDir, "worktree", "add"];
-  const fresh = exec([...git, launch.worktree, "-b", launch.branch]);
-  if (fresh.code === 0) return;
-  // The branch may exist from an earlier start; check it out instead.
-  const reuse = exec([...git, launch.worktree, launch.branch]);
-  if (reuse.code !== 0) throw new PlanError(`could not create the worktree: ${reuse.stderr || fresh.stderr}`);
+  const git = ["git", "-C", launch.repoDir];
+  const add = [...git, "worktree", "add"];
+  const ref = (name: string) => exec([...git, "show-ref", "--verify", "--quiet", name]).code === 0;
+  if (ref(`refs/heads/${launch.branch}`)) {
+    // The branch exists from an earlier start; check it out instead.
+    const reuse = exec([...add, launch.worktree, launch.branch]);
+    if (reuse.code !== 0) throw new PlanError(`could not create the worktree: ${reuse.stderr}`);
+    return;
+  }
+  const fetch = exec([...git, "fetch", "origin"]);
+  if (fetch.code !== 0) throw new PlanError(`could not fetch origin, so no worktree was made: ${fetch.stderr}`);
+  let base = "origin/main";
+  if (ref(`refs/remotes/origin/${launch.branch}`)) base = `origin/${launch.branch}`;
+  else if (ref("refs/remotes/origin/HEAD")) base = "origin/HEAD";
+  const fresh = exec([...add, "--no-track", launch.worktree, "-b", launch.branch, base]);
+  if (fresh.code !== 0) throw new PlanError(`could not create the worktree: ${fresh.stderr}`);
 }

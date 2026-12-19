@@ -81,24 +81,6 @@ describe("planLaunch", () => {
   });
 });
 
-test("ensureWorktree reuses an existing branch when a fresh one fails", () => {
-  const runs: string[][] = [];
-  const launch = planLaunch(
-    { org: "acme", host: hostConfig, machine: "m" },
-    { task: "acme/app#3", harness: "claude-code" },
-    exists,
-    0,
-  );
-  ensureWorktree(
-    launch,
-    (argv) => (runs.push(argv), { code: runs.length === 1 ? 128 : 0, stderr: "" }),
-    () => false,
-  );
-  expect(runs.map((argv) => argv.at(-1))).toEqual(["wboard-3", "wboard-3"]);
-  expect(runs[0]).toContain("-b");
-  expect(runs[1]).not.toContain("-b");
-});
-
 describe("handleStart", () => {
   const setup = () => {
     const puts: PresenceInput[] = [];
