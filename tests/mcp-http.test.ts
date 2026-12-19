@@ -118,6 +118,7 @@ test("an authorized member initializes, lists the shared tools, and claims as th
     "wboard_claim",
     "wboard_update",
     "wboard_release",
+    "wboard_runs",
     "wboard_sessions",
     "wboard_delegation",
     "wboard_send",

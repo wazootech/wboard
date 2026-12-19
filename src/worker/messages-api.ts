@@ -41,7 +41,7 @@ export function decodePart(part: string): string | undefined {
 
 /** isMessagesApi says whether a path belongs to the public message API rather than the presence API. */
 export const isMessagesApi = (path: string): boolean =>
-  path === "/v1/sessions" || path === "/v1/delegations" || path.startsWith("/v1/messages");
+  path === "/v1/runs" || path === "/v1/sessions" || path === "/v1/delegations" || path.startsWith("/v1/messages");
 
 /**
  * normalize lower-cases task addresses, and keys a person address on a profile ID: a login is looked up, and a profile ID
@@ -140,7 +140,11 @@ export async function handleMessagesApi(request: Request, deps: MessagesApiDeps)
   const url = new URL(request.url);
   const path = url.pathname;
   const registry = deps.registry();
-  if (path === "/v1/sessions" && request.method === "GET") return json(200, liveSessions(registry));
+  if ((path === "/v1/runs" || path === "/v1/sessions") && request.method === "GET") {
+    // TODO(#329): remove after one release
+    if (path === "/v1/sessions") console.warn("wboard: alias /v1/sessions used");
+    return json(200, liveSessions(registry));
+  }
   const delegated = deps.delegations && answerDelegations(request, deps.delegations);
   if (delegated) return delegated;
   const named = request.headers.has(SESSION_HEADER);

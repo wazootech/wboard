@@ -41,7 +41,7 @@ export async function driveMessageApi(base: string): Promise<void> {
   await presence.put({ task: "acme/app#9", session: "sm1", harness: "codex", activity: "coding" });
   const ada = createMessageClient(base, "t-ada", "sm1");
   const bob = createMessageClient(base, "t-bob", "bob-cli");
-  if (!(await bob.sessions()).some((session) => session.id === "sm1")) throw new Error("sessions did not list sm1");
+  if (!(await bob.runs()).some((run) => run.id === "sm1")) throw new Error("runs did not list sm1");
   const to = { kind: "task" as const, id: "acme/app#9" };
   const sent = await bob.send({ to, kind: "question", body: "smoke?", idempotencyKey: "api-1" });
   const again = await bob.send({ to, kind: "question", body: "smoke?", idempotencyKey: "api-1" });

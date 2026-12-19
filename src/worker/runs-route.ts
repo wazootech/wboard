@@ -9,7 +9,13 @@ import type { RunUpdate } from "@/worker/run-update.ts";
 import type { RunStore } from "@/worker/runs.ts";
 
 /** RUNS_PATH is where the Worker reads and writes an org's run registry. It is never routed from outside. */
-export const RUNS_PATH = "/internal/sessions/";
+export const RUNS_PATH = "/internal/runs/";
+
+/** OLD_RUNS_PATH is the prefix before the rename; the object answers it too. TODO(#329): remove after one release */
+const OLD_RUNS_PATH = "/internal/sessions/";
+
+/** isRunsPath says whether a path is under either runs prefix. */
+export const isRunsPath = (path: string): boolean => path.startsWith(RUNS_PATH) || path.startsWith(OLD_RUNS_PATH);
 
 const json = (status: number, body: unknown) => Response.json(body, { status });
 
@@ -46,7 +52,8 @@ export async function handleRuns(
   delegations?: DelegationStore,
 ): Promise<Response> {
   const url = new URL(request.url);
-  const id = decodeURIComponent(url.pathname.slice(RUNS_PATH.length));
+  const prefix = url.pathname.startsWith(OLD_RUNS_PATH) ? OLD_RUNS_PATH : RUNS_PATH;
+  const id = decodeURIComponent(url.pathname.slice(prefix.length));
   if (request.method === "GET" && id === "") {
     const spent = url.searchParams.get("spend");
     if (spent) {

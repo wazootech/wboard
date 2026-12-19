@@ -120,7 +120,9 @@ export const isAddress = (value: unknown): value is Address => {
 /** parseAddress reads `<kind>:<id>`, or returns undefined. */
 export function parseAddress(text: string): Address | undefined {
   const at = text.indexOf(":");
-  const address = { kind: text.slice(0, at), id: text.slice(at + 1) };
+  const head = text.slice(0, at);
+  // `run:<id>` names the same address as `session:<id>`, and the stored kind stays `session`.
+  const address = { kind: head === "run" ? "session" : head, id: text.slice(at + 1) };
   return at > 0 && isAddress(address) ? address : undefined;
 }
 

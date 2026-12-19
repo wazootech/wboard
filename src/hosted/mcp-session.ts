@@ -12,6 +12,7 @@ import { openSessionToken } from "@/worker/session-token.ts";
 export const SESSION_TOOLS: ReadonlySet<string> = new Set([
   "wboard_claim",
   "wboard_update",
+  "wboard_runs",
   "wboard_sessions",
   "wboard_send",
   "wboard_inbox",

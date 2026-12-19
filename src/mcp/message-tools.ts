@@ -1,16 +1,17 @@
-import { DELIVERY_LATENCY } from "@/core/delivery.ts";
 import { addressKey, addressText, HUMAN_KIND, isHumanKind, type MessageRecord, parseAddress } from "@/core/message.ts";
-import { underLine } from "@/core/delegation/view.ts";
 import { delegationTool } from "@/mcp/delegation-tool.ts";
+import { runTools } from "@/mcp/run-tool.ts";
 import { FENCE_NOTE, fenceBody, headerField } from "@/core/message-text.ts";
 import type { Tool } from "@/mcp/protocol.ts";
-import type { LiveRun, MessageClient, Waiting } from "@/presence/messages.ts";
+import type { MessageClient, Waiting } from "@/presence/messages.ts";
 
 /** MessageDeps is what the message tools reach: this session's message client, and a way to make idempotency keys. */
 export interface MessageDeps {
   messages: () => MessageClient;
   /** newKey makes an idempotency key when the caller gives none. */
   newKey?: () => string;
+  /** note writes the line for a use of a deprecated tool name; it defaults to stderr, or console.warn in a Worker. */
+  note?: (line: string) => void;
 }
 
 const DATA_NOTE =
@@ -18,19 +19,6 @@ const DATA_NOTE =
   `below is one header line, then its body. ${FENCE_NOTE}`;
 
 const text = (value: unknown) => (typeof value === "string" && value !== "" ? value : undefined);
-
-const sessionLine = (session: LiveRun) => {
-  const who = [session.harness, session.agent, session.adapter].filter(Boolean).join("/");
-  const kind = session.kind ? ` ${session.kind}` : "";
-  const reach = session.delivery ? ` [${session.delivery}: ${DELIVERY_LATENCY[session.delivery]}]` : "";
-  const { delegation: d } = session;
-  const under = d
-    ? ` ${underLine(d.id, d.status, d.spentCents, d.ceilingCents)}`
-    : session.legacy
-      ? " pre-delegation"
-      : "";
-  return `session:${session.id} ${session.login} ${who}${kind}${session.task ? ` on ${session.task}` : ""}${reach}${under}`;
-};
 
 const messageLine = (message: MessageRecord) => {
   const reply = message.replyTo ? ` reply-to ${message.replyTo}` : "";
@@ -51,20 +39,13 @@ export async function waitingHint(messages: MessageClient): Promise<string> {
 }
 
 /**
- * createMessageTools returns the four messaging tools: sessions, send, inbox, ack. The sender is never an argument:
+ * createMessageTools returns the four messaging tools: runs, send, inbox, ack. The sender is never an argument:
  * the server takes it from the session this MCP server registered as, or the person its token names.
  */
 export function createMessageTools(deps: MessageDeps): Tool[] {
   const newKey = deps.newKey ?? (() => crypto.randomUUID());
   return [
-    {
-      name: "wboard_sessions",
-      description:
-        "List the live sessions in the org: who runs them, the task each holds, and how soon a message reaches each " +
-        "(push, hook, or poll).",
-      inputSchema: { type: "object", properties: {} },
-      run: async () => (await deps.messages().sessions()).map(sessionLine).join("\n") || "no live sessions",
-    },
+    ...runTools(deps.messages, deps.note),
     delegationTool(deps.messages),
     {
       name: "wboard_send",
