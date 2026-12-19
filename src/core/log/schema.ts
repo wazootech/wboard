@@ -29,7 +29,7 @@ export const DETAIL_KEYS: Partial<Record<EventKind, readonly string[]>> = {
   delegation_narrowed: ["term", "value", "clears_park"],
   budget_parked: ["binding", "decision"],
   delegation_superseded: ["superseded_by"],
-  run_claimed: ["adapter"],
+  run_claimed: ["adapter", "kind"],
   run_segment_started: ["from_seq", "to_seq"],
   budget_reserved: ["cents", "payer"],
   budget_settled: ["cents", "payer"],

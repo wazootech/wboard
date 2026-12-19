@@ -3,6 +3,9 @@ import type { FixRecord, ReviewRecord } from "@/backend/review-policy/record.ts"
 import type { Cause, EndedBy, RunState } from "@/core/lifecycle.ts";
 import type { Payer } from "@/core/spend.ts";
 
+/** RunKind says who holds the run: wboard's cloud, a person's own host or machine, or a person by hand (#191). */
+export type RunKind = "cloud" | "local" | "human";
+
 /**
  * RunRecord is one run in the org's registry (#89). Unlike a lease, it outlives its task: releasing the task,
  * failing, or being replaced leaves the record and its provenance in place. It holds names and counts, never text.
@@ -17,6 +20,8 @@ export interface RunRecord {
   pilot: string;
   /** The adapter that runs it, such as `managed-agents`. */
   adapter: string;
+  /** Who holds the run. Written on every new run; a record from before it reads through `readRun`. */
+  kind: RunKind;
   /** The harness inside the backend, such as `claude`. */
   harness: string;
   model: string;

@@ -35,6 +35,7 @@ export async function driveSessionToken(mf: Miniflare, origin: string, secret: s
     pilot: "ada",
     githubActor: "ada",
     adapter: "fake",
+    kind: "cloud",
     harness: "claude",
     model: "m",
     payer: "org",

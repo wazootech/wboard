@@ -35,6 +35,7 @@ export const session = (over: Partial<RunRecord> = {}): RunRecord => ({
   userId: 42,
   pilot: "ada",
   adapter: "fake",
+  kind: "cloud",
   harness: "claude",
   model: "model-a",
   payer: "org",

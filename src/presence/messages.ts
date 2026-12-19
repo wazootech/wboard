@@ -1,4 +1,5 @@
 import type { DelegationView } from "@/core/delegation/view.ts";
+import type { RunKind } from "@/core/run.ts";
 import type { Delivery } from "@/core/delivery.ts";
 import type { Address, MessageRecord, Priority } from "@/core/message.ts";
 import type { Fetch } from "@/github/client.ts";
@@ -21,6 +22,8 @@ export interface LiveRun {
   task?: string;
   /** The adapter that runs a registered cloud session, such as `managed-agents`. */
   adapter?: string;
+  /** Who holds a registered run; a lease holder with no run has none. */
+  kind?: RunKind;
   /** How a message reaches the session, and so how soon. */
   delivery?: Delivery;
   /** The delegation the run is under, with its status and spend (#192); absent for a lease and for a legacy run. */
