@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { Readable } from "node:stream";
+import { BadRequest, type BodyLimit, limitedBody, MAX_BODY_BYTES, originOf } from "@/core/http/limits.ts";
 
 /** Handler answers one request; it is the same shape `Bun.serve` took as `fetch`. */
 export type Handler = (request: Request) => Response | Promise<Response>;
@@ -10,6 +11,8 @@ export interface ServeFetchOptions {
   hostname: string;
   /** port is the port to listen on; 0 picks a free one. */
   port: number;
+  /** maxBodyBytes refuses a request body over this many bytes with 413. It defaults to MAX_BODY_BYTES. */
+  maxBodyBytes?: number;
 }
 
 /** FetchServer is a running server. */
@@ -23,18 +26,34 @@ export interface FetchServer {
 }
 
 /** toRequest converts an incoming message to a Request whose signal aborts when the socket closes. */
-export function toRequest(incoming: IncomingMessage, abort?: AbortController): Request {
+export function toRequest(incoming: IncomingMessage, abort?: AbortController, limit?: BodyLimit): Request {
   const headers = new Headers();
   for (const [name, value] of Object.entries(incoming.headers)) {
     if (Array.isArray(value)) for (const each of value) headers.append(name, each);
     else if (value !== undefined) headers.set(name, value);
   }
-  const url = `http://${incoming.headers.host ?? "localhost"}${incoming.url ?? "/"}`;
+  const url = `${originOf(incoming.headers.host)}${incoming.url ?? "/"}`;
   const method = incoming.method ?? "GET";
-  const body = method === "GET" || method === "HEAD" ? undefined : (Readable.toWeb(incoming) as ReadableStream);
+  const bodiless = method === "GET" || method === "HEAD";
+  const body = bodiless
+    ? undefined
+    : limit
+      ? limitedBody(incoming, limit)
+      : (Readable.toWeb(incoming) as ReadableStream);
   const init: RequestInit & { duplex?: "half" } = { method, headers, body, duplex: "half" };
   if (abort) init.signal = abort.signal;
-  return new Request(url, init);
+  try {
+    return new Request(url, init);
+  } catch {
+    throw new BadRequest("malformed request target");
+  }
+}
+
+/** refuse answers a request that never reached the handler, then closes the connection. */
+function refuse(outgoing: ServerResponse, status: number, text: string): void {
+  outgoing.statusCode = status;
+  outgoing.setHeader("connection", "close");
+  outgoing.end(text);
 }
 
 /** send writes a Response to the outgoing message, a chunk at a time, stopping if the client goes away. */
@@ -75,14 +94,21 @@ async function send(response: Response, outgoing: ServerResponse): Promise<void>
 
 /** serveFetch serves a fetch-style handler over node:http. It rejects if the port cannot be bound. */
 export function serveFetch(handler: Handler, options: ServeFetchOptions): Promise<FetchServer> {
+  const max = options.maxBodyBytes ?? MAX_BODY_BYTES;
   const server = createServer((incoming, outgoing) => {
     const abort = new AbortController();
     outgoing.on("close", () => abort.abort());
+    const limit: BodyLimit = { max, exceeded: Number(incoming.headers["content-length"]) > max };
     void (async () => {
       try {
-        await send(await handler(toRequest(incoming, abort)), outgoing);
-      } catch {
+        if (limit.exceeded) return refuse(outgoing, 413, "Payload Too Large");
+        const response = await handler(toRequest(incoming, abort, limit));
+        if (limit.exceeded && !outgoing.headersSent) return refuse(outgoing, 413, "Payload Too Large");
+        await send(response, outgoing);
+      } catch (error) {
         if (outgoing.headersSent) return void outgoing.destroy();
+        if (limit.exceeded) return refuse(outgoing, 413, "Payload Too Large");
+        if (error instanceof BadRequest) return refuse(outgoing, 400, "Bad Request");
         outgoing.statusCode = 500;
         outgoing.end("Internal Server Error");
       }

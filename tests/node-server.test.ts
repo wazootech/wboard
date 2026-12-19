@@ -1,7 +1,9 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import type { IncomingMessage } from "node:http";
 import { connect } from "node:net";
+import { Readable } from "node:stream";
 import { WebSocket } from "ws";
-import { serveFetch } from "@/core/http/node-server.ts";
+import { serveFetch, toRequest } from "@/core/http/node-server.ts";
 import { startPresenceServer } from "@/presence/server.ts";
 import { readLines, streamLines } from "@/web/ndjson.ts";
 import { serve } from "@/web/server.ts";
@@ -97,6 +99,64 @@ describe("node server adapter", () => {
 
   test("listening on a port in use rejects", async () => {
     await expect(serveFetch(() => new Response("x"), { hostname: "127.0.0.1", port: adapter.port })).rejects.toThrow();
+  });
+});
+
+/** raw sends bytes to a server and returns the first line of its answer. */
+async function raw(port: number, bytes: string): Promise<string> {
+  const socket = connect(port, "127.0.0.1");
+  const chunks: Buffer[] = [];
+  socket.on("data", (chunk) => chunks.push(chunk));
+  socket.on("error", () => {});
+  const closed = new Promise((resolve) => socket.on("close", resolve));
+  socket.write(bytes);
+  await Promise.race([closed, new Promise((resolve) => setTimeout(resolve, 500))]);
+  socket.destroy();
+  return Buffer.concat(chunks).toString().split("\r\n")[0] ?? "";
+}
+
+describe("node server adapter limits", () => {
+  test("answers 400 for a missing, empty or malformed Host", async () => {
+    for (const host of ["", "Host: \r\n", "Host: a b\r\n", "Host: a/b\r\n", "Host: u@h\r\n"]) {
+      expect(await raw(adapter.port, `GET /echo HTTP/1.1\r\n${host}Connection: close\r\n\r\n`)).toContain("400");
+    }
+    const good = "GET /echo HTTP/1.1\r\nHost: localhost:80\r\nConnection: close\r\n\r\n";
+    expect(await raw(adapter.port, good)).toContain("201");
+  });
+
+  test("answers 400 to an upgrade with a malformed Host", async () => {
+    const lines = ["GET /v1/events HTTP/1.1", "Host: a/b", "Connection: Upgrade", "Upgrade: websocket"];
+    const head = [...lines, "Sec-WebSocket-Version: 13", `Sec-WebSocket-Key: ${nonce()}`, "", ""].join("\r\n");
+    expect(await raw(Number(new URL(presence.url).port), head)).toContain("400");
+  });
+
+  test("reads a body only through the limited stream", async () => {
+    const incoming = Object.assign(Readable.from([Buffer.from("ab"), Buffer.from("cd")]), {
+      headers: { host: "x" },
+      method: "POST",
+      url: "/",
+    }) as unknown as IncomingMessage;
+    const request = toRequest(incoming, undefined, { max: 100, exceeded: false });
+    expect(incoming.listenerCount("data")).toBe(0);
+    expect(await request.text()).toBe("abcd");
+  });
+
+  test("answers 413 for a body over the limit, declared or streamed", async () => {
+    const small = await serveFetch(async (request) => new Response(await request.text()), {
+      hostname: "127.0.0.1",
+      port: 0,
+      maxBodyBytes: 8,
+    });
+    try {
+      const url = `http://127.0.0.1:${small.port}/`;
+      const ok = await fetch(url, { method: "POST", body: "12345678" });
+      expect([ok.status, await ok.text()]).toEqual([200, "12345678"]);
+      expect((await fetch(url, { method: "POST", body: "123456789" })).status).toBe(413);
+      const head = "POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n";
+      expect(await raw(small.port, `${head}5\r\n12345\r\n5\r\n67890\r\n0\r\n\r\n`)).toContain("413");
+    } finally {
+      small.stop();
+    }
   });
 });
 

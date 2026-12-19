@@ -19,7 +19,7 @@ Chrome or Edge; set `CHROME` to its path if it is somewhere else).
 ## Get started
 
 wboard runs per GitHub org. Join a board your org already runs, or run your own. Either way you need
-[Bun](https://bun.com) 1.4.5 or newer and a signed-in [`gh`](https://cli.github.com).
+[Node](https://nodejs.org) 22 or newer and a signed-in [`gh`](https://cli.github.com).
 
 ### Join a board
 
@@ -29,7 +29,7 @@ else to be added to.
 1. Install wboard:
 
    ```sh
-   bun add -g @wazootech/wboard
+   npm install -g @wazootech/wboard
    ```
 
 2. Save this as `~/.config/wboard/wboard.yml`, with your org, its board's address, and the project board it tracks
@@ -76,18 +76,17 @@ Something wrong or missing? Press **Feedback** on the board or in Settings.
 
 ## Install
 
-Needs [Bun](https://bun.com) 1.4.5 or newer, and a GitHub token (`GITHUB_TOKEN`, `GH_TOKEN`, or a signed-in `gh`).
-wboard runs on Bun only for now; Node support is
-[#84](https://github.com/wazootech/wboard/issues/84).
+Needs [Node](https://nodejs.org) 22 or newer, and a GitHub token
+(`GITHUB_TOKEN`, `GH_TOKEN`, or a signed-in `gh`). The package ships built to `dist/`.
 
 ```sh
-bun add -g @wazootech/wboard
+npm install -g @wazootech/wboard
 ```
 
-Or run it once without installing: `bunx @wazootech/wboard ls`.
+Or run it once without installing: `npx @wazootech/wboard ls` (`bunx --bun @wazootech/wboard` runs it on Bun).
 
-To work on it, clone it, then set up, check, and test with one command (`bun link` puts your checkout on your
-`PATH` as `wboard`):
+To work on it, clone it, then set up, check, and test with one command (`bun run build && bun link` puts your checkout on your
+`PATH` as `wboard`; rebuild after edits, or run `bun src/cli.ts`):
 
 ```sh
 git clone https://github.com/wazootech/wboard && cd wboard
@@ -98,7 +97,7 @@ bun install --frozen-lockfile && bun run ci
 
 Merging a new `version` in `package.json` to `main` publishes it to npm through
 [`publish.yml`](.github/workflows/publish.yml). A version with a `-` (such as `0.2.0-rc.0`) goes to the `next` tag.
-`bun run check:package` packs the package, installs it into an empty folder with Bun, and runs `wboard`.
+`bun run check:package` packs the package, installs it into an empty folder with Bun, and runs `wboard`. `bun run build` writes `dist/`; `npm pack` runs it first.
 
 ## Use
 
