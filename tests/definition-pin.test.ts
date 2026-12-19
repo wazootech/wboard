@@ -74,6 +74,20 @@ test("a changed definition refuses the Start; a superseding Start grants new ter
   ]);
 });
 
+test("a run copies its delegation's factory at reserve, and has none when the terms hold none", async () => {
+  const factory = { name: "Acme", specVersion: "0.2.0", ignored: ["description"] };
+  const w = startWorld();
+  w.deps.stamp = async () => ({ ...(await stampFor("a")), factory });
+  await cloudStart(w.deps, TASK, MODEL);
+  expect(w.store.forTask(TASK)[0]!.definition?.factory).toEqual(factory);
+  const plain = startWorld();
+  plain.deps.stamp = () => stampFor("a");
+  await cloudStart(plain.deps, TASK, MODEL);
+  const bare = plain.store.forTask(TASK)[0]!.definition;
+  expect(bare).toBeDefined();
+  expect("factory" in bare!).toBe(false);
+});
+
 test("a Start under a null pin takes a run with no definition", async () => {
   const w = startWorld();
   await cloudStart(w.deps, TASK, MODEL);

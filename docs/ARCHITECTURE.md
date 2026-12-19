@@ -673,11 +673,11 @@ it (#245).
 Three hashes, each `sha256Hex(canonicalize(input))` over a typed builder's copied fields (`src/core/definition/`). A
 field is in exactly one hash.
 
-| Hash                | Terms field      | Covers                                                                                                                                                             |
-| ------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Resolved definition | `definitionHash` | `schema`, `models.default`, `review.mechanism`, `maxRounds`, `autoMerge`, `deploys`, `publishes`, `pairing` (sorted by key), `alwaysHuman` (sorted, de-duplicated) |
-| Sources             | `sourceHashes`   | `"<path>:<sha256 of raw bytes>"` for each approved file                                                                                                            |
-| Envelope            | `envelopeHash`   | `schema`, configured `models.allow` (sorted), `ceilingBits`, `maxBudgetCents` (shipped), `maxExpiryMs`, `maxWriteRuns`, `payer.offers` (sorted), `payer.default`   |
+| Hash                | Terms field      | Covers                                                                                                                                                                                           |
+| ------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Resolved definition | `definitionHash` | `schema`, `models.default`, `review.mechanism`, `maxRounds`, `autoMerge`, `deploys`, `publishes`, `pairing` (sorted by key), `alwaysHuman` (sorted, de-duplicated), `factory` (when one governs) |
+| Sources             | `sourceHashes`   | `"<path>:<sha256 of raw bytes>"` for each approved file, and `"factory:<sha256 of the factory's file set>"` when a factory governs                                                               |
+| Envelope            | `envelopeHash`   | `schema`, configured `models.allow` (sorted), `ceilingBits`, `maxBudgetCents` (shipped), `maxExpiryMs`, `maxWriteRuns`, `payer.offers` (sorted), `payer.default`                                 |
 
 Left out of every hash: person, payer chosen, model picked, harness, budget ceiling, expiry, bits granted, maximum
 write runs, secret names, timestamps, board sources, hosts and search queries, the paying key's model list,
@@ -692,6 +692,22 @@ v1 check: at a writer Start that continues an open delegation, a pin that differ
 nothing. A null pin, or a request with no stamp (logged with a warning), skips the check. Nothing resolves a latest
 or pinned definition in its place; "start with new terms" supersedes, and the chain holds both. Reviewers and fixers
 the cron starts are not re-checked in v1: that path has no board config and the review policy is a shipped constant.
+
+### The factory in the hash and the stamp (#33)
+
+`DefinitionInput` gains an optional `factory` object, only when a factory exists: `{schema: 1, specVersion, name,
+repositories (sorted), roles (sorted by name: name, kind, effective model, promptHash, spawnableBy sorted or null)}`
+(`factoryOf`). `SCHEMA` stays 1, so a repository with no factory hashes byte for byte as before and open delegations
+stay valid. Only `definitionHash` moves; the envelope hash does not.
+
+The source list gains one entry, `factory:<sha256 of the canonical sorted [[path, sha256 of raw bytes], ...]>` (72
+characters, so with `wboard.yml` the joined list stays under 200). It names a file set (`factory.yaml` and each
+`workers/<name>/worker.md` read), not one file (`factorySourceOf`).
+
+The stamp, the delegation's terms and the run's `definition` pin gain an optional `factory: {name, specVersion,
+ignored}`, omitted when there is none, so the `termsHash` of old and no-factory terms is unchanged. `checkStamp` bounds
+it (name 80, spec version 20, at most 20 ignored names of 80). No `factory` key means no repository definition
+governed; the view derives "org config only" and nothing is stored for it. A run copies `factory` at reserve.
 
 ### Parsing factory.yaml (`src/factory/`, #33)
 
@@ -766,9 +782,9 @@ nullable fields, and enters when its trigger fires.
   budget or scope. Reserved disjointness and serialization shapes do not authorize them in v1.
 - Triggers and automations (#33), with Start manual in v1. Trigger: the first standing unattended
   automation, arriving with trigger receipts and template caps.
-- Factory import beyond the parse (#33). The parser and the GitHub reader exist (section 11); the hash and stamp, the
-  Start path, host delivery of worker instructions and `WBOARD_FACTORY` are the later slices. Trigger: each slice
-  merging. A role on a cloud Start waits until a person wants to run one in the cloud.
+- Factory import beyond the parse (#33). The parser, the GitHub reader and the hash and stamp types and builders exist
+  (section 11); wiring them into Start, host delivery of worker instructions and `WBOARD_FACTORY` are the later
+  slices. Trigger: each slice merging. A role on a cloud Start waits until a person wants to run one in the cloud.
 - Extends resolution for home factories (#33). Trigger: the first real second repository
   wanting the same factory. The target shape and its acceptance fixtures are recorded in #33
   now, so the v1 thin import does not paint the pattern into a corner.
