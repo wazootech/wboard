@@ -1,21 +1,15 @@
 import type { ProfileId } from "@/core/profile.ts";
 import type { Verify } from "@/presence/auth.ts";
 import { authenticate, handlePresence, type RouterDeps } from "@/presence/router.ts";
-import { RunnerRegistry, type RunnerInfo } from "@/presence/runners.ts";
+import { RunnerRegistry } from "@/presence/runners.ts";
 import { acceptHello, registeredText, snapshotText, SOCKET_PATHS } from "@/presence/sockets.ts";
 import { closeOlder } from "@/worker/host-socket.ts";
+import type { SocketTag } from "@/worker/socket-tag.ts";
 import { LeaseEndings } from "@/worker/lease-endings.ts";
 import { PresenceStore } from "@/presence/store.ts";
 import { eventOnWire, type PresenceEvent, type PresenceRecord } from "@/presence/types.ts";
 
-/**
- * SocketTag is what a hibernating socket remembers about itself: a watcher, or a host with its login and, once its
- * hello is accepted, its registration.
- */
-export type SocketTag =
-  | { kind: "watch" }
-  /** `registeredAt` is when the host's hello was accepted, so its newest connection wins (#281). */
-  | { kind: "runner"; login: string; runner?: RunnerInfo; registeredAt?: number };
+export type { SocketTag } from "@/worker/socket-tag.ts";
 
 /** HubSocket is one accepted WebSocket that may outlive the hub's memory. */
 export interface HubSocket {
