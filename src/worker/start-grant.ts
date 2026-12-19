@@ -1,5 +1,3 @@
-import { labelOf } from "@/core/delegation/bits.ts";
-import { retryWithin } from "@/core/delegation/retry.ts";
 import { signatureOf, signingKey } from "@/core/delegation/sign.ts";
 import { openFor } from "@/core/delegation/transitions.ts";
 import { startTerms, type StartTermsView } from "@/core/delegation/start-terms.ts";
@@ -8,6 +6,7 @@ import type { ProfileId } from "@/core/profile.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { DelegationStore } from "@/worker/delegations.ts";
 import { type Reservation, reserveStart } from "@/worker/reserve.ts";
+import { continueUnder } from "@/worker/start-continue.ts";
 import type { RunStore } from "@/worker/runs.ts";
 import { profileFor } from "@/worker/profile.ts";
 import type { VaultStorage } from "@/worker/vault.ts";
@@ -47,8 +46,6 @@ export interface StartGrantDeps {
   kv: VaultStorage;
   now: () => number;
 }
-
-const MINE = "the work item's open delegation belongs to someone else; supersede it or ask them";
 
 /** Undo carries a reservation that is not new out of the transaction, so the grant it followed rolls back. */
 class Undo extends Error {
@@ -101,32 +98,6 @@ export function startGrant(deps: StartGrantDeps, request: StartGrantRequest): St
   if (request.termsHash !== undefined && request.termsHash !== view.termsHash)
     return { kind: "changed", changed: ["terms"], ...view };
   return grantAndReserve(deps, request, view, profile);
-}
-
-/**
- * continueUnder runs a Start under the work item's open delegation: a preview shows its terms, a Start inside them
- * reserves under it, and one that would widen them returns the refusal and grants nothing.
- */
-function continueUnder(
-  deps: StartGrantDeps,
-  request: StartGrantRequest,
-  open: Delegation,
-  profile: ProfileId,
-): StartResult {
-  const { run } = request;
-  if (open.delegator !== profile) throw new Error(MINE);
-  const { effective } = open;
-  const writeRuns = deps.sessions.forTask(run.task).filter((r) => r.delegation === open.id && !r.review).length;
-  const continues = { delegation: open.id, writeRuns, max: effective.maxWriteRuns.value };
-  const org = run.payer === "org";
-  const labels = { bits: labelOf(effective.bits.value), payer: org ? "the org pays" : "you pay" };
-  const view: StartTermsView = { terms: effective, termsHash: open.termsHash, labels, continues };
-  if (request.preview) return { kind: "terms", ...view };
-  const ceiling = effective.budgetCeilingCents.value;
-  const { remainingCents } = deps.sessions.spendFor(open.id, ceiling);
-  const check = retryWithin(effective, { ...run, remainingCents });
-  if (!check.ok) return { kind: "changed", changed: [check.term], reason: check.reason, ...view };
-  return reserveStart(deps.sessions, { ...run, delegation: open.id, profile }, deps.delegations);
 }
 
 function grantAndReserve(
