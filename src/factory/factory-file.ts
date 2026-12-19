@@ -1,0 +1,107 @@
+import {
+  classifyKeys,
+  DEFAULTS_TABLE,
+  DIRECTORY_RULES,
+  FACTORY_TABLE,
+  isRecord,
+  type Classified,
+} from "@/factory/classify.ts";
+import { checkLimits, LIMITS, safeName } from "@/factory/limits.ts";
+import { type FactoryFiles, type FactoryParse, type FactoryRole, type Refusal, SPEC_VERSION } from "@/factory/types.ts";
+import { repositoriesOf } from "@/factory/repositories.ts";
+import { harnessModel, modelOf, readWorker } from "@/factory/worker-file.ts";
+import { parseYaml } from "@/factory/yaml.ts";
+
+const PRINTABLE = /^[^\p{C}]+$/u;
+
+/** defaultModel reads `workerDefaults`: exactly one of `model` and a claude-code `harness`. */
+function defaultModel(value: unknown, found: Classified): string | null {
+  if (!isRecord(value)) {
+    found.refusals.push({ section: "workerDefaults", reason: "must be a mapping" });
+    return null;
+  }
+  const inner = classifyKeys(value, DEFAULTS_TABLE, "workerDefaults.");
+  found.refusals.push(...inner.refusals);
+  found.ignored.push(...inner.ignored);
+  if ("model" in value === "harness" in value)
+    found.refusals.push({ section: "workerDefaults.model", reason: "exactly one of model and harness" });
+  const refusals: Refusal[] = [];
+  const model =
+    "harness" in value
+      ? harnessModel("workerDefaults.", value.harness, refusals, found.ignored, true)
+      : modelOf("workerDefaults.", value.model, refusals);
+  found.refusals.push(...refusals);
+  if (model === null && refusals.length === 0 && ("model" in value || "harness" in value))
+    found.refusals.push({ section: "workerDefaults.model", reason: "a default model is required" });
+  return model;
+}
+
+/** parseFactory reads a repository's factory files. `repo` is `owner/name`. Nothing partial comes back. */
+export function parseFactory(files: FactoryFiles, repo: string): FactoryParse {
+  const refusals = checkLimits(files);
+  if (refusals.length > 0) return { ok: false, refusals };
+  const yaml = parseYaml(files.factory);
+  if (!yaml.ok) return { ok: false, refusals: [{ section: "factory.yaml", reason: yaml.reason }] };
+  if (!isRecord(yaml.value)) return { ok: false, refusals: [{ section: "factory.yaml", reason: "must be a mapping" }] };
+  const root = yaml.value;
+  const found = classifyKeys(root, FACTORY_TABLE, "");
+  const version = root.schemaVersion;
+  if (version !== SPEC_VERSION)
+    found.refusals.push({
+      section: "schemaVersion",
+      reason: `found ${typeof version === "string" || typeof version === "number" ? safeName(String(version)) : "none"}, supported ${SPEC_VERSION}`,
+    });
+  const name = typeof root.name === "string" ? root.name.trim() : "";
+  if (name === "" || name.length > LIMITS.nameChars || !PRINTABLE.test(name))
+    found.refusals.push({ section: "name", reason: "must be 1 to 80 printable characters" });
+  const forges = root.codeForges;
+  if (forges !== undefined && !(Array.isArray(forges) && forges.length === 1 && forges[0] === "github"))
+    found.refusals.push({ section: "codeForges", reason: "only github is supported" });
+  const repos = repositoriesOf(root.repositories, repo, found);
+  if (!repos.scoped)
+    found.refusals.push({ section: "repositories", reason: "does not list this repository on github" });
+  const model = defaultModel(root.workerDefaults, found);
+  for (const dir of files.directories) {
+    const rule = Object.hasOwn(DIRECTORY_RULES, dir) ? DIRECTORY_RULES[dir] : undefined;
+    if (rule === "refuse") found.refusals.push({ section: `${safeName(dir)}/`, reason: "directory not supported" });
+    if (rule === "warn") found.ignored.push(`${safeName(dir)}/`);
+  }
+  const roles: FactoryRole[] = [];
+  const names = Object.keys(files.workers).sort();
+  let foremen = 0;
+  for (const worker of names) {
+    const read = readWorker(worker, files.workers[worker] ?? "");
+    found.refusals.push(...read.refusals);
+    found.ignored.push(...read.ignored);
+    if (read.kind === "foreman") foremen++;
+    if (files.workerDirectories[worker]?.includes("skills"))
+      found.refusals.push({ section: `workers/${worker}/skills/`, reason: "directory not supported" });
+    for (const other of read.spawnableBy ?? [])
+      if (!names.includes(other))
+        found.refusals.push({ section: `workers/${worker}:spawnableBy`, reason: "names a worker not declared" });
+    const own = read.model ?? model;
+    if (own !== null)
+      roles.push({
+        name: worker,
+        kind: read.kind,
+        model: own,
+        promptHash: read.promptHash,
+        spawnableBy: read.spawnableBy,
+      });
+  }
+  if (foremen !== 1) found.refusals.push({ section: "workers", reason: `exactly one foreman, found ${foremen}` });
+  if (found.refusals.length > 0) return { ok: false, refusals: found.refusals };
+  const ignored = [...new Set(found.ignored)].sort().map((item) => item.slice(0, LIMITS.nameChars));
+  const coordinator = roles.find((role) => role.kind === "foreman")?.name ?? "";
+  return {
+    ok: true,
+    factory: {
+      specVersion: SPEC_VERSION,
+      name,
+      repositories: repos.listed,
+      roles,
+      coordinator,
+      ignored: ignored.slice(0, LIMITS.ignoredNames),
+    },
+  };
+}

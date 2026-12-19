@@ -634,6 +634,11 @@ needs-revalidation state show at grant, on the board, and on verdicts under laps
 proceed with lapsed state visible and never substitute the latest version, enforcement is deferred
 (section 13), and no surface calls the stamp a grant gate (#194).
 
+The merge gate treats `workers/*/worker.md` as always-human beside `factory.yaml`: a pull request touching a
+worker's instructions needs a person even with auto-merge on, while other files under `workers/` do not. The
+rule lives in `src/backend/review-policy/factory-paths.ts`, read only by the gate and outside the hashed policy
+(#379, #33).
+
 Import is a thin Open Factory Spec layer pinned to v0.2.0, parsing factory.yaml and roles into Start
 presets with the definition stamp, without executing blueprints, automations, runners, scorers, or
 benchmarks (#33). Meaning-changing sections fail closed, including blueprint execution, automations
@@ -688,6 +693,32 @@ nothing. A null pin, or a request with no stamp (logged with a warning), skips t
 or pinned definition in its place; "start with new terms" supersedes, and the chain holds both. Reviewers and fixers
 the cron starts are not re-checked in v1: that path has no board config and the review policy is a shipped constant.
 
+### Parsing factory.yaml (`src/factory/`, #33)
+
+The first slice is a pure parse of a repository's `factory.yaml` and `workers/<name>/worker.md`. It reads nothing
+from GitHub, stamps nothing and executes nothing; later slices read the files at the default branch's head and
+hash the result. Input is untrusted:
+
+- Limits: `factory.yaml` 32 KiB, each `worker.md` 64 KiB, 32 workers, 512 KiB in all, YAML nested at most 8 deep, no
+  aliases, no duplicate keys, worker names `^[a-z0-9][a-z0-9_-]{0,63}$`, factory name at most 80 printable
+  characters. CRLF becomes LF before any hash.
+- Version: exactly `0.2.0`. Anything else, `0.1` included, is refused naming the version found and the one
+  supported. An unknown key without the `x-` prefix is refused; `x-*` keys are ignored and only their names kept.
+- Every key the spec's schemas define sits in a table (`classify.ts`) as accepted, warned, refused, or refused unless
+  empty. Refused: `blueprint`, `hooks`, `secrets`, `mcpServers`, `networkPolicy`, `runner`, `requiredRepos`,
+  `extends`, `params`, `cloudProviders`, `integrations`, `scorerDefaults`, `reasoningLevel`, `auth`, a harness other
+  than `claude-code`, `codeForges` other than `["github"]`, an empty model, `model` with `harness`, `spawnableBy`
+  naming an undeclared worker, zero or two foremen, a worker that fails to parse, and the root directories
+  `automations/`, `skills/`, `scorers/`, `benchmarks/` and `webhooks/`. Warned and ignored: `description`, `x-*`, and a
+  `runners/` directory. A refusal names keys (capped, `[A-Za-z0-9_.-]` only) and never a file value.
+- The parser is hand written and default-deny, because Workers forbid ajv's code generation. Tests check it against
+  the schemas vendored in `tests/fixtures/ofs-0.2.0/` (pinned to commit `b1eb020`, with descriptions removed and the
+  blueprint graph abridged, since every blueprint is refused) with `ajv`, a dev dependency.
+- The result lists each role with its effective model (worker, else `workerDefaults`), role kind, `spawnableBy`
+  (recorded, not enforced) and a SHA-256 of its LF-normalised body. The foreman is the coordinator and is not
+  startable. The repository the work item belongs to must be listed on GitHub; other listed repositories are
+  recorded and govern nothing.
+
 ## 12. Secrets
 
 Roles declare secret names and delegations grant a subset for the work item. Runs receive scoped
@@ -707,6 +738,8 @@ nullable fields, and enters when its trigger fires.
 - Definition validity (model and harness scopes, revalidation, grant gate). Trigger: the first model or harness
   upgrade under a pinned definition, or the second external org. Also deferred with it: prompts in the hash,
   re-checking reviewers and fixers, and `factory.yaml`, each when a pinned definition first depends on it.
+  The always-human gate rule for `workers/*/worker.md` already ships (#379); reading and hashing the factory
+  does not.
 - Context-transfer receipt (#201). Trigger: the first real harness switch, fork, or coordinator
   context pass in production. Version 1 reserves the event type and target run field, records no
   receipt bodies, and multi-repository sealing later binds verdicts per scope.
@@ -723,6 +756,9 @@ nullable fields, and enters when its trigger fires.
   budget or scope. Reserved disjointness and serialization shapes do not authorize them in v1.
 - Triggers and automations (#33), with Start manual in v1. Trigger: the first standing unattended
   automation, arriving with trigger receipts and template caps.
+- Factory import beyond the parse (#33). The parser exists (section 11); reading the files from GitHub, the hash and
+  stamp, the Start path, host delivery of worker instructions and `WBOARD_FACTORY` are the later slices. Trigger: each
+  slice merging. A role on a cloud Start waits until a person wants to run one in the cloud.
 - Extends resolution for home factories (#33). Trigger: the first real second repository
   wanting the same factory. The target shape and its acceptance fixtures are recorded in #33
   now, so the v1 thin import does not paint the pattern into a corner.

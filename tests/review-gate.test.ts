@@ -32,6 +32,16 @@ describe("gate", () => {
     expect(gate("merge", facts({ deploys: true, versionBump: true }), open).outcome).toBe("merge");
   });
 
+  test("a worker's instructions always need a person, other workers files do not (#379)", () => {
+    const touched = facts({ paths: ["workers/a/worker.md"] });
+    expect(gate("merge", touched, open)).toEqual({
+      outcome: "human",
+      reason: "workers/a/worker.md always needs a person",
+    });
+    expect(gate("merge", facts({ paths: ["workers/x.ts"] }), open).outcome).toBe("merge");
+    expect(gate("merge", facts({ paths: ["workers/a/b/worker.md"] }), open).outcome).toBe("merge");
+  });
+
   test("an always-human path stops the merge, not the fixer (#212)", () => {
     const touched = facts({ paths: ["src/core/board.ts", ".github/workflows/ci.yml"] });
     for (const verdict of ["merge", "human"] as const) {

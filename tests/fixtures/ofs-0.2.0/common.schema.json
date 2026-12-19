@@ -1,0 +1,171 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "common.schema.json",
+  "title": "Shared Open Factory Spec Definitions (0.2.0)",
+  "$defs": {
+    "sharedBlueprintRef": { "type": "string", "pattern": "^warp/[a-z0-9][a-z0-9_-]*@[^@\\s][^@\\r\\n]*$" },
+    "sharedWorkerRef": {
+      "type": "string",
+      "pattern": "^warp/[a-z0-9][a-z0-9_-]*/[a-z0-9][a-z0-9_-]*@[^@\\s][^@\\r\\n]*$"
+    },
+    "sharedWorkerName": { "type": "string", "pattern": "^warp/[a-z0-9][a-z0-9_-]*/[a-z0-9][a-z0-9_-]*$" },
+    "promptParam": {
+      "oneOf": [
+        { "$ref": "#/$defs/nonEmptyString" },
+        {
+          "type": "object",
+          "required": ["text"],
+          "additionalProperties": false,
+          "properties": { "text": { "$ref": "#/$defs/nonEmptyString" } }
+        }
+      ]
+    },
+    "nonEmptyString": { "type": "string", "minLength": 1, "pattern": "\\S" },
+    "nullableNonEmptyString": {
+      "type": ["string", "null"],
+      "if": { "type": "string" },
+      "then": { "minLength": 1, "pattern": "\\S" }
+    },
+    "clearableString": { "type": ["string", "null"] },
+    "optionalText": { "type": ["string", "null"] },
+    "codeForge": { "type": "string", "minLength": 1, "pattern": "\\S" },
+    "workerRole": {
+      "type": ["string", "null"],
+      "enum": ["foreman", "triage", "spec", "implement", "review", "verify", "custom", null]
+    },
+    "secretName": { "$ref": "#/$defs/nonEmptyString" },
+    "secrets": { "type": "array", "items": { "$ref": "#/$defs/secretName" } },
+    "uniqueSecrets": { "type": "array", "items": { "$ref": "#/$defs/secretName" }, "uniqueItems": true },
+    "mcpServers": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/nonEmptyString" },
+      "additionalProperties": { "$ref": "#/$defs/mcpServerEntry" }
+    },
+    "mcpServerEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": { "^x-": {} },
+      "properties": {
+        "command": { "$ref": "#/$defs/nonEmptyString" },
+        "args": { "type": "array", "items": { "type": "string" } },
+        "env": { "type": "object", "additionalProperties": { "type": "string" } },
+        "url": { "type": "string", "pattern": "^\\s*[hH][tT][tT][pP][sS]?://[^/\\s]+" },
+        "headers": { "type": "object", "additionalProperties": { "type": "string" } }
+      },
+      "oneOf": [{ "required": ["command"] }, { "required": ["url"] }],
+      "allOf": [
+        {
+          "if": { "not": { "required": ["command"] } },
+          "then": { "not": { "anyOf": [{ "required": ["args"] }, { "required": ["env"] }] } }
+        },
+        { "if": { "not": { "required": ["url"] } }, "then": { "not": { "required": ["headers"] } } }
+      ]
+    },
+    "networkPolicy": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "patternProperties": { "^x-": {} },
+      "properties": {
+        "allowedHosts": { "type": "array", "items": { "$ref": "#/$defs/nonEmptyString" } },
+        "deniedHosts": { "type": "array", "items": { "$ref": "#/$defs/nonEmptyString" } }
+      }
+    },
+    "harnessAuth": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "patternProperties": { "^x-": {} },
+      "properties": {
+        "source": { "type": "string", "enum": ["secret", "environment"] },
+        "secretName": { "$ref": "#/$defs/secretName" }
+      },
+      "if": { "type": "object" },
+      "then": {
+        "required": ["source"],
+        "allOf": [
+          {
+            "if": { "required": ["source"], "properties": { "source": { "const": "secret" } } },
+            "then": { "required": ["secretName"] }
+          },
+          {
+            "if": { "required": ["source"], "properties": { "source": { "const": "environment" } } },
+            "then": { "not": { "required": ["secretName"] } }
+          }
+        ]
+      }
+    },
+    "harnessCommon": {
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": { "^x-": {} },
+      "properties": {
+        "type": { "$ref": "#/$defs/nullableNonEmptyString" },
+        "model": { "$ref": "#/$defs/clearableString" },
+        "reasoningLevel": { "$ref": "#/$defs/clearableString" },
+        "auth": { "$ref": "#/$defs/harnessAuth" }
+      }
+    },
+    "harnessDefault": {
+      "allOf": [
+        { "$ref": "#/$defs/harnessCommon" },
+        {
+          "required": ["type", "model"],
+          "properties": {
+            "type": { "$ref": "#/$defs/nonEmptyString" },
+            "model": { "type": "string" },
+            "reasoningLevel": { "$ref": "#/$defs/nullableNonEmptyString" }
+          }
+        }
+      ]
+    },
+    "harnessOverride": {
+      "allOf": [
+        { "$ref": "#/$defs/harnessCommon" },
+        {
+          "anyOf": [
+            { "required": ["type"], "properties": { "type": { "type": "string" } } },
+            { "required": ["model"], "properties": { "model": { "type": "string" } } },
+            { "required": ["reasoningLevel"] },
+            { "required": ["auth"] }
+          ]
+        }
+      ]
+    },
+    "modelDefault": { "$ref": "#/$defs/nonEmptyString" },
+    "modelOverride": { "$ref": "#/$defs/nullableNonEmptyString" },
+    "modelXorHarnessRequired": { "oneOf": [{ "required": ["model"] }, { "required": ["harness"] }] },
+    "modelXorHarnessOptional": { "not": { "required": ["model", "harness"] } },
+    "runnerRef": { "$ref": "#/$defs/nullableNonEmptyString" },
+    "requiredRepos": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["owner", "name"],
+        "additionalProperties": false,
+        "patternProperties": { "^x-": {} },
+        "properties": {
+          "owner": { "$ref": "#/$defs/nonEmptyString" },
+          "name": { "$ref": "#/$defs/nonEmptyString" },
+          "codeForge": { "$ref": "#/$defs/codeForge" }
+        }
+      }
+    },
+    "hooks": { "type": "array", "items": { "$ref": "#/$defs/hookSource" } },
+    "hookSource": {
+      "type": "object",
+      "required": ["format", "path"],
+      "additionalProperties": false,
+      "patternProperties": { "^x-": {} },
+      "properties": {
+        "format": { "$ref": "#/$defs/nonEmptyString" },
+        "path": { "$ref": "#/$defs/nonEmptyString" },
+        "repository": { "$ref": "#/$defs/requiredRepos/items" },
+        "strict": { "type": "boolean", "default": false },
+        "onAsk": { "type": "string", "enum": ["deny", "fail_run"], "default": "deny" },
+        "allowDeferred": { "type": "boolean", "default": false }
+      },
+      "if": { "required": ["allowDeferred"], "properties": { "allowDeferred": { "const": true } } },
+      "then": { "required": ["repository"] }
+    },
+    "taskScopeMode": { "type": "string", "const": "task" }
+  }
+}
