@@ -118,21 +118,21 @@ Outside terms map to wboard terms as follows. Open Factory Spec links are to
 and Vercel Board links are to the
 [messages doc](https://github.com/vercel/board/blob/30ec6de38d5bf17ce2b7999d0e2ed4347e784c7b/packages/board/docs/01-board/04-messages.md#L13-L18).
 
-| Outside term | Source                                     | wboard term                                 |
-| ------------ | ------------------------------------------ | ------------------------------------------- |
-| Factory      | Open Factory Spec: the `factory.yaml` tree | Factory definition (section 11)             |
-| Worker       | Open Factory Spec: `workers/<name>`        | Role                                        |
-| Foreman      | Open Factory Spec: `workerRole`            | Not used. No foreman primitive              |
-| Stage        | Open Factory Spec: `stages/<name>.md`      | Stage, only for a declared workflow node    |
-| Runner       | Open Factory Spec: `runners/<name>`        | Runner, an execution environment definition |
-| Automation   | Open Factory Spec: `automations/`          | Trigger                                     |
-| Scorer       | Open Factory Spec: `scorers/`              | Evaluator                                   |
-| Environment  | Open Factory Spec: sandbox or runner       | Runner                                      |
-| Channel      | Vercel Board: a path messages post to      | Channel, derived from scope, not chosen     |
-| Thread       | Vercel Board: replies to a message         | Not used                                    |
-| Label        | Vercel Board: key-value pair on a message  | Label, sender intent on a message           |
-| Lease        | Vercel Board                               | Lease, held by a run (section 7)            |
-| Message      | Vercel Board                               | Message, private body (section 10)          |
+| Outside term | Source                                                                                                                                                                              | wboard term                                                                  |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Factory      | Open Factory Spec: the `factory.yaml` tree                                                                                                                                          | Factory definition (section 11)                                              |
+| Worker       | Open Factory Spec: `workers/<name>`                                                                                                                                                 | Role                                                                         |
+| Foreman      | Open Factory Spec: `workerRole`                                                                                                                                                     | Not used. No foreman primitive                                               |
+| Stage        | Open Factory Spec: `stages/<name>.md`                                                                                                                                               | Stage, only for a declared workflow node                                     |
+| Runner       | Open Factory Spec: `runners/<name>`                                                                                                                                                 | Runner, an execution environment definition                                  |
+| Automation   | Open Factory Spec: `automations/`                                                                                                                                                   | Trigger                                                                      |
+| Scorer       | Open Factory Spec: `scorers/`                                                                                                                                                       | Evaluator                                                                    |
+| Environment  | Open Factory Spec: sandbox or runner                                                                                                                                                | Runner                                                                       |
+| Channel      | Vercel Board: a path messages post to                                                                                                                                               | Channel, derived from scope, not chosen                                      |
+| Thread       | [Vercel Board](https://github.com/vercel/board/blob/30ec6de38d5bf17ce2b7999d0e2ed4347e784c7b/packages/board/docs/01-board/04-messages.md#L62): replies to a message, one level deep | Thread, a message and its replies; visibility is set per thread (section 10) |
+| Label        | Vercel Board: key-value pair on a message                                                                                                                                           | Label, sender intent on a message                                            |
+| Lease        | [Vercel Board](https://github.com/vercel/board/blob/30ec6de38d5bf17ce2b7999d0e2ed4347e784c7b/packages/board/docs/01-board/11-tasks.md#L68): a claim on a task, with a time limit    | Lease, held by a run (section 7)                                             |
+| Message      | Vercel Board                                                                                                                                                                        | Message, private body (section 10)                                           |
 
 There is no foreman primitive, and orchestration is deterministic runtime code. A coordinator, if
 one exists, is a run under a delegation, may only subdivide granted authority, and can never widen
