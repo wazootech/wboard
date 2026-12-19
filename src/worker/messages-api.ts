@@ -121,7 +121,7 @@ function ack(id: string, caller: Caller, store: MessageStore, profile: string): 
 /**
  * handleMessagesApi answers the message API a session reaches with a GitHub token, under `/v1/`:
  *
- * - `GET sessions` lists the org's live sessions.
+ * - `GET runs` lists the org's live runs; `GET sessions` is its alias.
  * - `POST messages` sends as the caller: 201 for a new message, 200 when its idempotency key already sent one. The
  *   kind is trimmed, lower-cased, and plain ASCII; `human` is reserved for a person's message from a card (see
  *   humanRefusal). No header field may hold a newline or control character (see fieldError).

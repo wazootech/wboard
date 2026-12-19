@@ -76,6 +76,6 @@ test("a session token reads /v1/runs and /v1/sessions alike, and another org's t
   expect(await sessions.json()).toEqual(body);
   const foreign = (await sessionTokenIssuer(key, "other")(record)).token;
   for (const path of ["/acme/v1/runs", "/acme/v1/sessions"]) {
-    expect((await get(foreign, path)).status).toBeGreaterThan(399);
+    expect((await get(foreign, path)).status).toBe(401);
   }
 });

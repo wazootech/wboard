@@ -122,7 +122,6 @@ export function parseAddress(text: string): Address | undefined {
   const at = text.indexOf(":");
   const head = text.slice(0, at);
   // `run:<id>` names the same address as `session:<id>`, and the stored kind stays `session`.
-  // TODO(#329): stop accepting `session:<id>` input after one release; `run:<id>` stays.
   const address = { kind: head === "run" ? "session" : head, id: text.slice(at + 1) };
   return at > 0 && isAddress(address) ? address : undefined;
 }
