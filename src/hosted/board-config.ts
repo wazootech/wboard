@@ -1,7 +1,15 @@
 import { parse as parseYaml } from "yaml";
 import { ConfigError, parseConfig } from "@/config/parse.ts";
 import type { Config } from "@/config/types.ts";
+import { sourceOf } from "@/core/definition/build.ts";
 import type { Fetch } from "@/github/client.ts";
+
+/** ConfigRead is a parsed `wboard.yml` and the identity of the raw bytes it came from. */
+export interface ConfigRead {
+  config: Config;
+  /** sourceHash is `.github/wboard.yml:<sha256 of the raw bytes>`; the text itself is never kept. */
+  sourceHash: string;
+}
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -27,6 +35,15 @@ export class ConfigReadError extends ConfigError {
  * how to fix it.
  */
 export async function fetchBoardConfig(org: string, token: string | undefined, fetcher: Fetch): Promise<Config> {
+  return (await fetchBoardConfigWithSource(org, token, fetcher)).config;
+}
+
+/** fetchBoardConfigWithSource is fetchBoardConfig that also returns the hash of the file's raw bytes. */
+export async function fetchBoardConfigWithSource(
+  org: string,
+  token: string | undefined,
+  fetcher: Fetch,
+): Promise<ConfigRead> {
   const where = `${org}/.github/wboard.yml`;
   const headers: Record<string, string> = { accept: "application/vnd.github.raw+json", "user-agent": "wboard" };
   if (token) headers.authorization = `bearer ${token}`;
@@ -48,13 +65,15 @@ export async function fetchBoardConfig(org: string, token: string | undefined, f
     );
   }
   let document: unknown;
+  const text = await response.text();
   try {
-    document = parseYaml(await response.text());
+    document = parseYaml(text);
   } catch (error) {
     throw new ConfigError(`${where} is not valid YAML: ${error instanceof Error ? error.message : String(error)}`);
   }
   try {
-    return parseConfig(isRecord(document) ? { org, ...document } : document);
+    const config = parseConfig(isRecord(document) ? { org, ...document } : document);
+    return { config, sourceHash: sourceOf(".github/wboard.yml", new TextEncoder().encode(text)) };
   } catch (error) {
     if (error instanceof ConfigError) throw new ConfigError(`in ${where}: ${error.message}`);
     throw error;

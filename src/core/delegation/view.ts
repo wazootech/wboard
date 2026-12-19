@@ -10,7 +10,7 @@ export interface DelegationView {
   /** terms are the effective terms: the granted ones after every logged narrowing. */
   terms: Delegation["effective"];
   /** labels are computed, never stored. */
-  labels: { preset: string; payer: string };
+  labels: { preset: string; payer: string; definition: string };
   grantedAt?: number;
   expiresAt: number;
   supersedes?: string;
@@ -19,6 +19,10 @@ export interface DelegationView {
   retracted?: Delegation["retracted"];
   spend?: DelegationSpend;
 }
+
+/** definitionLabel is `definition 3fa9c2…` (the first 6 hex), or says the delegation predates stamping. */
+export const definitionLabel = (hash: string | null): string =>
+  hash ? `definition ${hash.slice(0, 6)}…` : "not stamped (granted before #194)";
 
 /** viewOf is the readable form of a delegation, with its spend when known. */
 export function viewOf(d: Delegation, spend?: DelegationSpend): DelegationView {
@@ -29,7 +33,11 @@ export function viewOf(d: Delegation, spend?: DelegationSpend): DelegationView {
     status: d.status,
     delegator: d.delegator,
     terms: effective,
-    labels: { preset: labelOf(effective.bits.value), payer: effective.payer.value.payer },
+    labels: {
+      preset: labelOf(effective.bits.value),
+      payer: effective.payer.value.payer,
+      definition: definitionLabel(effective.definitionHash),
+    },
     ...(d.grantedAt !== undefined && { grantedAt: d.grantedAt }),
     expiresAt: effective.expiresAt.value,
     ...(d.supersedes && { supersedes: d.supersedes }),
@@ -58,7 +66,7 @@ export function viewText(v: DelegationView): string {
   return [
     `${v.id} ${v.status}${why} on ${v.workItem}, delegator ${v.delegator}`,
     `preset ${v.labels.preset}, payer ${v.labels.payer}, expires ${new Date(v.expiresAt).toISOString()}`,
-    `max write runs ${v.terms.maxWriteRuns.value}, model ${v.terms.model.value.chosen}`,
+    `max write runs ${v.terms.maxWriteRuns.value}, model ${v.terms.model.value.chosen}, ${v.labels.definition}`,
     spend,
     ...chain.filter(Boolean),
   ].join("\n");

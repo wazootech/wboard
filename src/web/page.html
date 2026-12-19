@@ -318,6 +318,7 @@
           `expires in ${hours}h`,
           `${terms.maxWriteRuns.value} write ${terms.maxWriteRuns.value === 1 ? "run" : "runs"}`,
           labels.bits,
+          ...(terms.definitionHash ? [`definition ${terms.definitionHash.slice(0, 6)}…`] : []),
         ].join(" · ");
       };
       // The same terms in full, for the hover: the exact expiry, the model, and the bits.

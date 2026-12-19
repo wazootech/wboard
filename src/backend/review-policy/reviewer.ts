@@ -11,7 +11,7 @@ import { delegationLeft } from "@/backend/review-policy/remaining.ts";
 import { reviewerFor } from "@/backend/review-policy/pairing.ts";
 import { recordOpened } from "@/backend/review-policy/retract.ts";
 import { stopSession } from "@/backend/review-policy/stop.ts";
-import { DEFAULT_REVIEW_POLICY, MAX_ROUNDS, type ReviewPolicy } from "@/backend/review-policy/policy.ts";
+import { MAX_ROUNDS, orgReviewPolicy, type ReviewPolicy } from "@/backend/review-policy/policy.ts";
 import { pullIn, reviewKey } from "@/backend/review-policy/pull.ts";
 import { placedAfter } from "@/backend/review-policy/placement.ts";
 import { type ReviewRecord, roundAfter } from "@/backend/review-policy/record.ts";
@@ -72,7 +72,7 @@ export function reviewSettingsFor(env: ReviewEnv, fetcher: Fetch, org: string): 
     ? () => appAllowlist(app, org, fetcher)
     : () => orgAllowlist(org, { fetch: fetcher, token });
   const credentials = credentialsFor(env as unknown as Readonly<Record<string, unknown>>, org, app);
-  const base = { policy: DEFAULT_REVIEW_POLICY, payer: "org" as const, fetch: fetcher, allowedModels };
+  const base = { policy: orgReviewPolicy(), payer: "org" as const, fetch: fetcher, allowedModels };
   return { ...base, ...(token && { token }), ...(app && { readToken: appReadToken(app, org) }), ...credentials };
 }
 

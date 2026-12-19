@@ -36,6 +36,8 @@ function termDetail(d: Delegation): EventDraft["detail"] {
     models: t.model.value.allow.join(","),
   };
   if (d.supersedes) detail.supersedes = d.supersedes;
+  if (t.envelopeHash) detail.envelope_hash = t.envelopeHash;
+  if (t.sourceHashes) detail.sources = t.sourceHashes.join(",");
   return detail;
 }
 
@@ -76,7 +78,8 @@ export class DelegationEvents {
   }
 
   drafted(d: Delegation, at: number): void {
-    this.emit("delegation_draft_created", d, at, { actor: human(d.delegator), detail: termDetail(d) });
+    const over = { actor: human(d.delegator), detail: termDetail(d), definition_hash: d.granted.definitionHash };
+    this.emit("delegation_draft_created", d, at, over);
   }
 
   confirmed(d: Delegation, by: string, at: number): void {
@@ -84,7 +87,8 @@ export class DelegationEvents {
   }
 
   granted(d: Delegation, by: string, at: number): void {
-    this.emit("delegation_granted", d, at, { actor: human(by), detail: termDetail(d) });
+    const over = { actor: human(by), detail: termDetail(d), definition_hash: d.granted.definitionHash };
+    this.emit("delegation_granted", d, at, over);
   }
 
   /** narrowed logs one narrowing; `clearsPark` says it cleared the limit that bound, so a parked delegation resumes. */

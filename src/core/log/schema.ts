@@ -16,6 +16,8 @@ const DELEGATION_TERM_KEYS = [
   "model",
   "models",
   "supersedes",
+  "envelope_hash",
+  "sources",
 ] as const;
 
 /**

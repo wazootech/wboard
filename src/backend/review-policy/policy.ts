@@ -44,6 +44,9 @@ export const DEFAULT_REVIEW_POLICY: Readonly<ReviewPolicy> = Object.freeze({
   alwaysHuman: DEFAULT_ALWAYS_HUMAN,
 });
 
+/** orgReviewPolicy is the review policy every org has today; the reviewer and the definition stamp both take it here. */
+export const orgReviewPolicy = (): Readonly<ReviewPolicy> => DEFAULT_REVIEW_POLICY;
+
 const KEYS: readonly string[] = Object.keys(DEFAULT_REVIEW_POLICY);
 /** MAX_ORG_GLOBS caps how many globs an org may add. */
 export const MAX_ORG_GLOBS = 100;
