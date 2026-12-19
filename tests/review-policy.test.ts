@@ -71,6 +71,8 @@ describe("DEFAULT_ALWAYS_HUMAN", () => {
     ["src/core/verdict/**", "src/core/verdict/diff-hash.ts"],
     ["src/worker/review-*", "src/worker/review-act.ts"],
     ["tests/verdict-*", "tests/verdict-gate.test.ts"],
+    ["src/core/seal/**", "src/core/seal/rollup.ts"],
+    ["tests/seal-*", "tests/seal-rollup.test.ts"],
     ["src/worker/index.ts", "src/worker/index.ts"],
     ["src/github/client.ts", "src/github/client.ts"],
     ["**/cloud-sync.*", "src/worker/cloud-sync.ts"],
