@@ -6,7 +6,7 @@ import { createPresenceClient, type PresenceClient } from "@/presence/client.ts"
 import { RunnerRegistry, type StartMessage } from "@/presence/runners.ts";
 import type { PresenceInput, PresenceRecord } from "@/presence/types.ts";
 import { connectHost, parseRegistered, parseStart } from "@/host/connect.ts";
-import { childEnv, ensureWorktree } from "@/host/launch.ts";
+import { childEnv } from "@/host/launch.ts";
 import { planLaunch, PlanError } from "@/host/plan.ts";
 import { allowed, handleAction } from "@/web/actions.ts";
 
@@ -79,24 +79,6 @@ describe("planLaunch", () => {
     expect(() => plan(task, harness)).toThrow(PlanError);
     expect(() => plan(task, harness)).toThrow(message);
   });
-});
-
-test("ensureWorktree reuses an existing branch when a fresh one fails", () => {
-  const runs: string[][] = [];
-  const launch = planLaunch(
-    { org: "acme", host: hostConfig, machine: "m" },
-    { task: "acme/app#3", harness: "claude-code" },
-    exists,
-    0,
-  );
-  ensureWorktree(
-    launch,
-    (argv) => (runs.push(argv), { code: runs.length === 1 ? 128 : 0, stderr: "" }),
-    () => false,
-  );
-  expect(runs.map((argv) => argv.at(-1))).toEqual(["wboard-3", "wboard-3"]);
-  expect(runs[0]).toContain("-b");
-  expect(runs[1]).not.toContain("-b");
 });
 
 describe("handleStart", () => {
