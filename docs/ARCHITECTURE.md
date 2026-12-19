@@ -634,6 +634,11 @@ needs-revalidation state show at grant, on the board, and on verdicts under laps
 proceed with lapsed state visible and never substitute the latest version, enforcement is deferred
 (section 13), and no surface calls the stamp a grant gate (#194).
 
+The merge gate treats `workers/*/worker.md` as always-human beside `factory.yaml`: a pull request touching a
+worker's instructions needs a person even with auto-merge on, while other files under `workers/` do not. The
+rule lives in `src/backend/review-policy/factory-paths.ts`, read only by the gate and outside the hashed policy
+(#379, #33).
+
 Import is a thin Open Factory Spec layer pinned to v0.2.0, parsing factory.yaml and roles into Start
 presets with the definition stamp, without executing blueprints, automations, runners, scorers, or
 benchmarks (#33). Meaning-changing sections fail closed, including blueprint execution, automations
@@ -707,6 +712,8 @@ nullable fields, and enters when its trigger fires.
 - Definition validity (model and harness scopes, revalidation, grant gate). Trigger: the first model or harness
   upgrade under a pinned definition, or the second external org. Also deferred with it: prompts in the hash,
   re-checking reviewers and fixers, and `factory.yaml`, each when a pinned definition first depends on it.
+  The always-human gate rule for `workers/*/worker.md` already ships (#379); reading and hashing the factory
+  does not.
 - Context-transfer receipt (#201). Trigger: the first real harness switch, fork, or coordinator
   context pass in production. Version 1 reserves the event type and target run field, records no
   receipt bodies, and multi-repository sealing later binds verdicts per scope.
