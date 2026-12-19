@@ -5,20 +5,23 @@ import { TransientError } from "@/core/scm/transient.ts";
 import type { RepoRef } from "@/core/scm/types.ts";
 import { type Fetch, GitHubError } from "@/github/client.ts";
 
+const TIMEOUT_MS = 10_000;
 const LOCATOR = /^[a-z0-9][a-z0-9-]*\/[a-z0-9._-]+$/;
 
 /**
  * transitionalDirectory resolves `owner/repo` with one GET per locator per process. Its refs are process-local and
- * never stored. A repository renamed between lookups, found by its old and new names, gets two `repo_` IDs; #250's
- * org registry replaces this.
+ * never stored. #250's org registry replaces this.
  */
 export function transitionalDirectory(token: string, fetcher: Fetch = fetch): RepoDirectory {
   const byLocator = new Map<string, Promise<RepoRef | undefined>>();
   const locators = new Map<string, string>();
+  // The numeric GitHub ID is stable across renames, so one repository keeps one minted ID.
+  const byId = new Map<string, RepoRef["repo"]>();
 
   const lookup = async (locator: string): Promise<RepoRef | undefined> => {
     const response = await fetcher(`https://api.github.com/repos/${locator}`, {
       headers: { authorization: `bearer ${token}`, accept: "application/vnd.github+json", "user-agent": "wboard" },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
     }).catch((cause: unknown) => {
       throw new TransientError(`GitHub GET /repos/${locator} failed: network error or timeout`, { cause });
     });
@@ -28,14 +31,20 @@ export function transitionalDirectory(token: string, fetcher: Fetch = fetch): Re
       const transient = response.status === 403 || response.status === 429 || response.status >= 500;
       throw transient ? new TransientError(message) : new GitHubError(message);
     }
-    const body = (await response.json().catch(() => {
-      throw new GitHubError(`GitHub GET /repos/${locator} returned a body that is not JSON`);
+    const body = (await response.json().catch((cause: unknown) => {
+      if (cause instanceof SyntaxError) {
+        throw new GitHubError(`GitHub GET /repos/${locator} returned a body that is not JSON`);
+      }
+      throw new TransientError(`GitHub GET /repos/${locator} failed: network error or timeout`, { cause });
     })) as { id?: unknown } | null;
     if (!body || typeof body.id !== "number") {
       throw new GitHubError(`GitHub GET /repos/${locator} returned no repository id`);
     }
-    const ref: RepoRef = { repo: mintRepoId(), binding: { provider: GITHUB, id: String(body.id) } };
-    locators.set(ref.repo, locator);
+    const id = String(body.id);
+    const repo = byId.get(id) ?? mintRepoId();
+    byId.set(id, repo);
+    const ref: RepoRef = { repo, binding: { provider: GITHUB, id } };
+    if (!locators.has(repo)) locators.set(repo, locator);
     return ref;
   };
 

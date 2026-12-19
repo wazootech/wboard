@@ -91,4 +91,48 @@ describe("transitionalDirectory", () => {
     const other = await transitionalDirectory("t", fakeFetch(200, { id: 5 })).resolve("a/b");
     expect(other && dir.locatorOf(other)).toBeUndefined();
   });
+
+  test("the request carries an abort signal", async () => {
+    let signal: AbortSignal | null | undefined;
+    const dir = transitionalDirectory("t", async (_url, init) => {
+      signal = init.signal;
+      return new Response(JSON.stringify({ id: 1 }));
+    });
+    await dir.resolve("a/b");
+    expect(signal).toBeInstanceOf(AbortSignal);
+  });
+
+  test("a body stream that errors is transient", async () => {
+    const body = new ReadableStream({ start: (c) => c.error(new Error("reset")) });
+    const dir = transitionalDirectory("t", async () => new Response(body, { status: 200 }));
+    const err = await dir.resolve("a/b").catch((e: unknown) => e);
+    expect(isTransient(err)).toBe(true);
+  });
+
+  test("a renamed repository keeps one ref", async () => {
+    const dir = transitionalDirectory("t", fakeFetch(200, { id: 9 }));
+    const a = await dir.resolve("old/name");
+    const b = await dir.resolve("new/name");
+    expect(b?.repo).toBe(a?.repo);
+  });
+
+  test.each([
+    [403, true],
+    [429, true],
+    [500, true],
+    [401, false],
+    [422, false],
+  ])("status %d: transient is %p, and no token leaks", async (status, transient) => {
+    const dir = transitionalDirectory("secret-token", fakeFetch(status, {}));
+    const err = await dir.resolve("a/b").catch((e: unknown) => e);
+    expect(isTransient(err)).toBe(transient);
+    if (!transient) expect(err).toBeInstanceOf(GitHubError);
+    expect((err as Error).message).not.toContain("secret-token");
+    expect(JSON.stringify(err)).not.toContain("secret-token");
+  });
+
+  test("a 200 without a numeric id is a GitHubError", async () => {
+    const dir = transitionalDirectory("t", fakeFetch(200, { id: "x" }));
+    expect(await dir.resolve("a/b").catch((e: unknown) => e)).toBeInstanceOf(GitHubError);
+  });
 });
