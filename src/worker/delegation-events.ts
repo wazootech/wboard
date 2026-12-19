@@ -36,8 +36,8 @@ function termDetail(d: Delegation): EventDraft["detail"] {
     models: t.model.value.allow.join(","),
   };
   if (d.supersedes) detail.supersedes = d.supersedes;
-  if (t.envelopeHash) detail.envelope_hash = t.envelopeHash;
-  if (t.sourceHashes) detail.sources = t.sourceHashes.join(",");
+  detail.envelope_hash = t.envelopeHash;
+  detail.sources = t.sourceHashes?.join(",") ?? null;
   return detail;
 }
 

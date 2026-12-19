@@ -1,5 +1,5 @@
 import type { DefinitionStamp } from "@/core/definition/types.ts";
-import { checked } from "@/worker/stamp-check.ts";
+import { checked } from "@/worker/start-check.ts";
 import { signatureOf, signingKey } from "@/core/delegation/sign.ts";
 import { openFor } from "@/core/delegation/transitions.ts";
 import { startTerms, type StartTermsView } from "@/core/delegation/start-terms.ts";

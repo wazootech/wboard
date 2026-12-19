@@ -76,15 +76,15 @@ export async function fetchBoardConfigWithSource(
     );
   }
   let document: unknown;
-  const text = await response.text();
+  const bytes = new Uint8Array(await response.arrayBuffer());
   try {
-    document = parseYaml(text);
+    document = parseYaml(new TextDecoder().decode(bytes));
   } catch (error) {
     throw new ConfigError(`${where} is not valid YAML: ${error instanceof Error ? error.message : String(error)}`);
   }
   try {
     const config = parseConfig(isRecord(document) ? { org, ...document } : document);
-    return { config, sourceHash: sourceOf(".github/wboard.yml", new TextEncoder().encode(text)) };
+    return { config, sourceHash: sourceOf(".github/wboard.yml", bytes) };
   } catch (error) {
     if (error instanceof ConfigError) throw new ConfigError(`in ${where}: ${error.message}`);
     throw error;

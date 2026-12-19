@@ -4,6 +4,8 @@ import type { StartGrantRequest } from "@/worker/start-grant.ts";
 /** MAX_TEXT is the longest one source entry, and the joined list, may be. */
 const MAX_TEXT = 200;
 
+const HASH = /^[0-9a-f]{64}$/;
+
 /** checked says why a Start request is malformed, or undefined when it is sound. */
 export function checked(request: StartGrantRequest): string | undefined {
   const { run, models } = request;
@@ -19,8 +21,11 @@ export function checked(request: StartGrantRequest): string | undefined {
 /** checkStamp says why a sent definition stamp is malformed, or undefined when it is absent or sound. */
 export function checkStamp(stamp: DefinitionStamp | undefined): string | undefined {
   if (stamp === undefined) return undefined;
+  if (typeof stamp !== "object" || stamp === null || Array.isArray(stamp)) return "a definition stamp is an object";
   const { definitionHash, envelopeHash, sourceHashes } = stamp;
-  if (typeof definitionHash !== "string" || typeof envelopeHash !== "string") return "a definition stamp holds hashes";
+  if (!HASH.test(String(definitionHash)) || !HASH.test(String(envelopeHash))) {
+    return "a definition stamp holds 64-character hex hashes";
+  }
   const sources: unknown = sourceHashes;
   if (
     !Array.isArray(sources) ||

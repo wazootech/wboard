@@ -7,7 +7,7 @@ import { termsHash } from "@/core/delegation/sign.ts";
 import { checkDraft } from "@/core/log/schema.ts";
 import { cloudStart } from "@/hosted/cloud-start.ts";
 import { currentStamp } from "@/hosted/definition-stamp.ts";
-import { checkStamp } from "@/worker/stamp-check.ts";
+import { checkStamp } from "@/worker/start-check.ts";
 import { startWorld } from "./fixtures/start-world.ts";
 
 const TASK = "acme/app#7";
@@ -35,12 +35,16 @@ test("a grant stores all three stamps, and the terms hash covers them", async ()
 });
 
 test("a delegation granted with no stamp keeps nulls, reads as not stamped and reserves a run", async () => {
-  const { deps, delegations, store } = startWorld();
+  const { deps, delegations, store, log } = startWorld();
   await cloudStart(deps, TASK, "claude-sonnet-5-5");
   const [old] = delegations.forTask(TASK);
   expect(old!.granted).toMatchObject({ definitionHash: null, sourceHashes: null, envelopeHash: null });
   expect(old!.termsHash).toBe(termsHash(old!.granted));
   expect(store.forTask(TASK)).toHaveLength(1);
+  expect(old!.granted.definitionHash).toBeNull();
+  const event = log.range(0, 100).find((e) => e.kind === "delegation_granted")!;
+  expect(event.detail.envelope_hash).toBeNull();
+  expect(event.detail.sources).toBeNull();
   expect(definitionLabel(null)).toBe("not stamped (granted before #194)");
   expect(definitionLabel("3fa9c2aaaa")).toBe("definition 3fa9c2…");
 });
@@ -86,8 +90,10 @@ test("the envelope follows the configured allowlist and payer policy, never the 
 });
 
 test("a malformed stamp is refused", () => {
-  const ok = { definitionHash: "a", envelopeHash: "b", sourceHashes: ["p:1"] };
+  const ok = { definitionHash: "a".repeat(64), envelopeHash: "b".repeat(64), sourceHashes: ["p:1"] };
   expect(checkStamp(ok)).toBeUndefined();
+  expect(checkStamp(null as unknown as undefined)).toBeDefined();
+  expect(checkStamp({ ...ok, definitionHash: "a".repeat(65) })).toBeDefined();
   expect(checkStamp({ ...ok, sourceHashes: ["a", "b", "c"] })).toBeDefined();
   expect(checkStamp({ ...ok, sourceHashes: ["x".repeat(201)] })).toBeDefined();
   expect(checkStamp({ ...ok, definitionHash: 1 as unknown as string })).toBeDefined();

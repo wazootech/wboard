@@ -16,12 +16,16 @@ export interface ShownTerms {
   definition?: DefinitionStamp;
 }
 
-/** withStamp adds the current definition stamp to the shown terms, when there is a source of one. */
+/**
+ * withStamp adds the current definition stamp to the shown terms, when there is a source of one. A run given a
+ * delegation grants nothing, so it reads nothing.
+ */
 export async function withStamp(
   shown: ShownTerms,
   stamp?: () => Promise<DefinitionStamp | undefined>,
+  delegation?: string,
 ): Promise<ShownTerms> {
-  const definition = await stamp?.();
+  const definition = delegation ? undefined : await stamp?.();
   return definition ? { ...shown, definition } : shown;
 }
 
