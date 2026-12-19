@@ -74,7 +74,10 @@ function checked(request: StartGrantRequest): string | undefined {
 export function startGrant(deps: StartGrantDeps, request: StartGrantRequest): StartResult {
   const bad = checked(request);
   if (bad) throw new Error(bad);
-  const { run } = request;
+  // Starting with new terms is its own intent, so it is not mistaken for the Start it replaces.
+  const run = request.supersedes
+    ? { ...request.run, intentKey: `${request.run.intentKey}|${request.supersedes}` }
+    : request.run;
   const same = deps.sessions.byIntent(run.intentKey);
   if (same && !request.preview) return { kind: "existing", session: same };
   const holder = deps.sessions.live().find((record) => record.task === run.task);
@@ -97,7 +100,7 @@ export function startGrant(deps: StartGrantDeps, request: StartGrantRequest): St
   if (request.preview) return { kind: "terms", ...view };
   if (request.termsHash !== undefined && request.termsHash !== view.termsHash)
     return { kind: "changed", changed: ["terms"], ...view };
-  return grantAndReserve(deps, request, view, profile);
+  return grantAndReserve(deps, { ...request, run }, view, profile);
 }
 
 function grantAndReserve(

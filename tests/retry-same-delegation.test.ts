@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { newRecord } from "@/backend/records.ts";
 import { cloudStart } from "@/hosted/cloud-start.ts";
 import { cloudTerms } from "@/hosted/cloud-terms.ts";
-import { type HostStartDeps, hostStart } from "@/hosted/host-start.ts";
+import { type HostStartDeps, hostStart, startOnHost } from "@/hosted/host-start.ts";
 import { startGrant } from "@/worker/start-grant.ts";
 import { signedDelegation } from "./fixtures/delegation-fixture.ts";
 import { FakeAdapter } from "./fixtures/fake-adapter.ts";
@@ -159,4 +159,69 @@ test("after a costly run, the refused retry is previewed, then superseded with f
   expect(old?.status).toBe("superseded");
   expect(next?.status).toBe("granted");
   expect(w.store.forTask(TASK).filter((r) => r.delegation === next!.id)).toHaveLength(1);
+});
+
+/** openOnOtherModel opens a delegation that allows only "other", which a host run on HOST_MODEL would widen. */
+function openOnOtherModel(w: ReturnType<typeof startWorld>) {
+  expect(startGrant(w.grants, wanted(w, { model: "other" })).kind).toBe("new");
+  finish(w);
+  w.now.at += 120_000;
+  const [open] = w.delegations.forTask(TASK);
+  const presence = {
+    ...w.deps.presence,
+    runners: async () => [{ id: "r1", machine: "box", runs: ["claude-code"] }],
+  } as unknown as HostStartDeps["presence"];
+  const hosts: HostStartDeps = { ...w.deps, adapter: new FakeAdapter(), presence };
+  return { open: open!, hosts, request: { runner: "r1", task: TASK, harness: "claude-code" } };
+}
+
+test("a host Start the open delegation refuses names the term, then supersedes with new terms", async () => {
+  const w = startWorld();
+  const { open, hosts, request } = openOnOtherModel(w);
+  const plain = async () => {};
+  const refused = await startOnHost(hosts, request, plain);
+  expect(refused).toMatchObject({ changed: ["model"], reason: "needs a superseding delegation" });
+  expect(refused?.continues?.delegation).toBe(open.id);
+  expect(w.store.forTask(TASK)).toHaveLength(1);
+  expect(await startOnHost(hosts, { ...request, supersedes: open.id }, plain)).toBeUndefined();
+  const [old, next] = w.delegations.forTask(TASK);
+  expect(old).toMatchObject({ status: "superseded", supersededBy: next!.id });
+  expect(w.store.forTask(TASK).at(-1)?.delegation).toBe(next!.id);
+});
+
+test("a lower run cap proceeds under the open delegation", async () => {
+  const w = startWorld();
+  await cloudStart(w.deps, TASK, MODEL);
+  const [first] = w.store.forTask(TASK);
+  finish(w);
+  w.now.at += 120_000;
+  const lower = wanted(w);
+  lower.run.budgetCents = 1;
+  expect(startGrant(w.grants, lower).kind).toBe("new");
+  expect(w.store.forTask(TASK).at(-1)?.delegation).toBe(first!.delegation!);
+});
+
+test("a parked delegation previews as needing a superseding one", async () => {
+  const w = startWorld();
+  await cloudStart(w.deps, TASK, MODEL);
+  finish(w);
+  const [open] = w.delegations.forTask(TASK);
+  w.delegations.park(open!.id, "ceiling");
+  const preview = startGrant(w.grants, { ...wanted(w), preview: true });
+  expect(preview).toMatchObject({ kind: "changed", reason: "needs a superseding delegation" });
+});
+
+test("a preview during a live run says the run holds the task", async () => {
+  const w = startWorld();
+  await cloudStart(w.deps, TASK, MODEL);
+  expect(() => startGrant(w.grants, { ...wanted(w), preview: true })).toThrow("already has a session");
+});
+
+test("starting with new terms right after a failed Start is its own intent, not the old one", async () => {
+  const w = startWorld();
+  await cloudStart(w.deps, TASK, MODEL);
+  const [first] = w.store.forTask(TASK);
+  finish(w);
+  const result = startGrant(w.grants, { ...wanted(w), supersedes: first!.delegation! });
+  expect(result.kind).toBe("new");
 });

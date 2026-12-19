@@ -88,7 +88,12 @@ export class DelegationStore {
     const at = this.now();
     const next: Delegation = { ...base, status: "granted", grantedAt: at, grantedBy: by as Delegation["grantedBy"] };
     return this.events.atomically(() => {
-      if (next.supersedes) this.replace(next.supersedes, next, by, at);
+      if (next.supersedes) {
+        this.replace(next.supersedes, next, by, at);
+        // Work items the old code left with two open delegations close both.
+        for (const extra of this.forTask(next.granted.workItem).filter((d) => OPEN.includes(d.status)))
+          this.replace(extra.id, next, by, at);
+      }
       checkSingleOpen(this.forTask(next.granted.workItem), next);
       if (drafted) {
         saveDelegation(this.sql, next);

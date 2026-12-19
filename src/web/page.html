@@ -415,7 +415,10 @@
         };
         // A presence-only start (a local host, a claim, a hook) has no delegation: nothing to show or grant.
         let shown = runner === "cloud" ? await shownTerms.load(task, choice) : undefined;
-        if (shown && !shown.termsHash) {
+        // A host has no terms to show first: its refusal offered new terms, and this click supersedes the open one.
+        const refused = runner === "cloud" ? undefined : shownTerms.peek(key);
+        if (wantsNew && refused && refused.continues) shown = { supersedes: refused.continues.delegation };
+        if (shown && !shown.termsHash && !shown.supersedes) {
           line.textContent = termsLine(shown);
           line.title = "";
           button.disabled = false;
