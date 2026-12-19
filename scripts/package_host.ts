@@ -79,7 +79,8 @@ export async function checkHost(launcher: Launcher, dir: string): Promise<void> 
     await watchOutput(serve).until(/wboard serve: /);
     const ls = start(launcher, ["ls", "--config", config], dir);
     const out = watchOutput(ls);
-    const code = await new Promise((resolve) => ls.on("close", resolve));
+    const timer = setTimeout(() => ls.kill(), 20_000);
+    const code = await new Promise((resolve) => ls.on("close", resolve)).finally(() => clearTimeout(timer));
     if (code !== 0 || !out.text().includes("app#1")) throw new Error(`wboard ls exited ${code}:\n${out.text()}`);
     console.log("ok: wboard ls against a stub");
     const host = start(launcher, ["host", "--config", config], dir);

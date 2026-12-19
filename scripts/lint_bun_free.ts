@@ -9,7 +9,15 @@ import { join } from "node:path";
 import process from "node:process";
 
 const SOURCE = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/i;
-const BUN = /(?<![\w.$])Bun\.|["'`]bun:|\bfrom\s*["'`]bun["'`]|\bimport\s*\(\s*["'`]bun["'`]/;
+const BUN = new RegExp(
+  [
+    String.raw`(?<![\w$])Bun\s*\??\.`,
+    String.raw`\btypeof\s+Bun\b`,
+    String.raw`\bglobalThis\s*(?:\??\.\s*Bun\b|\[\s*["'\`]Bun["'\`])`,
+    String.raw`["'\`]bun:`,
+    String.raw`\b(?:from|import)\s*\(?\s*["'\`]bun["'\`]`,
+  ].join("|"),
+);
 
 let violations = 0;
 for (const entry of await readdir("src", { recursive: true })) {

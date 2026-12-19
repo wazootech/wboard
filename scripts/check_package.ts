@@ -54,6 +54,20 @@ function checkCommand(cwd: string, command: string[]): void {
   console.log(`ok: ${command.join(" ")}`);
 }
 
+/** The command that starts an installed bin file, which on Windows may be a `.cmd` that only cmd.exe can run. */
+function installedBin(temp: string, name: string): string[] {
+  const base = join(temp, "node_modules", ".bin", name);
+  if (process.platform !== "win32") return [base];
+  if (existsSync(`${base}.exe`)) return [`${base}.exe`];
+  return ["cmd.exe", "/d", "/s", "/c", `${base}.cmd`];
+}
+
+/** `wboard --help` and `wb --help` as the installed shims run them, without the GitHub stub. */
+function checkInstalled(temp: string, runtime: string): void {
+  checkCommand(temp, runtime === "bun" ? ["bun", "x", "wboard"] : installedBin(temp, "wboard"));
+  checkCommand(temp, installedBin(temp, "wb"));
+}
+
 /** The runtime's program, and how it is told to load the GitHub stub before `wboard` starts. */
 function launcher(runtime: string, cli: string): Launcher {
   if (runtime === "bun") return { command: (args) => ["bun", "--preload", STUB, cli, ...args], env: {} };
@@ -81,6 +95,7 @@ try {
   for (const name of ["wboard", "wb"]) {
     if (bin[name] !== "dist/cli.js") throw new Error(`bin ${name} is ${bin[name]}, not dist/cli.js`);
   }
+  checkInstalled(temp, runtime);
   const how = launcher(runtime, cli);
   checkCommand(temp, how.command([]));
   await checkHost({ ...how, env: { ...how.env, GITHUB_TOKEN: "stub-token" } }, temp);

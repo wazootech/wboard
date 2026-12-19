@@ -99,7 +99,7 @@ bun install --frozen-lockfile && bun run ci
 
 Merging a new `version` in `package.json` to `main` publishes it to npm through
 [`publish.yml`](.github/workflows/publish.yml). A version with a `-` (such as `0.2.0-rc.0`) goes to the `next` tag.
-`bun run check:package` packs the package, installs it into an empty folder with Bun, and runs `wboard`. `bun run build` writes `dist/`; `npm pack` runs it first.
+`bun run check:package node` (or `bun`) packs the package, installs it into an empty folder with npm (or Bun), and runs the installed `wboard` and `wb`. It fails without a runtime argument. `bun run build` writes `dist/`; `npm pack` runs it first.
 
 ## Use
 
