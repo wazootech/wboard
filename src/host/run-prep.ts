@@ -4,6 +4,7 @@ import type { FindingsStore } from "@/host/findings.ts";
 import type { Isolate } from "@/host/no-credentials.ts";
 import { ensureWorktree, type Exec } from "@/host/launch.ts";
 import { type Place, PlanError } from "@/host/plan.ts";
+import { readWithRetry } from "@/host/read-retry.ts";
 import { fixerPrompt, reviewerPrompt, writerPrompt } from "@/host/prompts.ts";
 import type { RunMessage } from "@/presence/run-wire.ts";
 
@@ -19,6 +20,10 @@ export interface PrepDeps {
   /** assign assigns the task to the host's login when nobody has it, and returns a warning when it could not. */
   assign: (task: string) => Promise<string | undefined>;
   log: (line: string) => void;
+  /** alive reports the run as running while a read waits to try again (#374). */
+  alive?: () => void;
+  /** sleep waits between tries of a read; tests replace it. */
+  sleep?: (ms: number) => Promise<void>;
 }
 
 /** Prepared is a run ready to launch: the folder it runs in, the prompt it gets, and any environment it needs. */
@@ -66,7 +71,7 @@ export async function prepareRole(message: RunMessage, place: Place, deps: PrepD
   }
   const pull = pullIn(task, role.pullRequest);
   if (pull === undefined) throw new PlanError("the pull request is not in the task's repository");
-  const material = await readMaterial(task, pull, deps.read);
+  const material = await readWithRetry(() => readMaterial(task, pull, deps.read), deps);
   if (role.head && material.headSha !== role.head)
     throw new PlanError(`the pull request moved past ${role.head.slice(0, 12)} after the review was asked`);
   const cwd = `${worktree}-review`;

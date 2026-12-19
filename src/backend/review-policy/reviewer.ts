@@ -12,7 +12,7 @@ import { reviewerFor } from "@/backend/review-policy/pairing.ts";
 import { recordOpened } from "@/backend/review-policy/retract.ts";
 import { stopSession } from "@/backend/review-policy/stop.ts";
 import { MAX_ROUNDS, orgReviewPolicy, type ReviewPolicy } from "@/backend/review-policy/policy.ts";
-import { pullIn, reviewKey } from "@/backend/review-policy/pull.ts";
+import { againKey, pullIn, reviewKey } from "@/backend/review-policy/pull.ts";
 import { placedAfter } from "@/backend/review-policy/placement.ts";
 import { type ReviewRecord, roundAfter } from "@/backend/review-policy/record.ts";
 import { reviewGoalFor } from "@/backend/review-policy/verdict.ts";
@@ -113,13 +113,15 @@ export async function startReview(
   deps: ReviewDeps,
   writer: RunRecord,
   pullRequest: string,
+  again?: RunRecord,
 ): Promise<RunRecord | undefined> {
   const settings = deps.review;
   if (!settings || settings.policy.mechanism !== "wboard") return undefined;
   // A run from before delegations (#265) has none to share, so it spawns no reviewer.
   if (!writer.delegation) return void console.warn("wboard review:", writer.task, "predates delegations; no reviewer");
   const { adapter, internal } = deps;
-  const round = roundAfter(writer, pullRequest, await internal.forTask(writer.task));
+  // A restart of a review its host never took (#374) has the same round, and its own key and link to that review.
+  const round = again?.review?.round ?? roundAfter(writer, pullRequest, await internal.forTask(writer.task));
   if (round === undefined) return undefined;
   const model = reviewerFor(writer.model, settings.policy);
   const pilot = { userId: writer.userId, login: writer.pilot };
@@ -133,7 +135,7 @@ export async function startReview(
   const review: ReviewRecord = { pullRequest, round, writer: writer.id };
   // The cap is what the delegation has left, not what the writer left (#268).
   const budgetCents = (await delegationLeft(internal, writer)) ?? 0;
-  const intentKey = reviewKey(writer.task, pullRequest, round);
+  const intentKey = again ? againKey(writer.task, pullRequest, round) : reviewKey(writer.task, pullRequest, round);
   const pull = pullIn(writer.task, pullRequest);
   const refused = refusal(settings, writer, round, model, pull, budgetCents);
   // Read the allowlist and get a read token before reserving: a transient failure then leaves nothing reserved, and the
@@ -147,6 +149,7 @@ export async function startReview(
     return void console.warn("wboard review:", writer.task, pullRequest, "will retry:", allow.reason.slice(0, 200));
   const reservation = await internal.reserve({
     ...newRecord(intent, adapter, deps.now()),
+    ...(again && { retryOf: again.id }),
     budgetCents,
     intentKey,
     review,

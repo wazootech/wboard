@@ -140,6 +140,8 @@ export interface BackendAdapter {
   interrupt?(nativeId: string): Promise<void>;
   /** Ends the session for good. Every adapter can stop a session. */
   stop(nativeId: string): Promise<void>;
+  /** Says whether the run's place is reachable now. Only a person's host has one (#374); others are always reachable. */
+  reachable?(meta: AdapterMeta | undefined): Promise<boolean>;
   /** Reports usage so far. Present when `reportsUsage`. */
   usage?(nativeId: string): Promise<Usage>;
   /**

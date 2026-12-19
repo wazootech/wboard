@@ -104,10 +104,12 @@ export async function host(options: { config?: string; alias?: boolean }): Promi
   const runs = Object.keys(config.host.runs ?? {});
   const running = new Map<string, Running>();
   const github: Fetch = (url, init) => fetch(url, init);
+  const stopped = new Set<string>();
   const runDeps = {
     ...deps,
     process: runProcess,
     running,
+    stopped,
     read: { fetch: github, token },
     findings: fileFindings,
     isolate: withoutCredentials,
@@ -126,7 +128,7 @@ export async function host(options: { config?: string; alias?: boolean }): Promi
           report(status);
         });
       },
-      onStop: (message) => stopRun(message.id, running),
+      onStop: (message) => stopRun(message.id, running, stopped),
       onClosed: (reason) => log(`disconnected (${reason}); retrying in 5s`),
     },
     { seen: new SeenRuns(seenFile()) },

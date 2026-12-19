@@ -6,6 +6,7 @@ import { applyAction, awaitsAction, roundAfter } from "@/backend/review-policy/r
 import { delegationSpend } from "@/core/delegation/spend.ts";
 import type { DelegationId, DelegationSpend, PermissionBits } from "@/core/delegation/types.ts";
 import type { RunRecord } from "@/core/run.ts";
+import { againKey, noShowOf } from "@/worker/review-restart.ts";
 import type { RunUpdate } from "@/worker/run-update.ts";
 import { quietLog, type RunLog } from "@/worker/run-log.ts";
 import { createRunTables, type DelegationGuard, readRuns, saveRun } from "@/worker/run-tables.ts";
@@ -94,6 +95,9 @@ export class RunStore {
       const { done } = record;
       if (record.adapter !== adapter || record.review || done === undefined || busy.has(record.task)) return false;
       const sessions = this.forTask(record.task);
+      // A reviewer its host never took comes back once, until its restart is reserved (#374).
+      const lost = noShowOf(record, done, sessions);
+      if (lost) return !this.byIntent(againKey(lost));
       const round = roundAfter(record, done, sessions);
       return (
         round !== undefined &&

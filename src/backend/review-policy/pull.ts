@@ -57,6 +57,11 @@ export function reviewKey(task: string, pullRequest: string, round: number): str
   return `review|${pullKey(task, pullRequest)}|${round}`;
 }
 
+/** againKey is the intent key of the one restart of a review its host never took, so a second is never started (#374). */
+export function againKey(task: string, pullRequest: string, round: number): string {
+  return `${reviewKey(task, pullRequest, round)}|again`;
+}
+
 /** GitHubError is an answer from GitHub other than 2xx, with its HTTP status and, for a 403, the start of its body. */
 export class GitHubError extends Error {
   constructor(
@@ -75,7 +80,8 @@ export class GitHubError extends Error {
 export function isTransient(error: unknown): boolean {
   if (error instanceof GitHubError) return error.status === 403 || error.status === 429 || error.status >= 500;
   const name = typeof error === "object" && error !== null ? (error as { name?: unknown }).name : undefined;
-  return error instanceof TypeError || name === "TimeoutError" || name === "AbortError";
+  const timedOut = error instanceof Error && /timed out|timeout/i.test(error.message);
+  return error instanceof TypeError || name === "TimeoutError" || name === "AbortError" || timedOut;
 }
 
 /** githubGet makes one GET request to a repository's API, and throws on any answer but 2xx. */

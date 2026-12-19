@@ -19,6 +19,8 @@ export interface RunDeps extends PrepDeps {
   process: RunProcess;
   /** running holds the runs in progress by ID, so a stop can end one. */
   running: Map<string, Running>;
+  /** stopped holds the IDs of runs the server ended before they launched (#374). */
+  stopped?: Set<string>;
   /** report sends a status to the server as the run goes. */
   report: (status: HostStatus) => void;
 }
@@ -68,7 +70,14 @@ export async function handleRun(message: RunMessage, deps: RunDeps): Promise<Hos
   }
   try {
     const place = placeTask({ org: deps.config.org, host: section }, message.task, deps.exists);
-    const { cwd, prompt, env } = await prepareRole(message, place, deps);
+    const alive = () => deps.report({ type: "status", id, state: "running" });
+    // A reviewer reports first: the server answers a run it ended with a stop, which can land while its material is read.
+    if (message.role.kind === "reviewer") alive();
+    const { cwd, prompt, env } = await prepareRole(message, place, { ...deps, alive });
+    if (deps.stopped?.delete(id)) {
+      deps.log(`${id} on ${place.task} was ended by the server before it started; not launching it`);
+      return ended(id, "stopped", { failed: true });
+    }
     // A command without `{prompt}` gets the prompt on stdin, as `claude -p` reads it: a reviewer's diff is too long
     // for a Windows command line.
     const stdin = command.some((part) => part.includes("{prompt}")) ? undefined : prompt;
@@ -81,7 +90,6 @@ export async function handleRun(message: RunMessage, deps: RunDeps): Promise<Hos
     // No WBOARD_TASK: wboard's hooks leave the run alone, and the lease stays the one the server holds for it.
     const running = deps.process(argv, cwd, { WBOARD_RUN: id, WBOARD_ROLE: message.role.kind, ...env }, stdin);
     deps.running.set(id, running);
-    const alive = () => deps.report({ type: "status", id, state: "running" });
     alive();
     const heartbeat = setInterval(alive, HEARTBEAT_MS);
     const { code, stdout } = await running.done.finally(() => clearInterval(heartbeat));
@@ -94,8 +102,10 @@ export async function handleRun(message: RunMessage, deps: RunDeps): Promise<Hos
 }
 
 /** stopRun ends a run in progress, if this host has it. */
-export function stopRun(id: string, running: Map<string, Running>): void {
+export function stopRun(id: string, running: Map<string, Running>, stopped?: Set<string>): void {
   const run = running.get(id);
   running.delete(id);
+  // A stop for a run not yet launched is remembered, so handleRun never launches it (#374).
+  if (!run) stopped?.add(id);
   run?.kill();
 }

@@ -43,8 +43,13 @@ function stop(id: string, deps: HostRunsDeps): Response {
  * the run and forgets it once it has ended.
  */
 export async function handleHostRuns(request: Request, deps: HostRunsDeps): Promise<Response> {
-  const rest = new URL(request.url).pathname.slice(HOST_RUNS_PATH.length);
+  const url = new URL(request.url);
+  const rest = url.pathname.slice(HOST_RUNS_PATH.length);
   if (request.method === "POST" && rest === "send") return send(request, deps);
+  if (request.method === "GET" && rest === "online") {
+    const { login, machine } = Object.fromEntries(url.searchParams);
+    return json(200, { online: !!login && !!machine && hostSocket(deps.sockets(), login, machine) !== undefined });
+  }
   const [id, action] = rest.split("/").map(decodeURIComponent);
   if (!id) return json(404, { error: "not found" });
   if (request.method === "POST" && action === "stop") return stop(id, deps);
@@ -73,6 +78,9 @@ export function hostSocketMessage(socket: HubSocket, text: string, runs: () => H
   if (!status) return false;
   if (!runs().report(tag.login, tag.runner.machine, status))
     console.warn("wboard host:", tag.login, tag.runner.machine, "sent a status for a run it was not sent");
+  // A host still working on a run the server ended, as a late start, is told to stop it (#374).
+  else if (status.state !== "ended" && runs().read(status.id, true)?.status.state === "ended")
+    socket.send(JSON.stringify({ type: "stop", id: status.id } satisfies StopMessage));
   return true;
 }
 
