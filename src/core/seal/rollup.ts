@@ -41,15 +41,15 @@ export interface SettlementContext extends RollupClock {
   applicable: boolean;
 }
 
-/** SettlementProjection is a SealSettlement, or the bare not_applicable answer. */
-export type SettlementProjection = SealSettlement | { state: "not_applicable" };
+/** SettlementProjection is a SealSettlement, or the bare not_applicable or pending answer. */
+export type SettlementProjection = SealSettlement | { state: "not_applicable" | "pending" };
 
 /** settlementOf projects one run's seals, using the one nothing supersedes. */
 export function settlementOf(seals: readonly CheckpointSeal[], ctx: SettlementContext): SettlementProjection {
   if (!ctx.applicable) return { state: "not_applicable" satisfies SettlementView };
   const superseded = new Set(seals.map((s) => s.supersedesSealId));
   const seal = seals.filter((s) => !superseded.has(s.id)).sort((a, b) => b.capturedAt - a.capturedAt)[0];
-  if (!seal) return { runId: "", sealId: null, state: "pending", scopes: [], partial: false, waiverId: null };
+  if (!seal) return { state: "pending" satisfies SettlementView };
   return {
     runId: seal.runId,
     sealId: seal.id,

@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { authoredPathsHash, contentHashOf } from "@/core/seal/hash.ts";
-import { scope, seal } from "./seal-rollup.test.ts";
+import { scope, seal } from "./seal-fixtures.ts";
+
+function reversed<T extends object>(o: T): T {
+  return Object.fromEntries(Object.entries(o).reverse()) as T;
+}
 
 describe("authoredPathsHash", () => {
   test("ignores order and duplicates", () => {
@@ -19,6 +23,15 @@ describe("contentHashOf", () => {
   });
   test("id and contentHash are not inputs", () => {
     expect(contentHashOf(seal({ id: "seal_9", contentHash: "y" }))).toBe(contentHashOf(seal()));
+  });
+  test("key order does not matter", () => {
+    const s = seal();
+    const flipped = { ...reversed(s), scopes: s.scopes.map(reversed) };
+    expect(contentHashOf(flipped)).toBe(contentHashOf(s));
+  });
+  test("baselineRef is audit only", () => {
+    const withBaseline = seal({ scopes: [scope({ baselineRef: "abc" })] });
+    expect(contentHashOf(withBaseline)).toBe(contentHashOf(seal()));
   });
   test("another field changes it", () => {
     expect(contentHashOf(seal({ capturedAt: 2 }))).not.toBe(contentHashOf(seal()));

@@ -1,44 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { authoredPathsHash } from "@/core/seal/hash.ts";
 import { CAPTURE_DEADLINE_MS, rollup, scopeStateNow, sealProblem, settlementOf } from "@/core/seal/rollup.ts";
-import type { CheckpointSeal, SealScope } from "@/core/seal/types.ts";
-
-export function scope(over: Partial<SealScope> = {}): SealScope {
-  return {
-    repository: "o/r",
-    branch: "wboard-1",
-    baselineRef: null,
-    diffBase: "base",
-    endRef: "head",
-    patchIdentity: "wbdiff-v1:sha256:aa",
-    authoredPaths: ["a.ts"],
-    authoredPathsHash: authoredPathsHash(["a.ts"]),
-    attribution: "three_dot_compare",
-    observed: "pushed_refs_only",
-    status: "ready",
-    failure: null,
-    ...over,
-  };
-}
-
-export function seal(over: Partial<CheckpointSeal> = {}): CheckpointSeal {
-  return {
-    id: "seal_1",
-    org: "o",
-    delegationId: "d",
-    runId: "run_1",
-    attemptId: "run_1.1",
-    parentSealId: null,
-    supersedesSealId: null,
-    definitionHash: null,
-    providerEnd: "reported",
-    scopes: [scope()],
-    noScopeReason: null,
-    capturedAt: 1,
-    contentHash: "x",
-    ...over,
-  };
-}
+import type { CheckpointSeal } from "@/core/seal/types.ts";
+import { scope, seal } from "./seal-fixtures.ts";
 
 const missing = scope({
   repository: "o/m",
@@ -86,7 +49,7 @@ describe("settlementOf", () => {
   });
   test("not applicable and pending", () => {
     expect(settlementOf([], { ...ctx, applicable: false })).toEqual({ state: "not_applicable" });
-    expect(settlementOf([], ctx).state).toBe("pending");
+    expect(settlementOf([], ctx)).toEqual({ state: "pending" });
   });
 });
 
@@ -105,7 +68,9 @@ describe("sealProblem", () => {
     const bad = (s: Partial<CheckpointSeal>) => sealProblem(seal(s));
     expect(bad({ scopes: [scope({ failure: "diff_incomplete" })] })).toContain("no failure");
     expect(bad({ scopes: [scope({ status: "error" })] })).toContain("needs a failure");
+    expect(bad({ scopes: [scope({ status: "missing" })] })).toContain("needs a failure");
     expect(bad({ scopes: [scope({ patchIdentity: null })] })).toContain("go together");
+    expect(bad({ scopes: [scope({ endRef: null })] })).toContain("go together");
     expect(bad({ scopes: [scope({ diffBase: null })] })).toContain("diffBase");
     expect(bad({ scopes: [] })).toContain("noScopeReason");
     expect(bad({ supersedesSealId: "seal_1" })).toContain("itself");

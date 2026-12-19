@@ -11,7 +11,6 @@ function scopeFields(s: SealScope) {
   return {
     repository: s.repository,
     branch: s.branch,
-    baselineRef: s.baselineRef,
     diffBase: s.diffBase,
     endRef: s.endRef,
     patchIdentity: s.patchIdentity,
@@ -24,7 +23,7 @@ function scopeFields(s: SealScope) {
   };
 }
 
-/** contentHashOf is the hash of a seal's fields other than `id` and `contentHash`, copied by name. */
+/** contentHashOf is the hash of a seal's fields other than `id` and `contentHash`, copied by name. A scope's `baselineRef` is audit only and is not hashed. */
 export function contentHashOf(seal: CheckpointSeal): string {
   return sha256Hex(
     canonicalize({
