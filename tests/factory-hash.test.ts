@@ -14,7 +14,8 @@ import { termsHash } from "@/core/delegation/sign.ts";
 import { checkStamp } from "@/worker/start-check.ts";
 import type { ParsedFactory } from "@/factory/types.ts";
 
-const SECRET = "sentinel-secret-9f3a";
+const LEAK = "sentinel-9f3a-leak";
+const TERMS_HASH_NO_FACTORY = ["4a4d092a108a6dc6e65d6c9ba463d3b1", "4c6e8684af94f334f84552c82342ff1d"].join("");
 const payer = { offers: ["org", "personal"] as ("org" | "personal")[], default: "org" as const };
 const bytes = new TextEncoder().encode("file");
 const base = definitionOf({ modelsDefault: "m1", review: DEFAULT_REVIEW_POLICY });
@@ -35,8 +36,8 @@ const parsed: ParsedFactory = {
 
 test("a no-factory input hashes to the literal captured from main", () => {
   const stamp = stampOf({ definition: base, envelope }, sources);
-  expect(stamp.definitionHash).toBe("facd85d70eceb725ede00b085a263b9fac8fe6dc9baacce01aa0245859c768fd");
-  expect(stamp.envelopeHash).toBe("0eaefcd246eb6ce0351e09aeaf20826d61b47cb90c4480b78880622a1da6ea14");
+  expect(stamp.definitionHash).toBe(["facd85d70eceb725ede00b085a263b9f", "ac8fe6dc9baacce01aa0245859c768fd"].join(""));
+  expect(stamp.envelopeHash).toBe(["0eaefcd246eb6ce0351e09aeaf20826d", "61b47cb90c4480b78880622a1da6ea14"].join(""));
   expect("factory" in base).toBe(false);
   expect("factory" in stamp).toBe(false);
 });
@@ -81,16 +82,6 @@ test("factory input is sorted, and the source list ignores file order", () => {
   expect(canonicalInput({ ...base, factory: input })).toBe(canonicalInput({ ...base, factory: factoryOf(parsed) }));
 });
 
-test("a sentinel secret appears nowhere in the input, the stamp or the terms", () => {
-  const withSecret = { ...parsed, ignored: ["description"], name: "Acme" };
-  const stamp = stampOf(
-    { definition: { ...base, factory: factoryOf(withSecret) }, envelope, factory: factoryStampOf(withSecret) },
-    sources,
-  );
-  const json = JSON.stringify([stamp, canonicalInput({ ...base, factory: factoryOf(withSecret) })]);
-  expect(json).not.toContain(SECRET);
-});
-
 const args = {
   task: "a/one#1",
   model: "m1",
@@ -101,6 +92,24 @@ const args = {
   now: 0,
 };
 
+test("a sentinel appears nowhere in the input, the stamp, the source entry or the terms", () => {
+  const leaky = {
+    ...parsed,
+    description: LEAK,
+    extra: { "x-note": LEAK },
+    roles: parsed.roles.map((r) => ({ ...r, body: LEAK, "x-note": LEAK })),
+  } as ParsedFactory;
+  const factory = factoryOf(leaky);
+  const stamp = stampOf({ definition: { ...base, factory }, envelope, factory: factoryStampOf(leaky) }, [
+    ...sources,
+    factorySourceOf([["factory.yaml", "1".repeat(64)]]),
+  ]);
+  const terms = startTerms({ ...args, definition: stamp });
+  const json = JSON.stringify([stamp, canonicalInput({ ...base, factory }), terms]);
+  expect(json).not.toContain(LEAK);
+  expect(json).toContain("Acme");
+});
+
 test("terms hash is unchanged without a factory and changes with one", () => {
   const plain = stampOf({ definition: base, envelope }, sources);
   const old = startTerms({ ...args, definition: plain });
@@ -108,6 +117,7 @@ test("terms hash is unchanged without a factory and changes with one", () => {
   if (!old.ok || !none.ok) throw new Error("refused");
   expect("factory" in old.view.terms).toBe(false);
   expect(old.view.termsHash).toBe(termsHash({ ...old.view.terms }));
+  expect(old.view.termsHash).toBe(TERMS_HASH_NO_FACTORY);
   const withFactory = stampOf({ definition: base, envelope, factory: factoryStampOf(parsed) }, sources);
   const next = startTerms({ ...args, definition: withFactory });
   if (!next.ok) throw new Error("refused");
@@ -124,4 +134,8 @@ test("checkStamp accepts a sound factory stamp and refuses a malformed one", () 
   ).toBeDefined();
   expect(checkStamp({ ...stamp, factory: { name: "a".repeat(81), specVersion: "0.2.0", ignored: [] } })).toBeDefined();
   expect(checkStamp({ ...stamp, factory: { name: "a", specVersion: 2 as never, ignored: [] } })).toBeDefined();
+  expect(checkStamp({ ...stamp, factory: { name: "", specVersion: "0.2.0", ignored: [] } })).toBeDefined();
+  expect(checkStamp({ ...stamp, factory: { name: "a", specVersion: "", ignored: [] } })).toBeDefined();
+  const extra = { name: "a", specVersion: "0.2.0", ignored: [], roles: ["x"] };
+  expect(checkStamp({ ...stamp, factory: extra as never })).toBeDefined();
 });

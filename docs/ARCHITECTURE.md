@@ -673,11 +673,11 @@ it (#245).
 Three hashes, each `sha256Hex(canonicalize(input))` over a typed builder's copied fields (`src/core/definition/`). A
 field is in exactly one hash.
 
-| Hash                | Terms field      | Covers                                                                                                                                                             |
-| ------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Resolved definition | `definitionHash` | `schema`, `models.default`, `review.mechanism`, `maxRounds`, `autoMerge`, `deploys`, `publishes`, `pairing` (sorted by key), `alwaysHuman` (sorted, de-duplicated) |
-| Sources             | `sourceHashes`   | `"<path>:<sha256 of raw bytes>"` for each approved file                                                                                                            |
-| Envelope            | `envelopeHash`   | `schema`, configured `models.allow` (sorted), `ceilingBits`, `maxBudgetCents` (shipped), `maxExpiryMs`, `maxWriteRuns`, `payer.offers` (sorted), `payer.default`   |
+| Hash                | Terms field      | Covers                                                                                                                                                                                           |
+| ------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Resolved definition | `definitionHash` | `schema`, `models.default`, `review.mechanism`, `maxRounds`, `autoMerge`, `deploys`, `publishes`, `pairing` (sorted by key), `alwaysHuman` (sorted, de-duplicated), `factory` (when one governs) |
+| Sources             | `sourceHashes`   | `"<path>:<sha256 of raw bytes>"` for each approved file, and `"factory:<sha256 of the factory's file set>"` when a factory governs                                                               |
+| Envelope            | `envelopeHash`   | `schema`, configured `models.allow` (sorted), `ceilingBits`, `maxBudgetCents` (shipped), `maxExpiryMs`, `maxWriteRuns`, `payer.offers` (sorted), `payer.default`                                 |
 
 Left out of every hash: person, payer chosen, model picked, harness, budget ceiling, expiry, bits granted, maximum
 write runs, secret names, timestamps, board sources, hosts and search queries, the paying key's model list,
@@ -783,8 +783,8 @@ nullable fields, and enters when its trigger fires.
 - Triggers and automations (#33), with Start manual in v1. Trigger: the first standing unattended
   automation, arriving with trigger receipts and template caps.
 - Factory import beyond the parse (#33). The parser, the GitHub reader and the hash and stamp types and builders exist
-  (section 11); wiring them into Start, host delivery of worker instructions and `WBOARD_FACTORY` are the later slices. Trigger: each slice
-  merging. A role on a cloud Start waits until a person wants to run one in the cloud.
+  (section 11); wiring them into Start, host delivery of worker instructions and `WBOARD_FACTORY` are the later
+  slices. Trigger: each slice merging. A role on a cloud Start waits until a person wants to run one in the cloud.
 - Extends resolution for home factories (#33). Trigger: the first real second repository
   wanting the same factory. The target shape and its acceptance fixtures are recorded in #33
   now, so the v1 thin import does not paint the pattern into a corner.

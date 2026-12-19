@@ -41,8 +41,17 @@ export function checkStamp(stamp: DefinitionStamp | undefined): string | undefin
 function checkFactory(factory: unknown): string | undefined {
   if (factory === undefined) return undefined;
   if (typeof factory !== "object" || factory === null || Array.isArray(factory)) return "a factory stamp is an object";
+  if (Object.keys(factory).some((k) => k !== "name" && k !== "specVersion" && k !== "ignored"))
+    return "a factory stamp holds only a name, a spec version and ignored names";
   const { name, specVersion, ignored } = factory as Record<string, unknown>;
-  if (typeof name !== "string" || name.length > 80 || typeof specVersion !== "string" || specVersion.length > 20)
+  if (
+    typeof name !== "string" ||
+    name.length === 0 ||
+    name.length > 80 ||
+    typeof specVersion !== "string" ||
+    specVersion.length === 0 ||
+    specVersion.length > 20
+  )
     return "a factory stamp names the factory and its spec version";
   if (!Array.isArray(ignored) || ignored.length > 20 || ignored.some((s) => typeof s !== "string" || s.length > 80))
     return "a factory stamp lists at most 20 ignored names of at most 80 characters";
