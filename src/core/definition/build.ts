@@ -4,7 +4,7 @@ import { type DefinitionInput, type EnvelopeInput, SCHEMA } from "@/core/definit
 import { SHIPPED_DEFAULTS } from "@/core/delegation/resolve.ts";
 import { sha256Hex } from "@/core/log/hash.ts";
 
-/** MAX_ENTRY is the longest a source entry may be, so a joined list stays small. */
+/** MAX_ENTRY is the longest a source entry may be; `stampOf` also caps the joined list. */
 const MAX_ENTRY = 200;
 
 const sortedUnique = (values: readonly string[]): string[] => [...new Set(values)].sort();

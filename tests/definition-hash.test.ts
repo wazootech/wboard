@@ -2,8 +2,7 @@ import { expect, test } from "bun:test";
 import { DEFAULT_REVIEW_POLICY, type ReviewPolicy } from "@/backend/review-policy/policy.ts";
 import { definitionOf, envelopeOf, sourceOf } from "@/core/definition/build.ts";
 import { canonicalInput, stampOf } from "@/core/definition/hash.ts";
-import { canonicalize } from "@/core/log/canonical.ts";
-import { sha256Hex } from "@/core/log/hash.ts";
+import { SHIPPED_DEFAULTS } from "@/core/delegation/resolve.ts";
 import type { DefinitionInput, EnvelopeInput } from "@/core/definition/types.ts";
 
 const review: ReviewPolicy = { ...DEFAULT_REVIEW_POLICY, pairing: { opus: "m1", sonnet: "m2" }, alwaysHuman: ["a/**"] };
@@ -30,6 +29,34 @@ test("a review change moves only the definition hash; an allowlist change only t
   const allow2 = stamp(review, ["m1", "m2"]).stamp;
   expect(allow2.envelopeHash).not.toBe(base.envelopeHash);
   expect(allow2.definitionHash).toBe(base.definitionHash);
+});
+
+test("a changed shipped limit moves only the envelope hash", () => {
+  const { definition, envelope, stamp: base } = stamp();
+  expect(envelope.maxBudgetCents).toBe(SHIPPED_DEFAULTS.budgetCeilingCents);
+  const src = [sourceOf("a.yml", bytes)];
+  const changes: EnvelopeInput[] = [
+    { ...envelope, maxBudgetCents: envelope.maxBudgetCents + 1 },
+    { ...envelope, maxExpiryMs: envelope.maxExpiryMs + 1 },
+    { ...envelope, maxWriteRuns: envelope.maxWriteRuns + 1 },
+    { ...envelope, ceilingBits: { ...envelope.ceilingBits, merge: !envelope.ceilingBits.merge } },
+  ];
+  for (const changed of changes) {
+    const next = stampOf({ definition, envelope: changed }, src);
+    expect(next.envelopeHash).not.toBe(base.envelopeHash);
+    expect(next.definitionHash).toBe(base.definitionHash);
+  }
+});
+
+test("source lists are bounded as a whole, and a path has one hash", () => {
+  const a = sourceOf("a".repeat(60), bytes);
+  const b = sourceOf("b".repeat(60), bytes);
+  const { definition, envelope } = stamp();
+  expect(() => stampOf({ definition, envelope }, [a, b])).toThrow();
+  const small = ["a", "b", "c"].map((p) => sourceOf(p, bytes));
+  expect(() => stampOf({ definition, envelope }, small)).not.toThrow();
+  const two = [sourceOf("x.yml", bytes), sourceOf("x.yml", new TextEncoder().encode("other"))];
+  expect(() => stampOf({ definition, envelope }, two)).toThrow();
 });
 
 test("changed source bytes change only the source entry", () => {
@@ -103,6 +130,7 @@ test("input key lists equal the golden lists, and share only schema", () => {
   expect(Object.keys(envelope).sort()).toEqual(ENVELOPE_KEYS);
   const shared = DEFINITION_KEYS.filter((key) => ENVELOPE_KEYS.includes(key));
   expect(shared).toEqual(["schema"]);
+  expect(Object.keys(envelope.ceilingBits).sort()).toEqual(["edit", "externalWrite", "merge", "network", "shell"]);
 });
 
 test("a planted secret appears in no canonical input and changes no hash", () => {
@@ -113,11 +141,23 @@ test("a planted secret appears in no canonical input and changes no hash", () =>
     env: "SECRET-SENTINEL",
   };
   const planted = stamp({ ...review, ...plant } as ReviewPolicy);
-  const wideDefinition = definitionOf({ modelsDefault: "m1", review: { ...review, ...plant } as ReviewPolicy });
-  const wideEnvelope = envelopeOf({ modelsAllow: ["m1"], payer: { ...payer, ...plant } });
+  const wideDefinition = definitionOf({
+    modelsDefault: "m1",
+    review: { ...review, ...plant } as ReviewPolicy,
+    ...plant,
+  } as never);
+  const wideEnvelope = envelopeOf({ modelsAllow: ["m1"], payer: { ...payer, ...plant }, ...plant } as never);
   expect(canonicalInput(wideDefinition)).not.toContain("SECRET-SENTINEL");
   expect(canonicalInput(wideEnvelope)).not.toContain("SECRET-SENTINEL");
+  const src = [sourceOf("a.yml", bytes)];
+  expect(stampOf({ definition: wideDefinition, envelope: wideEnvelope }, src)).toEqual(stamp().stamp);
   expect(planted.stamp).toEqual(stamp().stamp);
+});
+
+test("an input holding a key outside its field list throws", () => {
+  const { definition, envelope } = stamp();
+  expect(() => canonicalInput({ ...definition, token: "x" } as DefinitionInput)).toThrow();
+  expect(() => canonicalInput({ ...envelope, token: "x" } as EnvelopeInput)).toThrow();
 });
 
 test("a float, a non-plain object or an ill-formed string throws", () => {
@@ -127,13 +167,15 @@ test("a float, a non-plain object or an ill-formed string throws", () => {
   expect(() => canonicalInput({ ...definition, modelsDefault: "\ud800" })).toThrow();
 });
 
-test("schema is part of every input and is set by the hasher", () => {
-  const { definition, envelope } = stamp();
+test("schema is part of every input, and a new schema changes both hashes", () => {
+  const { definition, envelope, stamp: base } = stamp();
   expect(canonicalInput(definition)).toContain('"schema":1');
   expect(canonicalInput(envelope)).toContain('"schema":1');
-  const bumped = { ...definition, schema: 2 } as DefinitionInput;
-  expect(canonicalize(bumped as never)).not.toBe(canonicalInput(definition));
-  expect(sha256Hex(canonicalize(bumped as never))).not.toBe(stamp().stamp.definitionHash);
+  const next = stampOf({ definition: { ...definition, schema: 2 }, envelope: { ...envelope, schema: 2 } }, [
+    sourceOf("a.yml", bytes),
+  ]);
+  expect(next.definitionHash).not.toBe(base.definitionHash);
+  expect(next.envelopeHash).not.toBe(base.envelopeHash);
 });
 
 test("sourceOf refuses a colon and an over-long path", () => {

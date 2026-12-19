@@ -48,7 +48,8 @@ export interface EnvelopeInput {
   maxExpiryMs: number;
   /** maxWriteRuns is the shipped write-run cap (envelope hash). */
   maxWriteRuns: number;
-  /** payerOffers is the payers the org offers, sorted (envelope hash). */
+  /** payerOffers is the payers the org offers, sorted (envelope hash). Order is deliberately ignored,
+   * though `resolvePayer` falls back to `offers[0]`; see #194. */
   payerOffers: Payer[];
   /** payerDefault is the org's preferred payer, or null (envelope hash). */
   payerDefault: Payer | null;
