@@ -54,6 +54,7 @@ function recordOf(block: DiffBlock, binaryShas: Record<string, string>): string 
  */
 export function patchIdentityOf(input: DiffInput): string | undefined {
   if (input.diff === undefined || input.changedFiles > input.maxFiles || NOT_UTF8.test(input.diff)) return undefined;
+  if (input.diff !== "" && !input.diff.endsWith("\n")) return undefined;
   const blocks = parseDiff(input.diff, input.modes);
   if (!blocks || blocks.length !== input.changedFiles) return undefined;
   blocks.sort((a, b) => compareBytes(a.newPath, b.newPath) || compareBytes(a.oldPath, b.oldPath));

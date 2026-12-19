@@ -49,14 +49,21 @@ function contentUnknown(h: Header, change: ChangeType): boolean {
 
 /** buildBlock turns a parsed header into a block, or undefined when its paths cannot be told. */
 function buildBlock(h: Header, names: string, lines: HunkLine[], modes: Record<string, string>): DiffBlock | undefined {
-  if (h.bad) return undefined;
+  if (h.bad || (h.binary && lines.length > 0)) return undefined;
+  const kinds = [h.added, h.deleted, h.renameFrom ?? h.renameTo, h.copyFrom ?? h.copyTo];
+  if (kinds.filter((k) => k !== undefined).length > 1) return undefined;
+  if ((h.renameFrom === undefined) !== (h.renameTo === undefined)) return undefined;
+  if ((h.copyFrom === undefined) !== (h.copyTo === undefined)) return undefined;
   const same = namesOf(names);
   const change = changeOf(h, lines.length > 0);
   if (lines.length === 0 && !h.binary && contentUnknown(h, change)) return undefined;
   const oldPath = change === "added" ? NULL : (h.renameFrom ?? h.copyFrom ?? h.oldPath ?? same);
   const newPath = change === "deleted" ? NULL : (h.renameTo ?? h.copyTo ?? h.newPath ?? same);
   if (oldPath === undefined || newPath === undefined) return undefined;
-  const present = h.newMode ?? h.indexMode ?? ownValue(modes, newPath);
+  if (change === "modified" && same !== undefined && (oldPath !== same || newPath !== same)) return undefined;
+  if (change === "added" && h.newPath !== undefined && h.newPath !== newPath) return undefined;
+  const given = ownValue(modes, newPath);
+  const present = h.newMode ?? h.indexMode ?? (given !== undefined && /^[0-7]{6}$/.test(given) ? given : undefined);
   const oldMode = change === "added" ? "" : (h.deleted ?? h.oldMode ?? h.indexMode ?? present);
   const newMode = change === "deleted" ? "" : (h.added ?? h.newMode ?? present);
   return { oldPath, newPath, change, oldMode, newMode, binary: h.binary, lines };
@@ -69,7 +76,7 @@ function parseBlock(names: string, rows: string[], modes: Record<string, string>
   let owed: Owed = [0, 0];
   let inHunks = false;
   for (const row of rows) {
-    if (!inHunks && headerLine(header, row.endsWith("\r") ? row.slice(0, -1) : row)) continue;
+    if (!inHunks && headerLine(header, row)) continue;
     if (row.startsWith("@@")) {
       const next = owed[0] === 0 && owed[1] === 0 ? hunkOwed(row) : undefined;
       if (!next) return undefined;
@@ -99,7 +106,7 @@ export function parseDiff(diff: string, modes: Record<string, string> = {}): Dif
   for (const row of rows) {
     if (row.startsWith(START)) {
       if (!flush()) return undefined;
-      names = row.slice(START.length).replace(/\r$/, "");
+      names = row.slice(START.length);
       body = [];
     } else if (names === undefined) {
       if (row !== "") return undefined;

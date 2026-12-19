@@ -30,6 +30,12 @@ export interface Header {
   bad?: boolean;
 }
 
+/** put sets a header field, and marks the header bad when the field was already set. */
+function put<K extends keyof Header>(h: Header, key: K, value: Header[K]): void {
+  if (h[key] !== undefined) h.bad = true;
+  h[key] = value;
+}
+
 /** pathOf reads a `---` or `+++` path (plain or Git-quoted), without its `a/` or `b/` prefix or trailing tab. */
 function pathOf(h: Header, raw: string): string {
   let path: string | undefined;
@@ -53,23 +59,25 @@ export function headerLine(h: Header, line: string): boolean {
   const mode = MODE_LINE.exec(line);
   if (mode) {
     const [, kind, value] = mode;
-    if (kind === "new file mode") h.added = value;
-    else if (kind === "deleted file mode") h.deleted = value;
-    else if (kind === "old mode") h.oldMode = value;
-    else h.newMode = value;
+    if (kind === "new file mode") put(h, "added", value);
+    else if (kind === "deleted file mode") put(h, "deleted", value);
+    else if (kind === "old mode") put(h, "oldMode", value);
+    else put(h, "newMode", value);
   } else if (INDEX_LINE.test(line)) {
     const m = INDEX_LINE.exec(line);
-    h.oldId = m?.[1];
-    h.newId = m?.[2];
+    put(h, "oldId", m?.[1]);
+    put(h, "newId", m?.[2]);
     h.indexMode = m?.[3];
-  } else if (SIMILARITY.test(line)) h.similarity = Number(SIMILARITY.exec(line)?.[1]);
-  else if (line.startsWith("rename from ")) h.renameFrom = plainPath(h, line.slice(12));
-  else if (line.startsWith("rename to ")) h.renameTo = plainPath(h, line.slice(10));
-  else if (line.startsWith("copy from ")) h.copyFrom = plainPath(h, line.slice(10));
-  else if (line.startsWith("copy to ")) h.copyTo = plainPath(h, line.slice(8));
-  else if (line.startsWith("--- ")) h.oldPath = pathOf(h, line.slice(4));
-  else if (line.startsWith("+++ ")) h.newPath = pathOf(h, line.slice(4));
-  else if (line.startsWith("Binary files ")) h.binary = true;
-  else return OTHER_HEADER.test(line);
+  } else if (SIMILARITY.test(line)) put(h, "similarity", Number(SIMILARITY.exec(line)?.[1]));
+  else if (line.startsWith("rename from ")) put(h, "renameFrom", plainPath(h, line.slice(12)));
+  else if (line.startsWith("rename to ")) put(h, "renameTo", plainPath(h, line.slice(10)));
+  else if (line.startsWith("copy from ")) put(h, "copyFrom", plainPath(h, line.slice(10)));
+  else if (line.startsWith("copy to ")) put(h, "copyTo", plainPath(h, line.slice(8)));
+  else if (line.startsWith("--- ")) put(h, "oldPath", pathOf(h, line.slice(4)));
+  else if (line.startsWith("+++ ")) put(h, "newPath", pathOf(h, line.slice(4)));
+  else if (line.startsWith("Binary files ")) {
+    h.bad ||= h.binary;
+    h.binary = true;
+  } else return OTHER_HEADER.test(line);
   return true;
 }

@@ -33,10 +33,10 @@ describe("inherited property names", () => {
 
 describe("invalid UTF-8", () => {
   test("a replacement character gives no identity", () => {
-    expect(patchIdentityOf(input(VECTORS.add!.diff.replace("+", "+\uFFFD"), 1))).toBeUndefined();
+    expect(patchIdentityOf(input(VECTORS.add!.diff.replace(/\n\+(?!\+)/, "\n+\uFFFD"), 1))).toBeUndefined();
   });
   test("a lone surrogate gives no identity", () => {
-    expect(patchIdentityOf(input(VECTORS.add!.diff.replace("+", "+\uD800"), 1))).toBeUndefined();
+    expect(patchIdentityOf(input(VECTORS.add!.diff.replace(/\n\+(?!\+)/, "\n+\uD800"), 1))).toBeUndefined();
   });
 });
 
@@ -83,6 +83,38 @@ describe("hunkless blocks whose content is not shown", () => {
   test("GIT binary patch has no identity", () => {
     const d = "diff --git a/f b/f\nindex 1111111..2222222 100644\nGIT binary patch\nliteral 1\nIc0\n";
     expect(parseDiff(d)).toBeUndefined();
+  });
+  test("an empty hunk header does not hide missing content", () => {
+    const h = "@@ -0,0 +0,0 @@\n";
+    expect(parseDiff(add("1234567") + h)).toBeUndefined();
+    expect(parseDiff(`diff --git a/f b/f\nindex 1111111..2222222 100644\n--- a/f\n+++ b/f\n${h}`)).toBeUndefined();
+  });
+  test("hunks on a binary block have no identity", () => {
+    expect(parseDiff(`${binary("f")}@@ -1 +1 @@\n-a\n+b\n`)).toBeUndefined();
+  });
+});
+
+describe("strict headers", () => {
+  const base = "diff --git a/f b/f\nindex 1111111..2222222 100644\n--- a/f\n+++ b/f\n@@ -1 +1 @@\n-a\n+b\n";
+  const swap = (from: string, to: string) => parseDiff(base.replace(from, to));
+  test("a diff cut inside its last line has no identity", () => {
+    expect(patchIdentityOf(input(base.slice(0, -1)))).toBeUndefined();
+    expect(patchIdentityOf(input(base))).toMatch(/^wbdiff-v1:/);
+  });
+  test("repeated or contradictory headers are refused", () => {
+    expect(swap("--- a/f", "index 3333333..4444444 100644\n--- a/f")).toBeUndefined();
+    expect(swap("--- a/f", "new file mode 100644\ndeleted file mode 100644\n--- a/f")).toBeUndefined();
+    expect(swap("--- a/f", "--- a/g")).toBeUndefined();
+  });
+  test("junk after the closing @@ is refused", () => {
+    expect(swap("@@ -1 +1 @@", "@@ -1 +1 @@junk")).toBeUndefined();
+    expect(swap("@@ -1 +1 @@", "@@ -1 +1 @@ section")).toHaveLength(1);
+  });
+  test("an LF diff converted to CRLF is refused", () => {
+    expect(parseDiff(base.replaceAll("\n", "\r\n"))).toBeUndefined();
+  });
+  test("a malformed mode in modes gives no identity", () => {
+    expect(patchIdentityOf(input(rename("a", "b"), 1, { modes: { b: "zzz" } }))).toBeUndefined();
   });
 });
 
