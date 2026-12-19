@@ -1,6 +1,5 @@
 import type { BackendAdapter, RunRole, StartSpec } from "@/backend/contract.ts";
 import { parseTask } from "@/backend/managed-agents-map.ts";
-import { PAYER_LABEL } from "@/backend/payer.ts";
 import { newRecord } from "@/backend/records.ts";
 import { orgAllowlist } from "@/backend/review-policy/allowlist.ts";
 import { type AppEnv, appAllowlist, appFrom, appReadToken } from "@/backend/review-policy/app-access.ts";
@@ -11,7 +10,8 @@ import { delegationLeft } from "@/backend/review-policy/remaining.ts";
 import { reviewerFor } from "@/backend/review-policy/pairing.ts";
 import { recordOpened } from "@/backend/review-policy/retract.ts";
 import { stopSession } from "@/backend/review-policy/stop.ts";
-import { MAX_ROUNDS, orgReviewPolicy, type ReviewPolicy } from "@/backend/review-policy/policy.ts";
+import { MIN_REVIEW_CENTS, refusal } from "@/backend/review-policy/refusal.ts";
+import { orgReviewPolicy, type ReviewPolicy } from "@/backend/review-policy/policy.ts";
 import { againKey, pullIn, reviewKey } from "@/backend/review-policy/pull.ts";
 import { placedAfter } from "@/backend/review-policy/placement.ts";
 import { type ReviewRecord, roundAfter } from "@/backend/review-policy/record.ts";
@@ -56,8 +56,7 @@ export interface ReviewEnv extends AppEnv {
   GITHUB_REVIEW_TOKEN?: string;
 }
 
-/** MIN_REVIEW_CENTS is the least budget a review starts with. A delegation with less left gets none, and a person reviews. */
-export const MIN_REVIEW_CENTS = 50;
+export { MIN_REVIEW_CENTS };
 
 /**
  * reviewSettingsFor reads the Worker's review settings for one org: review is on, with the default policy, the org's
@@ -74,25 +73,6 @@ export function reviewSettingsFor(env: ReviewEnv, fetcher: Fetch, org: string): 
   const credentials = credentialsFor(env as unknown as Readonly<Record<string, unknown>>, org, app);
   const base = { policy: orgReviewPolicy(), payer: "org" as const, fetch: fetcher, allowedModels };
   return { ...base, ...(token && { token }), ...(app && { readToken: appReadToken(app, org) }), ...credentials };
-}
-
-function refusal(
-  settings: ReviewSettings,
-  writer: RunRecord,
-  round: number,
-  model?: string,
-  pull?: number,
-  left?: number,
-): string | undefined {
-  const last = Math.min(settings.policy.maxRounds, MAX_ROUNDS);
-  if (round > last) return `round ${round} is past the last round, ${last}, so a person reviews`;
-  if (writer.payer !== settings.payer) return `reviews cannot bill ${PAYER_LABEL[writer.payer]} yet`;
-  if (!model) return `no reviewer model pairs with ${writer.model}`;
-  if (pull === undefined) return "the pull request is not in the task's repository";
-  // Without the writer's cost, what is left of the budget is unknown, so nothing is paid for.
-  if (writer.usage?.cents === undefined) return "writer cost unknown";
-  if ((left ?? 0) < MIN_REVIEW_CENTS) return "too little budget is left to review";
-  return undefined;
 }
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
