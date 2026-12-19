@@ -7,9 +7,15 @@ than left standing. Deferred items name the trigger that pulls them in, and noth
 implied to exist. This document states invariants concisely, and where an enumerated value list is
 long, the owning issue owns the enumeration and this document says so.
 
-wboard is a GitHub execution control plane. GitHub is the source of truth for work items. wboard is
-the source of truth for execution provenance: who authorized work, under what budget and policy, who
-or what ran it, what evidence settled, and who decided the merge (#197, #195).
+wboard is an execution control plane for source-controlled work. The source-control provider is the
+source of truth for source-control facts: repositories, work items, changes, revisions, reviews,
+checks and merges. wboard is the source of truth for execution facts: profiles, delegations, runs,
+verdicts, spend, leases and gate decisions, which is execution provenance: who authorized work,
+under what budget and policy, who or what ran it, what evidence settled, and who decided the merge
+(#197, #195). GitHub is the reference implementation and the only provider in v1 (#245). The
+reference types exist (#247), and nothing uses them yet: the provider contract is #248, moving
+GitHub access behind it is #249, and moving records to the new references is #250. Today's records
+still use `owner/repo#123` and the GitHub account ID.
 
 ## 1. The v1 proof loop
 
@@ -64,7 +70,7 @@ with, not blocking, unless explicitly listed as blocking (#197).
   truth for execution provenance. Views projected from it name their non-log inputs (#195).
 - **Write class.** A class of external write with its own holder and credential. Branch and pull
   request writes are one class, not two (#192).
-- **Column.** Where a work item stands on the board, computed from GitHub state and presence,
+- **Column.** Where a work item stands on the board, computed from source-control state and presence,
   replacing stage, which is reserved for a declared workflow node (#189).
 - **Activity.** What a holder reports doing, such as claimed, coding, or blocked, replacing phase.
   It is not a lifecycle state (#189, #90).
@@ -82,8 +88,16 @@ with, not blocking, unless explicitly listed as blocking (#197).
   Evaluators are deferred, and measurement is never a merge gate (#33, #196, #199).
 - **Harness.** The program a run executes in, such as Claude Code. The design is harness-agnostic
   and the v1 implementation is Claude only (#33).
-- **Work item.** A GitHub issue or pull request. The bare word task is avoided in new records
-  (#196).
+- **Work item.** An issue-like or change-like item in a repository, named by a `WorkItemRef`. On
+  GitHub, an issue or a pull request. The bare word task is avoided in new records (#196, #247).
+- **Source-control provider.** The system that holds repositories and their work items, changes,
+  reviews, checks and merges. GitHub is the first and only v1 provider, and the provider contract
+  is #248 (#245).
+- **Repository.** A wboard-minted ID, `repo_<uuid>`, with one or more provider bindings. Locators
+  and URLs are for display and are never keys (#245, #247).
+- **Change.** A change under evaluation in a repository. A GitHub pull request is one (#245, #247).
+- **Revision.** An opaque ID for a state of a change's code. A Git SHA is one. The ID is opaque
+  (#245, #247).
 - **Channel.** Derived from scope, never chosen by the sender. The system stamps channel from work
   item, delegation, or run, and labels carry sender intent (#198).
 - **Board.** The org surface and command. The CLI shorthand is wb, and wboard remains the full name
@@ -475,13 +489,13 @@ by design (#157, #170, #140).
 
 The per-org append-only log is the source of truth for execution provenance, including delegation,
 run transitions, attempts, holds, narrowing, checkpoints, verdicts, gate decisions, external writes,
-spend, and visibility changes. GitHub remains truth for work item and pull request facts. Sequence
+spend, and visibility changes. The provider remains truth for work item and change facts. Sequence
 is monotonic per org, and projections state cursor and input snapshot (#195).
 
 Presence, board, and spend name their non-log inputs and never claim derivation from events alone.
 Presence adds the lease clock and heartbeats for liveness, last heartbeat, lease expiry, and
-evaluation time. The board adds GitHub facts, including work item and pull request state, head and
-base SHAs, checks, review threads, and mergeability. Spend adds provider usage, with unreported
+evaluation time. The board adds source-control facts, including work item and change state, head and
+base revisions, checks, review threads, and mergeability. Spend adds provider usage, with unreported
 usage projected as unknown and never zero. Recorded delegation state and run transitions rebuild
 from the log alone, while liveness and lease-expiry endings also need the lease clock (#195).
 
@@ -546,7 +560,10 @@ config and model policy definition fields, the stamp records that no repo defini
 and org policy enters only the envelope hash. Repository declarations are scope checks only (#33,
 #194).
 
-A factory spanning a subset of repositories lives in a home repository. The shared base definition,
+A factory spanning a subset of repositories lives in a home repository. Membership is a list of
+provider-qualified repository references, and members may be on different providers. The factory
+definition names its governing home binding. When the home repository is on two providers, that
+binding's copy supplies the definition hash (#245). The shared base definition,
 factory.yaml plus its worker files, is checked into the home repository, and each member repository
 keeps its own governing factory.yaml that extends the shared base. The home definition lists the
 member repositories it covers, and listing alone does not govern a member's work items, because
@@ -601,6 +618,16 @@ authority comes only from a delegation (#33, #192). Claude-only binds Start exec
 declarations, so non-Claude workers fail closed rather than clamp or ignore. Local presence labels
 for other harnesses, such as Codex, may show on a local hold and grant no execution, verdict, merge,
 or spawn authority (#33).
+
+Target membership shapes, for illustration. v1 builds none of them (#33):
+
+- One repository.
+- A subset of repositories on two providers.
+- A whole organization, plus one repository on another provider.
+
+A repository can live on two providers. This is uncommon outside mirroring and gradual migration.
+Identity, bindings and one governing binding per area allow for it, and v1 builds no workflow for
+it (#245).
 
 ### What the hashes cover
 
@@ -692,6 +719,8 @@ nullable fields, and enters when its trigger fires.
   than a human.
 - Linked identities beyond GitHub (#192, #197). Trigger: the first surface needing a Slack or Vercel
   principal. Profile IDs and key migration are v1 work, not deferred.
+- A second source-control provider (#245). Trigger: a named team or repository that needs wboard on
+  another platform. Its capability gaps are mapped before any code.
 - Deno as a separately supported and CI-tested runtime (#84). Trigger: the portable Node and
   web-standard replacements landing in a shape where Deno support is already free, so the CI
   matrix entry is the whole cost.
@@ -736,6 +765,7 @@ nullable fields, and enters when its trigger fires.
 | Roles run where the writer ran, placement as an adapter, host runs at zero cents to the person    | #256                         |
 | Node support in v1, portable core on Node APIs and web standards, Bun supported, Deno where free  | #84                          |
 | Cloudflare free plan as assumption, terminology sweep                                             | #196, #177, #189, #190       |
+| Source-control provider boundary and canonical references                                         | #245, #247                   |
 
 ## 15. Maintenance rule
 
