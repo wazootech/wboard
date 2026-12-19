@@ -766,9 +766,9 @@ nullable fields, and enters when its trigger fires.
   budget or scope. Reserved disjointness and serialization shapes do not authorize them in v1.
 - Triggers and automations (#33), with Start manual in v1. Trigger: the first standing unattended
   automation, arriving with trigger receipts and template caps.
-- Factory import beyond the parse (#33). The parser exists (section 11); the files are now read from GitHub (section 11); the hash and
-  stamp, the Start path, host delivery of worker instructions and `WBOARD_FACTORY` are the later slices. Trigger: each
-  slice merging. A role on a cloud Start waits until a person wants to run one in the cloud.
+- Factory import beyond the parse (#33). The parser and the GitHub reader exist (section 11); the hash and stamp, the
+  Start path, host delivery of worker instructions and `WBOARD_FACTORY` are the later slices. Trigger: each slice
+  merging. A role on a cloud Start waits until a person wants to run one in the cloud.
 - Extends resolution for home factories (#33). Trigger: the first real second repository
   wanting the same factory. The target shape and its acceptance fixtures are recorded in #33
   now, so the v1 thin import does not paint the pattern into a corner.
