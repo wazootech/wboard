@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { hookAction, hookSessionId, hookSource, runHook, type HookAction, type HookPayload } from "@/commands/hook.ts";
 import type { PresenceClient } from "@/presence/client.ts";
 import type { PresenceInput } from "@/presence/types.ts";
-import { resolveShim, type ShimDeps } from "@/host/shim.ts";
+import { resolveShim, type ShimDeps } from "@/core/proc/shim.ts";
 
 const fixtures = join(import.meta.dir, "fixtures");
 const fixture = (name: string): HookPayload => JSON.parse(readFileSync(join(fixtures, name), "utf8")) as HookPayload;
