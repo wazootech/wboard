@@ -3,6 +3,7 @@ import type { RunRecord } from "@/core/run.ts";
 import type { DelegationId } from "@/core/delegation/types.ts";
 import type { DelegationStore } from "@/worker/delegations.ts";
 import type { RunStore } from "@/worker/runs.ts";
+import { writeRunRefusal } from "@/worker/write-runs.ts";
 
 /**
  * Reservation is what reserving a start found (#91):
@@ -11,7 +12,8 @@ import type { RunStore } from "@/worker/runs.ts";
  *   for a backend session.
  * - `existing`: the same intent was already started; here is that run, and nothing new may be paid for.
  * - `conflict`: another intent's run is still live on the task.
- * - `refused`: the run has no granted delegation (#265), so nothing was registered and nothing may be paid for.
+ * - `refused`: the run has no granted delegation (#265), or its delegation reached the write-run maximum (#299) or
+ *   the budget ceiling (#268) and is now parked, so nothing was registered and nothing may be paid for.
  */
 export type Reservation =
   | { kind: "refused"; reason: string }
@@ -35,6 +37,8 @@ export function reserveStart(store: RunStore, wanted: RunRecord, delegations?: D
   }
   const holder = store.live().find((record) => record.task === wanted.task);
   if (holder) return { kind: "conflict", holder };
+  const full = writeRunRefusal(store, delegations, session);
+  if (full) return { kind: "refused", reason: full };
   const over = ceilingRefusal(store, delegations, session);
   if (over) return { kind: "refused", reason: over };
   store.add(session);

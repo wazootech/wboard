@@ -23,9 +23,10 @@ export const FINDINGS = "BLOCKING: src/x.ts:1 x must be 2, not 1; set it to 2.";
 export async function reviewed(
   github: FakeGitHubOptions = {},
   settings: Partial<ReviewSettings> = { policy: MERGING, ...CREDENTIALS },
+  limits?: { maxWriteRuns: number },
 ) {
   const gh = fakeGitHub(github);
-  const w = world({}, { fetch: gh.fetcher, ...settings });
+  const w = world({}, { fetch: gh.fetcher, ...settings }, limits);
   w.finish();
   await syncOrg(w.deps);
   const say = (nativeId: string, verdict: Verdict, summary = "", cents = 50) => {

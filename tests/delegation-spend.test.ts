@@ -60,6 +60,8 @@ test("a writer, a reviewer, and a failed fixer sum to one figure, the failed run
     remainingCents: 305,
     unknownRuns: 0,
     runs: 3,
+    writeRuns: 3,
+    fixerRuns: 0,
   });
 });
 

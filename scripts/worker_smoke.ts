@@ -21,6 +21,7 @@ import { driveHostRuns, within } from "./smoke_host_runs.ts";
 import { driveMcp } from "./smoke_mcp.ts";
 import { driveMessageApi, driveMessages } from "./smoke_messages.ts";
 import { driveSessionToken } from "./smoke_session_token.ts";
+import { driveWriteRuns } from "./smoke_write_runs.ts";
 
 const LOGINS: Record<string, string> = { "t-ada": "ada", "t-bob": "bob" };
 
@@ -136,6 +137,7 @@ try {
   await driveMcp(url.origin);
   await driveSpend(mf);
   await driveEvents(mf, HOSTED_BINDINGS.SESSION_SECRET);
+  await driveWriteRuns(mf, HOSTED_BINDINGS.SESSION_SECRET);
   await driveOrphan(outdir);
   await driveMessages(mf, url.origin);
   await driveMessageApi(new URL("acme", url).toString());
