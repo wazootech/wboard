@@ -45,6 +45,8 @@ export interface RunRecord {
   usage?: Usage;
   /** The delegation that authorized the run (#192). Every new run has one; only `legacy` runs have none. */
   delegation?: string;
+  /** The delegation's definition and envelope hashes, copied at reserve (#304). Old rows have none: not stamped. */
+  definition?: { hash: string; envelope: string };
   /** True for a run that predates delegations (#265): never backfilled, shown as pre-delegation, spawns no reviewer or fixer. */
   legacy?: boolean;
   /** The pilot's profile ID, stored beside the account ID in `userId` (#192). */

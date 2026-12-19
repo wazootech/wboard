@@ -30,7 +30,7 @@ export function startWorld() {
   const runs = new RunEvents(
     log,
     () => ADA,
-    () => undefined,
+    (id) => store.byNativeId(id),
   );
   const store = new RunStore(
     sql,
@@ -56,5 +56,5 @@ export function startWorld() {
   const session: Session = { login: "ada", userId: 42, csrf: "c", accessToken: "gh", expiresAt: now.at + 1 };
   const models = async () => ({ models: [{ id: "claude-sonnet-5-5", name: "Sonnet" }] });
   const deps: CloudDeps = { session, adapter: new FakeAdapter(), internal, presence, models, now: () => now.at };
-  return { deps, store, delegations, log, grants, now };
+  return { deps, store, delegations, log, grants, now, runs };
 }

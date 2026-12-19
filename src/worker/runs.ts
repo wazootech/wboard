@@ -7,7 +7,7 @@ import { delegationSpend } from "@/core/delegation/spend.ts";
 import type { DelegationId, DelegationSpend, PermissionBits } from "@/core/delegation/types.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { RunUpdate } from "@/worker/run-update.ts";
-import { quietLog, type RunLog } from "@/worker/run-events.ts";
+import { quietLog, type RunLog } from "@/worker/run-log.ts";
 import { createRunTables, type DelegationGuard, readRuns, saveRun } from "@/worker/run-tables.ts";
 import type { SpendSql } from "@/worker/spend.ts";
 

@@ -2,7 +2,7 @@ import type { Inputs, Projected } from "@/core/log/inputs.ts";
 import { groupByTask, parseSpend, type SessionSpend, type TaskSpend } from "@/core/spend.ts";
 import { cursorOf } from "@/worker/cursor.ts";
 import type { EventLog } from "@/worker/event-log.ts";
-import { quietLog, type RunLog } from "@/worker/run-events.ts";
+import { quietLog, type RunLog } from "@/worker/run-log.ts";
 
 /** SPEND_PATH is where the Worker records and reads session spend in an org's PresenceObject. It is never routed from outside. */
 export const SPEND_PATH = "/internal/spend/";
