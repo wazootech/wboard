@@ -1,6 +1,7 @@
 import type { AdapterMeta, Capabilities, Usage } from "@/backend/contract.ts";
 import type { FixRecord, ReviewRecord } from "@/backend/review-policy/record.ts";
 import type { AttemptRecord } from "@/core/attempt.ts";
+import type { FactoryStamp } from "@/core/definition/types.ts";
 import type { Cause, EndedBy, RunState } from "@/core/lifecycle.ts";
 import type { Payer } from "@/core/spend.ts";
 
@@ -46,7 +47,7 @@ export interface RunRecord {
   /** The delegation that authorized the run (#192). Every new run has one; only `legacy` runs have none. */
   delegation?: string;
   /** The delegation's definition and envelope hashes, copied at reserve (#304). Old rows have none: not stamped. */
-  definition?: { hash: string; envelope: string };
+  definition?: { hash: string; envelope: string; factory?: FactoryStamp };
   /** True for a run that predates delegations (#265): never backfilled, shown as pre-delegation, spawns no reviewer or fixer. */
   legacy?: boolean;
   /** The pilot's profile ID, stored beside the account ID in `userId` (#192). */

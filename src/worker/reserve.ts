@@ -53,7 +53,8 @@ export function reserveStart(store: RunStore, wanted: RunRecord, delegations?: D
 function withPin(run: RunRecord, delegations: DelegationStore | undefined): RunRecord {
   const granted = delegations && run.delegation ? delegations.get(run.delegation)?.granted : undefined;
   if (!granted?.definitionHash || !granted.envelopeHash) return run;
-  return { ...run, definition: { hash: granted.definitionHash, envelope: granted.envelopeHash } };
+  const pin = { hash: granted.definitionHash, envelope: granted.envelopeHash };
+  return { ...run, definition: granted.factory ? { ...pin, factory: granted.factory } : pin };
 }
 
 /**

@@ -1,3 +1,4 @@
+import type { FactoryStamp } from "@/core/definition/types.ts";
 import type { FailureReason } from "@/core/log/enums.ts";
 import type { ProfileId } from "@/core/profile.ts";
 import type { Payer } from "@/core/spend.ts";
@@ -61,6 +62,8 @@ export interface DelegationTerms {
   definitionHash: string | null;
   sourceHashes: string[] | null;
   envelopeHash: string | null;
+  /** factory names the repository factory that governed the grant; absent when none did (#33). */
+  factory?: FactoryStamp;
   fallbackPayers: PayerTerm[];
   secretNames: string[];
   exitPredicate: null;
