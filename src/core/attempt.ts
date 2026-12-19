@@ -104,7 +104,7 @@ type StoredAttempts = Omit<RunRecord, "attempts" | "kind"> & { attempts?: Attemp
 
 /** attemptsOf reads a stored run's attempts: a record with none gets the one new code would have written. */
 export function attemptsOf(raw: StoredAttempts): AttemptRecord[] {
-  if (raw.attempts) return raw.attempts;
+  if (raw.attempts?.length) return raw.attempts;
   const first = [firstAttempt(raw)];
   const named = withNative(first, raw);
   const live = { ...raw, state: "running" } as RunRecord;

@@ -51,6 +51,17 @@ describe("the review loop on a person's host (#256)", () => {
     expect(w.spend.find((line) => line.session === records[0]?.nativeId)?.harness).toBe("claude-code");
   });
 
+  test("each host run's attempt names the run's harness and its host place (#294)", async () => {
+    const w = hostWorld(loop);
+    await hostStart(w.starts, PLACE, TASK);
+    await w.settle();
+    const [run] = w.records();
+    expect(run?.attempts).toHaveLength(1);
+    expect(run?.attempts[0]?.started.harness).toBe(run?.harness);
+    expect(run?.harness).toBe("claude-code");
+    expect(run?.attempts[0]?.native.instance).toBe("ada/box");
+  });
+
   test("the host builds each prompt; the fixer's holds the findings, which never reach the server", async () => {
     const w = hostWorld(loop);
     await hostStart(w.starts, PLACE, TASK);
