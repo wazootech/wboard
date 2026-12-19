@@ -3,7 +3,7 @@ import { endRetracted } from "@/backend/review-policy/retract.ts";
 import { readFixer, readReviewer } from "@/backend/review-policy/record.ts";
 import { type ReviewSettings, startReview } from "@/backend/review-policy/reviewer.ts";
 import { isFinal, transitionFor } from "@/core/lifecycle.ts";
-import type { SessionRecord } from "@/core/session.ts";
+import type { RunRecord } from "@/core/run.ts";
 import { deliverMessages } from "@/worker/cloud-delivery.ts";
 import { rotateFixer } from "@/worker/fixer-rotate.ts";
 import { actOnReview } from "@/worker/review-act.ts";
@@ -37,7 +37,7 @@ export interface SyncDeps {
  * A session that ends with a done report keeps its link and gets a reviewer for the pull request's next round; a reviewer ends with its
  * turn, its verdict is recorded, and wboard acts on it (#158). It says whether the session has ended.
  */
-export async function syncSession(deps: SyncDeps, record: SessionRecord): Promise<boolean> {
+export async function syncSession(deps: SyncDeps, record: RunRecord): Promise<boolean> {
   const { adapter, internal } = deps;
   const lease = { task: record.task, session: record.id };
   const [status, usage] = await Promise.all([adapter.status(record.nativeId), adapter.usage?.(record.nativeId)]);

@@ -4,10 +4,10 @@ import { reviewKey } from "@/backend/review-policy/pull.ts";
 import { applyAction, awaitsAction, roundAfter } from "@/backend/review-policy/record.ts";
 import { delegationSpend } from "@/core/delegation/spend.ts";
 import type { DelegationId, DelegationSpend } from "@/core/delegation/types.ts";
-import type { SessionRecord } from "@/core/session.ts";
-import type { SessionUpdate } from "@/worker/session-update.ts";
+import type { RunRecord } from "@/core/run.ts";
+import type { RunUpdate } from "@/worker/run-update.ts";
 import { quietLog, type RunLog } from "@/worker/run-events.ts";
-import { createSessionTables, type DelegationGuard, readSessions, saveSession } from "@/worker/session-tables.ts";
+import { createRunTables, type DelegationGuard, readRuns, saveRun } from "@/worker/run-tables.ts";
 import type { SpendSql } from "@/worker/spend.ts";
 
 /** REVIEW_SWEEP_MS is how far back the sweep for missed reviews looks: writers that started within it. */
@@ -22,31 +22,31 @@ export const REVIEW_SWEEP_MAX = 10;
 const LIVE = "state NOT IN ('completed', 'failed', 'stopped', 'lost')";
 
 /**
- * SessionStore is the org's session registry in its PresenceObject. Columns hold what queries filter on; `detail`
+ * RunStore is the org's run registry in its PresenceObject. Columns hold what queries filter on; `detail`
  * holds the whole record. A session's intent key is unique, so one intent can never pay for two sessions.
  */
-export class SessionStore {
+export class RunStore {
   constructor(
     private readonly sql: SpendSql,
     private readonly now: () => number = Date.now,
     private readonly log: RunLog = quietLog,
     private readonly guard: DelegationGuard = () => {},
   ) {
-    createSessionTables(sql);
+    createRunTables(sql);
   }
 
   /** admit throws unless a new run's delegation exists, is signed, and is granted for its task (#265). */
-  admit(record: SessionRecord): void {
+  admit(record: RunRecord): void {
     if (!record.delegation) throw new Error("a run needs a delegation");
     this.guard(record.delegation, record.task);
   }
 
-  private rows(where: string, ...bindings: (string | number)[]): SessionRecord[] {
-    return readSessions(this.sql, where, bindings);
+  private rows(where: string, ...bindings: (string | number)[]): RunRecord[] {
+    return readRuns(this.sql, where, bindings);
   }
 
-  private save(record: SessionRecord, insert: boolean): void {
-    saveSession(this.sql, record, insert);
+  private save(record: RunRecord, insert: boolean): void {
+    saveRun(this.sql, record, insert);
   }
 
   /** spendFor sums the runs under a delegation against its ceiling, as one query (#268). */
@@ -55,27 +55,27 @@ export class SessionStore {
   }
 
   /** get returns one session by wboard's ID. */
-  get(id: string): SessionRecord | undefined {
+  get(id: string): RunRecord | undefined {
     return this.rows("id = ?", id)[0];
   }
 
   /** byNativeId returns the session a backend knows by this ID, if one is registered. */
-  byNativeId(nativeId: string): SessionRecord | undefined {
+  byNativeId(nativeId: string): RunRecord | undefined {
     return this.rows("json_extract(detail, '$.nativeId') = ?", nativeId)[0];
   }
 
   /** byIntent returns the session started for an intent key, if one was. */
-  byIntent(intentKey: string): SessionRecord | undefined {
+  byIntent(intentKey: string): RunRecord | undefined {
     return this.rows("intent_key = ?", intentKey)[0];
   }
 
   /** forTask returns every session that worked on a task, oldest first, ended ones included. */
-  forTask(task: string): SessionRecord[] {
+  forTask(task: string): RunRecord[] {
     return this.rows("task = ?", task);
   }
 
   /** live returns the sessions that have not ended. */
-  live(): SessionRecord[] {
+  live(): RunRecord[] {
     return this.rows(LIVE);
   }
 
@@ -85,11 +85,11 @@ export class SessionStore {
    * since its review could not start yet, and one whose next round's key is held or that a later reviewer covers.
    * Starting a review reserves its key, so each comes back at most until then.
    */
-  unreviewed(adapter: string): SessionRecord[] {
+  unreviewed(adapter: string): RunRecord[] {
     const since = this.now() - REVIEW_SWEEP_MS;
     const done = "state = 'completed' AND started_at >= ? AND json_extract(detail, '$.done') IS NOT NULL";
     const busy = new Set(this.live().map((record) => record.task));
-    const missed = (record: SessionRecord) => {
+    const missed = (record: RunRecord) => {
       const { done } = record;
       if (record.adapter !== adapter || record.review || done === undefined || busy.has(record.task)) return false;
       const sessions = this.forTask(record.task);
@@ -107,10 +107,10 @@ export class SessionStore {
    * unacted returns an adapter's recent reviewers with a verdict that still need wboard: not yet acted on, a claim that
    * may have stalled, or a merge whose deploy check is still pending (#158).
    */
-  unacted(adapter: string): SessionRecord[] {
+  unacted(adapter: string): RunRecord[] {
     const since = this.now() - REVIEW_SWEEP_MS;
     const where = "state = 'completed' AND started_at >= ? AND json_extract(detail, '$.review.verdict') IS NOT NULL";
-    const waiting = (record: SessionRecord) => record.adapter === adapter && awaitsAction(record.review);
+    const waiting = (record: RunRecord) => record.adapter === adapter && awaitsAction(record.review);
     return this.rows(where, since).filter(waiting).slice(0, REVIEW_SWEEP_MAX);
   }
 
@@ -125,7 +125,7 @@ export class SessionStore {
    * add registers a new session. It throws if the ID or intent key is taken, and never replaces a session. The run and
    * its reserved budget are logged in the same transaction.
    */
-  add(record: SessionRecord): void {
+  add(record: RunRecord): void {
     this.log.atomically(() => {
       this.save(record, true);
       this.log.claimed(record);
@@ -133,14 +133,14 @@ export class SessionStore {
   }
 
   /** update applies one reading to a session and returns it, or undefined if there is no such session. */
-  update(id: string, change: SessionUpdate): SessionRecord | undefined {
+  update(id: string, change: RunUpdate): RunRecord | undefined {
     const record = this.get(id);
     if (!record) return undefined;
     const now = this.now();
     const moved = change.move ? nextState(record.state, change.move) : undefined;
     const review = change.review && !isFinal(record.state) ? change.review : record.review;
     const acted = review && change.act ? applyAction(review, change.act) : review;
-    const next: SessionRecord = {
+    const next: RunRecord = {
       ...record,
       ...(change.usage && !isFinal(record.state) && { usage: change.usage }),
       ...(change.url && { url: change.url }),
@@ -164,7 +164,7 @@ export class SessionStore {
    * endForTask ends the live sessions on a task whose lease just ended, except reviewers (#140) and fixers (#158). A release means the
    * holder finished, so the session completed; a lapsed lease means nobody heard from it, so it is lost, never completed.
    */
-  endForTask(task: string, endedBy: Extract<EndedBy, "release" | "lease-expiry">): SessionRecord[] {
+  endForTask(task: string, endedBy: Extract<EndedBy, "release" | "lease-expiry">): RunRecord[] {
     const state = endedBy === "release" ? "completed" : "lost";
     const reason = endedBy === "release" ? "the task was released" : "its lease lapsed without a heartbeat";
     // A reviewer holds no lease, so a lease ending is not its end: cloud sync ends it with its verdict and stops it.

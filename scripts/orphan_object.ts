@@ -1,5 +1,5 @@
 import type { SpendSql } from "@/worker/spend.ts";
-import { createSessionTables } from "@/worker/session-tables.ts";
+import { createRunTables } from "@/worker/run-tables.ts";
 
 /**
  * OrphanObject is a bare SQLite Durable Object for worker_smoke.ts. It creates the sessions tables and then inserts
@@ -11,7 +11,7 @@ export class OrphanObject {
   /** fetch inserts one run row: `?delegation=<id>` names its delegation, none leaves it null. Answers the SQL error. */
   fetch(request: Request): Response {
     const sql = this.ctx.storage.sql;
-    createSessionTables(sql);
+    createRunTables(sql);
     const delegation = new URL(request.url).searchParams.get("delegation");
     const insert = `INSERT INTO sessions (id, task, user_id, state, intent_key, started_at, detail, delegation, legacy)
       VALUES ('r', 't', 1, 'starting', 'k', 1, '{}', ?, 0)`;

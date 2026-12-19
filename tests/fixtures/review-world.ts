@@ -3,12 +3,12 @@ import { DEFAULT_REVIEW_POLICY } from "@/backend/review-policy/policy.ts";
 import type { DelegationId } from "@/core/delegation/types.ts";
 import type { ReviewSettings } from "@/backend/review-policy/reviewer.ts";
 import { newRecord } from "@/backend/records.ts";
-import type { SessionRecord } from "@/core/session.ts";
+import type { RunRecord } from "@/core/run.ts";
 import type { SessionSpend } from "@/core/spend.ts";
 import type { SyncDeps } from "@/worker/cloud-sync.ts";
 import type { Internal } from "@/worker/internal.ts";
 import { reserveStart } from "@/worker/reserve.ts";
-import { SessionStore } from "@/worker/sessions.ts";
+import { RunStore } from "@/worker/runs.ts";
 import { FakeAdapter } from "./fake-adapter.ts";
 import { fakeGitHub } from "./fake-github.ts";
 import { memorySql, SEEDED } from "./memory-sql.ts";
@@ -18,9 +18,9 @@ export const TASK = "acme/app#7";
 /** PR is the pull request the writer reports done. */
 export const PR = "https://github.com/acme/app/pull/9";
 /** world is a registry with one writer session on TASK, a fake backend, and review on with the default policy. */
-export function world(writer: Partial<SessionRecord> = {}, settings: Partial<ReviewSettings> = {}) {
+export function world(writer: Partial<RunRecord> = {}, settings: Partial<ReviewSettings> = {}) {
   const now = { at: 1_000_000 };
-  const store = new SessionStore(memorySql(), () => now.at);
+  const store = new RunStore(memorySql(), () => now.at);
   const adapter = new FakeAdapter();
   const spend: SessionSpend[] = [];
   /** ceiling is the delegation's budget ceiling in cents, independent of the writer's own cap. */

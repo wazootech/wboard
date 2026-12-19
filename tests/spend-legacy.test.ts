@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { openingSpend } from "@/backend/records.ts";
-import type { SessionRecord } from "@/core/session.ts";
+import type { RunRecord } from "@/core/run.ts";
 import { parseSpend } from "@/core/spend.ts";
 
 const record = (delegation?: string) =>
@@ -15,7 +15,7 @@ const record = (delegation?: string) =>
     startedAt: 1,
     budgetCents: 500,
     ...(delegation && { delegation }),
-  }) as unknown as SessionRecord;
+  }) as unknown as RunRecord;
 
 test("a run with no delegation is a legacy line, and one with a delegation is not", () => {
   expect(openingSpend(record(), "sesn_1").legacy).toBe(true);

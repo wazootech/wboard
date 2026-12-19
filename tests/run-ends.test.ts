@@ -1,13 +1,13 @@
 import { expect, test } from "bun:test";
 import { readFixer, readReviewer } from "@/backend/review-policy/record.ts";
-import type { SessionRecord } from "@/core/session.ts";
+import type { RunRecord } from "@/core/run.ts";
 import { PROFILE, session, world } from "./fixtures/run-world.ts";
 
 const ends = (log: ReturnType<typeof world>["log"]) => log.range(0, 100).filter((event) => event.terminal_code);
 
 test("a lease lapse, a stop, and each machine cause log their failure reason and actor", () => {
   const { sessions, log } = world();
-  const run = (n: number, over: Partial<SessionRecord> = {}) =>
+  const run = (n: number, over: Partial<RunRecord> = {}) =>
     sessions.add(session({ id: `ws_${n}`, task: `acme/app#${n}`, intentKey: `i${n}`, state: "running", ...over }));
   const cases = [
     { state: "lost", endedBy: "lease-expiry" },

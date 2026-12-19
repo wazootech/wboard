@@ -1,6 +1,6 @@
 import type { Address } from "@/core/message.ts";
 import type { ProfileId } from "@/core/profile.ts";
-import type { SessionRecord } from "@/core/session.ts";
+import type { RunRecord } from "@/core/run.ts";
 import type { Identity } from "@/presence/auth.ts";
 import { SESSION_HEADER } from "@/presence/messages.ts";
 import type { PresenceRecord } from "@/presence/types.ts";
@@ -34,8 +34,8 @@ export const lease = (login: string, session: string, task: string): PresenceRec
 });
 
 /** cloud is a running cloud session piloted by `pilot` (account `userId`) on `task`. */
-export const cloud = (id: string, pilot: string, userId: number, task: string): SessionRecord =>
-  ({ id, pilot, userId, task, harness: "claude", adapter: "managed-agents", state: "running" }) as SessionRecord;
+export const cloud = (id: string, pilot: string, userId: number, task: string): RunRecord =>
+  ({ id, pilot, userId, task, harness: "claude", adapter: "managed-agents", state: "running" }) as RunRecord;
 
 /**
  * messageOrg is one org's message API on an in-memory store. Tokens name people: ada (1), Bob (2), cy (3), root (4,
@@ -52,7 +52,7 @@ export function messageOrg(logged = false) {
     () => 1_000,
   );
   /** ended is runs that finished: the object still finds them by ID, though no live list holds them. */
-  const ended: SessionRecord[] = [];
+  const ended: RunRecord[] = [];
   const events = new MessageEvents(
     log,
     (id) => [...registry.live, ...ended].find((record) => record.id === id),

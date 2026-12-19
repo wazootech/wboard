@@ -1,7 +1,7 @@
 import type { GateOutcome } from "@/backend/review-policy/gate.ts";
 import type { EventKind, FailureReason } from "@/core/log/enums.ts";
 import type { EventDraft } from "@/core/log/types.ts";
-import type { SessionRecord } from "@/core/session.ts";
+import type { RunRecord } from "@/core/run.ts";
 
 /** ReviewEvent is one event a reviewer's reading adds, as the kind and what to overlay on its draft. */
 export interface ReviewEvent {
@@ -21,7 +21,7 @@ const GATE_REASON: Partial<Record<GateOutcome, FailureReason>> = {
  * nothing. A gate that routes to a person is `merge_gate_blocked`, and one that sends the writer back is
  * `review_send_back`. The verdict has no `verdict_id` until #199, and its head SHA is display evidence.
  */
-export function reviewEvents(before: SessionRecord, after: SessionRecord): ReviewEvent[] {
+export function reviewEvents(before: RunRecord, after: RunRecord): ReviewEvent[] {
   const now = after.review;
   if (!now) return [];
   const was = before.review;

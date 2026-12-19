@@ -9,7 +9,7 @@ import { isTransient, pullIn } from "@/backend/review-policy/pull.ts";
 import type { ReviewAction } from "@/backend/review-policy/record.ts";
 import type { ReviewSettings } from "@/backend/review-policy/reviewer.ts";
 import type { Verdict } from "@/backend/review-policy/verdict.ts";
-import type { SessionRecord } from "@/core/session.ts";
+import type { RunRecord } from "@/core/run.ts";
 import type { SyncDeps } from "@/worker/cloud-sync.ts";
 
 /**
@@ -35,7 +35,7 @@ type FixAccess = { access?: GitHubAccess } | { error: unknown };
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const human = (reason: string): GateResult => ({ outcome: "human", reason: reason.slice(0, 200) });
 
-async function merge(settings: ReviewSettings, reviewer: SessionRecord, decision: GateResult): Promise<ActResult> {
+async function merge(settings: ReviewSettings, reviewer: RunRecord, decision: GateResult): Promise<ActResult> {
   const access = await settings.merge?.access(reviewer.task);
   if (!access) return human("the policy allows the merge, but wboard has no merge credential for this org");
   const { pullRequest, head } = reviewer.review ?? {};
@@ -46,12 +46,7 @@ async function merge(settings: ReviewSettings, reviewer: SessionRecord, decision
 }
 
 /** iterate starts a fixer with the findings read again from the reviewer's last message, never from storage. */
-async function iterate(
-  deps: SyncDeps,
-  reviewer: SessionRecord,
-  decision: GateResult,
-  fix: FixAccess,
-): Promise<ActResult> {
+async function iterate(deps: SyncDeps, reviewer: RunRecord, decision: GateResult, fix: FixAccess): Promise<ActResult> {
   if ("error" in fix) return human(`wboard could not get a fix credential: ${errorText(fix.error)}`);
   const access = fix.access;
   if (!access) return human("the reviewer asked for changes, but wboard has no fix credential for this org");
@@ -74,7 +69,7 @@ async function iterate(
   return { ...decision, fixer: fixer.id };
 }
 
-function carryOut(deps: SyncDeps, reviewer: SessionRecord, decision: GateResult, fix: FixAccess): Promise<ActResult> {
+function carryOut(deps: SyncDeps, reviewer: RunRecord, decision: GateResult, fix: FixAccess): Promise<ActResult> {
   if (decision.outcome === "merge")
     return deps.review ? merge(deps.review, reviewer, decision) : Promise.resolve(human("review is off"));
   if (decision.outcome === "iterate") return iterate(deps, reviewer, decision, fix);
@@ -105,7 +100,7 @@ const fixAccess = (settings: ReviewSettings, task: string): Promise<FixAccess> =
  * readFor reads the facts with a read-only App token when the App is set (#183), else with the org's merge credential
  * when there is one, else the read-only token. A failure to get a token is a failed read, retried when transient.
  */
-async function readFor(settings: ReviewSettings, reviewer: SessionRecord): Promise<Reading> {
+async function readFor(settings: ReviewSettings, reviewer: RunRecord): Promise<Reading> {
   const review = reviewer.review;
   if (!review) return { error: new Error("not a review") };
   const merge = settings.readToken ? undefined : (await settings.merge?.access(reviewer.task))?.token;
@@ -123,7 +118,7 @@ async function readFor(settings: ReviewSettings, reviewer: SessionRecord): Promi
  * person. Within CI_WAIT_MS of the review's end it waits when mustWait says so; it acts on a review at most once a
  * tick, however many paths reach it.
  */
-export async function actOnReview(deps: SyncDeps, reviewer: SessionRecord): Promise<void> {
+export async function actOnReview(deps: SyncDeps, reviewer: RunRecord): Promise<void> {
   const settings = deps.review;
   const review = reviewer.review;
   if (!settings || !review?.verdict || review.action || reviewer.state !== "completed") return;

@@ -9,7 +9,7 @@ import type { PresenceInput } from "@/presence/types.ts";
 import { NEVER_STARTED_MS, syncOrg } from "@/worker/cloud-sync.ts";
 import type { Internal } from "@/worker/internal.ts";
 import { reserveStart } from "@/worker/reserve.ts";
-import { SessionStore } from "@/worker/sessions.ts";
+import { RunStore } from "@/worker/runs.ts";
 import { FakeAdapter } from "./fixtures/fake-adapter.ts";
 import { memorySql, SEEDED } from "./fixtures/memory-sql.ts";
 
@@ -17,7 +17,7 @@ const PR = "https://github.com/acme/app/pull/9";
 
 /** world is a cloud backend, a registry, a person's presence, and the leases the Worker renewed or released. */
 function world(now = { at: 1_000_000 }) {
-  const store = new SessionStore(memorySql(), () => now.at);
+  const store = new RunStore(memorySql(), () => now.at);
   const adapter = new FakeAdapter();
   const leases: string[] = [];
   const spend: SessionSpend[] = [];

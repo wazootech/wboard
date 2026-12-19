@@ -4,7 +4,7 @@ import { reviewSettingsFor } from "@/backend/review-policy/reviewer.ts";
 import type { Fetch } from "@/github/client.ts";
 import { syncOrg } from "@/worker/cloud-sync.ts";
 import { REVIEWER_HARD_MS, REVIEWER_MAX_MS } from "@/worker/review-sweep.ts";
-import { REVIEW_SWEEP_MAX, REVIEW_SWEEP_MS } from "@/worker/sessions.ts";
+import { REVIEW_SWEEP_MAX, REVIEW_SWEEP_MS } from "@/worker/runs.ts";
 import { PR, world } from "./fixtures/review-world.ts";
 
 /** wboardYml answers `<org>/.github/wboard.yml` with this text, and anything else with 404. */

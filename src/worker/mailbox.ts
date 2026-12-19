@@ -1,8 +1,8 @@
 import { cloudDelivery, leaseDelivery } from "@/core/delivery.ts";
 import type { Address } from "@/core/message.ts";
 import type { ProfileId } from "@/core/profile.ts";
-import type { SessionRecord } from "@/core/session.ts";
-import type { LiveSession } from "@/presence/messages.ts";
+import type { RunRecord } from "@/core/run.ts";
+import type { LiveRun } from "@/presence/messages.ts";
 import type { PresenceRecord } from "@/presence/types.ts";
 
 /**
@@ -19,9 +19,9 @@ export interface Caller {
 /** Registry is what identifying a caller reads: the held leases and the live registered sessions. */
 export interface Registry {
   held: PresenceRecord[];
-  live: SessionRecord[];
+  live: RunRecord[];
   /** delegation reads a run's delegation status and spend, when the org's store is at hand. */
-  delegation?: (id: string) => LiveSession["delegation"];
+  delegation?: (id: string) => LiveRun["delegation"];
 }
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -58,8 +58,8 @@ export function identifyCaller(
 }
 
 /** liveSessions lists the org's live sessions: registered cloud sessions, then lease holders not already listed. */
-export function liveSessions(registry: Registry): LiveSession[] {
-  const listed = registry.live.map((record): LiveSession => {
+export function liveSessions(registry: Registry): LiveRun[] {
+  const listed = registry.live.map((record): LiveRun => {
     const delegation = record.delegation ? registry.delegation?.(record.delegation) : undefined;
     return {
       id: record.id,

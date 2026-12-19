@@ -1,13 +1,13 @@
 import { expect, test } from "bun:test";
 import { signingKey } from "@/core/delegation/sign.ts";
 import type { DelegationId } from "@/core/delegation/types.ts";
-import type { SessionRecord } from "@/core/session.ts";
+import type { RunRecord } from "@/core/run.ts";
 import { DelegationEvents } from "@/worker/delegation-events.ts";
 import { guardFor } from "@/worker/delegation-guard.ts";
 import { DelegationStore } from "@/worker/delegations.ts";
 import { EventLog } from "@/worker/event-log.ts";
 import { reserveStart } from "@/worker/reserve.ts";
-import { SessionStore } from "@/worker/sessions.ts";
+import { RunStore } from "@/worker/runs.ts";
 import { ADA, signedDelegation } from "./fixtures/delegation-fixture.ts";
 import { NOW } from "./fixtures/event-draft.ts";
 import { memorySql } from "./fixtures/memory-sql.ts";
@@ -32,14 +32,14 @@ function world() {
     () => NOW,
   );
   const delegations = new DelegationStore(sql, new DelegationEvents(log), signingKey("s"), () => NOW);
-  const sessions = new SessionStore(
+  const sessions = new RunStore(
     sql,
     () => NOW,
     undefined,
     guardFor(() => delegations),
   );
   delegations.grant(signedDelegation("s", "acme", ID, TASK, NOW), ADA);
-  const run = (n: string, over: Partial<SessionRecord> = {}): SessionRecord => ({
+  const run = (n: string, over: Partial<RunRecord> = {}): RunRecord => ({
     ...session({ id: `ws_${n}`, intentKey: `i-${n}`, task: TASK, budgetCents: 100, ...over }),
     delegation: ID,
   });

@@ -1,8 +1,8 @@
 import { HOST_ADAPTER } from "@/backend/host-adapter.ts";
-import type { SessionRecord } from "@/core/session.ts";
+import type { RunRecord } from "@/core/run.ts";
 import type { DelegationId } from "@/core/delegation/types.ts";
 import type { DelegationStore } from "@/worker/delegations.ts";
-import type { SessionStore } from "@/worker/sessions.ts";
+import type { RunStore } from "@/worker/runs.ts";
 
 /**
  * Reservation is what reserving a start found (#91):
@@ -15,19 +15,19 @@ import type { SessionStore } from "@/worker/sessions.ts";
  */
 export type Reservation =
   | { kind: "refused"; reason: string }
-  | { kind: "new"; session: SessionRecord }
-  | { kind: "existing"; session: SessionRecord }
-  | { kind: "conflict"; holder: SessionRecord };
+  | { kind: "new"; session: RunRecord }
+  | { kind: "existing"; session: RunRecord }
+  | { kind: "conflict"; holder: RunRecord };
 
 /**
  * reserveStart registers a session for an intent unless one exists. It does no I/O between reading and writing, and a
  * Durable Object runs one request at a time, so two racing Starts for one task always leave one session.
  */
-export function reserveStart(store: SessionStore, wanted: SessionRecord, delegations?: DelegationStore): Reservation {
+export function reserveStart(store: RunStore, wanted: RunRecord, delegations?: DelegationStore): Reservation {
   const same = store.byIntent(wanted.intentKey);
   if (same) return { kind: "existing", session: same };
   if (!wanted.delegation) return { kind: "refused", reason: "a run needs a delegation" };
-  const session: SessionRecord = { ...wanted, state: "starting" };
+  const session: RunRecord = { ...wanted, state: "starting" };
   try {
     store.admit(session);
   } catch (error) {
@@ -45,7 +45,7 @@ export function reserveStart(store: SessionStore, wanted: SessionRecord, delegat
  * ceilingRefusal parks the delegation and returns why when the run's cap does not fit in what the delegation has left
  * (#268). It switches no payer and starts nothing; a person decides whether to supersede, narrow, or retract.
  */
-function ceilingRefusal(store: SessionStore, delegations: DelegationStore | undefined, run: SessionRecord) {
+function ceilingRefusal(store: RunStore, delegations: DelegationStore | undefined, run: RunRecord) {
   if (!delegations || !run.delegation) return undefined;
   const id = run.delegation as DelegationId;
   const ceiling = delegations.guard(id).effective.budgetCeilingCents.value;

@@ -2,7 +2,7 @@ import type { CardReview } from "@/backend/review-policy/card.ts";
 import type { Inputs, Projected } from "@/core/log/inputs.ts";
 import type { TaskSpend } from "@/core/spend.ts";
 import { ORG_HEADER, type PresenceStub } from "@/worker/route.ts";
-import { SESSIONS_PATH } from "@/worker/sessions-route.ts";
+import { RUNS_PATH } from "@/worker/runs-route.ts";
 import { SPEND_PATH } from "@/worker/spend.ts";
 
 const SESSIONS = `https://presence.internal${SPEND_PATH}sessions`;
@@ -74,5 +74,5 @@ export function readTaskSpend(org: string, presence: PresenceStub): Promise<Card
  * shows no reviews rather than no board.
  */
 export function readTaskReviews(org: string, presence: PresenceStub): Promise<CardRead<CardReview>> {
-  return read(org, presence, `https://presence.internal${SESSIONS_PATH}?reviews`, "reviews");
+  return read(org, presence, `https://presence.internal${RUNS_PATH}?reviews`, "reviews");
 }

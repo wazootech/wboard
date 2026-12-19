@@ -2,10 +2,10 @@ import { signatureOf, signingKey } from "@/core/delegation/sign.ts";
 import { startTerms, type StartTermsView } from "@/core/delegation/start-terms.ts";
 import type { Delegation, DelegationId } from "@/core/delegation/types.ts";
 import type { ProfileId } from "@/core/profile.ts";
-import type { SessionRecord } from "@/core/session.ts";
+import type { RunRecord } from "@/core/run.ts";
 import type { DelegationStore } from "@/worker/delegations.ts";
 import { type Reservation, reserveStart } from "@/worker/reserve.ts";
-import type { SessionStore } from "@/worker/sessions.ts";
+import type { RunStore } from "@/worker/runs.ts";
 import { profileFor } from "@/worker/profile.ts";
 import type { VaultStorage } from "@/worker/vault.ts";
 
@@ -15,7 +15,7 @@ export const START_GRANT_PATH = "/internal/delegations/start";
 /** StartGrantRequest is what a Start sends: the run it wants, and the terms it showed or is about to show. */
 export interface StartGrantRequest {
   /** run is the wanted run, with no delegation: the grant gives it one. Its task, model, payer, and pilot are the terms' inputs. */
-  run: SessionRecord;
+  run: RunRecord;
   /** models is the org's model allowlist, the envelope the picked model must sit in. */
   models: string[];
   /** payerReason says why this payer pays, shown with the terms and recorded as the approval when it is not the org. */
@@ -35,7 +35,7 @@ export type StartResult =
 /** StartGrantDeps is what granting and reserving one Start needs inside the object. */
 export interface StartGrantDeps {
   delegations: DelegationStore;
-  sessions: SessionStore;
+  sessions: RunStore;
   /** key signs the delegation; null without SESSION_SECRET, which fails a Start closed. */
   key: Uint8Array | null;
   org: string;
@@ -141,7 +141,7 @@ function grantAndReserve(
 export async function handleStartGrant(
   request: Request,
   delegations: DelegationStore,
-  sessions: SessionStore,
+  sessions: RunStore,
   env: { SESSION_SECRET?: string },
   org: string,
   kv: VaultStorage,

@@ -7,7 +7,7 @@ import { PING_TEXT, PONG_TEXT } from "@/presence/run-wire.ts";
 import type { PresenceRecord } from "@/presence/types.ts";
 import { markConnected } from "@/worker/connected.ts";
 import type { HubHost, HubSocket, SocketTag } from "@/worker/hub.ts";
-import type { SessionStore } from "@/worker/sessions.ts";
+import type { RunStore } from "@/worker/runs.ts";
 
 const RECORDS = "records";
 
@@ -40,11 +40,7 @@ export function hubSocket(ws: CfWebSocket): HubSocket {
   };
 }
 
-export function stateHost(
-  ctx: DurableObjectState,
-  sessions: () => SessionStore,
-  profileOf: HubHost["profileOf"],
-): HubHost {
+export function stateHost(ctx: DurableObjectState, sessions: () => RunStore, profileOf: HubHost["profileOf"]): HubHost {
   return {
     sockets: () => ctx.getWebSockets().map(hubSocket),
     accept(tag) {

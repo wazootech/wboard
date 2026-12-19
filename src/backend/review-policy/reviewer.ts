@@ -17,7 +17,7 @@ import { placedAfter } from "@/backend/review-policy/placement.ts";
 import { type ReviewRecord, roundAfter } from "@/backend/review-policy/record.ts";
 import { reviewGoalFor } from "@/backend/review-policy/verdict.ts";
 import { stateFromNative } from "@/core/lifecycle.ts";
-import type { SessionRecord } from "@/core/session.ts";
+import type { RunRecord } from "@/core/run.ts";
 import type { Payer } from "@/core/spend.ts";
 import type { Fetch } from "@/github/client.ts";
 import type { Internal } from "@/worker/internal.ts";
@@ -78,7 +78,7 @@ export function reviewSettingsFor(env: ReviewEnv, fetcher: Fetch, org: string): 
 
 function refusal(
   settings: ReviewSettings,
-  writer: SessionRecord,
+  writer: RunRecord,
   round: number,
   model?: string,
   pull?: number,
@@ -111,9 +111,9 @@ const errorText = (error: unknown) => (error instanceof Error ? error.message : 
  */
 export async function startReview(
   deps: ReviewDeps,
-  writer: SessionRecord,
+  writer: RunRecord,
   pullRequest: string,
-): Promise<SessionRecord | undefined> {
+): Promise<RunRecord | undefined> {
   const settings = deps.review;
   if (!settings || settings.policy.mechanism !== "wboard") return undefined;
   // A run from before delegations (#265) has none to share, so it spawns no reviewer.

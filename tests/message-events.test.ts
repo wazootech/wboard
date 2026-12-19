@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { bodyMatches } from "@/core/log/hash.ts";
-import type { SessionRecord } from "@/core/session.ts";
+import type { RunRecord } from "@/core/run.ts";
 import { KEEP_FINAL_MS, MessageStore } from "@/worker/messages.ts";
 import { MessageEvents } from "@/worker/message-events.ts";
 import { EventLog } from "@/worker/event-log.ts";
@@ -10,9 +10,8 @@ import { memorySql } from "./fixtures/memory-sql.ts";
 const PROFILE = "prof_00000000-0000-4000-8000-000000000042";
 const OTHER = "prof_00000000-0000-4000-8000-000000000043";
 
-const run = (id: string, state: string) =>
-  ({ id, task: "acme/app#8", state, userId: 43, pilot: "bob" }) as SessionRecord;
-const runs: Record<string, SessionRecord> = { ws_2: run("ws_2", "running"), ws_9: run("ws_9", "completed") };
+const run = (id: string, state: string) => ({ id, task: "acme/app#8", state, userId: 43, pilot: "bob" }) as RunRecord;
+const runs: Record<string, RunRecord> = { ws_2: run("ws_2", "running"), ws_9: run("ws_9", "completed") };
 
 function setup() {
   const sql = memorySql();

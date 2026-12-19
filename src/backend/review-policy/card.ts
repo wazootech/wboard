@@ -1,7 +1,7 @@
 import type { DeployCheck } from "@/backend/review-policy/record.ts";
 import type { Verdict } from "@/backend/review-policy/verdict.ts";
 import { isFinal } from "@/core/lifecycle.ts";
-import type { SessionRecord } from "@/core/session.ts";
+import type { RunRecord } from "@/core/run.ts";
 
 /**
  * A task's review as its card shows it (#158): where the review stands, and when a person must decide, why. It is read
@@ -43,7 +43,7 @@ const needsYou = (base: Omit<CardReview, "status">, reason: string): CardReview 
   reason,
 });
 
-function fromFixer(fixer: SessionRecord): CardReview | undefined {
+function fromFixer(fixer: RunRecord): CardReview | undefined {
   const fixes = fixer.fixes;
   if (!fixes) return undefined;
   const base = { pullRequest: fixes.pullRequest, round: fixes.round, pilot: fixer.pilot };
@@ -53,7 +53,7 @@ function fromFixer(fixer: SessionRecord): CardReview | undefined {
 }
 
 /** cardReview is how a reviewer or fixer session shows on its task's card, or undefined for any other session. */
-export function cardReview(record: SessionRecord): CardReview | undefined {
+export function cardReview(record: RunRecord): CardReview | undefined {
   const review = record.review;
   if (!review) return fromFixer(record);
   const { pullRequest, round, verdict, summary } = review;
@@ -73,8 +73,8 @@ export function cardReview(record: SessionRecord): CardReview | undefined {
 }
 
 /** reviewsByTask maps each task to its latest review or fix, by start time. */
-export function reviewsByTask(records: readonly SessionRecord[]): Record<string, CardReview> {
-  const latest = new Map<string, SessionRecord>();
+export function reviewsByTask(records: readonly RunRecord[]): Record<string, CardReview> {
+  const latest = new Map<string, RunRecord>();
   for (const record of records) {
     const seen = latest.get(record.task);
     if ((record.review || record.fixes) && (!seen || record.startedAt >= seen.startedAt))

@@ -3,7 +3,7 @@ import type { GateOutcome } from "@/backend/review-policy/gate.ts";
 import type { Verdict } from "@/backend/review-policy/verdict.ts";
 import { pullKey } from "@/backend/review-policy/pull.ts";
 import { causeOf, isFinal, type Transition, transitionFor } from "@/core/lifecycle.ts";
-import type { SessionRecord } from "@/core/session.ts";
+import type { RunRecord } from "@/core/run.ts";
 
 /**
  * What wboard records about a reviewer session (#140). It keeps the verdict and its one-line summary, never the
@@ -105,11 +105,7 @@ export interface FixRecord {
  * push gets a new round. It is undefined when a reviewer started after the writer ended, which read the writer's head.
  * `sessions` are the task's.
  */
-export function roundAfter(
-  writer: SessionRecord,
-  pullRequest: string,
-  sessions: readonly SessionRecord[],
-): number | undefined {
+export function roundAfter(writer: RunRecord, pullRequest: string, sessions: readonly RunRecord[]): number | undefined {
   const key = pullKey(writer.task, pullRequest);
   const reviews = sessions.flatMap((s) => (s.review && pullKey(writer.task, s.review.pullRequest) === key ? [s] : []));
   if (reviews.some((s) => s.startedAt >= (writer.endedAt ?? writer.startedAt))) return undefined;

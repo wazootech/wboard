@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { DurableObjectState } from "@cloudflare/workers-types";
-import type { SessionRecord } from "@/core/session.ts";
+import type { RunRecord } from "@/core/run.ts";
 import { delegationActions } from "@/hosted/delegation-actions.ts";
 import { stopIfEnded } from "@/backend/review-policy/retract.ts";
 import { syncOrg } from "@/worker/cloud-sync.ts";
@@ -45,8 +45,8 @@ async function liveRun(
   delegation = "dlg_r1",
   id = "ws_r1",
   task = "acme/app#9",
-): Promise<SessionRecord> {
-  const record: SessionRecord = {
+): Promise<RunRecord> {
+  const record: RunRecord = {
     id,
     task,
     userId: 42,

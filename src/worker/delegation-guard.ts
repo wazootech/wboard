@@ -1,13 +1,13 @@
 import type { DelegationId } from "@/core/delegation/types.ts";
 import type { RunLog } from "@/worker/run-events.ts";
-import { SessionStore } from "@/worker/sessions.ts";
+import { RunStore } from "@/worker/runs.ts";
 import type { SpendSql } from "@/worker/spend.ts";
 import type { DelegationStore } from "@/worker/delegations.ts";
-import type { DelegationGuard } from "@/worker/session-tables.ts";
+import type { DelegationGuard } from "@/worker/run-tables.ts";
 
-/** openSessions opens the org's session registry with the guard that checks each new run's delegation (#265). */
-export function openSessions(sql: SpendSql, log: RunLog, delegations: () => DelegationStore): SessionStore {
-  return new SessionStore(sql, Date.now, log, guardFor(delegations));
+/** openRuns opens the org's run registry with the guard that checks each new run's delegation (#265). */
+export function openRuns(sql: SpendSql, log: RunLog, delegations: () => DelegationStore): RunStore {
+  return new RunStore(sql, Date.now, log, guardFor(delegations));
 }
 
 /**

@@ -13,7 +13,7 @@ import { type MessageAccess, messagesFor } from "@/worker/message-access.ts";
 import { MessageStore } from "@/worker/messages.ts";
 import { handleMessages } from "@/worker/messages-route.ts";
 import { reserveStart } from "@/worker/reserve.ts";
-import { SessionStore } from "@/worker/sessions.ts";
+import { RunStore } from "@/worker/runs.ts";
 import { FakeAdapter } from "./fixtures/fake-adapter.ts";
 import { memorySql, SEEDED } from "./fixtures/memory-sql.ts";
 
@@ -29,7 +29,7 @@ const GRACE = profile("prof_grace", 43, "grace");
 /** world is a fake cloud backend with one running session on TASK, its registry, and the org's message store. */
 async function world(capabilities?: Capabilities) {
   const now = { at: 1_000_000 };
-  const sessions = new SessionStore(memorySql(), () => now.at);
+  const sessions = new RunStore(memorySql(), () => now.at);
   let n = 0;
   const store = new MessageStore(
     memorySql(),

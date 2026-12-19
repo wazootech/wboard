@@ -3,7 +3,7 @@ import type { DelegationId } from "@/core/delegation/types.ts";
 import type { ReviewSettings } from "@/backend/review-policy/reviewer.ts";
 import { DEFAULT_REVIEW_POLICY } from "@/backend/review-policy/policy.ts";
 import { parseConfig } from "@/config/parse.ts";
-import type { SessionRecord } from "@/core/session.ts";
+import type { RunRecord } from "@/core/run.ts";
 import type { SessionSpend } from "@/core/spend.ts";
 import type { FindingsStore } from "@/host/findings.ts";
 import type { Running } from "@/host/headless.ts";
@@ -21,7 +21,7 @@ import { handleHostRuns, hostSocketMessage } from "@/worker/host-runs-route.ts";
 import { hostReview } from "@/worker/host-sync.ts";
 import type { Internal } from "@/worker/internal.ts";
 import { reserveStart } from "@/worker/reserve.ts";
-import { SessionStore } from "@/worker/sessions.ts";
+import { RunStore } from "@/worker/runs.ts";
 import { fakeGitHub } from "./fake-github.ts";
 import { memoryKv } from "./memory-kv.ts";
 import { memorySql, SEEDED } from "./memory-sql.ts";
@@ -78,7 +78,7 @@ export function hostWorld(
   runs: Record<string, string[]> = RUNS,
 ) {
   const now = { at: 1_000_000 };
-  const store = new SessionStore(memorySql(), () => now.at);
+  const store = new RunStore(memorySql(), () => now.at);
   const store_ = new HostRuns(memoryKv(), () => now.at);
   const toServer: string[] = [];
   const toHost: string[] = [];
@@ -162,7 +162,7 @@ export function hostWorld(
   const settle = async () => {
     while (pending.length > 0) await pending.shift();
   };
-  const records = (): SessionRecord[] => store.forTask(TASK);
+  const records = (): RunRecord[] => store.forTask(TASK);
   return {
     now,
     store,
@@ -182,4 +182,4 @@ export function hostWorld(
 }
 
 /** isHost says a record ran through the host adapter. */
-export const isHost = (record: SessionRecord): boolean => record.adapter === HOST_ADAPTER;
+export const isHost = (record: RunRecord): boolean => record.adapter === HOST_ADAPTER;
