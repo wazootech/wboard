@@ -29,6 +29,8 @@ export interface SourceReader {
   readPatch(pin: ChangeState): Promise<PatchRead>;
   /** readChecks reads one revision's checks; `target` names the line whose required checks also count, or null. */
   readChecks(revision: RevisionRef, target: string | null): Promise<Fact<CheckResult>>;
+  /** readRequiredChecks counts the checks `target` requires; the gate blocks on zero. */
+  readRequiredChecks(target: ChangeRef): Promise<Fact<number>>;
   pollEvents(after: Cursor | null, limit: number): Promise<Page<SourceEvent>>;
   /** readActor is the account the provider's credential acts as. */
   readActor(): Promise<Fact<AccountView>>;
@@ -52,6 +54,8 @@ export interface Access {
 export interface AssignRequest {
   item: WorkItemRef;
   account: string;
+  /** handle is the account's login, for providers that assign by name (GitHub). */
+  handle: string;
   onlyIfFree: boolean;
 }
 
