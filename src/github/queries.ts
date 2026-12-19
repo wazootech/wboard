@@ -10,8 +10,8 @@ const PULL = `
 // IssueState and PullRequestState are different enums, so the issue's state needs its own name.
 const COMMON = `
   number title url updatedAt
-  repository { nameWithOwner }
-  assignees(first: 10) { nodes { login } }
+  repository { nameWithOwner databaseId }
+  assignees(first: 10) { nodes { login databaseId } }
   labels(first: 20) { nodes { name } }`;
 
 /** TASK_FIELDS selects what wboard reads from an issue or pull request. */

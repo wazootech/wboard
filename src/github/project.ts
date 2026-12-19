@@ -83,6 +83,8 @@ export async function readProject(
 export interface Changed {
   keep: Task[];
   drop: string[];
+  /** gone are the dropped tasks themselves, so a caller can tell an issue from a pull request. */
+  gone: Task[];
 }
 
 const DAY = 24 * 60 * 60_000;
@@ -102,5 +104,6 @@ export async function readChanged(
   return {
     keep: items.flatMap((item) => (item.wanted ? [item.task] : [])),
     drop: items.flatMap((item) => (item.wanted ? [] : [item.task.id])),
+    gone: items.flatMap((item) => (item.wanted ? [] : [item.task])),
   };
 }
