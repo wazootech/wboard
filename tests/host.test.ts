@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { aliasNotices, handleStart, type StartDeps } from "@/commands/host.ts";
 import { parseConfig } from "@/config/parse.ts";
-import { startPresenceServer } from "@/presence/bun-server.ts";
+import { startPresenceServer } from "@/presence/server.ts";
 import { createPresenceClient, type PresenceClient } from "@/presence/client.ts";
 import { RunnerRegistry, type StartMessage } from "@/presence/runners.ts";
 import type { PresenceInput, PresenceRecord } from "@/presence/types.ts";
@@ -133,7 +133,7 @@ describe("web actions", () => {
 
 test("a start pressed on the server reaches the host over its WebSocket", async () => {
   const verify = async (token: string) => ({ "t-ada": "ada" })[token];
-  const server = startPresenceServer({ org: "acme", hostname: "127.0.0.1", port: 0, verify });
+  const server = await startPresenceServer({ org: "acme", hostname: "127.0.0.1", port: 0, verify });
   const got = Promise.withResolvers<StartMessage>();
   const registered = Promise.withResolvers<string>();
   const stop = connectHost(

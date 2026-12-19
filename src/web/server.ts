@@ -1,4 +1,5 @@
 import { buildBoard, type Column } from "@/core/board.ts";
+import { serveFetch } from "@/core/http/node-server.ts";
 import type { Inputs } from "@/core/log/inputs.ts";
 import { handleAction, type Actions } from "@/web/actions.ts";
 import { FAVICON, PAGE, TOKENS } from "@/web/assets.ts";
@@ -102,16 +103,10 @@ export async function handle(request: Request, deps: WebDeps): Promise<Response>
 }
 
 /** serve starts the web view on 127.0.0.1, on the given port or, if it is taken, any free one. */
-export function serve(deps: WebDeps, port: number): { url: string; stop: () => void } {
-  const start = (at: number) =>
-    Bun.serve({ hostname: "127.0.0.1", port: at, idleTimeout: 0, fetch: (request) => handle(request, deps) });
-  let server: ReturnType<typeof start>;
-  try {
-    server = start(port);
-  } catch {
-    server = start(0);
-  }
-  return { url: `http://127.0.0.1:${server.port}`, stop: () => server.stop(true) };
+export async function serve(deps: WebDeps, port: number): Promise<{ url: string; stop: () => void }> {
+  const start = (at: number) => serveFetch((request) => handle(request, deps), { hostname: "127.0.0.1", port: at });
+  const server = await start(port).catch(() => start(0));
+  return { url: `http://127.0.0.1:${server.port}`, stop: server.stop };
 }
 
 /** emptyBoard is the board with no tasks, for tests and first paint. */
