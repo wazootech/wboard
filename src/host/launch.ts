@@ -62,7 +62,7 @@ export function ensureWorktree(
     if (reuse.code !== 0) throw new PlanError(`could not create the worktree: ${reuse.stderr}`);
     return;
   }
-  const fetch = exec([...git, "fetch", "origin"]);
+  const fetch = exec([...git, "fetch", "--prune", "origin"]);
   if (fetch.code !== 0) throw new PlanError(`could not fetch origin, so no worktree was made: ${fetch.stderr}`);
   let base = "origin/main";
   if (ref(`refs/remotes/origin/${launch.branch}`)) base = `origin/${launch.branch}`;

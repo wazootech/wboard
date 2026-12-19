@@ -19,7 +19,10 @@ describe("ensureWorktree", () => {
   test("a new branch starts at the fetched default branch", () => {
     const { calls, exec } = fake(["refs/remotes/origin/HEAD"]);
     ensureWorktree(launch, exec, () => false);
-    expect(calls.some((c) => c[3] === "fetch")).toBe(true);
+    const fetchAt = calls.findIndex((c) => c[3] === "fetch");
+    expect(fetchAt).toBeGreaterThanOrEqual(0);
+    expect(calls[fetchAt]).toContain("--prune");
+    expect(fetchAt).toBeLessThan(calls.findIndex((c) => c[3] === "worktree"));
     expect(add(calls)).toEqual([
       "git",
       "-C",
