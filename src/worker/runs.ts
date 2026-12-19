@@ -1,3 +1,4 @@
+import { endAttempt, withNative } from "@/core/attempt.ts";
 import { type EndedBy, isFinal, nextState } from "@/core/lifecycle.ts";
 import { type CardReview, reviewsByTask } from "@/backend/review-policy/card.ts";
 import { reviewKey } from "@/backend/review-policy/pull.ts";
@@ -153,11 +154,12 @@ export class RunStore {
       heartbeatAt: now,
       ...(moved && isFinal(moved.state) && { endedAt: now }),
     };
+    const written = { ...next, attempts: endAttempt(record, next, withNative(next.attempts, next)) };
     this.log.atomically(() => {
-      this.save(next, false);
-      this.log.moved(record, next);
+      this.save(written, false);
+      this.log.moved(record, written);
     });
-    return next;
+    return written;
   }
 
   /**

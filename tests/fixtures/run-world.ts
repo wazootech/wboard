@@ -1,3 +1,4 @@
+import { firstAttempt } from "@/core/attempt.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { SessionSpend } from "@/core/spend.ts";
 import { EventLog } from "@/worker/event-log.ts";
@@ -29,13 +30,19 @@ export function world() {
   return { sql, log, sessions, spend, minted };
 }
 
-export const session = (over: Partial<RunRecord> = {}): RunRecord => ({
+export const session = (over: Partial<RunRecord> = {}): RunRecord => {
+  const run = sessionBase(over);
+  return over.attempts ? run : { ...run, attempts: [firstAttempt(run)] };
+};
+
+const sessionBase = (over: Partial<RunRecord>): RunRecord => ({
   id: "ws_1",
   task: "acme/app#7",
   userId: 42,
   pilot: "ada",
   adapter: "fake",
   kind: "cloud",
+  attempts: [],
   harness: "claude",
   model: "model-a",
   payer: "org",

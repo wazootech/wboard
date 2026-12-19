@@ -14,6 +14,7 @@ const session = (over: Partial<RunRecord> = {}): RunRecord => ({
   pilot: "ada",
   adapter: "fake",
   kind: "cloud",
+  attempts: [],
   harness: "claude",
   model: "model-a",
   payer: "org",
