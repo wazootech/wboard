@@ -26,6 +26,12 @@ describe("help", () => {
     expect(code).toBe(0);
     expect(stdout).toContain("Usage:");
     expect(stderr).toBe("");
+    expect(stdout).toContain("wb is short for wboard.");
+  });
+  test("package.json installs wb and wboard from the same file", async () => {
+    const pkg = (await Bun.file(resolve(import.meta.dir, "../package.json")).json()) as { bin: Record<string, string> };
+    expect(pkg.bin.wb).toBeDefined();
+    expect(pkg.bin.wb).toBe(pkg.bin.wboard);
   });
 });
 
