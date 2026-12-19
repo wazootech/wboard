@@ -1,4 +1,4 @@
-import { repoRefProblem } from "@/core/scm/check.ts";
+import { bindingProblem, repoIdProblem, repoRefProblem } from "@/core/scm/check.ts";
 import type { BindingRef, GovernedArea, RepoId, RepoRef, Repository } from "@/core/scm/types.ts";
 
 const AREAS: GovernedArea[] = ["work_items", "changes", "definition"];
@@ -9,19 +9,35 @@ function bindingKey(b: BindingRef): string {
 
 /** mintRepoId returns a new RepoId. `uuid` is for tests; the default is `crypto.randomUUID()`. Only the org's object calls it. */
 export function mintRepoId(uuid: string = crypto.randomUUID()): RepoId {
-  return `repo_${uuid}`;
+  const id = `repo_${uuid}`;
+  const problem = repoIdProblem(id, "repository");
+  if (problem) throw new Error(problem);
+  return id as RepoId;
 }
 
-/** repositoryProblem refuses a Repository with no bindings, a duplicate binding, or a governing binding not in its bindings. */
+/** repositoryProblem refuses a Repository with a bad ID, no bindings, a malformed or duplicate binding, or a governing binding not in its bindings. */
 export function repositoryProblem(v: unknown): string | undefined {
-  const repo = v as Repository;
-  if (!Array.isArray(repo?.bindings) || repo.bindings.length === 0) return "repository has no bindings";
-  const keys = repo.bindings.map((b) => bindingKey(b.ref));
+  if (typeof v !== "object" || v === null) return "repository is not an object";
+  const repo = v as Partial<Repository>;
+  const id = repoIdProblem(repo.id, "repository");
+  if (id) return id;
+  if (!Array.isArray(repo.bindings) || repo.bindings.length === 0) return "repository has no bindings";
+  const keys: string[] = [];
+  for (const b of repo.bindings as unknown[]) {
+    const ref = typeof b === "object" && b !== null ? (b as { ref?: unknown }).ref : undefined;
+    const problem = bindingProblem(ref, "repository binding");
+    if (problem) return problem;
+    keys.push(bindingKey(ref as BindingRef));
+  }
   if (new Set(keys).size !== keys.length) return "repository has a duplicate binding";
   for (const area of AREAS) {
-    const governing = repo.governing?.[area];
-    if (!governing) return `repository has no governing binding for ${area}`;
-    if (!keys.includes(bindingKey(governing))) return `repository governs ${area} by a binding it does not have`;
+    const governing: unknown = repo.governing?.[area];
+    if (governing === undefined) return `repository has no governing binding for ${area}`;
+    const problem = bindingProblem(governing, `repository governing ${area}`);
+    if (problem) return problem;
+    if (!keys.includes(bindingKey(governing as BindingRef))) {
+      return `repository governs ${area} by a binding it does not have`;
+    }
   }
   return undefined;
 }

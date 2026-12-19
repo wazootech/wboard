@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { GITHUB, githubWorkItem } from "@/core/scm/github.ts";
-import { sameRef } from "@/core/scm/key.ts";
-import { refKey } from "@/core/scm/key.ts";
+import { refKey, sameRef } from "@/core/scm/key.ts";
 import type { RepoRef } from "@/core/scm/types.ts";
 import { parseTaskId, taskId } from "@/core/task.ts";
 

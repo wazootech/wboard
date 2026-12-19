@@ -20,6 +20,10 @@ describe("mintRepoId", () => {
     expect(mintRepoId()).toMatch(/^repo_[0-9a-f-]{36}$/);
     expect(mintRepoId()).not.toBe(mintRepoId());
   });
+
+  test("a malformed UUID throws", () => {
+    expect(() => mintRepoId("nope")).toThrow("repository ID is not repo_<uuid>");
+  });
 });
 
 describe("repositoryProblem", () => {
@@ -33,6 +37,27 @@ describe("repositoryProblem", () => {
     expect(repositoryProblem({ ...base, governing: rest })).toBe("repository has no governing binding for definition");
     expect(repositoryProblem({ ...base, governing: { ...base.governing, changes: gl } })).toBe(
       "repository governs changes by a binding it does not have",
+    );
+  });
+
+  test("malformed input returns a reason and never throws", () => {
+    const base = repository();
+    const none = { provider: {}, id: "" };
+    expect(repositoryProblem(null)).toBe("repository is not an object");
+    expect(repositoryProblem({ ...base, id: undefined })).toBe("repository has no repository ID");
+    expect(repositoryProblem({ ...base, id: "repo_x" })).toBe("repository ID is not repo_<uuid>");
+    expect(repositoryProblem({ bindings: [null] })).toContain("repository has no repository ID");
+    expect(repositoryProblem({ ...base, bindings: [null] })).toBe("repository binding has no binding");
+    expect(repositoryProblem({ ...base, bindings: [{}] })).toBe("repository binding has no binding");
+    expect(
+      repositoryProblem({
+        id: base.id,
+        bindings: [{ ref: none }],
+        governing: { work_items: none, changes: none, definition: none },
+      }),
+    ).toBe("repository binding has a bad provider: provider kind is not a lower-case slug");
+    expect(repositoryProblem({ ...base, governing: { ...base.governing, changes: "x" } })).toBe(
+      "repository governing changes has no binding",
     );
   });
 
@@ -61,6 +86,23 @@ describe("rename and transfer", () => {
     expect(moved.governing).toEqual(base.governing);
     expect(refKey("repo", repoRefOf(moved, gh))).toBe(key);
     expect(base.bindings[0]?.locator).toBe("owner/repo");
+  });
+
+  test("a dual-homed rename leaves the other binding and every key unchanged", () => {
+    const base = repository();
+    const dual: Repository = {
+      ...base,
+      bindings: [...base.bindings, { ref: gl, locator: "g/r", url: null, boundAt: 2 }],
+    };
+    const keys = (r: Repository) => [
+      refKey("repo", repoRefOf(r, gh)),
+      refKey("repo", repoRefOf(r, gl)),
+      refKey("work_item", { repo: repoRefOf(r, gl), kind: "issue", id: "5" }),
+    ];
+    const moved = relocate(dual, gl, "g/renamed", "https://gitlab.com/g/renamed");
+    expect(moved.bindings[1]?.locator).toBe("g/renamed");
+    expect(moved.bindings[0]).toEqual(dual.bindings[0]);
+    expect(keys(moved)).toEqual(keys(dual));
   });
 
   test("an unknown binding throws", () => {

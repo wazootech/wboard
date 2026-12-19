@@ -18,7 +18,7 @@ describe("provider identity is required", () => {
     expect(repoRefProblem({ repo: repo.repo })).toBe("repository reference has no binding");
     expect(repoRefProblem({ repo: repo.repo, binding: { id: "42" } })).toBe("repository reference has no provider");
     expect(repoRefProblem({ repo: repo.repo, binding: { provider: { instance: "github.com" }, id: "42" } })).toBe(
-      "repository reference has no provider",
+      "repository reference has a bad provider: provider kind is not a lower-case slug",
     );
     expect(providerProblem({ kind: "github" })).toBe("provider instance is not a lower-case host");
     expect(providerProblem({ instance: "github.com" })).toBe("provider kind is not a lower-case slug");
@@ -57,6 +57,35 @@ describe("malformed parts are refused", () => {
       "provider instance is not a lower-case host",
     );
     expect(providerProblem({ ...provider, extra: 1 })).toBe("provider has an extra key extra");
+  });
+
+  test("each missing or malformed part has its own reason", () => {
+    const b = repo.binding;
+    expect(repoRefProblem({ binding: b })).toBe("repository reference has no repository ID");
+    expect(repoRefProblem({ repo: "repo_x", binding: b })).toBe("repository reference ID is not repo_<uuid>");
+    expect(repoRefProblem({ repo: repo.repo, binding: { provider } })).toBe(
+      "repository reference has a bad binding ID: ID is not a string",
+    );
+    expect(repoRefProblem({ repo: repo.repo, binding: { provider: { ...provider, kind: "GitHub" }, id: "1" } })).toBe(
+      "repository reference has a bad provider: provider kind is not a lower-case slug",
+    );
+    expect(repoRefProblem({ repo: repo.repo, binding: { ...b, locator: "o/r" } })).toBe(
+      "repository reference holds a locator",
+    );
+    expect(workItemRefProblem({ repo, kind: "issue" })).toBe(
+      "work item reference has an invalid ID: ID is not a string",
+    );
+    expect(changeRefProblem({ repo })).toBe("change reference has an invalid ID: ID is not a string");
+    expect(revisionRefProblem({ repo, id: "a".repeat(201) })).toBe(
+      "revision reference has an invalid ID: ID is over 200 characters",
+    );
+    expect(linkedIdentityRefProblem({ provider, account: "7" })).toBe("linked identity has no profile");
+    expect(linkedIdentityRefProblem({ profile: identity.profile, provider })).toBe(
+      "linked identity has a bad account: ID is not a string",
+    );
+    expect(linkedIdentityRefProblem({ ...identity, provider: { ...provider, url: "x" } })).toBe(
+      "linked identity has a bad provider: provider has an extra key url",
+    );
   });
 
   test("an unknown work item kind", () => {

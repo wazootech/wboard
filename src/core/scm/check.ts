@@ -34,20 +34,34 @@ export function providerProblem(v: unknown): string | undefined {
   return undefined;
 }
 
-function bindingProblem(v: unknown, subject: string): string | undefined {
+function providerRefProblem(v: unknown, subject: string): string | undefined {
+  if (v === undefined) return `${subject} has no provider`;
+  const problem = providerProblem(v);
+  return problem ? `${subject} has a bad provider: ${problem}` : undefined;
+}
+
+/** bindingProblem refuses a binding reference that is not an object, lacks a provider or ID, or holds an extra key. */
+export function bindingProblem(v: unknown, subject: string): string | undefined {
   if (!plain(v)) return `${subject} has no binding`;
-  if (providerProblem(v.provider)) return `${subject} has no provider`;
+  const provider = providerRefProblem(v.provider, subject);
+  if (provider) return provider;
   const id = idProblem(v.id);
-  if (id) return `${subject} has no binding ${id}`;
+  if (id) return `${subject} has a bad binding ID: ${id}`;
   return extraKey(v, ["provider", "id"]) === undefined ? undefined : `${subject} holds a locator`;
+}
+
+/** repoIdProblem refuses a canonical repository ID that is missing or not repo_<uuid>. */
+export function repoIdProblem(v: unknown, subject: string): string | undefined {
+  if (typeof v !== "string" || v === "") return `${subject} has no repository ID`;
+  return REPO.test(v) ? undefined : `${subject} ID is not repo_<uuid>`;
 }
 
 /** repoRefProblem refuses a repository reference without a canonical ID, provider, or binding ID. */
 export function repoRefProblem(v: unknown): string | undefined {
   const subject = "repository reference";
   if (!plain(v)) return `${subject} is not an object`;
-  if (typeof v.repo !== "string" || v.repo === "") return `${subject} has no repository ID`;
-  if (!REPO.test(v.repo)) return `${subject} ID is not repo_<uuid>`;
+  const repo = repoIdProblem(v.repo, subject);
+  if (repo) return repo;
   const binding = bindingProblem(v.binding, subject);
   if (binding) return binding;
   return extraKey(v, ["repo", "binding"]) === undefined ? undefined : `${subject} holds a locator`;
@@ -60,7 +74,7 @@ function scoped(v: unknown, subject: string, own: string[], prefix: string): str
   const repo = repoRefProblem(v.repo);
   if (repo) return `${prefix}${repo}`;
   const id = idProblem(v.id);
-  if (id) return `${subject} has no ${id}`;
+  if (id) return `${subject} has an invalid ID: ${id}`;
   return extraKey(v, ["repo", "id", ...own]) === undefined ? undefined : `${subject} holds a locator`;
 }
 
@@ -88,9 +102,10 @@ export function linkedIdentityRefProblem(v: unknown): string | undefined {
   const subject = "linked identity";
   if (!plain(v)) return `${subject} is not an object`;
   if (typeof v.profile !== "string" || !PROFILE.test(v.profile)) return `${subject} has no profile`;
-  if (providerProblem(v.provider)) return `${subject} has no provider`;
+  const provider = providerRefProblem(v.provider, subject);
+  if (provider) return provider;
   const account = idProblem(v.account);
-  if (account) return `${subject} has no account ${account}`;
+  if (account) return `${subject} has a bad account: ${account}`;
   const extra = extraKey(v, ["profile", "provider", "account"]);
   if (extra === undefined) return undefined;
   return extra === "login" ? `${subject} holds a login` : `${subject} holds a locator`;
