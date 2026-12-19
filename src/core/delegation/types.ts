@@ -1,3 +1,4 @@
+import type { FailureReason } from "@/core/log/enums.ts";
 import type { ProfileId } from "@/core/profile.ts";
 import type { Payer } from "@/core/spend.ts";
 
@@ -131,4 +132,15 @@ export interface DelegationSpend {
   writeRuns: number;
   /** fixerRuns counts rows that fix a pull request; they are inside writeRuns. */
   fixerRuns: number;
+  /** retries links each retry to the run it follows, with that run's termination reason (#301). */
+  retries: RetryLink[];
+}
+
+/** RetryLink is one retry: the run, the run it follows, and why that one ended (derived on read, null if it completed or ended with no recorded cause). */
+export interface RetryLink {
+  run: string;
+  retryOf: string;
+  reason: FailureReason | null;
+  /** ended is the predecessor's final state, so a null reason reads as completed or as failed with no cause. */
+  ended: string | null;
 }

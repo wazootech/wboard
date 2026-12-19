@@ -65,7 +65,7 @@ Worker's caller sees an error, not an HTTP 500), and a retried cron call finds n
   `profileFor` (never refreshing the login) if they had none, so a money event always names who is accountable. A reviewer
   or fixer reserved by the cron (`record.review` or `record.fixes`) is `system`. **Every `system` event has a null
   `profile_id`**, as `Actor.profile_id` documents; the payer names who paid. A stop (`endedBy: "stop"`) is `human` with the pilot's profile.
-- `RunStore.add` (which `reserveStart` calls): `run_claimed` (adapter, kind), `budget_reserved` (cents, payer), and
+- `RunStore.add` (which `reserveStart` calls): `run_claimed` (adapter, kind, and `retry_of` on a retry), `budget_reserved` (cents, payer), and
   `attempt_started` (ordinal, `start_reason`; the log refuses a key named `reason`) for the run's first attempt, whose ID is its `attempt_id`. It is logged at claim,
   not at first start, so a run that fails while starting still has a matched start and end.
 - When a run ends, `RunStore.update` also logs `attempt_completed` (run completed) or `attempt_failed` (failed, stopped,

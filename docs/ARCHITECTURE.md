@@ -306,9 +306,19 @@ their run records in), write-taking resume, and stuck replacement runs. The slot
 however the run ends. Reviewer and read-only runs, attempts, transport resume, and waiting states
 with no run started, including bucket depletion and budget parking, do not count. At the maximum, no
 further write run starts until a human gate decision is recorded and any added runs come by
-superseding delegation, without invalidating verdicts already produced (#193). The review round cap,
-default two, is the fixer share inside the maximum. Whichever cap binds first stops the loop, and
-delegation detail and the gate record name the binding cap (#193, #140).
+superseding delegation, without invalidating verdicts already produced (#193). The review round cap
+bounds reviews per pull request and the maximum bounds write runs per delegation; the two share no
+counter. With the default round cap of two, a loop is a writer and one fixer, because the gate sends a
+still-open round at the cap to a person. The default maximum of three leaves one slot for a retry.
+Whichever cap binds first stops the loop, and delegation detail and the gate record name the binding
+cap (#193, #140).
+
+A retry links to the run it follows: `retryOf` on the run, set at reservation to the latest ended writer
+under the same delegation. A fixer is not a retry, and a reviewer has no link. The reason on the link is
+the predecessor's own termination reason, derived on read and never stored, and a delegation's spend lists
+`retries` as `{ run, retryOf, reason }`. A Start on a work item with an open delegation continues under it;
+a widening needs a superseding delegation; expiry and retraction end authority, and the next Start grants
+a new delegation (#301).
 
 The slot is the run's row: the count is read from the rows, never stored, and a delegation parks (binding
 `write-runs`) on a write run attempted past the maximum, not when the count merely reaches it, so the last
@@ -367,8 +377,8 @@ A settled run's failure record uses three aligned axes: terminal state from #90,
 failure reason, and blocker kind or explicit none where no blocker applied. This document states the
 invariant, #193 owns the reason and blocker enumeration for the retry chain, and #195 owns the event
 kind list and shared failure reason values. An unknown axis value is a retryable error at write
-time, and no free-text reason stands in for a closed value. Each retry links its predecessor reason
-and blocker both ways (#193, #195, #90).
+time, and no free-text reason stands in for a closed value. Each retry links its predecessor and that
+run's reason now; the blocker axis is deferred to section 13 (#193, #195, #90).
 
 ## 9. Verdict and merge gate
 
@@ -630,6 +640,9 @@ nullable fields, and enters when its trigger fires.
   org-wide, or the Vercel mirror spike, under the prospective share and consent rule in section 10.
 - Labels, derived channel surfacing, and typed message kinds (#198). Trigger: the Vercel Board
   mirror adapter.
+- Blocker axis on the retry link. Trigger: a gate that returns codes.
+- Link from a new delegation to an expired or retracted one. Trigger: a person asking to follow a work
+  item across delegations.
 - Waiting-on-human decision objects, derived from events in v1. Trigger: the first decision needing
   expiry, escalation, or an asynchronous resolution packet.
 - Coordinator child delegations (#192). Trigger: a coordinator run genuinely needing to subdivide

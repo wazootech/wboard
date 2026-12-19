@@ -87,7 +87,7 @@ export class RunEvents implements RunLog {
       id,
       task,
       at,
-      { actor, detail: { adapter: run.adapter, kind: run.kind } },
+      { actor, detail: { adapter: run.adapter, kind: run.kind, ...(run.retryOf ? { retry_of: run.retryOf } : {}) } },
       run.delegation,
     );
     const reserved = { actor, detail: { cents: run.budgetCents, payer: run.payer } };
