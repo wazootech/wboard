@@ -23,7 +23,7 @@ describe("starting a reviewer", () => {
     await syncOrg(deps);
     const [reviewer] = reviewers();
     expect(reviewer).toMatchObject({
-      model: "claude-fable-5-2",
+      model: "claude-opus-5-5",
       payer: "org",
       budgetCents: 380,
       state: "running",
@@ -31,7 +31,7 @@ describe("starting a reviewer", () => {
     });
     const spec = adapter.sessions.get(reviewer!.nativeId)!.spec;
     expect(spec).toMatchObject({
-      model: "claude-fable-5-2",
+      model: "claude-opus-5-5",
       budgetCents: 380,
       idempotencyKey: "review|acme/app/pull/9|1",
     });
@@ -44,7 +44,7 @@ describe("starting a reviewer", () => {
     expect(github.calls.map((call) => call.method)).toEqual(["GET", "GET", "GET"]);
     expect(github.calls.every((call) => call.timed)).toBe(true);
     expect(github.calls.some((call) => "authorization" in call.headers)).toBe(false);
-    expect(spend.at(-1)).toMatchObject({ session: reviewer!.nativeId, capCents: 380, model: "claude-fable-5-2" });
+    expect(spend.at(-1)).toMatchObject({ session: reviewer!.nativeId, capCents: 380, model: "claude-opus-5-5" });
   });
 
   test("repeated and racing syncs start one reviewer per pull request and round", async () => {

@@ -9,7 +9,7 @@ import { world } from "./fixtures/review-world.ts";
 describe("retrying a reviewer start (#183)", () => {
   const limited = (): Fetch => async () => new Response("no", { status: 403 });
   const config: Fetch = async () =>
-    new Response("sources:\n  - search: is:open\nmodels:\n  allow: [claude-fable-5-2]\n");
+    new Response("sources:\n  - search: is:open\nmodels:\n  allow: [claude-opus-5-5]\n");
   const flaky = (fail: { on: boolean }): Fetch => {
     return (url, init) => (fail.on ? limited()(url, init) : config(url, init));
   };

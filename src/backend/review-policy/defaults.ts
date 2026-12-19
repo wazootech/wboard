@@ -3,10 +3,14 @@
  * always-human globs are a floor: an org can add to them but never remove one.
  */
 
-/** DEFAULT_PAIRING has a different family review each writer: Fable reviews the others, and Opus reviews Fable. */
+/**
+ * DEFAULT_PAIRING has a different family review each writer. Opus reviews Sonnet, the default writer, which costs less
+ * than a Fable review and leaves more room in a subscription's usage window; Fable reviews Opus and Haiku, and Opus
+ * reviews Fable.
+ */
 export const DEFAULT_PAIRING: Readonly<Record<string, string>> = Object.freeze({
   opus: "claude-fable-5-2",
-  sonnet: "claude-fable-5-2",
+  sonnet: "claude-opus-5-5",
   fable: "claude-opus-5-5",
   haiku: "claude-fable-5-2",
 });
