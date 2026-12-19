@@ -1,5 +1,6 @@
 import type { AdapterMeta, Capabilities, Usage } from "@/backend/contract.ts";
 import type { FixRecord, ReviewRecord } from "@/backend/review-policy/record.ts";
+import type { AttemptRecord } from "@/core/attempt.ts";
 import type { Cause, EndedBy, RunState } from "@/core/lifecycle.ts";
 import type { Payer } from "@/core/spend.ts";
 
@@ -11,11 +12,11 @@ export type RunKind = "cloud" | "local" | "human";
  * failing, or being replaced leaves the record and its provenance in place. It holds names and counts, never text.
  */
 export interface RunRecord {
-  /** wboard's ID for the session. A lease held by the session carries it as its `session`. */
+  /** wboard's ID for the run. A lease held by the run carries it as its `session`. */
   id: string;
   /** The task it works on, lower-case `owner/repo#123`. */
   task: string;
-  /** The GitHub account ID of the pilot, the person the session acts for. */
+  /** The GitHub account ID of the pilot, the person the run acts for. */
   userId: number;
   pilot: string;
   /** The adapter that runs it, such as `managed-agents`. */
@@ -26,6 +27,8 @@ export interface RunRecord {
   harness: string;
   model: string;
   payer: Payer;
+  /** The run's attempts, oldest first. Written on every new run; a record from before it reads through `readRun`. */
+  attempts: AttemptRecord[];
   /** The session's ID at its backend. */
   nativeId: string;
   /** A link to watch it, when the backend has one. */
@@ -48,18 +51,18 @@ export interface RunRecord {
   profile?: string;
   /** The hard cap, in cents. */
   budgetCents: number;
-  /** Repeating a start with this key returns this session instead of paying for another (#91). */
+  /** Repeating a start with this key returns this run instead of paying for another (#91). */
   intentKey: string;
   startedAt: number;
-  /** The last time wboard heard from the session or its backend. */
+  /** The last time wboard heard from the run or its backend. */
   heartbeatAt: number;
   endedAt?: number;
   meta?: AdapterMeta;
-  /** review marks a reviewer session (#140): the pull request it reviews, the round, and its verdict once given. */
+  /** review marks a reviewer run (#140): the pull request it reviews, the round, and its verdict once given. */
   review?: ReviewRecord;
   /** done is the pull request link a writer reported done with, so a review missed at its end can start later (#150). */
   done?: string;
-  /** fixes marks a fixer session (#158): the pull request it fixes and the review round whose findings it was given. */
+  /** fixes marks a fixer run (#158): the pull request it fixes and the review round whose findings it was given. */
   fixes?: FixRecord;
   /** githubExpiresAt is when the session's GitHub token expires, in ms, when wboard rotates it before then (#183). */
   githubExpiresAt?: number;

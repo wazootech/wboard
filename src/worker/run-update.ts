@@ -11,12 +11,12 @@ export interface RunUpdate {
   /** The backend's ID, once a reserved session has started there. Set once; later values are ignored. */
   nativeId?: string;
   meta?: RunRecord["meta"];
-  /** A reviewer's record with its verdict, once it gives one (#140). Ignored for a session that has ended. */
+  /** A reviewer's record with its verdict, once it gives one (#140). Ignored for a run that has ended. */
   review?: ReviewRecord;
-  /** The pull request link a writer reported done with (#150). Set once, while the session is live. */
+  /** The pull request link a writer reported done with (#150). Set once, while the run is live. */
   done?: string;
   /** What wboard did with a reviewer's verdict (#158). Applied even once the reviewer ended, under its claim. */
   act?: ReviewAction;
-  /** When the session's new GitHub token expires, once wboard rotated it (#183). Ignored once the session ended. */
+  /** When the run's new GitHub token expires, once wboard rotated it (#183). Ignored once the run ended. */
   githubExpiresAt?: number;
 }

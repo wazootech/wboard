@@ -3,6 +3,7 @@ import { branchFor, goalFor } from "@/backend/goal.ts";
 import { type HostPlace, hostMeta } from "@/backend/host-adapter.ts";
 import { newRecord, openingSpend } from "@/backend/records.ts";
 import { stopIfEnded } from "@/backend/review-policy/retract.ts";
+import { firstAttempt } from "@/core/attempt.ts";
 import { stateFromNative } from "@/core/lifecycle.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { Session } from "@/hosted/session.ts";
@@ -38,7 +39,7 @@ const lease = (record: RunRecord, place: HostPlace): PresenceInput => ({
 
 /**
  * hostStart starts a writer run on one of the signed-in person's hosts, as part of the review loop (#256). Like a cloud
- * Start, it reserves a session record first, billed to the person, whose own subscription runs it; then it claims the
+ * Start, it reserves a run record first, billed to the person, whose own subscription runs it; then it claims the
  * task as the person and sends the host the run. Its done report then gets a reviewer on the same host. Anything that
  * fails after the reservation leaves the record failed and the task free. The run needs a granted delegation (#265):
  * `delegation` names one, and without it Start grants a thin self-delegation for this run before reserving.
@@ -53,7 +54,9 @@ export async function hostStart(
   if (session.userId === undefined) throw new Error("sign out and in again to start runs on your hosts");
   const pilot = { userId: session.userId, login: session.login };
   const bare = newRecord({ pilot, task, model: HOST_MODEL, payer: "personal" }, adapter, deps.now());
-  const wanted = { ...bare, harness: place.harness };
+  // The attempt is built after the harness and place are known, so it names them from the start.
+  const placed = { ...bare, harness: place.harness, meta: hostMeta(place) };
+  const wanted = { ...placed, attempts: [firstAttempt(placed)] };
   const reservation = await reserveRun(internal, wanted, [HOST_MODEL], delegation);
   if (reservation.kind === "existing") return;
   if (reservation.kind === "refused") throw new Error(`not started: ${reservation.reason}`);

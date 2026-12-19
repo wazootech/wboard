@@ -16,7 +16,7 @@ export interface Caller {
   inbox: Address[];
 }
 
-/** Registry is what identifying a caller reads: the held leases and the live registered sessions. */
+/** Registry is what identifying a caller reads: the held leases and the live registered runs. */
 export interface Registry {
   held: PresenceRecord[];
   live: RunRecord[];

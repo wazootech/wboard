@@ -53,6 +53,7 @@ async function liveRun(
     pilot: "ada",
     adapter: adapter.id,
     kind: "cloud",
+    attempts: [],
     harness: "claude",
     model: "model-a",
     payer: "org",

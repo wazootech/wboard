@@ -272,11 +272,11 @@ model the org allows. For now, the org's key pays for every cloud session, and e
 A cloud session works as the person who pressed Start. It gets their short-lived GitHub token through Managed Agents'
 git proxy and a vault credential, so the token never enters the sandbox. Its goal is a pull request that closes the
 issue with CI green, and it ends its last message with `WBOARD: DONE <pull request>` or `WBOARD: BLOCKED <reason>`.
-Every minute the Worker reads each live session: it records state and spend, renews the task's claim, and once the
-session ends, releases the claim and deletes the session's vault.
-The same pass pushes queued messages to the session or its task into the session, one message each, marked as
+Every minute the Worker reads each live run: it records state and spend, renews the task's claim, and once the
+run ends, releases the claim and deletes the run's vault.
+The same pass pushes queued messages to the run or its task into the cloud session, one message each, marked as
 information rather than an instruction. The backend accepting one makes it `pushed`; a refused push is retried up to
-three times, then fails. Once the session ends, messages still waiting for it fail.
+three times, then fails. Once the run ends, messages still waiting for it fail.
 
 A card with a live holder has a **Message** box: an org member's text goes to the task as a message from that person,
 labeled `human`, and reaches org-paid, personal, and local sessions alike, since each holds the task
@@ -287,17 +287,17 @@ information to weigh, like any other message. Every body line reaches a session 
 and in `wboard_inbox`, so a body cannot pass for a header or wboard's note; a kind is `a-z`, digits, `_` and `-`, and
 no header field may hold a newline or control character. The box needs the hosted Worker's message API; against a self-hosted
 `wboard serve`, which has none, sending fails.
-For wboard's own tools, the Worker can issue each session a token ([#131](https://github.com/wazootech/wboard/issues/131))
-bound to the org, the session, its task, and its pilot. It reaches only the message API and `/<org>/mcp`, where it
+For wboard's own tools, the Worker can issue each run a session token ([#131](https://github.com/wazootech/wboard/issues/131))
+bound to the org, the run, its task, and its pilot. It reaches only the message API and `/<org>/mcp`, where it
 gets the four messaging tools plus claim and update for its own task. It lasts at most 8 hours, and stops working as
-soon as the session ends or its task is released. Until the agent config carries it, a cloud session cannot reach
+soon as the run ends or its task is released. Until the agent config carries it, a cloud session cannot reach
 these tools, so it cannot acknowledge what it receives.
 When a session reports `DONE`, the Worker starts one reviewer session for that pull request
 ([#140](https://github.com/wazootech/wboard/issues/140)): another model family, the same payer, and what is left of the
 writer's budget, on a model the org's `models.allow` permits. Only the writer's own open pull request counts: in the
 task's repository, from its `wboard-<number>` branch, not a fork, into the default branch. The reviewer gets the issue and the diff at that pull request's head commit in its goal, fetched
 with GET requests, and no GitHub credential at all, so it cannot push, comment, or merge. The Worker records its `WBOARD: REVIEW` verdict and summary on
-its session. A reviewer still live after 30 minutes is stopped and failed; if the stop fails, sync retries it each run and fails the reviewer anyway once its session is gone or after 60 minutes. A review a
+its run. A reviewer still live after 30 minutes is stopped and failed; if the stop fails, sync retries it each pass and fails the reviewer anyway once its session is gone or after 60 minutes. A review a
 sync missed starts at a later sync, once per pull request and round; a later writer's `DONE` on a reviewed pull request starts the next round, and past the round cap the card goes to "needs you". To stop reviews, set `WBOARD_REVIEW` to `off` under `vars` in `wrangler.jsonc` and
 merge it; a value set in the Cloudflare dashboard is reset by the next deploy. The Worker reads GitHub with tokens from
 the wboard GitHub App (below). Without the App, it reads with the optional secret `GITHUB_REVIEW_TOKEN`, a read-only
@@ -385,20 +385,24 @@ another browser.
 
 #### Spend
 
-Each card shows what recorded sessions on its task cost, such as "$3.10 · 2 sessions", with each session's model,
+Each card shows what recorded runs on its task cost, such as "$3.10 · 2 sessions", with each run's model,
 token counts, minutes, and who started it on hover. The header shows the board's total. Figures are at list price,
 not the billed amount.
 
-wboard records one row per session in the org's PresenceObject (SQLite): counts and the model name, never transcript
-text. Unlike a lease, a row outlives its session. Cloud sessions ([#39](https://github.com/wazootech/wboard/issues/39))
+wboard records one row per run in the org's PresenceObject (SQLite): counts and the model name, never transcript
+text. Unlike a lease, a row outlives its run. Cloud runs ([#39](https://github.com/wazootech/wboard/issues/39))
 are the only source so far; sessions on your own machine are not recorded yet.
+
+Stored names did not change: the run table is still called `sessions`, run IDs start `ws_`, and spend rows keep their
+`session` key.
 
 ### Agents
 
 Add wboard as an MCP server. It gives the agent `wboard_next`, `wboard_claim`, `wboard_update` and `wboard_release`, and
 tells Claude Code and Codex apart by the client name. With a hosted `server:`, it also gives `wboard_runs` (`wboard_sessions` still works),
 `wboard_send`, `wboard_inbox` and `wboard_ack` for messages between sessions, and the read-only `wboard_delegation`
-for a work item's delegations (a session token reads only its own). A session sends as the session it holds a
+for a work item's delegations (a session token reads only its own). `wboard_sessions` will be renamed
+`wboard_runs`. A session sends as the session it holds a
 task with, or as its person until it claims one; the sender is never an argument. Claim and update say when messages
 are waiting. The hosted connector serves the same tools.
 
@@ -477,11 +481,11 @@ session it attached, or else the person's. Codex hooks get heartbeats only.
 
 #### How soon a message arrives
 
-`wboard_runs` labels each run with how a message reaches it, so a sender knows what to expect:
+`wboard_runs` labels each live run or presence claim with how a message reaches it, so a sender knows what to expect:
 
-| Label  | Sessions                                     | A message reaches it                                        |
+| Label  | Holder                                       | A message reaches it                                        |
 | ------ | -------------------------------------------- | ----------------------------------------------------------- |
-| `push` | Cloud sessions on Managed Agents             | within about a minute: the Worker pushes on its minute pass |
+| `push` | Cloud runs on Managed Agents                 | within about a minute: the Worker pushes on its minute pass |
 | `hook` | Sessions `wboard hook` holds (attached ones) | within about 30 seconds while it works, and before it stops |
 | `poll` | Everything else, such as MCP-only sessions   | when the agent next calls a wboard tool                     |
 

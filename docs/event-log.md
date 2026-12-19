@@ -25,8 +25,10 @@ in `src/core/log/`: `enums.ts` and `types.ts` (the envelope), `canonical.ts`, `h
 
 ## Storage
 
-The store is `src/worker/event-log.ts`, in the org's `PresenceObject` beside `sessions`, `spend`, and `messages` (#234).
+The store is `src/worker/event-log.ts`, in the org's `PresenceObject` beside `sessions` (the run table; see Stored names), `spend`, and `messages` (#234).
 
+- **Stored names.** The table is still called `sessions` and run IDs start `ws_`, because stored names did not change when
+  the registry record became a run.
 - **Org.** The log reads its org at each append (the routed header, else the object's own name), so an alarm or socket
   message that wakes an evicted object still chains from the right genesis hash. `append` throws on an empty org.
 - **Append.** `EventLog.append(draft)` checks the draft, then in one `transactionSync` reads the tail, sets `seq = tail + 1`,
@@ -43,7 +45,7 @@ The store is `src/worker/event-log.ts`, in the org's `PresenceObject` beside `se
   carries none), any value that is not its field's type and size: a `detail` value must be a string of 200 characters or fewer, a safe
   integer, a boolean, or null (never nested), and every other string (activity, subject IDs, definition hash, sensitive
   fields, labels) is capped the same way; `terminal_code`, `failure_reason`, and actor kind must be on their lists;
-  an actor, and `from` and `to` in a `message_sent`, must be `prof_<uuid>` (or `ws_` for a session); `payer` is `org` or
+  an actor, and `from` and `to` in a `message_sent`, must be `prof_<uuid>` (or `ws_` for a run); `payer` is `org` or
   `personal`; each content hash is exactly a `message_body` HMAC-SHA-256 of 64 hex digits; and any key the envelope does not
   name. `why` is capped at 200 characters and is **metadata-visible**: anyone who can read events
   sees it, so it never holds a body. Heartbeats, lease renewals, and usage readings have no kind, so they cannot be
@@ -69,20 +71,22 @@ Worker's caller sees an error, not an HTTP 500), and a retried cron call finds n
   `run_waiting_recorded`; `run_activity_changed` with activity `blocked` (until #90 and #191 move it out of lifecycle); and
   `run_completed`, `run_failed`, `run_stopped`, or `run_lost` with `terminal_code` and a `failure_reason`.
 - **Failure reason** comes from a machine `cause` the moving code sets (`Transition.cause`, kept on the record), never
-  from prose: `lease_expired` for a lapsed lease, `timeout` (`expireReviewer`, a session that never started),
+  from prose: `lease_expired` for a lapsed lease, `timeout` (`expireReviewer`, a run that never started),
   `provider_recovery_exhausted` (`retries_exhausted`), `budget_exhausted` (`budget_reached`), and `session_death` only
   when the backend reported the session failed. A failure with no cause, a completion, and a release have none; a stop
   with no cause is `human_stop`.
 - `SpendStore.record`: `budget_settled` and `spend_recorded` (cents, payer, model, token counts), once, on the first
   record with an `endedAt`. Readings while the run is live stay in the spend table. The run ID is found by the backend
-  session ID, and is null if none is registered. What the harness did not report is **null, not zero**:
+  session ID (the native one), and is null if none is registered. What the harness did not report is **null, not zero**:
   `SessionSpend.unknown` is `usage` (no usage at all: null cents and token counts) or `cents` (counts but no cost: null
   cents). The price-table stamp belongs to #192.
 - **Segmentation.** `EventLog.append` first writes `run_segment_started` (`from_seq`, `to_seq`) when a run that already has
   events appends after other events, naming the range it did not write. The marker is built from scratch: its subject has
   only the work item and run, and its terminal code, failure reason, activity, and definition hash are null.
 - **Alarm.** The hub saves a lapsed lease before it tells the registry, and retries an ending that threw at the next alarm
-  (30 seconds on; the pending list is in memory, so an evicted object relies on the cron's sync of live sessions).
+  (30 seconds on; the pending list is in memory, so an evicted object relies on the cron's sync of live runs).
+- **No backfill.** The log has none, so runs live at deploy have no earlier attempt events (slice 6 of #191 starts emitting attempt events, for later
+  attempts only).
 - Lease renewals, heartbeats, and usage readings never emit.
 
 ## Message, verdict, gate, and merge emission (#236)
@@ -90,13 +94,13 @@ Worker's caller sees an error, not an HTTP 500), and a retried cron call finds n
 - `MessageStore.send` (created, never a repeat) appends `message_sent` in the transaction of its write: `from` and `to` as
   profile or `ws_` refs, `message_kind`, `priority`, and one `message_body` content hash. A task address, or an older
   address that is not a profile or run ID, has no ref and is left out; a task is the `work_item`. A recipient
-  session is named only when it is a registered run, so an unknown recipient is left out. A sender or acknowledger is
+  run is named only when it is registered, so an unknown recipient is left out. A sender or acknowledger is
   named as a run only when that run is live and its owner's profile is the side's verified profile: a lease may take
   any `ws_...` name, an ended run's too, so such a lease is `agent_run` with no run, no `from`, and no run task. Only
   the acting side's run supplies a `work_item` when no address is a task. A person sender is `human` under their
-  profile; a session side is `agent_run` under its stamped owner.
+  profile; a side that sends as a session address is `agent_run` under its stamped owner, with its run when one is registered.
 - `move` to `acknowledged` appends `message_acknowledged` as whoever acknowledged: the API passes in the authenticated
-  caller (a session is `agent_run` with its run, a person is `human`). A move with no caller is `system`. Other moves,
+  caller (a session address is `agent_run`, with its run when one is registered; a person is `human`). A move with no caller is `system`. Other moves,
   expiry, and the sweep never emit.
 - **Salt.** Each message gets a 32-byte salt in `message_salts`, beside the body and apart from the record, so no board
   response or log event carries it. The spec put the salt in the record; it stays outside because a record is shown on
