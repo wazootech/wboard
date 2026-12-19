@@ -15,9 +15,8 @@ import type { Config } from "@/config/types.ts";
 import { viewerTeams } from "@/github/teams.ts";
 import { buildBoard } from "@/core/board.ts";
 import type { Fetch } from "@/github/client.ts";
-import { IMPLICIT_POLICY, policyOf } from "@/backend/org-policy.ts";
-import { currentStamp } from "@/hosted/definition-stamp.ts";
-import { type ConfigRead, fetchBoardConfigWithSource } from "@/hosted/board-config.ts";
+import { boardStamp } from "@/hosted/definition-stamp.ts";
+import { boardConfig, boardConfigRead } from "@/hosted/board-config.ts";
 import type { Session } from "@/hosted/session.ts";
 import { provenance, readTaskReviews, readTaskSpend } from "@/hosted/spend.ts";
 import { readSnapshots, requestTasks } from "@/hosted/tasks.ts";
@@ -25,20 +24,10 @@ import { humanMessage } from "@/web/human-message.ts";
 import { createMessageClient } from "@/presence/messages.ts";
 import { createPresenceClient } from "@/presence/client.ts";
 import { PresenceMirror } from "@/presence/holders.ts";
-import { keyedCache } from "@/web/cache.ts";
 import type { BoardStream, BoardView, WebDeps } from "@/web/server.ts";
 import { ORG_HEADER, type PresenceStub } from "@/worker/route.ts";
 
 const INTERNAL = "https://presence.internal";
-const configs = keyedCache<ConfigRead>(60_000);
-
-/** boardConfig reads the org's `wboard.yml` with a person's token, shared across people for a minute. */
-export const boardConfig = async (org: string, token: string, fetcher: Fetch): Promise<Config> =>
-  (await boardConfigRead(org, token, fetcher)).config;
-
-/** boardConfigRead is boardConfig with the hash of the file's raw bytes beside it. */
-export const boardConfigRead = (org: string, token: string, fetcher: Fetch): Promise<ConfigRead> =>
-  configs(org, () => fetchBoardConfigWithSource(org, token, fetcher));
 
 /** BoardDeps is what one signed-in person's hosted board needs. */
 export interface BoardDeps {
@@ -72,11 +61,7 @@ function cloudActions(deps: BoardDeps, presence: PresenceClient): Pick<Actions, 
   const plain = (request: StartRequest) => presence.start(request);
   const internal = internalFor(org, deps.presence);
   // A Start on a host that can run headless enters the review loop (#256); otherwise it opens the harness as before.
-  const stamp = () =>
-    currentStamp({
-      read: () => boardConfigRead(org, session.accessToken, deps.fetch),
-      payer: async () => (deps.bindings ? policyOf(await deps.bindings.orgBindings()) : IMPLICIT_POLICY),
-    });
+  const stamp = boardStamp(() => boardConfigRead(org, session.accessToken, deps.fetch), deps.bindings);
   const hosts: HostStartDeps = {
     session,
     adapter: hostAdapter(hostLinkFor(org, deps.presence)),

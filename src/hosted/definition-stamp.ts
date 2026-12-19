@@ -1,4 +1,6 @@
+import { IMPLICIT_POLICY, policyOf } from "@/backend/org-policy.ts";
 import type { OrgPolicy } from "@/backend/payer.ts";
+import type { PersonBindings } from "@/hosted/person-bindings.ts";
 import { orgReviewPolicy } from "@/backend/review-policy/policy.ts";
 import { definitionOf, envelopeOf } from "@/core/definition/build.ts";
 import { stampOf } from "@/core/definition/hash.ts";
@@ -12,6 +14,13 @@ export interface StampSources {
   /** payer gives the org's payer policy. */
   payer: () => Promise<OrgPolicy>;
 }
+
+/** boardStamp is the stamp source a hosted board's Start uses: the org's config read and its payer policy. */
+export const boardStamp = (read: StampSources["read"], bindings?: PersonBindings) => () =>
+  currentStamp({
+    read,
+    payer: async () => (bindings ? policyOf(await bindings.orgBindings()) : IMPLICIT_POLICY),
+  });
 
 /**
  * currentStamp is the definition identity a grant made now would carry: the config's `models.default` and the review

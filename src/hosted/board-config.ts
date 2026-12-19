@@ -3,6 +3,7 @@ import { ConfigError, parseConfig } from "@/config/parse.ts";
 import type { Config } from "@/config/types.ts";
 import { sourceOf } from "@/core/definition/build.ts";
 import type { Fetch } from "@/github/client.ts";
+import { keyedCache } from "@/web/cache.ts";
 
 /** ConfigRead is a parsed `wboard.yml` and the identity of the raw bytes it came from. */
 export interface ConfigRead {
@@ -28,6 +29,16 @@ export class ConfigReadError extends ConfigError {
     super(message);
   }
 }
+
+const configs = keyedCache<ConfigRead>(60_000);
+
+/** boardConfig reads the org's `wboard.yml` with a person's token, shared across people for a minute. */
+export const boardConfig = async (org: string, token: string, fetcher: Fetch): Promise<Config> =>
+  (await boardConfigRead(org, token, fetcher)).config;
+
+/** boardConfigRead is boardConfig with the hash of the file's raw bytes beside it. */
+export const boardConfigRead = (org: string, token: string, fetcher: Fetch): Promise<ConfigRead> =>
+  configs(org, () => fetchBoardConfigWithSource(org, token, fetcher));
 
 /**
  * fetchBoardConfig reads the hosted board's sources from `<org>/.github/wboard.yml` with the signed-in person's token,
