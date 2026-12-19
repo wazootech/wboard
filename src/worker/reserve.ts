@@ -4,7 +4,7 @@ import type { RunRecord } from "@/core/run.ts";
 import type { DelegationId } from "@/core/delegation/types.ts";
 import type { DelegationStore } from "@/worker/delegations.ts";
 import type { RunStore } from "@/worker/runs.ts";
-import { writeRunRefusal } from "@/worker/write-runs.ts";
+import { predecessorOf, writeRunRefusal } from "@/worker/write-runs.ts";
 
 /**
  * Reservation is what reserving a start found (#91):
@@ -31,6 +31,8 @@ export function reserveStart(store: RunStore, wanted: RunRecord, delegations?: D
   if (same) return { kind: "existing", session: same };
   if (!wanted.delegation) return { kind: "refused", reason: "a run needs a delegation" };
   let session: RunRecord = { ...wanted, state: "starting", attempts: wanted.attempts ?? [firstAttempt(wanted)] };
+  const before = predecessorOf(store.forTask(wanted.task), session);
+  if (before) session = { ...session, retryOf: before.id };
   try {
     session = withBits(session, store.admit(session));
   } catch (error) {

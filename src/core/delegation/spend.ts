@@ -1,4 +1,5 @@
 import { HOST_ADAPTER } from "@/backend/host-adapter.ts";
+import { retriesOf } from "@/core/delegation/retries.ts";
 import type { DelegationId, DelegationSpend } from "@/core/delegation/types.ts";
 import { isFinal } from "@/core/lifecycle.ts";
 import type { RunRecord } from "@/core/run.ts";
@@ -41,5 +42,6 @@ export function delegationSpend(id: DelegationId, ceilingCents: number, runs: Ru
     runs: mine.length,
     writeRuns,
     fixerRuns,
+    retries: retriesOf(mine),
   };
 }
