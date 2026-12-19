@@ -71,7 +71,7 @@ export type DelegationStatus = "draft" | "granted" | "parked" | "superseded" | "
 /** Parked is a delegation's park record: which limit bound and what a person must decide. */
 export interface Parked {
   at: number;
-  binding: "ceiling" | "session-cap";
+  binding: "ceiling" | "session-cap" | "write-runs";
   decision: "supersede" | "narrow" | "retract";
 }
 
@@ -127,4 +127,8 @@ export interface DelegationSpend {
   /** unknownRuns counts ended runs with no usage reading; a cloud run that started counts at its cap. */
   unknownRuns: number;
   runs: number;
+  /** writeRuns counts rows with no review: write runs counted against the maximum; the fixer share is a read, not a second cap. */
+  writeRuns: number;
+  /** fixerRuns counts rows that fix a pull request; they are inside writeRuns. */
+  fixerRuns: number;
 }

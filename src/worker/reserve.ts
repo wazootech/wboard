@@ -3,6 +3,7 @@ import type { RunRecord } from "@/core/run.ts";
 import type { DelegationId } from "@/core/delegation/types.ts";
 import type { DelegationStore } from "@/worker/delegations.ts";
 import type { RunStore } from "@/worker/runs.ts";
+import { writeRunRefusal } from "@/worker/write-runs.ts";
 
 /**
  * Reservation is what reserving a start found (#91):
@@ -35,6 +36,8 @@ export function reserveStart(store: RunStore, wanted: RunRecord, delegations?: D
   }
   const holder = store.live().find((record) => record.task === wanted.task);
   if (holder) return { kind: "conflict", holder };
+  const full = writeRunRefusal(store, delegations, session);
+  if (full) return { kind: "refused", reason: full };
   const over = ceilingRefusal(store, delegations, session);
   if (over) return { kind: "refused", reason: over };
   store.add(session);
