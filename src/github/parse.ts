@@ -64,6 +64,11 @@ export function parseTask(value: unknown, extra: { status?: string; priority?: s
   const number = item?.number;
   if (!item || !kind || !repo || typeof number !== "number") return undefined;
   const labels = nodes(item.labels).flatMap((label) => str(label.name) ?? []);
+  const ids = nodes(item.assignees)
+    .filter((user) => str(user.login))
+    .map((user) => (typeof user.databaseId === "number" ? String(user.databaseId) : undefined));
+  const repoDb = node(item.repository)?.databaseId;
+  const repoId = typeof repoDb === "number" ? String(repoDb) : undefined;
   const own = kind === "pr" ? pull(item) : undefined;
   const pullNodes = kind === "issue" ? nodes(item.closedByPullRequestsReferences) : [item];
   const linked = kind === "issue" ? pickPull(pullNodes.flatMap((p) => pull(p) ?? [])) : own;
@@ -78,6 +83,8 @@ export function parseTask(value: unknown, extra: { status?: string; priority?: s
     url: str(item.url) ?? "",
     state: kind === "pr" ? (own?.state ?? "open") : str(item.issueState) === "OPEN" ? "open" : "closed",
     assignees: nodes(item.assignees).flatMap((user) => str(user.login) ?? []),
+    ...(ids.some((id) => id !== undefined) && { assigneeIds: ids }),
+    ...(repoId && { repoId }),
     labels,
     priority: extra.priority ?? labels.find((label) => PRIORITY_LABEL.test(label))?.toUpperCase(),
     status: extra.status,
