@@ -147,10 +147,10 @@ describe("the messaging tools", () => {
     const ws2 = registry.live[0] as RunRecord;
     ws2.capabilities = { ...ws2.capabilities, canPushMessage: true };
     const ada = connect(client("t-ada", "s1"), "s1");
-    expect((await ada("wboard_sessions")).split("\n")).toEqual([
-      "session:ws_2 Bob claude/managed-agents cloud on acme/app#8 [push: within about a minute]",
-      "session:s1 ada codex on acme/app#7 [poll: when it next calls a wboard tool]",
-      "session:hook-abc ada codex on acme/app#9 [hook: within about 30 seconds while it works, and before it stops]",
+    expect((await ada("wboard_runs")).split("\n")).toEqual([
+      "run:ws_2 Bob claude/managed-agents cloud on acme/app#8 [push: within about a minute]",
+      "run:s1 ada codex on acme/app#7 [poll: when it next calls a wboard tool]",
+      "run:hook-abc ada codex on acme/app#9 [hook: within about 30 seconds while it works, and before it stops]",
     ]);
   });
 

@@ -8,7 +8,7 @@ import type { RunStore } from "@/worker/runs.ts";
 export interface DelegationsRead {
   one(id: string): DelegationView | undefined;
   chain(task: string): DelegationView[];
-  /** run reads the status and spend of a live run's delegation, for `wboard_sessions`. */
+  /** run reads the status and spend of a live run's delegation, for `wboard_runs`. */
   run(id: string): LiveRun["delegation"];
 }
 

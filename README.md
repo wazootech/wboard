@@ -399,10 +399,9 @@ Stored names did not change: the run table is still called `sessions`, run IDs s
 ### Agents
 
 Add wboard as an MCP server. It gives the agent `wboard_next`, `wboard_claim`, `wboard_update` and `wboard_release`, and
-tells Claude Code and Codex apart by the client name. With a hosted `server:`, it also gives `wboard_sessions`,
+tells Claude Code and Codex apart by the client name. With a hosted `server:`, it also gives `wboard_runs` (`wboard_sessions` is a deprecated alias of it for one release),
 `wboard_send`, `wboard_inbox` and `wboard_ack` for messages between sessions, and the read-only `wboard_delegation`
-for a work item's delegations (a session token reads only its own). `wboard_sessions` will be renamed
-`wboard_runs`. A session sends as the session it holds a
+for a work item's delegations (a session token reads only its own). A session sends as the session it holds a
 task with, or as its person until it claims one; the sender is never an argument. Claim and update say when messages
 are waiting. The hosted connector serves the same tools.
 
@@ -481,7 +480,7 @@ session it attached, or else the person's. Codex hooks get heartbeats only.
 
 #### How soon a message arrives
 
-`wboard_sessions` labels each live run or presence claim with how a message reaches it, so a sender knows what to expect:
+`wboard_runs` labels each live run or presence claim with how a message reaches it, so a sender knows what to expect:
 
 | Label  | Holder                                       | A message reaches it                                        |
 | ------ | -------------------------------------------- | ----------------------------------------------------------- |

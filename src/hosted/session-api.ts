@@ -16,7 +16,7 @@ const refuse = (status: number, error: string) => Response.json({ error }, { sta
 
 /**
  * serveSessionApi answers `/<org>/v1/...` for a request whose bearer is a session token. It opens the token, refuses
- * other orgs, and passes only the message API (`/v1/messages...` and `/v1/sessions`) on to the org's PresenceObject,
+ * other orgs, and passes only the message API (`/v1/messages...` and `/v1/runs`, or its alias `/v1/sessions`) on to the org's PresenceObject,
  * which checks the session registry before answering. The presence API, settings, the vault, and every other path
  * are refused, and the token itself never leaves this function.
  */

@@ -4,7 +4,7 @@ import { deriveKey, seal, unseal } from "@/hosted/crypto.ts";
 
 /**
  * Session tokens let one cloud session reach wboard as itself (#131): the hosted connector at `/<org>/mcp` and the
- * message API at `/<org>/v1/messages` and `/<org>/v1/sessions`. A token is sealed, not stored, like the connector's
+ * message API at `/<org>/v1/messages` and `/<org>/v1/runs` (alias `/<org>/v1/sessions`). A token is sealed, not stored, like the connector's
  * own tokens. It is bound to one org, one session, that session's task, and its pilot, and every use checks the
  * session registry, so a session that ended or released its task loses access at once, whatever the expiry says.
  *
