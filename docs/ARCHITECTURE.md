@@ -100,7 +100,7 @@ with, not blocking, unless explicitly listed as blocking (#197).
   (#245, #247).
 - **Channel.** Derived from scope, never chosen by the sender. The system stamps channel from work
   item, delegation, or run, and labels carry sender intent (#198).
-- **Board.** The org surface and command. The CLI shorthand is wb, and wboard remains the full name
+- **Board.** The org surface and command. The CLI shorthand `wb` is installed beside `wboard`, the full name
   (#196).
 - **Inbox.** A person's or task's mailbox of messages, open by default, keyed by address
   (`<kind>:<id>`). It holds what others sent, and nothing else (`src/core/message.ts`,

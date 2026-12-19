@@ -83,6 +83,8 @@ Needs [Node](https://nodejs.org) 22 or newer, and a GitHub token
 npm install -g @wazootech/wboard
 ```
 
+It installs `wboard` and its short form `wb`.
+
 Or run it once without installing: `npx @wazootech/wboard ls` (`bunx --bun @wazootech/wboard` runs it on Bun).
 
 To work on it, clone it, then set up, check, and test with one command (`bun run build && bun link` puts your checkout on your
