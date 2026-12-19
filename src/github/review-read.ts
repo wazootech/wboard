@@ -1,0 +1,115 @@
+import type { Fetch } from "@/core/fetch.ts";
+import type { RepoDirectory } from "@/core/scm/directory.ts";
+import { presentOf, unknownOf } from "@/core/scm/fact.ts";
+import type { SourceReader } from "@/core/scm/provider.ts";
+import { TransientError } from "@/core/scm/transient.ts";
+import type { ChangeRef, RepoRef } from "@/core/scm/types.ts";
+import type { ChangeView } from "@/core/scm/view.ts";
+import { GitHubError } from "@/github/client.ts";
+
+/** ReviewReadDeps are what reading a review's material needs: a read-only token or none, a transport, a directory. */
+export interface ReviewReadDeps {
+  token?: string;
+  fetch: Fetch;
+  directory: RepoDirectory;
+}
+
+/** ReviewReader is the part of a provider's read side that review material uses. */
+export type ReviewReader = Pick<SourceReader, "readChange" | "readWorkItemText" | "readPatch">;
+
+const TIMEOUT_MS = 10_000;
+/** MERGEABLE_STATES are GitHub's `mergeable_state` values under which wboard may merge. */
+const MERGEABLE_STATES: readonly unknown[] = ["clean", "has_hooks", "unstable"];
+
+interface PullJson {
+  state?: unknown;
+  merged?: unknown;
+  draft?: unknown;
+  html_url?: unknown;
+  mergeable?: unknown;
+  mergeable_state?: unknown;
+  changed_files?: unknown;
+  base?: { sha?: unknown; ref?: unknown; repo?: { full_name?: unknown; default_branch?: unknown } | null };
+  head?: { sha?: unknown; ref?: unknown; repo?: { full_name?: unknown } | null };
+}
+
+const lower = (value: unknown) => (typeof value === "string" ? value.toLowerCase() : undefined);
+
+/** githubReviewReader reads a change, its issue's words and its patch with GET requests only. */
+export function githubReviewReader(deps: ReviewReadDeps): ReviewReader {
+  const get = async (repo: RepoRef, path: string, accept: string): Promise<Response> => {
+    const locator = deps.directory.locatorOf(repo);
+    if (!locator) throw new GitHubError("the repository is not known to this directory");
+    const headers: Record<string, string> = { accept, "user-agent": "wboard" };
+    if (deps.token) headers.authorization = `bearer ${deps.token}`;
+    const url = `https://api.github.com/repos/${locator}${path}`;
+    const response = await deps
+      .fetch(url, { method: "GET", headers, signal: AbortSignal.timeout(TIMEOUT_MS) })
+      .catch((cause: unknown) => {
+        const why = cause instanceof Error && /timeout|abort/i.test(cause.name) ? "timed out" : "network error";
+        throw new TransientError(`GitHub GET ${path} failed: ${why}`, { cause });
+      });
+    if (response.ok) return response;
+    // A 403 says why in its body: a rate limit, or a plan that lacks a feature (#170).
+    const detail = response.status === 403 ? (await response.text().catch(() => "")).slice(0, 300) : "";
+    const message = `GitHub returned HTTP ${response.status} for ${path}${detail ? `: ${detail}` : ""}`;
+    const transient = response.status === 403 || response.status === 429 || response.status >= 500;
+    throw transient ? new TransientError(message) : new GitHubError(message);
+  };
+  return {
+    readChange: async (change) => viewOf(change, deps, await json(get(change.repo, `/pulls/${change.id}`, JSON_TYPE))),
+    readWorkItemText: async (item) => {
+      const issue = (await json(get(item.repo, `/issues/${item.id}`, JSON_TYPE))) as {
+        title?: unknown;
+        body?: unknown;
+      };
+      return {
+        title: typeof issue?.title === "string" ? issue.title : "",
+        body: typeof issue?.body === "string" ? issue.body : "",
+      };
+    },
+    readPatch: async (pin) => {
+      const range = `${pin.base.id}...${pin.head.id}`;
+      const text = await (await get(pin.change.repo, `/compare/${range}`, "application/vnd.github.diff")).text();
+      const paths = [...text.matchAll(/^diff --git a\/(.+) b\/(.+)$/gm)].flatMap((m) => [m[1] ?? "", m[2] ?? ""]);
+      return { text, paths: [...new Set(paths)], modes: unknownOf("file modes are read with the tree, not the diff") };
+    },
+  };
+}
+
+const JSON_TYPE = "application/vnd.github+json";
+const json = async (response: Promise<Response>): Promise<unknown> => (await response).json();
+
+function viewOf(change: ChangeRef, deps: ReviewReadDeps, raw: unknown): ChangeView {
+  const pull = (raw ?? {}) as PullJson;
+  const locator = deps.directory.locatorOf(change.repo) ?? "";
+  if (lower(pull.base?.repo?.full_name) !== locator)
+    throw new Error("the pull request does not target the task's repo");
+  const [baseSha, headSha] = [pull.base?.sha, pull.head?.sha];
+  if (typeof baseSha !== "string" || typeof headSha !== "string") throw new Error("the pull request has no commits");
+  const defaultBranch = pull.base?.repo?.default_branch;
+  const unknown = pull.mergeable === null || pull.mergeable === undefined || pull.mergeable_state === "unknown";
+  const mergeable = pull.mergeable === true && MERGEABLE_STATES.includes(pull.mergeable_state);
+  const head = { repo: change.repo, id: headSha };
+  const url = typeof pull.html_url === "string" ? pull.html_url : `https://github.com/${locator}/pull/${change.id}`;
+  return {
+    ref: { ref: change, locator: `${locator}#${change.id}`, url },
+    status: pull.state === "open" ? "open" : pull.merged === true ? "merged" : "closed",
+    draft: pull.draft === true,
+    evaluation: {
+      at: head,
+      checks: unknownOf("not read with the change"),
+      review: unknownOf("not read on this path"),
+      mergeable: unknown ? unknownOf("GitHub is still working out mergeability") : presentOf(mergeable),
+      requested: [],
+    },
+    messages: [],
+    pin: { change, base: { repo: change.repo, id: baseSha }, head, patch: null },
+    source: typeof pull.head?.ref === "string" ? pull.head.ref : "",
+    target: typeof pull.base?.ref === "string" ? pull.base.ref : "",
+    targetIsDefault: typeof defaultBranch === "string" && defaultBranch !== "" && pull.base?.ref === defaultBranch,
+    fromFork: lower(pull.head?.repo?.full_name) !== locator,
+    changedCount:
+      typeof pull.changed_files === "number" ? presentOf(pull.changed_files) : unknownOf("changed_files is missing"),
+  };
+}

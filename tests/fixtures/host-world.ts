@@ -22,6 +22,7 @@ import { hostReview } from "@/worker/host-sync.ts";
 import type { Internal } from "@/worker/internal.ts";
 import { reserveStart } from "@/worker/reserve.ts";
 import { RunStore } from "@/worker/runs.ts";
+import { githubSource } from "@/github/review-source.ts";
 import { fakeGitHub } from "./fake-github.ts";
 import { memoryKv } from "./memory-kv.ts";
 import { memorySql, SEEDED } from "./memory-sql.ts";
@@ -119,7 +120,7 @@ export function hostWorld(
     login: "ada",
     exec: () => ({ code: 0, stderr: "" }),
     exists: (path) => path.replaceAll("\\", "/") === "/w/repos/app/.git",
-    read: { fetch: gh.fetcher },
+    source: githubSource({ fetch: gh.fetcher }),
     findings,
     isolate: () => ({ GH_TOKEN: "" }),
     assign: async () => undefined,

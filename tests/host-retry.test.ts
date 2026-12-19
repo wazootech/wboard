@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { githubSource } from "@/github/review-source.ts";
 import { hostStart } from "@/hosted/host-start.ts";
 import { parseRun, PING_TEXT, type RunMessage } from "@/presence/run-wire.ts";
 import { syncOrg } from "@/worker/cloud-sync.ts";
@@ -105,16 +106,16 @@ describe("a host that gets a run the server ended (#374)", () => {
 describe("a host that cannot read a review's material (#374)", () => {
   test("one timeout is retried, and the review runs", async () => {
     const lines: string[] = [];
-    const read = { fetch: flaky(1) };
-    const { w, finish } = await start(() => ({ read, log: (line) => void lines.push(line) }));
+    const source = githubSource({ fetch: flaky(1) });
+    const { w, finish } = await start(() => ({ source, log: (line) => void lines.push(line) }));
     await finish();
     expect(reviewers(w)[0]).toMatchObject({ state: "completed" });
     expect(lines.filter((line) => line.includes("trying again"))).toHaveLength(1);
   });
 
   test("three timeouts fail the run with the timeout as the reason", async () => {
-    const read = { fetch: flaky(99) };
-    const { w, finish } = await start(() => ({ read }));
+    const source = githubSource({ fetch: flaky(99) });
+    const { w, finish } = await start(() => ({ source }));
     await finish();
     expect(reviewers(w)[0]).toMatchObject({ state: "failed", reason: expect.stringContaining("timed out") });
   });
