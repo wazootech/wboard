@@ -10,7 +10,6 @@ import type { Internal } from "@/worker/internal.ts";
 export async function delegationLeft(internal: Internal, run: SessionRecord): Promise<number | undefined> {
   if (!run.delegation) return undefined;
   const spend = await internal.delegationSpend(run.delegation);
-  // A run with no cost reading counts as nothing spent (`unknownRuns` reports them); the writer's own reading is
-  // checked where it matters, so a missing reading elsewhere does not stop every review.
+  // An ended cloud run that started but has no cost reading counts at its cap (`unknownRuns` reports them); a host run counts at $0.
   return spend && Math.min(SESSION_CAP_CENTS, spend.remainingCents);
 }

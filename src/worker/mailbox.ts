@@ -20,6 +20,8 @@ export interface Caller {
 export interface Registry {
   held: PresenceRecord[];
   live: SessionRecord[];
+  /** delegation reads a run's delegation status and spend, when the org's store is at hand. */
+  delegation?: (id: string) => LiveSession["delegation"];
 }
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -57,14 +59,19 @@ export function identifyCaller(
 
 /** liveSessions lists the org's live sessions: registered cloud sessions, then lease holders not already listed. */
 export function liveSessions(registry: Registry): LiveSession[] {
-  const listed = registry.live.map((record): LiveSession => ({
-    id: record.id,
-    login: record.pilot,
-    harness: record.harness,
-    task: record.task,
-    adapter: record.adapter,
-    delivery: cloudDelivery(record.capabilities),
-  }));
+  const listed = registry.live.map((record): LiveSession => {
+    const delegation = record.delegation ? registry.delegation?.(record.delegation) : undefined;
+    return {
+      id: record.id,
+      login: record.pilot,
+      harness: record.harness,
+      task: record.task,
+      adapter: record.adapter,
+      delivery: cloudDelivery(record.capabilities),
+      ...(record.legacy && { legacy: true as const }),
+      ...(delegation && { delegation }),
+    };
+  });
   const ids = new Set(listed.map((session) => session.id));
   for (const record of registry.held) {
     if (ids.has(record.session)) continue;

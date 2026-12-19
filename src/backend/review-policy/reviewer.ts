@@ -1,7 +1,7 @@
 import type { BackendAdapter, RunRole, StartSpec } from "@/backend/contract.ts";
 import { parseTask } from "@/backend/managed-agents-map.ts";
 import { PAYER_LABEL } from "@/backend/payer.ts";
-import { newRecord, openingSpend } from "@/backend/records.ts";
+import { newRecord } from "@/backend/records.ts";
 import { orgAllowlist } from "@/backend/review-policy/allowlist.ts";
 import { type AppEnv, appAllowlist, appFrom, appReadToken } from "@/backend/review-policy/app-access.ts";
 import { materialText, readMaterial } from "@/backend/review-policy/material.ts";
@@ -9,6 +9,7 @@ import { credentialsFor, type ReviewCredentials } from "@/backend/review-policy/
 import { allowlistRefusal, reviewRead } from "@/backend/review-policy/retry.ts";
 import { delegationLeft } from "@/backend/review-policy/remaining.ts";
 import { reviewerFor } from "@/backend/review-policy/pairing.ts";
+import { recordOpened } from "@/backend/review-policy/retract.ts";
 import { stopSession } from "@/backend/review-policy/stop.ts";
 import { DEFAULT_REVIEW_POLICY, MAX_ROUNDS, type ReviewPolicy } from "@/backend/review-policy/policy.ts";
 import { pullIn, reviewKey } from "@/backend/review-policy/pull.ts";
@@ -177,7 +178,8 @@ export async function startReview(
     const { url, meta } = started;
     const move = { state: stateFromNative(started.status) };
     const updated = await internal.update(record.id, { nativeId, url, meta, move, review: bound });
-    await internal.recordSpend(openingSpend(record, nativeId));
+    // A retraction that landed while the review was starting already ended the record: stop the session.
+    await recordOpened(adapter, internal, record, updated, nativeId);
     return updated;
   } catch (error) {
     const reason = `the review did not start: ${errorText(error)}`;

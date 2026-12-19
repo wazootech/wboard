@@ -6,8 +6,8 @@ import type { SessionRecord } from "@/core/session.ts";
 /**
  * delegationSpend sums what the runs under one delegation cost: ended runs at their actual cost, failed ones included,
  * and live runs at their cap, so parallel runs cannot overshoot. A host run reserves nothing, since the person's
- * subscription pays and the round cap bounds it (#256). A run with no usage reading counts in `unknownRuns`, and the
- * settled total is then a known subtotal.
+ * subscription pays and the round cap bounds it (#256). An ended run with no usage reading counts in `unknownRuns`;
+ * a cloud run that started is then settled at its cap, so the total is a ceiling on what it may have cost.
  */
 export function delegationSpend(id: DelegationId, ceilingCents: number, runs: SessionRecord[]): DelegationSpend {
   const mine = runs.filter((run) => run.delegation === id);

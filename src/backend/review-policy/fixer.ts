@@ -1,7 +1,7 @@
 import type { GitHubAccess, RunRole, StartSpec } from "@/backend/contract.ts";
 import { branchFor, budgetLines, dollars } from "@/backend/goal.ts";
 import { PAYER_LABEL } from "@/backend/payer.ts";
-import { newRecord, openingSpend } from "@/backend/records.ts";
+import { newRecord } from "@/backend/records.ts";
 import { modelRefusal } from "@/backend/review-policy/allowlist.ts";
 import { delegationLeft } from "@/backend/review-policy/remaining.ts";
 import type { Internal } from "@/worker/internal.ts";
@@ -9,6 +9,7 @@ import { reviewKey } from "@/backend/review-policy/pull.ts";
 import type { FixRecord } from "@/backend/review-policy/record.ts";
 import type { ReviewDeps } from "@/backend/review-policy/reviewer.ts";
 import { placedAfter } from "@/backend/review-policy/placement.ts";
+import { recordOpened } from "@/backend/review-policy/retract.ts";
 import { stopSession } from "@/backend/review-policy/stop.ts";
 import { stateFromNative } from "@/core/lifecycle.ts";
 import type { SessionRecord } from "@/core/session.ts";
@@ -142,7 +143,8 @@ export async function startFixer(
     nativeId = started.nativeId;
     const move = { state: stateFromNative(started.status) };
     const updated = await internal.update(record.id, { nativeId, url: started.url, meta: started.meta, move });
-    await internal.recordSpend(openingSpend(record, nativeId));
+    // A retraction that landed while the fix was starting already ended the record: stop the session.
+    await recordOpened(adapter, internal, record, updated, nativeId);
     return updated ?? record;
   } catch (error) {
     const reason = `the fix did not start: ${errorText(error)}`.slice(0, 200);

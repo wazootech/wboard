@@ -124,7 +124,7 @@ export interface DelegationSpend {
   reservedCents: number;
   /** remainingCents is ceiling - settled - reserved, floor 0. */
   remainingCents: number;
-  /** unknownRuns counts runs with no usage reading; the total is then a known subtotal. */
+  /** unknownRuns counts ended runs with no usage reading; a cloud run that started counts at its cap. */
   unknownRuns: number;
   runs: number;
 }

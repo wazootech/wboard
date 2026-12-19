@@ -1,3 +1,4 @@
+import type { DelegationView } from "@/core/delegation/view.ts";
 import type { Delivery } from "@/core/delivery.ts";
 import type { Address, MessageRecord, Priority } from "@/core/message.ts";
 import type { Fetch } from "@/github/client.ts";
@@ -22,6 +23,10 @@ export interface LiveSession {
   adapter?: string;
   /** How a message reaches the session, and so how soon. */
   delivery?: Delivery;
+  /** The delegation the run is under, with its status and spend (#192); absent for a lease and for a legacy run. */
+  delegation?: { id: string; status: string; spentCents: number; ceilingCents: number };
+  /** True for a run from before delegations, shown as pre-delegation. */
+  legacy?: true;
 }
 
 /** Waiting counts a caller's open messages, read or not, without marking any of them seen. */
@@ -57,6 +62,8 @@ export interface MessageClient {
   send(outgoing: Outgoing): Promise<SendResult>;
   /** inbox returns the caller's open messages and marks the undelivered ones seen. */
   inbox(): Promise<MessageRecord[]>;
+  /** delegations reads one delegation by ID, or a work item's chain, oldest first (#192). */
+  delegations(query: { id?: string; task?: string }): Promise<DelegationView[]>;
   /** waiting counts the caller's open and unread messages without marking any of them seen. */
   waiting(): Promise<Waiting>;
   ack(id: string): Promise<MessageRecord>;
@@ -88,6 +95,10 @@ export function createMessageClient(
   };
   return {
     sessions: async () => (await call<LiveSession[]>("GET", "/v1/sessions")).data,
+    async delegations({ id, task }) {
+      const query = id ? `id=${encodeURIComponent(id)}` : `task=${encodeURIComponent(task ?? "")}`;
+      return (await call<DelegationView[]>("GET", `/v1/delegations?${query}`)).data;
+    },
     async send(outgoing) {
       const { status, data } = await call<MessageRecord>("POST", "/v1/messages", outgoing);
       return { created: status === 201, message: data };

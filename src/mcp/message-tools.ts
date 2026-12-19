@@ -1,5 +1,7 @@
 import { DELIVERY_LATENCY } from "@/core/delivery.ts";
 import { addressKey, addressText, HUMAN_KIND, isHumanKind, type MessageRecord, parseAddress } from "@/core/message.ts";
+import { underLine } from "@/core/delegation/view.ts";
+import { delegationTool } from "@/mcp/delegation-tool.ts";
 import { FENCE_NOTE, fenceBody, headerField } from "@/core/message-text.ts";
 import type { Tool } from "@/mcp/protocol.ts";
 import type { LiveSession, MessageClient, Waiting } from "@/presence/messages.ts";
@@ -20,7 +22,13 @@ const text = (value: unknown) => (typeof value === "string" && value !== "" ? va
 const sessionLine = (session: LiveSession) => {
   const who = [session.harness, session.agent, session.adapter].filter(Boolean).join("/");
   const reach = session.delivery ? ` [${session.delivery}: ${DELIVERY_LATENCY[session.delivery]}]` : "";
-  return `session:${session.id} ${session.login} ${who}${session.task ? ` on ${session.task}` : ""}${reach}`;
+  const { delegation: d } = session;
+  const under = d
+    ? ` ${underLine(d.id, d.status, d.spentCents, d.ceilingCents)}`
+    : session.legacy
+      ? " pre-delegation"
+      : "";
+  return `session:${session.id} ${session.login} ${who}${session.task ? ` on ${session.task}` : ""}${reach}${under}`;
 };
 
 const messageLine = (message: MessageRecord) => {
@@ -56,6 +64,7 @@ export function createMessageTools(deps: MessageDeps): Tool[] {
       inputSchema: { type: "object", properties: {} },
       run: async () => (await deps.messages().sessions()).map(sessionLine).join("\n") || "no live sessions",
     },
+    delegationTool(deps.messages),
     {
       name: "wboard_send",
       description: "Send a message to a session, a task's holders, or a person. You send as this session.",

@@ -1,4 +1,5 @@
 import type { BackendAdapter } from "@/backend/contract.ts";
+import { endRetracted } from "@/backend/review-policy/retract.ts";
 import { readFixer, readReviewer } from "@/backend/review-policy/record.ts";
 import { type ReviewSettings, startReview } from "@/backend/review-policy/reviewer.ts";
 import { isFinal, transitionFor } from "@/core/lifecycle.ts";
@@ -83,6 +84,15 @@ export async function syncOrg(given: SyncDeps): Promise<number> {
       };
       await deps.internal.update(record.id, { move });
       await deps.internal.lease("release", { task: record.task, session: record.id });
+      continue;
+    }
+    // A retracted delegation's run is stopped and settled here, so a stop that failed at retraction is retried (#269).
+    const status = record.delegation
+      ? await Promise.resolve(deps.internal.delegationStatus?.(record.delegation)).catch(() => undefined)
+      : undefined;
+    if (status === "retracted") {
+      const ended = await endRetracted(deps.adapter, deps.internal, record, deps.now()).catch(() => false);
+      if (ended) synced++;
       continue;
     }
     // One session's error must not stop the rest; its next sync tries again, and its lease lapses if none succeeds.

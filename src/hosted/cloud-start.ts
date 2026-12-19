@@ -1,6 +1,7 @@
 import type { BackendAdapter } from "@/backend/contract.ts";
 import { branchFor, goalFor } from "@/backend/goal.ts";
 import { parseTask } from "@/backend/managed-agents-map.ts";
+import { stopIfEnded } from "@/backend/review-policy/retract.ts";
 import { stateFromNative } from "@/core/lifecycle.ts";
 import type { SessionRecord } from "@/core/session.ts";
 import { CLOUD_HARNESS, newRecord, openingSpend } from "@/backend/records.ts";
@@ -97,7 +98,14 @@ export async function cloudStart(
     };
     const started = await adapter.start(spec);
     const move = { state: stateFromNative(started.status) };
-    await internal.update(record.id, { nativeId: started.nativeId, url: started.url, meta: started.meta, move });
+    const updated = await internal.update(record.id, {
+      nativeId: started.nativeId,
+      url: started.url,
+      meta: started.meta,
+      move,
+    });
+    // A retraction that landed while the session was starting already ended the record: stop it, hold no lease.
+    if (await stopIfEnded(adapter, updated, started.nativeId)) return;
     await deps.presence.put(lease(record, started.url));
     await internal.recordSpend(openingSpend(record, started.nativeId));
   } catch (error) {
