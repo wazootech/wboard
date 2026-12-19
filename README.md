@@ -290,7 +290,7 @@ no header field may hold a newline or control character. The box needs the hoste
 For wboard's own tools, the Worker can issue each run a session token ([#131](https://github.com/wazootech/wboard/issues/131))
 bound to the org, the run, its task, and its pilot. It reaches only the message API and `/<org>/mcp`, where it
 gets the four messaging tools plus claim and update for its own task. It lasts at most 8 hours, and stops working as
-soon as the session ends or its task is released. Until the agent config carries it, a cloud session cannot reach
+soon as the run ends or its task is released. Until the agent config carries it, a cloud session cannot reach
 these tools, so it cannot acknowledge what it receives.
 When a session reports `DONE`, the Worker starts one reviewer session for that pull request
 ([#140](https://github.com/wazootech/wboard/issues/140)): another model family, the same payer, and what is left of the
@@ -385,7 +385,7 @@ another browser.
 
 #### Spend
 
-Each card shows what recorded runs on its task cost, such as "$3.10 · 2 runs", with each run's model,
+Each card shows what recorded runs on its task cost, such as "$3.10 · 2 sessions", with each run's model,
 token counts, minutes, and who started it on hover. The header shows the board's total. Figures are at list price,
 not the billed amount.
 
@@ -399,10 +399,10 @@ Stored names did not change: the run table is still called `sessions`, run IDs s
 ### Agents
 
 Add wboard as an MCP server. It gives the agent `wboard_next`, `wboard_claim`, `wboard_update` and `wboard_release`, and
-tells Claude Code and Codex apart by the client name. With a hosted `server:`, it also gives `wboard_runs`,
+tells Claude Code and Codex apart by the client name. With a hosted `server:`, it also gives `wboard_sessions`,
 `wboard_send`, `wboard_inbox` and `wboard_ack` for messages between sessions, and the read-only `wboard_delegation`
-for a work item's delegations (a session token reads only its own). `wboard_sessions` still works for one release and
-logs its use. A session sends as the session it holds a
+for a work item's delegations (a session token reads only its own). `wboard_sessions` will be renamed
+`wboard_runs`. A session sends as the session it holds a
 task with, or as its person until it claims one; the sender is never an argument. Claim and update say when messages
 are waiting. The hosted connector serves the same tools.
 
@@ -481,9 +481,9 @@ session it attached, or else the person's. Codex hooks get heartbeats only.
 
 #### How soon a message arrives
 
-`wboard_runs` labels each live run with how a message reaches it, so a sender knows what to expect:
+`wboard_sessions` labels each live run or presence claim with how a message reaches it, so a sender knows what to expect:
 
-| Label  | Runs                                         | A message reaches it                                        |
+| Label  | Holder                                       | A message reaches it                                        |
 | ------ | -------------------------------------------- | ----------------------------------------------------------- |
 | `push` | Cloud runs on Managed Agents                 | within about a minute: the Worker pushes on its minute pass |
 | `hook` | Sessions `wboard hook` holds (attached ones) | within about 30 seconds while it works, and before it stops |

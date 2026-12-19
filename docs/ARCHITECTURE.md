@@ -295,14 +295,14 @@ separate fact from lifecycle state (#79,
 
 wboard classifies attempts and runs from observed events and settlement state, not harness
 self-report, which is evidence only. Provider recovery, steering restart, and native-turn reissue
-before settlement are attempts, so a run may span many harness sessions across attempts, and local
-and human holds get one initial attempt that may carry no session. An in-policy model or mode swap
+before settlement are attempts, so a run may span many harness sessions across attempts. Local and
+human holds get a run record and an initial attempt only once section 13 defers them in. An in-policy model or mode swap
 binds to the next attempt with the pending change visible. A retry after failure or verdict is a new
 run, a narrowed retry stays under the same delegation, and only a widened retry needs a superseding
 delegation (#191, #193, #192).
 
-The maximum counts write runs only: writer, fixer, write-holding human or local, write-taking
-resume, and stuck replacement runs. The slot is reserved atomically at creation and stays counted
+The maximum counts write runs only: writer, fixer, write-holding human or local (once section 13 defers
+their run records in), write-taking resume, and stuck replacement runs. The slot is reserved atomically at creation and stays counted
 however the run ends. Reviewer and read-only runs, attempts, transport resume, and waiting states
 with no run started, including bucket depletion and budget parking, do not count. At the maximum, no
 further write run starts until a human gate decision is recorded and any added runs come by
@@ -338,8 +338,8 @@ external event, paused is suspended at a checkpoint, and hold fences write autho
 Host runs have run records; presence claims do not yet. A hook, attach, CLI or web claim stays
 presence-only and exempt in v1: it has no run record and no delegation, authorizes no external write
 and records no spend, so it needs no draft, since it creates no run (section 13). Every other claim
-path, including connector, Zo, and steering claims, mints a draft delegation together with a run, or
-is labelled presence-only and exempt (#191, #197).
+path, including connector, Zo, and steering claims, drafts a delegation, and a run is created only after
+the grant, or is labelled presence-only and exempt (#191, #197).
 
 Prompt text is never read into evidence, which carries metadata, hashes, and omission identifiers
 only, never prompt, message, or summary bodies. A human message never approves a permission, which
@@ -677,7 +677,7 @@ nullable fields, and enters when its trigger fires.
 | Narrowing never supersedes, widening always supersedes, retraction and expiry                     | #192                         |
 | Signed record grant, minting order and binding, attenuation, transport resume                     | #192                         |
 | Reserve and settle, park, fallback chain, buckets, price-table, unknown totals, child rollup      | #192                         |
-| Cap precedence and defaults, $5 session, $20 person month, wazootech org $90                      | #192, #81                    |
+| Cap precedence and defaults, $5 run, $20 person month, wazootech org $90                          | #192, #81                    |
 | Write classes, one holder per class, irreversible approval, credential-less workers               | #192                         |
 | Lifecycle, settlement, four run axes, blocked activity with required reason                       | #90, #191, #79               |
 | Attempt boundary and sessions, in-policy swap binds next attempt                                  | #191, #193                   |

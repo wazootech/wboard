@@ -85,7 +85,8 @@ Worker's caller sees an error, not an HTTP 500), and a retried cron call finds n
   only the work item and run, and its terminal code, failure reason, activity, and definition hash are null.
 - **Alarm.** The hub saves a lapsed lease before it tells the registry, and retries an ending that threw at the next alarm
   (30 seconds on; the pending list is in memory, so an evicted object relies on the cron's sync of live runs).
-- **No backfill.** The log has none, so runs live at deploy have no earlier attempt events (slice 6 of #191 adds them).
+- **No backfill.** The log has none, so runs live at deploy have no earlier attempt events (slice 6 of #191 starts emitting attempt events, for later
+  attempts only).
 - Lease renewals, heartbeats, and usage readings never emit.
 
 ## Message, verdict, gate, and merge emission (#236)
@@ -97,9 +98,9 @@ Worker's caller sees an error, not an HTTP 500), and a retried cron call finds n
   named as a run only when that run is live and its owner's profile is the side's verified profile: a lease may take
   any `ws_...` name, an ended run's too, so such a lease is `agent_run` with no run, no `from`, and no run task. Only
   the acting side's run supplies a `work_item` when no address is a task. A person sender is `human` under their
-  profile; a run side is `agent_run` under its stamped owner.
+  profile; a side that sends as a session address is `agent_run` under its stamped owner, with its run when one is registered.
 - `move` to `acknowledged` appends `message_acknowledged` as whoever acknowledged: the API passes in the authenticated
-  caller (a run is `agent_run` with its run, a person is `human`). A move with no caller is `system`. Other moves,
+  caller (a session address is `agent_run`, with its run when one is registered; a person is `human`). A move with no caller is `system`. Other moves,
   expiry, and the sweep never emit.
 - **Salt.** Each message gets a 32-byte salt in `message_salts`, beside the body and apart from the record, so no board
   response or log event carries it. The spec put the salt in the record; it stays outside because a record is shown on
