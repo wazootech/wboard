@@ -200,6 +200,7 @@ test("the log alone rebuilds every delegation's state to equal the live cache", 
   const b = store.grant(make({ supersedes: a.id }), ADA);
   store.park(b.id, "session-cap", "retract");
   store.narrow(b.id, { term: "maxWriteRuns", to: 1, by: ADA as never });
+  store.retract(b.id, ADA, "done");
   const c = store.grant(make({ delegator: BOB }), BOB);
   store.retract(c.id, BOB, "no");
   const draft = store.draft(make({ kind: "spawned" }));
@@ -207,6 +208,7 @@ test("the log alone rebuilds every delegation's state to equal the live cache", 
   store.retract(dropped.id, ADA, "never mind");
   const confirmed = store.draft(make({ kind: "spawned" }));
   store.grant(confirmed, BOB);
+  store.retract(confirmed.id, BOB, "done");
   const short = store.grant(make({}, terms({ expiresAt: { value: NOW + 10, layer: "person" } })), ADA);
   clock.now = NOW + 20;
   store.sweep();

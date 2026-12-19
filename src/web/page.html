@@ -301,7 +301,12 @@
         if (!shown.terms) return shown.fix ? `Cannot start: ${shown.fix}` : shown.error || "Terms unavailable";
         const { terms, labels } = shown;
         const hours = Math.max(1, Math.round((terms.expiresAt.value - now) / 3_600_000));
+        const { continues } = shown;
+        const under = continues
+          ? [`Continue under ${continues.delegation} · ${continues.writeRuns} of ${continues.max} write runs used`]
+          : [];
         return [
+          ...under,
           terms.workItem,
           labels.payer,
           `up to $${(terms.budgetCeilingCents.value / 100).toFixed(2)}`,

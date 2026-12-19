@@ -1,6 +1,13 @@
 import { applyNarrowing } from "@/core/delegation/narrow.ts";
 import { verified } from "@/core/delegation/sign.ts";
-import { fresh, NARROWABLE, narrowedCopy, OPEN, retractedCopy } from "@/core/delegation/transitions.ts";
+import {
+  checkSingleOpen,
+  fresh,
+  NARROWABLE,
+  narrowedCopy,
+  OPEN,
+  retractedCopy,
+} from "@/core/delegation/transitions.ts";
 import type { Delegation, DelegationId, Narrowing, Parked } from "@/core/delegation/types.ts";
 import { checkLoggable, type DelegationEvents } from "@/worker/delegation-events.ts";
 import { createDelegationTables, loadDelegation, saveDelegation } from "@/worker/delegation-rows.ts";
@@ -83,6 +90,7 @@ export class DelegationStore {
     const next: Delegation = { ...base, status: "granted", grantedAt: at, grantedBy: by as Delegation["grantedBy"] };
     return this.events.atomically(() => {
       if (next.supersedes) this.replace(next.supersedes, next, by, at);
+      checkSingleOpen(this.forTask(next.granted.workItem), next);
       if (drafted) {
         saveDelegation(this.sql, next);
         this.events.confirmed(next, by, at);

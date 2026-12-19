@@ -17,6 +17,18 @@ export function fresh(d: Delegation): Delegation {
   return out;
 }
 
+/** openFor is the open delegation among a work item's `all`, if any. */
+export function openFor(all: Delegation[]): Delegation | undefined {
+  return all.find((d) => OPEN.includes(d.status));
+}
+
+/** checkSingleOpen throws when the work item already has an open delegation that `next` does not supersede. */
+export function checkSingleOpen(all: Delegation[], next: Delegation): void {
+  const open = all.find((d) => OPEN.includes(d.status) && d.id !== next.id);
+  if (open && next.supersedes !== open.id)
+    throw new Error("the work item already has an open delegation; start with new terms to supersede it");
+}
+
 /** narrowedCopy is `d` with new effective terms. A parked one resumes only when the narrowing cleared its binding limit. */
 export function narrowedCopy(d: Delegation, effective: Delegation["effective"], clearsBinding: boolean): Delegation {
   const next: Delegation = { ...d, effective };
