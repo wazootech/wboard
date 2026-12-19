@@ -22,9 +22,9 @@ export interface Internal {
   start(request: StartGrantRequest): Promise<StartResult>;
   update(id: string, change: RunUpdate): Promise<RunRecord | undefined>;
   live(): Promise<RunRecord[]>;
-  /** get reads one session by wboard's ID. */
+  /** get reads one run by wboard's ID. */
   get(id: string): Promise<RunRecord | undefined>;
-  /** forTask lists every session that worked on a task, oldest first. */
+  /** forTask lists every run that worked on a task, oldest first. */
   forTask(task: string): Promise<RunRecord[]>;
   /** unreviewed lists an adapter's recent writers that reported a pull request done but have no review (#150). */
   unreviewed(adapter: string): Promise<RunRecord[]>;

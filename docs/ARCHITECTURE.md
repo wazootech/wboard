@@ -51,6 +51,9 @@ with, not blocking, unless explicitly listed as blocking (#197).
 - **Attempt.** A sub-record inside a run for provider recovery, steering restart, or native-turn
   reissue before evidence settles, carrying at most one native harness session. Attempt cost and
   evidence roll up to the run (#191).
+- **Session.** The harness's own execution and its native ID, such as a Managed Agents `sesn_…`
+  session. It is never a wboard record. A run contains attempts, and each attempt carries at most
+  one session.
 - **Verdict.** A first-class review object bound to exact patch identity, which is the diff hash.
   Separation compares distinct runs and distinct agent profiles, and the countersigner is a distinct
   person (#199).
@@ -217,7 +220,7 @@ artifact and creates no run, attempt, or retry record (#192).
 
 ## 5. Budget
 
-Budget is reserved at grant as an estimate and settled against actuals, including failed attempts.
+Budget is reserved at grant as an estimate and settled against actuals, including failed runs.
 Settlement replaces the reservation with actual cost in every counter it touched, releases the
 unused remainder, and records any overrun with its cause. At the hard ceiling work parks as waiting
 on a human with the binding limit named, never killed mid-write and never silently switched to
@@ -233,15 +236,15 @@ affected. Falling back raises no ceiling or cap, and the most restrictive limit 
 the new payer before further reservation. With no approved chain, the delegation parks instead of
 switching payer (#192).
 
-Cap precedence is most restrictive wins among the delegation ceiling, the session cap, the person
+Cap precedence is most restrictive wins among the delegation ceiling, the run cap, the person
 monthly cap, the org monthly cap, and any bucket rate limit. A reservation counts against the
-ceiling, session cap, and applicable monthly caps at reservation time, and reaching any limit parks
+ceiling, run cap, and applicable monthly caps at reservation time, and reaching any limit parks
 the delegation with the binding limit named (#192, #81). A personal key is exempt from org caps and
-remains bounded by the finite ceiling, session cap, and any person monthly cap the person chose,
+remains bounded by the finite ceiling, run cap, and any person monthly cap the person chose,
 enforced exactly as org-funded limits are. Org-funded spend counts against both monthly caps, and
-the ceiling is finite in every case (#192, #81). The delegation ceiling is the session-cap
-mechanism, so the configured per-session cap is the default ceiling stamped at grant. Defaults when
-unset are $5 per session and $20 per person per month with no organization cap, and wazootech sets
+the ceiling is finite in every case (#192, #81). The delegation ceiling is the run-cap
+mechanism, so the configured per-run cap is the default ceiling stamped at grant. Defaults when
+unset are $5 per run and $20 per person per month with no organization cap, and wazootech sets
 its organization cap at $90. Refusals say why and what to do (#81).
 
 Buckets are pacing sub-limits inside the ceiling, spent in a declared order. A refill restores rate
@@ -249,7 +252,7 @@ allowance only, and settled spend plus outstanding reservations never exceeds th
 many refills occur. Bucket depletion is a waiting state with a wake time, not a failure, and
 consumes no write run (#192, #193). Unknown usage records as unknown, never zero, and does not
 release its reservation as though nothing was spent. A total including unknown usage states the
-known subtotal and the count of runs or attempts with unknown usage and never presents the subtotal
+known subtotal and the count of runs with unknown usage and never presents the subtotal
 as exact. Spend stamps the price-table version used, and child spend rolls up to the parent without
 double-counting (#192, #195).
 
@@ -292,14 +295,14 @@ separate fact from lifecycle state (#79,
 
 wboard classifies attempts and runs from observed events and settlement state, not harness
 self-report, which is evidence only. Provider recovery, steering restart, and native-turn reissue
-before settlement are attempts, so a run may span many harness sessions across attempts, and local
-and human holds get one initial attempt that may carry no session. An in-policy model or mode swap
+before settlement are attempts, so a run may span many harness sessions across attempts. Local and
+human holds get a run record and an initial attempt only once section 13 defers them in. An in-policy model or mode swap
 binds to the next attempt with the pending change visible. A retry after failure or verdict is a new
 run, a narrowed retry stays under the same delegation, and only a widened retry needs a superseding
 delegation (#191, #193, #192).
 
-The maximum counts write runs only: writer, fixer, write-holding human or local, write-taking
-resume, and stuck replacement runs. The slot is reserved atomically at creation and stays counted
+The maximum counts write runs only: writer, fixer, write-holding human or local (once section 13 defers
+their run records in), write-taking resume, and stuck replacement runs. The slot is reserved atomically at creation and stays counted
 however the run ends. Reviewer and read-only runs, attempts, transport resume, and waiting states
 with no run started, including bucket depletion and budget parking, do not count. At the maximum, no
 further write run starts until a human gate decision is recorded and any added runs come by
@@ -332,11 +335,11 @@ Hold fences writes for the held run and descendants at once, preserves resumable
 its reason and return state. Release is recorded with who released it and restores authority only
 where the lease never moved, because hold never resurrects a stale token. Waiting expects an
 external event, paused is suspended at a checkpoint, and hold fences write authority (#191, #90).
-Attach creates the run at attach time with the pre-attach provenance gap flagged, never backdated,
-and local and human holds get real run records under the same semantics. Every claim path, including
-plugin hook, connector, Zo, and steering claims, either mints a draft delegation together with a run
-or is labelled presence-only and exempt, authorizing no external write and recording no spend (#191,
-#197).
+Host runs have run records; presence claims do not yet. A hook, attach, CLI or web claim stays
+presence-only and exempt in v1: it has no run record and no delegation, authorizes no external write
+and records no spend, so it needs no draft, since it creates no run (section 13). Every other claim
+path, including connector, Zo, and steering claims, drafts a delegation, and a run is created only after
+the grant, or is labelled presence-only and exempt (#191, #197).
 
 Prompt text is never read into evidence, which carries metadata, hashes, and omission identifiers
 only, never prompt, message, or summary bodies. A human message never approves a permission, which
@@ -585,6 +588,21 @@ declarations, so non-Claude workers fail closed rather than clamp or ignore. Loc
 for other harnesses, such as Codex, may show on a local hold and grant no execution, verdict, merge,
 or spawn authority (#33).
 
+### What the hashes cover
+
+Three hashes, each `sha256Hex(canonicalize(input))` over a typed builder's copied fields (`src/core/definition/`). A
+field is in exactly one hash.
+
+| Hash                | Terms field      | Covers                                                                                                                                                             |
+| ------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Resolved definition | `definitionHash` | `schema`, `models.default`, `review.mechanism`, `maxRounds`, `autoMerge`, `deploys`, `publishes`, `pairing` (sorted by key), `alwaysHuman` (sorted, de-duplicated) |
+| Sources             | `sourceHashes`   | `"<path>:<sha256 of raw bytes>"` for each approved file                                                                                                            |
+| Envelope            | `envelopeHash`   | `schema`, configured `models.allow` (sorted), `ceilingBits`, `maxBudgetCents` (shipped), `maxExpiryMs`, `maxWriteRuns`, `payer.offers` (sorted), `payer.default`   |
+
+Left out of every hash: person, payer chosen, model picked, harness, budget ceiling, expiry, bits granted, maximum
+write runs, secret names, timestamps, board sources, hosts and search queries, the paying key's model list,
+`credentialRef`, vault entries, prompts.
+
 ## 12. Secrets
 
 Roles declare secret names and delegations grant a subset for the work item. Runs receive scoped
@@ -625,6 +643,11 @@ nullable fields, and enters when its trigger fires.
 - Zo presence and dispatch (#36), shelved for the Claude-only MVP. Trigger: completion of the
   Claude-only MVP proof, then redesign against delegation, run, and log records, with Zo claims
   under the section 7 claim rule.
+- Run records for presence claims (hook, attach, CLI, web human claim), with the attach-time
+  provenance gap. Trigger: the first slice that needs a run on a local claim, such as the checkpoint
+  seal or write fencing.
+- Fencing for the fixer and reviewer. They take no lease today (`src/worker/runs.ts`,
+  `endForTask`). Trigger: per-write-class credentials.
 - Imported or adopted session history. Trigger: onboarding a user with sessions they refuse to
   abandon, with prospective accountability only.
 - Formal checking as a grant gate. Trigger: the first definition too complex to eyeball for orphan
@@ -654,7 +677,7 @@ nullable fields, and enters when its trigger fires.
 | Narrowing never supersedes, widening always supersedes, retraction and expiry                     | #192                         |
 | Signed record grant, minting order and binding, attenuation, transport resume                     | #192                         |
 | Reserve and settle, park, fallback chain, buckets, price-table, unknown totals, child rollup      | #192                         |
-| Cap precedence and defaults, $5 session, $20 person month, wazootech org $90                      | #192, #81                    |
+| Cap precedence and defaults, $5 run, $20 person month, wazootech org $90                          | #192, #81                    |
 | Write classes, one holder per class, irreversible approval, credential-less workers               | #192                         |
 | Lifecycle, settlement, four run axes, blocked activity with required reason                       | #90, #191, #79               |
 | Attempt boundary and sessions, in-policy swap binds next attempt                                  | #191, #193                   |

@@ -38,7 +38,7 @@ export interface HubHost {
   save(records: PresenceRecord[]): void;
   /** wakeAt asks for `alarm` to run at a time, or cancels it when undefined. */
   wakeAt(time: number | undefined): void;
-  /** ended hears that a task's lease ended, and how, so the session registry can end its session too. */
+  /** ended hears that a task's lease ended, and how, so the run registry can end its run too. */
   ended?(task: string, by: "release" | "lease-expiry"): void;
   /** checkedIn hears that a login claimed or renewed a task, so the board can tell its first session connected. */
   checkedIn?(login: string): void;

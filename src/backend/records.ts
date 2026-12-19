@@ -1,5 +1,6 @@
 import type { BackendAdapter } from "@/backend/contract.ts";
 import { HOST_ADAPTER, hostPlace } from "@/backend/host-adapter.ts";
+import { firstAttempt } from "@/core/attempt.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { Payer, SessionSpend } from "@/core/spend.ts";
 
@@ -28,13 +29,14 @@ export interface CloudIntent {
 /** newRecord is the registry record a cloud Start reserves, before the paid session exists. */
 export function newRecord(intent: CloudIntent, adapter: BackendAdapter, now: number): RunRecord {
   const { pilot, task, model, payer, delegation } = intent;
-  return {
+  const run: Omit<RunRecord, "attempts"> = {
     id: `ws_${crypto.randomUUID()}`,
     task,
     userId: pilot.userId,
     pilot: pilot.login,
     githubActor: pilot.login,
     adapter: adapter.id,
+    kind: adapter.id === HOST_ADAPTER ? "local" : "cloud",
     harness: "claude",
     model,
     payer,
@@ -49,6 +51,7 @@ export function newRecord(intent: CloudIntent, adapter: BackendAdapter, now: num
     startedAt: now,
     heartbeatAt: now,
   };
+  return { ...run, attempts: [firstAttempt(run)] };
 }
 
 /** openingSpend is a session's spend line at start, so the board shows its cap before any usage comes in. */

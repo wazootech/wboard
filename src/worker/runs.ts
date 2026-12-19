@@ -1,3 +1,4 @@
+import { endAttempt, withNative } from "@/core/attempt.ts";
 import { type EndedBy, isFinal, nextState } from "@/core/lifecycle.ts";
 import { type CardReview, reviewsByTask } from "@/backend/review-policy/card.ts";
 import { reviewKey } from "@/backend/review-policy/pull.ts";
@@ -23,7 +24,7 @@ const LIVE = "state NOT IN ('completed', 'failed', 'stopped', 'lost')";
 
 /**
  * RunStore is the org's run registry in its PresenceObject. Columns hold what queries filter on; `detail`
- * holds the whole record. A session's intent key is unique, so one intent can never pay for two sessions.
+ * holds the whole record. A run's intent key is unique, so one intent can never pay for two runs.
  */
 export class RunStore {
   constructor(
@@ -54,34 +55,34 @@ export class RunStore {
     return delegationSpend(delegation, ceilingCents, this.rows("delegation = ?", delegation));
   }
 
-  /** get returns one session by wboard's ID. */
+  /** get returns one run by wboard's ID. */
   get(id: string): RunRecord | undefined {
     return this.rows("id = ?", id)[0];
   }
 
-  /** byNativeId returns the session a backend knows by this ID, if one is registered. */
+  /** byNativeId returns the run a backend knows by this ID, if one is registered. */
   byNativeId(nativeId: string): RunRecord | undefined {
     return this.rows("json_extract(detail, '$.nativeId') = ?", nativeId)[0];
   }
 
-  /** byIntent returns the session started for an intent key, if one was. */
+  /** byIntent returns the run started for an intent key, if one was. */
   byIntent(intentKey: string): RunRecord | undefined {
     return this.rows("intent_key = ?", intentKey)[0];
   }
 
-  /** forTask returns every session that worked on a task, oldest first, ended ones included. */
+  /** forTask returns every run that worked on a task, oldest first, ended ones included. */
   forTask(task: string): RunRecord[] {
     return this.rows("task = ?", task);
   }
 
-  /** live returns the sessions that have not ended. */
+  /** live returns the runs that have not ended. */
   live(): RunRecord[] {
     return this.rows(LIVE);
   }
 
   /**
    * unreviewed returns an adapter's recent writers that completed with a done link but have no reviewer of their own yet,
-   * as a sync that ended before starting one leaves them (#150). It skips a writer whose task has a live session,
+   * as a sync that ended before starting one leaves them (#150). It skips a writer whose task has a live run,
    * since its review could not start yet, and one whose next round's key is held or that a later reviewer covers.
    * Starting a review reserves its key, so each comes back at most until then.
    */
@@ -122,7 +123,7 @@ export class RunStore {
   }
 
   /**
-   * add registers a new session. It throws if the ID or intent key is taken, and never replaces a session. The run and
+   * add registers a new run. It throws if the ID or intent key is taken, and never replaces a run. The run and
    * its reserved budget are logged in the same transaction.
    */
   add(record: RunRecord): void {
@@ -132,7 +133,7 @@ export class RunStore {
     });
   }
 
-  /** update applies one reading to a session and returns it, or undefined if there is no such session. */
+  /** update applies one reading to a run and returns it, or undefined if there is no such run. */
   update(id: string, change: RunUpdate): RunRecord | undefined {
     const record = this.get(id);
     if (!record) return undefined;
@@ -153,16 +154,17 @@ export class RunStore {
       heartbeatAt: now,
       ...(moved && isFinal(moved.state) && { endedAt: now }),
     };
+    const written = { ...next, attempts: endAttempt(record, next, withNative(next.attempts, next)) };
     this.log.atomically(() => {
-      this.save(next, false);
-      this.log.moved(record, next);
+      this.save(written, false);
+      this.log.moved(record, written);
     });
-    return next;
+    return written;
   }
 
   /**
-   * endForTask ends the live sessions on a task whose lease just ended, except reviewers (#140) and fixers (#158). A release means the
-   * holder finished, so the session completed; a lapsed lease means nobody heard from it, so it is lost, never completed.
+   * endForTask ends the live runs on a task whose lease just ended, except reviewers (#140) and fixers (#158). A release means the
+   * holder finished, so the run completed; a lapsed lease means nobody heard from it, so it is lost, never completed.
    */
   endForTask(task: string, endedBy: Extract<EndedBy, "release" | "lease-expiry">): RunRecord[] {
     const state = endedBy === "release" ? "completed" : "lost";

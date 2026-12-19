@@ -21,6 +21,7 @@ const text = (value: unknown) => (typeof value === "string" && value !== "" ? va
 
 const sessionLine = (session: LiveRun) => {
   const who = [session.harness, session.agent, session.adapter].filter(Boolean).join("/");
+  const kind = session.kind ? ` ${session.kind}` : "";
   const reach = session.delivery ? ` [${session.delivery}: ${DELIVERY_LATENCY[session.delivery]}]` : "";
   const { delegation: d } = session;
   const under = d
@@ -28,7 +29,7 @@ const sessionLine = (session: LiveRun) => {
     : session.legacy
       ? " pre-delegation"
       : "";
-  return `session:${session.id} ${session.login} ${who}${session.task ? ` on ${session.task}` : ""}${reach}${under}`;
+  return `session:${session.id} ${session.login} ${who}${kind}${session.task ? ` on ${session.task}` : ""}${reach}${under}`;
 };
 
 const messageLine = (message: MessageRecord) => {
