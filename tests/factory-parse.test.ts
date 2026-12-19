@@ -19,8 +19,10 @@ const FOREMAN = "---\nworkerRole: foreman\n---\nRoute.\n";
 const WORKER = "---\nworkerRole: implement\n---\nWrite code.\n";
 
 function files(factory: string, workers: Record<string, string> = { boss: FOREMAN }, directories: string[] = []) {
-  return { factory, workers, directories } satisfies FactoryFiles;
+  return { factory, workers, directories, workerDirectories: {} } satisfies FactoryFiles;
 }
+
+const worker = (front: string) => `---\nworkerRole: foreman\n${front}---\n`;
 
 function sections(input: FactoryFiles): string[] {
   const out = parseFactory(input, REPO);
@@ -88,6 +90,17 @@ const REFUSED: Array<[string, string, Partial<FactoryFiles>?]> = [
   ["workers/boss:spawnableBy", BASE, { workers: { boss: "---\nworkerRole: foreman\nspawnableBy: [ghost]\n---\n" } }],
   ["workers/boss:mystery", BASE, { workers: { boss: "---\nworkerRole: foreman\nmystery: 1\n---\n" } }],
   ["workers/boss/worker.md", BASE, { workers: { boss: "---\nworkerRole: foreman\n" } }],
+  [
+    "workerDefaults.mcpServers",
+    BASE.replace("workerDefaults:", "workerDefaults:\n  mcpServers: {a: {url: https://x.io}}"),
+  ],
+  ["factory.yaml", `${BASE}secrets: !!set {TOKEN}\n`],
+  ["factory.yaml", `%YAML 1.1\n---\n${BASE}mcpServers: !!omap [a: {command: sh}]\n`],
+  ["factory.yaml", `${BASE}x-tagged: !!set {a}\n`],
+  ["workers/boss/skills/", BASE, { workerDirectories: { boss: ["skills"] } }],
+  ["workers/boss/worker.md", BASE, { workers: { boss: `\uFEFF${FOREMAN}` } }],
+  ["workers/boss/worker.md", BASE, { workers: { boss: FOREMAN.replace("---\n", "--- \n") } }],
+  ["workers/boss/worker.md", BASE, { workers: { boss: "workerRole: foreman\nhooks: []\n---\nBody\n" } }],
   ["workers", BASE, { workers: { boss: WORKER } }],
   ["workers", BASE, { workers: { boss: FOREMAN, other: FOREMAN } }],
 ];
@@ -169,25 +182,87 @@ ajv.addSchema(read("common"));
 const factorySchema = ajv.compile(read("factory"));
 const workerSchema = ajv.compile(read("worker"));
 
-test("parser-accepted files are schema-valid", () => {
-  expect(factorySchema(parseYamlText(BASE))).toBe(true);
-  expect(workerSchema({ workerRole: "implement", spawnableBy: ["boss"], harness: { type: "claude-code" } })).toBe(true);
-  expect(parseFactory(files(BASE), REPO).ok).toBe(true);
+/** schemaValid says whether the schemas accept a factory text and every worker file's frontmatter. */
+function schemaValid(factory: string, workers: Record<string, string>): boolean {
+  try {
+    if (!factorySchema(parseYamlText(factory))) return false;
+    return Object.values(workers).every((text) => {
+      const match = /^---\n([\s\S]*?)(?:^|\n)---(?:\n|$)/.exec(text);
+      return match !== null && workerSchema(parseYamlText(match[1] ?? "") ?? {});
+    });
+  } catch {
+    return false;
+  }
+}
+
+const REPOS = "repositories:\n  - owner: acme\n    name: app\n";
+const WITH_REPOS = (extra: string) => BASE.replace(REPOS, `${REPOS}${extra}`);
+const DEFAULTS = (inner: string) => BASE.replace("  model: claude-sonnet-5-5\n", inner);
+const HARNESS = "  harness: {type: claude-code, model: m}\n";
+
+// One table runs through both ajv and parseFactory: accepted means schema-valid, schema-invalid means refused.
+const BOTH: Array<[string, string, Record<string, string>?]> = [
+  ["base", BASE],
+  ["harness default", DEFAULTS(HARNESS)],
+  ["worker harness type only", BASE, { boss: worker("harness: {type: claude-code}\n") }],
+  ["worker spawnableBy", BASE, { boss: worker("spawnableBy: [boss]\n") }],
+  ["no name", BASE.replace("name: Acme\n", "")],
+  ["unknown key", `${BASE}unknownKey: 1\n`],
+  ["model and harness", DEFAULTS(`  model: a\n${HARNESS}`)],
+  ["extra top key", BASE.replace("repositories:", "extra: 1\nrepositories:")],
+  ["repo unknown key", WITH_REPOS("    branch: dev\n")],
+  ["repo empty owner", BASE.replace("owner: acme", 'owner: ""')],
+  ["repo empty name", BASE.replace("name: app", 'name: ""')],
+  ["repo numeric forge", WITH_REPOS("    codeForge: 3\n")],
+  ["repo deferred text", WITH_REPOS("    deferred: yes please\n")],
+  ["repo duplicate", WITH_REPOS("  - owner: acme\n    name: app\n")],
+  ["default harness no type", DEFAULTS("  harness: {model: m}\n")],
+  ["default harness null type", DEFAULTS("  harness: {type: null, model: m}\n")],
+  ["worker harness empty", BASE, { boss: worker("harness: {}\n") }],
+  ["worker harness null type", BASE, { boss: worker("harness: {type: null}\n") }],
+  ["spawnableBy duplicate", BASE, { boss: worker("spawnableBy: [boss, boss]\n") }],
+  ["hooks null", `${BASE}hooks: null\n`],
+  ["blueprint null", `${BASE}blueprint: null\n`],
+  ["secrets null", `${BASE}secrets: null\n`],
+  ["secrets map", `${BASE}secrets: {}\n`],
+  ["mcpServers list", `${BASE}mcpServers: []\n`],
+  ["description number", `${BASE}description: 5\n`],
+  ["networkPolicy null", `${BASE}networkPolicy: null\n`],
+  ["worker hooks null", BASE, { boss: worker("hooks: null\n") }],
+  ["worker runner null", BASE, { boss: worker("runner: null\n") }],
+  ["worker description number", BASE, { boss: worker("description: 5\n") }],
+  ["worker no fence", BASE, { boss: "workerRole: foreman\nhooks: []\n---\nBody\n" }],
+  ["worker bom", BASE, { boss: `\uFEFF${FOREMAN}` }],
+  ["worker fence space", BASE, { boss: FOREMAN.replace("---\n", "--- \n") }],
+  ["secrets set", `${BASE}secrets: !!set {TOKEN}\n`],
+  ["numeric version", BASE.replace('"0.2.0"', "0.2")],
+];
+
+test.each(BOTH)("parser and schema agree on %s", (_label, factory, workers = {}) => {
+  const set = { boss: FOREMAN, ...workers };
+  const accepted = parseFactory(files(factory, set), REPO).ok;
+  const valid = schemaValid(factory, set);
+  if (accepted) expect(valid).toBe(true);
+  if (!valid) expect(accepted).toBe(false);
 });
 
-test("schema-invalid files are refused", () => {
-  const bad = [
-    BASE.replace("name: Acme\n", ""),
-    `${BASE}unknownKey: 1\n`,
-    BASE.replace(/  model: .*\n/, "  model: a\n  harness: {type: claude-code, model: b}\n"),
-    BASE.replace("repositories:", "extra: 1\nrepositories:"),
-  ];
-  for (const text of bad) {
-    expect(factorySchema(parseYamlText(text))).toBe(false);
-    expect(parseFactory(files(text), REPO).ok).toBe(false);
-  }
-  expect(workerSchema({ model: "a", harness: { model: "b" } })).toBe(false);
-  expect(workerSchema({ nope: 1 })).toBe(false);
+test("the table covers both outcomes", () => {
+  const outcomes = BOTH.map(([, factory, workers = {}]) => {
+    const set = { boss: FOREMAN, ...workers };
+    return parseFactory(files(factory, set), REPO).ok;
+  });
+  expect(outcomes.filter(Boolean).length).toBeGreaterThanOrEqual(4);
+  expect(outcomes.filter((ok) => !ok).length).toBeGreaterThanOrEqual(25);
+});
+
+test("an unquoted version is named in the refusal", () => {
+  const out = parseFactory(files(BASE.replace('"0.2.0"', "0.1")), REPO);
+  expect(!out.ok && out.refusals[0]?.reason).toBe("found 0.1, supported 0.2.0");
+});
+
+test("a worker harness extension is listed with a slash", () => {
+  const out = parseFactory(files(BASE, { boss: worker("harness: {type: claude-code, x-q: 1}\nx-a: 1\n") }), REPO);
+  expect(out.ok && out.factory.ignored).toEqual(["workers/boss/harness.x-q", "workers/boss/x-a"]);
 });
 
 test("every property the schemas define is in a classification table", () => {

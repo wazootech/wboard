@@ -9,6 +9,8 @@ export interface FactoryFiles {
   workers: Readonly<Record<string, string>>;
   /** directories: the names of the directories at the repository root. */
   directories: readonly string[];
+  /** workerDirectories: the names inside each `workers/<name>/` directory besides `worker.md`, keyed by worker name. */
+  workerDirectories: Readonly<Record<string, readonly string[]>>;
 }
 
 /** Refusal names one section that wboard will not honour and why. It never carries a file value. */

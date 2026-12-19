@@ -2,6 +2,14 @@ import { isAlias, parseDocument, visit } from "yaml";
 import { LIMITS } from "@/factory/limits.ts";
 import type { YamlResult } from "@/factory/types.ts";
 
+/** isPlain is true for a value made only of scalars, arrays and plain objects, so a `!!set`, `!!omap` or `!!binary` is not. */
+function isPlain(value: unknown): boolean {
+  if (value === null || typeof value !== "object") return typeof value !== "function" && typeof value !== "symbol";
+  if (Array.isArray(value)) return value.every(isPlain);
+  const proto: unknown = Object.getPrototypeOf(value);
+  return (proto === Object.prototype || proto === null) && Object.values(value).every(isPlain);
+}
+
 /** depthOf is how deeply a parsed value nests; a scalar is 0. */
 function depthOf(value: unknown): number {
   if (value === null || typeof value !== "object") return 0;
@@ -26,7 +34,9 @@ export function parseYaml(text: string): YamlResult {
     },
   });
   if (aliased || isAlias(doc.contents)) return { ok: false, reason: "aliases are not allowed" };
+  if (doc.directives.yaml.explicit) return { ok: false, reason: "YAML directives are not allowed" };
   const value: unknown = doc.toJS({ maxAliasCount: 0 });
+  if (!isPlain(value)) return { ok: false, reason: "tagged values are not allowed" };
   if (depthOf(value) > LIMITS.depth) return { ok: false, reason: "nested deeper than 8 levels" };
   return { ok: true, value };
 }

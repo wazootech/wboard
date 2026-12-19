@@ -8,30 +8,11 @@ import {
 } from "@/factory/classify.ts";
 import { checkLimits, LIMITS, safeName } from "@/factory/limits.ts";
 import { type FactoryFiles, type FactoryParse, type FactoryRole, type Refusal, SPEC_VERSION } from "@/factory/types.ts";
+import { repositoriesOf } from "@/factory/repositories.ts";
 import { harnessModel, modelOf, readWorker } from "@/factory/worker-file.ts";
 import { parseYaml } from "@/factory/yaml.ts";
 
 const PRINTABLE = /^[^\p{C}]+$/u;
-
-/** repositoriesOf lists the declared repositories and says whether `repo` (`owner/name`) is one governed on GitHub. */
-function repositoriesOf(value: unknown, repo: string, found: Classified): { listed: string[]; scoped: boolean } {
-  const listed: string[] = [];
-  let scoped = false;
-  const entries = Array.isArray(value) ? value : [];
-  if (!Array.isArray(value)) found.refusals.push({ section: "repositories", reason: "must be a list" });
-  for (const entry of entries) {
-    const ok = isRecord(entry) && typeof entry.owner === "string" && typeof entry.name === "string";
-    if (!ok) {
-      found.refusals.push({ section: "repositories", reason: "entry needs an owner and a name" });
-      continue;
-    }
-    const forge = entry.codeForge ?? "github";
-    const path = `${entry.owner}/${entry.name}`;
-    listed.push(forge === "github" ? path : `${forge}:${path}`);
-    if (forge === "github" && path.toLowerCase() === repo.toLowerCase()) scoped = true;
-  }
-  return { listed: listed.sort(), scoped };
-}
 
 /** defaultModel reads `workerDefaults`: exactly one of `model` and a claude-code `harness`. */
 function defaultModel(value: unknown, found: Classified): string | null {
@@ -47,7 +28,7 @@ function defaultModel(value: unknown, found: Classified): string | null {
   const refusals: Refusal[] = [];
   const model =
     "harness" in value
-      ? harnessModel("workerDefaults.", value.harness, refusals, found.ignored)
+      ? harnessModel("workerDefaults.", value.harness, refusals, found.ignored, true)
       : modelOf("workerDefaults.", value.model, refusals);
   found.refusals.push(...refusals);
   if (model === null && refusals.length === 0 && ("model" in value || "harness" in value))
@@ -68,7 +49,7 @@ export function parseFactory(files: FactoryFiles, repo: string): FactoryParse {
   if (version !== SPEC_VERSION)
     found.refusals.push({
       section: "schemaVersion",
-      reason: `found ${typeof version === "string" ? safeName(version) : "none"}, supported ${SPEC_VERSION}`,
+      reason: `found ${typeof version === "string" || typeof version === "number" ? safeName(String(version)) : "none"}, supported ${SPEC_VERSION}`,
     });
   const name = typeof root.name === "string" ? root.name.trim() : "";
   if (name === "" || name.length > LIMITS.nameChars || !PRINTABLE.test(name))
@@ -93,6 +74,8 @@ export function parseFactory(files: FactoryFiles, repo: string): FactoryParse {
     found.refusals.push(...read.refusals);
     found.ignored.push(...read.ignored);
     if (read.kind === "foreman") foremen++;
+    if (files.workerDirectories[worker]?.includes("skills"))
+      found.refusals.push({ section: `workers/${worker}/skills/`, reason: "directory not supported" });
     for (const other of read.spawnableBy ?? [])
       if (!names.includes(other))
         found.refusals.push({ section: `workers/${worker}:spawnableBy`, reason: "names a worker not declared" });

@@ -2,10 +2,11 @@ import { safeName } from "@/factory/limits.ts";
 import type { Refusal } from "@/factory/types.ts";
 
 /**
- * Rule is what wboard does with a key: `accept` reads it, `warn` records and ignores it, `refuse` refuses it unless it
- * is null, and `nonempty` refuses it unless it is empty.
+ * Rule is what wboard does with a key: `accept` reads it, `warn` records and ignores a text value (string or null) and
+ * refuses any other, `refuse` refuses it, `nullable` refuses it unless it is null, `emptyList` refuses it unless it is
+ * `[]`, and `emptyMap` refuses it unless it is `{}`. Each rule matches the type the schema gives the key.
  */
-export type Rule = "accept" | "warn" | "refuse" | "nonempty";
+export type Rule = "accept" | "warn" | "refuse" | "nullable" | "emptyList" | "emptyMap";
 
 /** Table maps every key the Open Factory Spec 0.2.0 schema defines for one object to its rule. */
 export type Table = Readonly<Record<string, Rule>>;
@@ -18,11 +19,11 @@ export const FACTORY_TABLE: Table = {
   workerDefaults: "accept",
   codeForges: "accept",
   description: "warn",
-  secrets: "nonempty",
-  mcpServers: "nonempty",
-  integrations: "nonempty",
+  secrets: "emptyList",
+  mcpServers: "emptyMap",
+  integrations: "emptyList",
   hooks: "refuse",
-  networkPolicy: "refuse",
+  networkPolicy: "nullable",
   cloudProviders: "refuse",
   scorerDefaults: "refuse",
   blueprint: "refuse",
@@ -32,9 +33,9 @@ export const FACTORY_TABLE: Table = {
 export const DEFAULTS_TABLE: Table = {
   model: "accept",
   harness: "accept",
-  runner: "refuse",
-  secrets: "nonempty",
-  mcpServers: "nonempty",
+  runner: "nullable",
+  secrets: "emptyList",
+  mcpServers: "emptyMap",
   hooks: "refuse",
 };
 
@@ -47,20 +48,28 @@ export const WORKER_TABLE: Table = {
   description: "warn",
   extends: "refuse",
   params: "refuse",
-  runner: "refuse",
+  runner: "nullable",
   hooks: "refuse",
-  networkPolicy: "refuse",
-  secrets: "nonempty",
-  mcpServers: "nonempty",
-  requiredRepos: "nonempty",
+  networkPolicy: "nullable",
+  secrets: "emptyList",
+  mcpServers: "emptyMap",
+  requiredRepos: "emptyList",
+};
+
+/** REPOSITORY_TABLE classifies the keys of a `repositories` entry; `repositories.ts` checks their values. */
+export const REPOSITORY_TABLE: Table = {
+  owner: "accept",
+  name: "accept",
+  codeForge: "accept",
+  deferred: "accept",
 };
 
 /** HARNESS_TABLE classifies the keys of a `harness` object. */
 export const HARNESS_TABLE: Table = {
   type: "accept",
   model: "accept",
-  reasoningLevel: "refuse",
-  auth: "refuse",
+  reasoningLevel: "nullable",
+  auth: "nullable",
 };
 
 /** DIRECTORY_RULES classifies the root directories the spec defines; `workers` is read, not classified. */
@@ -75,13 +84,18 @@ export const DIRECTORY_RULES: Table = {
 
 /** isRecord is true for a plain object. */
 export function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
+  if (value === null || typeof value !== "object") return false;
+  const proto: unknown = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
 }
 
-function isEmpty(value: unknown): boolean {
-  if (value === null || value === undefined) return true;
-  if (Array.isArray(value)) return value.length === 0;
-  return isRecord(value) && Object.keys(value).length === 0;
+function violates(rule: Rule, item: unknown): boolean {
+  if (rule === "refuse") return true;
+  if (rule === "nullable") return item !== null;
+  if (rule === "emptyList") return !(Array.isArray(item) && item.length === 0);
+  if (rule === "emptyMap") return !(isRecord(item) && Object.keys(item).length === 0);
+  if (rule === "warn") return item !== null && typeof item !== "string";
+  return false;
 }
 
 /** Classified is the outcome of checking one object's keys against a table. */
@@ -99,9 +113,9 @@ export function classifyKeys(value: Record<string, unknown>, table: Table, scope
     if (rule === undefined) {
       if (key.startsWith("x-")) out.ignored.push(where);
       else out.refusals.push({ section: where, reason: "unknown key" });
+    } else if (violates(rule, item)) {
+      out.refusals.push({ section: where, reason: rule === "warn" ? "must be text" : "not supported" });
     } else if (rule === "warn") out.ignored.push(where);
-    else if (rule === "refuse" && item !== null) out.refusals.push({ section: where, reason: "not supported" });
-    else if (rule === "nonempty" && !isEmpty(item)) out.refusals.push({ section: where, reason: "not supported" });
   }
   return out;
 }
