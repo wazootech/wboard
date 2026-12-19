@@ -3,7 +3,7 @@ import { GitHubError } from "@/backend/review-policy/pull.ts";
 import { readWithRetry } from "@/host/read-retry.ts";
 import { stopRun } from "@/host/run.ts";
 import type { RunRecord } from "@/core/run.ts";
-import { againKey, noShowOf } from "@/worker/review-restart.ts";
+import { noShowOf, restartKeyOf } from "@/worker/review-restart.ts";
 import { NEVER_TAKEN } from "@/worker/host-runs.ts";
 
 const timeout = () => Object.assign(new Error("The operation timed out."), { name: "TimeoutError" });
@@ -50,9 +50,11 @@ describe("reading a reviewer's material again (#374)", () => {
   });
 
   test("a stop that lands before launch is remembered", () => {
-    const stopped = new Set<string>();
+    const stopped = new Map([["hr_1", false]]);
     stopRun("hr_1", new Map(), stopped);
-    expect(stopped.has("hr_1")).toBe(true);
+    expect(stopped.get("hr_1")).toBe(true);
+    stopRun("hr_2", new Map(), stopped);
+    expect(stopped.has("hr_2")).toBe(false);
   });
 });
 
@@ -72,7 +74,7 @@ describe("a review its host never took (#374)", () => {
     expect(noShowOf(writer, pr, [writer, failed])?.id).toBe("a");
     const again = record({ id: "b", startedAt: 2, retryOf: "a", review: failed.review, reason: failed.reason });
     expect(noShowOf(writer, pr, [writer, failed, again])).toBeUndefined();
-    expect(againKey(failed)).toEndWith("|again");
+    expect(restartKeyOf(failed)).toEndWith("|again");
   });
 
   test("another failure is left to a person", () => {

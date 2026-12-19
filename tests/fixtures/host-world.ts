@@ -17,7 +17,7 @@ import type { SyncDeps } from "@/worker/cloud-sync.ts";
 import type { HubSocket, SocketTag } from "@/worker/hub.ts";
 import { hostLinkFor } from "@/worker/host-link.ts";
 import { HostRuns } from "@/worker/host-runs.ts";
-import { handleHostRuns, hostSocketMessage } from "@/worker/host-runs-route.ts";
+import { handleHostRuns, hostSocketMessage, sendUnstarted } from "@/worker/host-runs-route.ts";
 import { hostReview } from "@/worker/host-sync.ts";
 import type { Internal } from "@/worker/internal.ts";
 import { reserveStart } from "@/worker/reserve.ts";
@@ -96,8 +96,11 @@ export function hostWorld(
     server: "http://p",
     host: { root: "/w", harnesses: { "claude-code": ["claude", "{prompt}"] }, runs },
   });
+  /** host.asleep drops what the server sends, as a sleeping computer's half-open socket does. */
+  const host = { asleep: false };
   const socket: HubSocket = fakeSocket("ada", "box", (text) => {
     toHost.push(text);
+    if (host.asleep) return;
     const run = parseRun(text);
     if (run) pending.push(handleRun(run, hostDeps(run)).then(report));
   });
@@ -163,7 +166,15 @@ export function hostWorld(
     while (pending.length > 0) await pending.shift();
   };
   const records = (): RunRecord[] => store.forTask(TASK);
+  /** wake is the host coming back: a new hello is accepted, and what it never took is sent again. */
+  const wake = () => {
+    host.asleep = false;
+    socket.retag({ ...(socket.tag() as Extract<SocketTag, { kind: "runner" }>), registeredAt: now.at });
+    sendUnstarted(socket, store_);
+  };
   return {
+    host,
+    wake,
     now,
     store,
     runs: store_,

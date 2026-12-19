@@ -30,8 +30,8 @@ export interface HostLink {
   /** read throws an error whose `status` is 404 when there is no such run. */
   read(id: string): Promise<HostRunReading>;
   stop(id: string): Promise<void>;
-  /** online says whether that login's host `machine` is connected now (#374). */
-  online?(place: HostPlace): Promise<boolean>;
+  /** online says whether that login's host `machine` said hello after `since` (ms), so it is back (#374). */
+  online?(place: HostPlace, since: number): Promise<boolean>;
 }
 
 const CAPABILITIES: Capabilities = {
@@ -100,9 +100,9 @@ export function hostAdapter(link: HostLink): BackendAdapter {
     status: async (id) => nativeOf((await link.read(id)).status),
     usage: async (id) => (await link.read(id)).usage ?? NO_USAGE,
     stop: (id) => link.stop(id),
-    reachable: async (meta) => {
+    reachable: async (meta, since) => {
       const place = hostPlace(meta);
-      return place !== undefined && ((await link.online?.(place)) ?? true);
+      return place !== undefined && ((await link.online?.(place, since ?? 0)) ?? true);
     },
   };
 }

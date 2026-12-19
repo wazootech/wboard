@@ -66,7 +66,10 @@ export interface RunRecord {
   done?: string;
   /** fixes marks a fixer run (#158): the pull request it fixes and the review round whose findings it was given. */
   fixes?: FixRecord;
-  /** retryOf is the run this writer retries: the latest ended writer under the same delegation (#301). Old rows have none. */
+  /**
+   * retryOf is the run this writer retries: the latest ended writer under the same delegation (#301). A reviewer
+   * restarted after its host never took it (#374) links to that review. Old rows have none.
+   */
   retryOf?: string;
   /** githubExpiresAt is when the session's GitHub token expires, in ms, when wboard rotates it before then (#183). */
   githubExpiresAt?: number;

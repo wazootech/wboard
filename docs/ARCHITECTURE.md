@@ -359,7 +359,7 @@ Whichever cap binds first stops the loop, and delegation detail and the gate rec
 cap (#193, #140).
 
 A retry links to the run it follows: `retryOf` on the run, set at reservation to the latest ended writer
-under the same delegation. A fixer is not a retry, and a reviewer has no link. The reason on the link is
+under the same delegation. A fixer is not a retry, and a reviewer has no link, except a host reviewer restarted once after its host never took it (#374). The reason on the link is
 the predecessor's own termination reason, derived on read and never stored, and a delegation's spend lists
 `retries` as `{ run, retryOf, reason }`. A Start on a work item with an open delegation continues under it;
 a widening needs a superseding delegation; expiry and retraction end authority, and the next Start grants
@@ -454,7 +454,10 @@ A run its host never reported on is sent again when that host registers, and onc
 connected; with no status 3 minutes after that, it ends failed because the host never took it, and the host is told to
 stop it. The host reports `starting` as soon as it takes a run, ignores a run ID it already took (kept in
 `~/.config/wboard/seen-runs.json` across restarts), and pings every 30 seconds, reconnecting when a ping goes
-unanswered (#259).
+unanswered (#259). A reviewer that ends failed with no status from its host is restarted once, after that host says hello
+again (an open socket is no proof, as a sleeping computer's stays half-open), unless a later run of the task exists. The
+host reports a reviewer live before it reads its material and waits a moment for a stop, and the server stops any live
+status for a run it has ended or forgotten (#374).
 
 Patch identity is the diff hash over the canonical diff: changed paths, change types, file modes,
 added, removed, and unchanged context lines in order, hunk boundaries without their offsets, and a

@@ -14,6 +14,14 @@ export const HOST_NO_SHOW_MS = 3 * 60_000;
 /** NEVER_TAKEN is the reason a run fails when its host never reported on it. */
 export const NEVER_TAKEN = "the host never took the run";
 
+/** NOT_CONNECTED is what a refused send says of a host that is not connected. */
+export const NOT_CONNECTED = "is not connected";
+
+/** isNoShow says whether a failure reason means the host never reported on the run (#374): never taken, or no host. */
+export function isNoShow(reason: string | undefined): boolean {
+  return !!reason && (reason.endsWith(NEVER_TAKEN) || reason.includes(NOT_CONNECTED));
+}
+
 /** HostRunEntry is what the org keeps about one host run: where it was sent, and the latest status from there. */
 export interface HostRunEntry {
   login: string;
@@ -119,7 +127,9 @@ export class HostRuns {
     const { usage, ...status } = entry.status ?? { state: "starting" as const };
     const silent = !connected && this.now() - entry.lastAt > HOST_SILENT_MS;
     if (status.state !== "ended" && silent) {
-      const reason = `the host ${entry.machine} was gone for ${HOST_SILENT_MS / 60_000} minutes without a word`;
+      const gone = `the host ${entry.machine} was gone for ${HOST_SILENT_MS / 60_000} minutes without a word`;
+      // A run the host never reported on is a no-show all the same (#374).
+      const reason = entry.status ? gone : `${gone}: ${NEVER_TAKEN}`;
       return { status: { state: "ended", failed: true, reason }, ...(usage && { usage }) };
     }
     return { status, ...(usage && { usage }) };

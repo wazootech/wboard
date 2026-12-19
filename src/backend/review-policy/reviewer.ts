@@ -121,9 +121,11 @@ export async function startReview(
   // Read the allowlist and get a read token before reserving: a transient failure then leaves nothing reserved, and the
   // sweep tries again.
   const now = deps.now();
-  const allowed = refused || !model ? undefined : await allowlistRefusal(model, settings, writer, now);
+  // A restart counts its GitHub retry window from now, not from the writer's end: the host may be back much later.
+  const window = again ? { ...writer, endedAt: now } : writer;
+  const allowed = refused || !model ? undefined : await allowlistRefusal(model, settings, window, now);
   const repo = parseTask(writer.task)?.repo ?? "";
-  const read = refused || !model || allowed ? undefined : await reviewRead(settings, repo, writer, now);
+  const read = refused || !model || allowed ? undefined : await reviewRead(settings, repo, window, now);
   const allow = allowed ?? (read && "reason" in read ? read : undefined);
   if (allow?.retry)
     return void console.warn("wboard review:", writer.task, pullRequest, "will retry:", allow.reason.slice(0, 200));

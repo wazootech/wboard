@@ -32,8 +32,8 @@ export function hostLinkFor(org: string, presence: PresenceStub): HostLink {
     send: async (place, run) => void (await call("POST", "send", { login: place.login, machine: place.machine, run })),
     read: async (id) => (await (await call("GET", encodeURIComponent(id))).json()) as HostRunReading,
     stop: async (id) => void (await call("POST", `${encodeURIComponent(id)}/stop`)),
-    online: async (place) => {
-      const query = new URLSearchParams({ login: place.login, machine: place.machine });
+    online: async (place, since) => {
+      const query = new URLSearchParams({ login: place.login, machine: place.machine, since: String(since) });
       return ((await (await call("GET", `online?${query}`)).json()) as { online: boolean }).online;
     },
   };
