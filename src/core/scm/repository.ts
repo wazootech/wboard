@@ -7,7 +7,7 @@ function bindingKey(b: BindingRef): string {
   return JSON.stringify([b.provider.kind, b.provider.instance, b.id]);
 }
 
-/** mintRepoId returns a new RepoId. `uuid` is for tests; the default is `crypto.randomUUID()`. Only the org's object calls it. */
+/** mintRepoId returns a new RepoId. `uuid` is for tests; the default is `crypto.randomUUID()`. The org's object calls it, and until #250 the GitHub `transitionalDirectory` does, for process-local refs. */
 export function mintRepoId(uuid: string = crypto.randomUUID()): RepoId {
   const id = `repo_${uuid}`;
   const problem = repoIdProblem(id, "repository");

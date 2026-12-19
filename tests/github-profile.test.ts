@@ -1,0 +1,45 @@
+import { describe, expect, test } from "bun:test";
+import { profileProblem } from "@/core/scm/capability.ts";
+import { isTransient, TransientError } from "@/core/scm/transient.ts";
+import { transitionalDirectory } from "@/github/directory.ts";
+import { GITHUB_PROFILE } from "@/github/profile.ts";
+
+function fakeFetch(status: number, body: unknown, calls: string[] = []) {
+  return async (url: string) => {
+    calls.push(url);
+    return new Response(JSON.stringify(body), { status });
+  };
+}
+
+describe("github profile", () => {
+  test("profileProblem accepts the profile", () => {
+    expect(profileProblem(GITHUB_PROFILE)).toBeUndefined();
+  });
+});
+
+describe("transitionalDirectory", () => {
+  test("resolve returns a stable ref with one GET per locator", async () => {
+    const calls: string[] = [];
+    const dir = transitionalDirectory("t", fakeFetch(200, { id: 42 }, calls));
+    const a = await dir.resolve("Owner/Repo");
+    const b = await dir.resolve("owner/repo");
+    expect(a).toBeDefined();
+    expect(b).toEqual(a);
+    expect(a?.binding.id).toBe("42");
+    expect(a?.repo).toMatch(/^repo_/);
+    expect(calls).toHaveLength(1);
+    expect(a && dir.locatorOf(a)).toBe("owner/repo");
+  });
+
+  test("a missing repository resolves to undefined", async () => {
+    expect(await transitionalDirectory("t", fakeFetch(404, {})).resolve("a/b")).toBeUndefined();
+  });
+
+  test("a server error is transient and carries no token", async () => {
+    const dir = transitionalDirectory("secret-token", fakeFetch(502, {}));
+    const err = await dir.resolve("a/b").catch((e: unknown) => e);
+    expect(isTransient(err)).toBe(true);
+    expect(err).toBeInstanceOf(TransientError);
+    expect(String((err as Error).message)).not.toContain("secret-token");
+  });
+});
