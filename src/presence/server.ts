@@ -18,6 +18,8 @@ export interface ServeOptions {
   /** Replaces the GitHub check, for tests. */
   verify?: Verify;
   store?: PresenceStore;
+  /** Milliseconds between heartbeat rounds; a socket that sent nothing for a round is dropped. Default 30000. */
+  heartbeatMs?: number;
 }
 
 /** SocketData is a watcher, or a host that has not yet sent its hello (no id) or has (id). */
@@ -48,11 +50,25 @@ export async function startPresenceServer(options: ServeOptions): Promise<{ url:
   const timer = setInterval(() => {
     for (const task of store.expire()) broadcast({ type: "release", task });
   }, 15_000);
+  const alive = new WeakSet<WebSocket>();
+  const heartbeat = setInterval(() => {
+    for (const socket of wss.clients) {
+      if (!alive.has(socket)) {
+        socket.terminate();
+        continue;
+      }
+      alive.delete(socket);
+      socket.ping();
+    }
+  }, options.heartbeatMs ?? 30_000);
   // Clients only send small hello, ping and status messages.
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
   const attach = (socket: WebSocket, data: SocketData) => {
     // A bad frame emits `error`; without a listener it would stop the process. `close` still follows.
     socket.on("error", () => {});
+    alive.add(socket);
+    socket.on("pong", () => alive.add(socket));
+    socket.on("message", () => alive.add(socket));
     if (data.kind === "watch") {
       watchers.add(socket);
       socket.send(snapshotText(store));
@@ -95,12 +111,16 @@ export async function startPresenceServer(options: ServeOptions): Promise<{ url:
   );
   server.server.on(
     "upgrade",
-    (incoming, socket, head) => void upgrade(incoming, socket, head).catch(() => socket.destroy()),
+    (incoming, socket, head) =>
+      void upgrade(incoming, socket, head).catch(() =>
+        refuse(socket, new Response("Internal Server Error", { status: 500 })).catch(() => socket.destroy()),
+      ),
   );
   return {
     url: `http://${options.hostname}:${server.port}`,
     stop: () => {
       clearInterval(timer);
+      clearInterval(heartbeat);
       for (const client of wss.clients) client.terminate();
       server.stop();
     },

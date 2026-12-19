@@ -30,7 +30,7 @@ const presence = await startPresenceServer({
   org: "acme",
   hostname: "127.0.0.1",
   port: 0,
-  verify: async (token) => (seen.push(token), token === "t-ada" ? "ada" : undefined),
+  verify: async (token) => (seen.push(token), token.startsWith("t-ada") ? "ada" : undefined),
 });
 afterAll(() => (adapter.stop(), presence.stop()));
 
@@ -120,8 +120,9 @@ describe("WebSocket paths", () => {
 
   test("hosts get registered after a hello, and the authorization header reaches the server", async () => {
     const hello = JSON.stringify({ machine: "m", harnesses: ["codex"] });
-    const text = await open("/v1/runner", "t-ada", hello);
+    const text = await open("/v1/runner", "t-ada-host", hello);
     expect(text).toContain("registered");
+    expect(seen).toContain("t-ada-host");
   });
 
   test("a bad token is refused", async () => {

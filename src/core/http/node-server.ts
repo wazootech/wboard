@@ -48,6 +48,7 @@ async function send(response: Response, outgoing: ServerResponse): Promise<void>
   const reader = response.body.getReader();
   outgoing.on("close", () => void reader.cancel().catch(() => {}));
   try {
+    if (outgoing.destroyed) return;
     for (;;) {
       const { done, value } = await reader.read();
       if (done || outgoing.destroyed) break;
@@ -66,6 +67,8 @@ async function send(response: Response, outgoing: ServerResponse): Promise<void>
     }
   } catch {
     return void outgoing.destroy();
+  } finally {
+    void reader.cancel().catch(() => {});
   }
   outgoing.end();
 }
