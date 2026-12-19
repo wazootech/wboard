@@ -1,144 +1,89 @@
-import type { Config } from "@/config/types.ts";
-import type { RepoDirectory } from "@/core/scm/directory.ts";
-import { absentOf, presentOf, unknownOf } from "@/core/scm/fact.ts";
+import type { ProjectSource, Source } from "@/config/types.ts";
 import type { SourceReader } from "@/core/scm/provider.ts";
-import type { ChangeSummary, ItemState, SourceEvent, WorkItemView } from "@/core/scm/view.ts";
-import type { RepoRef } from "@/core/scm/types.ts";
-import type { Checks, Review, Task } from "@/core/task.ts";
-import type { GitHub } from "@/github/client.ts";
+import type { SourceEvent } from "@/core/scm/view.ts";
+import type { Task } from "@/core/task.ts";
 import { readChanged } from "@/github/project.ts";
 import { readSource } from "@/github/sources.ts";
+import { repoOf, views, type ListDeps } from "@/github/view.ts";
 
-/** ListDeps is what listing and polling read through: a GraphQL client, the config's sources, and a repo directory. */
-export interface ListDeps {
-  github: GitHub;
-  config: Config;
-  directory: RepoDirectory;
+export type { ListDeps };
+
+/** count parses a cursor or scope that must be a plain non-negative integer. */
+function count(text: string, what: string): number {
+  if (!/^\d+$/.test(text)) throw new Error(`${what} is not a number: ${JSON.stringify(text)}`);
+  return Number(text);
 }
 
-const CHECKS: Record<Checks, "passed" | "pending" | "failed"> = {
-  success: "passed",
-  pending: "pending",
-  failure: "failed",
-};
-const REVIEWS: Record<Review, "approved" | "changes_requested" | "required"> = {
-  approved: "approved",
-  changes: "changes_requested",
-  required: "required",
-};
-
-function changeOf(task: Task, repo: RepoRef): ChangeSummary | null {
-  const pull = task.pull;
-  // A closing pull request may live in another repository; only this one's own pulls are named here.
-  if (!pull?.head || !pull.url.toLowerCase().includes(`/${task.repo.toLowerCase()}/pull/`)) return null;
-  const checks = pull.checks ? presentOf(CHECKS[pull.checks]) : absentOf<"passed">("no checks, or all cancelled");
-  const review = pull.review ? presentOf(REVIEWS[pull.review]) : absentOf<"approved">("no review decision");
-  return {
-    ref: { ref: { repo, id: String(pull.number) }, locator: `${task.repo}#${pull.number}`, url: pull.url },
-    status: pull.state satisfies ItemState,
-    draft: pull.draft,
-    evaluation: {
-      at: { repo, id: pull.head },
-      checks,
-      review,
-      mergeable: unknownOf("not read on the list path"),
-      requested: pull.reviewers ?? [],
-    },
-    messages: [],
-  };
-}
-
-function viewOf(task: Task, repo: RepoRef, inScope: boolean): WorkItemView {
-  const fields: Record<string, string> = {};
-  if (task.status) fields.Status = task.status;
-  if (task.priority) fields.Priority = task.priority;
-  return {
-    ref: {
-      ref: { repo, kind: task.kind === "pr" ? "change" : "issue", id: String(task.number) },
-      locator: task.id,
-      url: task.url,
-    },
-    title: task.title,
-    state: task.state,
-    // An assignee GitHub gave no numeric ID for is left out: an account is never a login.
-    assignees: task.assignees.flatMap((handle, i) => {
-      const account = task.assigneeIds?.[i];
-      return account ? [{ account, handle: handle.toLowerCase() }] : [];
-    }),
-    labels: task.labels,
-    fields,
-    updatedAt: task.updatedAt,
-    change: changeOf(task, repo),
-    inScope,
-  };
-}
-
-async function views(deps: ListDeps, tasks: Task[], inScope: boolean): Promise<WorkItemView[]> {
-  const found = await Promise.all(
-    tasks.map(async (task) => {
-      const repo = await deps.directory.resolve(task.repo);
-      return repo ? [viewOf(task, repo, inScope)] : [];
-    }),
-  );
-  return found.flat();
-}
-
-/** githubListWorkItems lists one configured source: `scope` is its index in `config.sources`, as a string. */
-export function githubListWorkItems(deps: ListDeps): SourceReader["listWorkItems"] {
-  return async (query, after) => {
-    // One call reads a source whole, so any cursor means the pages are already spent.
-    if (after !== null) return { items: [], next: null };
-    const source = deps.config.sources[Number(query.scope)];
-    if (!source) throw new Error(`no source ${query.scope} in the config`);
-    const since = query.changedSince;
-    const kept: Task[] = [];
-    let gone: Task[] = [];
-    if (since !== null && "project" in source) {
-      const changed = await readChanged(deps.github, deps.config, source, since);
-      kept.push(...changed.keep);
-      gone = changed.gone;
-    } else {
-      for await (const band of readSource(deps.github, deps.config, source)) kept.push(...band);
-    }
-    const fresh = since === null ? kept : kept.filter((task) => Date.parse(task.updatedAt) >= since);
-    const items = [...(await views(deps, fresh, true)), ...(await views(deps, gone, false))];
-    return { items: items.slice(0, query.limit), next: null };
-  };
+/** projectOf returns a project source, and refuses a search source, which has no changed-since read. */
+function projectOf(source: Source, what: string): ProjectSource {
+  if (!("project" in source)) throw new Error(`a search source has no ${what}; only project sources do`);
+  return source;
 }
 
 /**
+ * githubListWorkItems lists one configured source: `scope` is its index in `config.sources`, as a string. The cursor
+ * is an offset into the source's items, in scope first and then (on a changed-since read) those that left it.
+ */
+export function githubListWorkItems(deps: ListDeps): SourceReader["listWorkItems"] {
+  return async (query, after) => {
+    const offset = after === null ? 0 : count(after, "the list cursor");
+    const source = deps.config.sources[count(query.scope, "the scope")];
+    if (!source) throw new Error(`no source ${query.scope} in the config`);
+    const since = query.changedSince;
+    const fresh: Task[] = [];
+    let gone: Task[] = [];
+    if (since !== null) {
+      const project = projectOf(source, "changed-since read");
+      const changed = await readChanged(deps.github, deps.config, project, since, Infinity);
+      const recent = changed.items.filter((item) => item.at >= since);
+      fresh.push(...recent.filter((item) => item.wanted).map((item) => item.task));
+      gone = recent.filter((item) => !item.wanted).map((item) => item.task);
+    } else {
+      for await (const band of readSource(deps.github, deps.config, source)) fresh.push(...band);
+    }
+    const items = [...(await views(deps, fresh, true)), ...(await views(deps, gone, false))];
+    const end = offset + query.limit;
+    return { items: items.slice(offset, end), next: end < items.length ? String(end) : null };
+  };
+}
+
+/** OVERLAP is how far a caught-up cursor trails the local clock, in ms: GitHub's times and indexing lag the clock. */
+const OVERLAP = 60_000;
+
+/**
  * githubPollEvents reports project items changed since the cursor, which is a time in ms as a string (null reads from
- * the start). Search sources have no changed-since read and are not polled.
+ * the start). Every changed item is read. A page ends after the last time it reaches, so tied times are never split,
+ * and the next cursor is one past it. A caught-up cursor trails the clock by a minute; the stable `source` key lets the
+ * caller drop the repeats.
  */
 export function githubPollEvents(deps: ListDeps): SourceReader["pollEvents"] {
   return async (after, limit) => {
-    const since = after === null ? 0 : Number(after);
-    if (!Number.isFinite(since) || since < 0) throw new Error("the events cursor is not a time");
+    const since = after === null ? 0 : count(after, "the events cursor");
     const started = Date.now();
-    const seen = new Map<string, SourceEvent>();
+    // One event per item: it is removed only when no source keeps it.
+    const byItem = new Map<string, { task: Task; at: number; kept: boolean }>();
     for (const source of deps.config.sources) {
-      if (!("project" in source)) continue;
-      const changed = await readChanged(deps.github, deps.config, source, since);
-      const sides: [Task[], boolean][] = [
-        [changed.keep, false],
-        [changed.gone, true],
-      ];
-      for (const [tasks, removed] of sides) {
-        for (const task of tasks) {
-          const at = Date.parse(task.updatedAt);
-          const repo = await deps.directory.resolve(task.repo);
-          if (!repo || !(at >= since)) continue;
-          const kind = task.kind === "pr" ? "change" : "issue";
-          const subject = { repo, kind, id: String(task.number) } as const;
-          seen.set(`${task.id}@${task.updatedAt}`, { source: `${task.id}@${task.updatedAt}`, at, subject, removed });
-        }
+      const changed = await readChanged(deps.github, deps.config, projectOf(source, "events"), since, Infinity);
+      for (const { task, at, wanted } of changed.items) {
+        if (at < since) continue;
+        const known = byItem.get(task.id);
+        byItem.set(task.id, { task, at: Math.max(at, known?.at ?? 0), kept: wanted || (known?.kept ?? false) });
       }
     }
-    const events = [...seen.values()].sort((a, b) => a.at - b.at);
-    const page = events.slice(0, limit);
-    // A full page leaves a rest: resume at the last event's time (the cursor is inclusive, and sources are unique).
+    const events: SourceEvent[] = [];
+    for (const { task, at, kept } of byItem.values()) {
+      const repo = await repoOf(deps, task);
+      if (!repo) continue;
+      const kind = task.kind === "pr" ? "change" : "issue";
+      const subject = { repo, kind, id: String(task.number) } as const;
+      events.push({ source: `${task.id}@${at}`, at, subject, removed: !kept });
+    }
+    events.sort((a, b) => a.at - b.at || (a.source < b.source ? -1 : 1));
+    let end = Math.min(limit, events.length);
+    while (end < events.length && events[end]?.at === events[end - 1]?.at) end++;
+    const page = events.slice(0, end);
     const last = page.at(-1);
-    const next = events.length > limit && last ? last.at : started;
+    const next = end < events.length && last ? last.at + 1 : Math.max(since, started - OVERLAP);
     return { items: page, next: String(next) };
   };
 }

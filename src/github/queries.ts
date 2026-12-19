@@ -41,6 +41,7 @@ export const PROJECT_QUERY = `
         items(first: $first, after: $after, query: $query) {
           pageInfo { hasNextPage endCursor }
           nodes {
+            updatedAt
             status: fieldValueByName(name: $status) { ... on ProjectV2ItemFieldSingleSelectValue { name } }
             priority: fieldValueByName(name: $priority) { ... on ProjectV2ItemFieldSingleSelectValue { name } }
             content { ${TASK_FIELDS} }

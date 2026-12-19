@@ -37,10 +37,12 @@ const selectName = (value: unknown): string | undefined => {
   return typeof name === "string" ? name : undefined;
 };
 
-/** ProjectItem is one project item as read: its task, and whether its Status is one the source keeps. */
-interface ProjectItem {
+/** ProjectItem is one project item as read: its task, whether its Status is one the source keeps, and when it changed. */
+export interface ProjectItem {
   task: Task;
   wanted: boolean;
+  /** at is the later of the project item's and the content's update time, in ms: a field move touches only the item. */
+  at: number;
 }
 
 async function readItems(
@@ -62,7 +64,10 @@ async function readItems(
   return nodes({ nodes: items }).flatMap((item) => {
     const status = selectName(item.status);
     const task = parseTask(item.content, { status, priority: selectName(item.priority) });
-    return task ? [{ task, wanted: wanted.size === 0 || wanted.has((status ?? "").toLowerCase()) }] : [];
+    if (!task) return [];
+    const itemTime = Date.parse(String((item as { updatedAt?: unknown }).updatedAt ?? ""));
+    const at = Math.max(Date.parse(task.updatedAt) || 0, itemTime || 0);
+    return [{ task, wanted: wanted.size === 0 || wanted.has((status ?? "").toLowerCase()), at }];
   });
 }
 
@@ -85,23 +90,28 @@ export interface Changed {
   drop: string[];
   /** gone are the dropped tasks themselves, so a caller can tell an issue from a pull request. */
   gone: Task[];
+  /** items are every item read, with its change time, for callers that filter by time. */
+  items: ProjectItem[];
 }
 
 const DAY = 24 * 60 * 60_000;
 
 /**
  * readChanged reads a project's items updated since `since`. GitHub's `updated:` filter takes only a date, so it asks
- * from the day before, which is at most a page or two of extra items.
+ * from the day before, which is at most a page or two of extra items. It stops at `limit` items (the source's own limit
+ * by default); pass `Infinity` to read every changed item.
  */
 export async function readChanged(
   github: GitHub,
   config: Config,
   source: ProjectSource,
   since: number,
+  limit: number = source.limit,
 ): Promise<Changed> {
   const day = new Date(since - DAY).toISOString().slice(0, 10);
-  const items = await readItems(github, config, source, `updated:>=${day}`, source.limit);
+  const items = await readItems(github, config, source, `updated:>=${day}`, limit);
   return {
+    items,
     keep: items.flatMap((item) => (item.wanted ? [item.task] : [])),
     drop: items.flatMap((item) => (item.wanted ? [] : [item.task.id])),
     gone: items.flatMap((item) => (item.wanted ? [] : [item.task])),
