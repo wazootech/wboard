@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { profileProblem } from "@/core/scm/capability.ts";
 import { isTransient, TransientError } from "@/core/scm/transient.ts";
+import { GitHubError } from "@/github/client.ts";
 import { transitionalDirectory } from "@/github/directory.ts";
 import { GITHUB_PROFILE } from "@/github/profile.ts";
 
@@ -41,5 +42,53 @@ describe("transitionalDirectory", () => {
     expect(isTransient(err)).toBe(true);
     expect(err).toBeInstanceOf(TransientError);
     expect(String((err as Error).message)).not.toContain("secret-token");
+  });
+
+  test("a locator that is not owner/repo sends no request", async () => {
+    const calls: string[] = [];
+    const dir = transitionalDirectory("t", fakeFetch(200, { id: 1 }, calls));
+    for (const bad of ["a/../../user", "a/%2e%2e/x", "a/b?x", "a/b#f", "a/..", "a/.", "a", "/b"]) {
+      expect(await dir.resolve(bad)).toBeUndefined();
+    }
+    expect(calls).toHaveLength(0);
+  });
+
+  test("a rejected request is transient", async () => {
+    const dir = transitionalDirectory("t", () => Promise.reject(new Error("offline")));
+    const err = await dir.resolve("a/b").catch((e: unknown) => e);
+    expect(isTransient(err)).toBe(true);
+  });
+
+  test("a body that is not JSON is a GitHubError", async () => {
+    const dir = transitionalDirectory("t", async () => new Response("<html>", { status: 200 }));
+    const err = await dir.resolve("a/b").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(GitHubError);
+  });
+
+  test("a failed lookup is retried and a 404 is not remembered", async () => {
+    const statuses = [502, 404, 200];
+    let n = 0;
+    const dir = transitionalDirectory(
+      "t",
+      async () => new Response(JSON.stringify({ id: 7 }), { status: statuses[n++] }),
+    );
+    await dir.resolve("a/b").catch(() => undefined);
+    expect(await dir.resolve("a/b")).toBeUndefined();
+    expect((await dir.resolve("a/b"))?.binding.id).toBe("7");
+    expect(n).toBe(3);
+  });
+
+  test("concurrent resolves share one request", async () => {
+    const calls: string[] = [];
+    const dir = transitionalDirectory("t", fakeFetch(200, { id: 5 }, calls));
+    const [a, b] = await Promise.all([dir.resolve("a/b"), dir.resolve("a/b")]);
+    expect(a).toEqual(b);
+    expect(calls).toHaveLength(1);
+  });
+
+  test("locatorOf is undefined for a ref the directory never made", async () => {
+    const dir = transitionalDirectory("t", fakeFetch(200, { id: 5 }));
+    const other = await transitionalDirectory("t", fakeFetch(200, { id: 5 })).resolve("a/b");
+    expect(other && dir.locatorOf(other)).toBeUndefined();
   });
 });
