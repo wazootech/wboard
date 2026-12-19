@@ -32,6 +32,16 @@ export const budgetLines = (budgetCents: number): string[] => [
   "Commit and push after each working fix; do not hold changes until the end.",
 ];
 
+/**
+ * CONFLICT_LINES tell a session what to do when no checks start after a push: GitHub does not run `pull_request`
+ * checks on a pull request that conflicts with main (#331).
+ */
+export const CONFLICT_LINES: string[] = [
+  "If no checks start after a push, read `gh pr view <number> --json mergeable`. If it says CONFLICTING, run",
+  "`git fetch origin`, merge `origin/main` into your branch, resolve the conflicts so that both changes survive, run",
+  "the checks again and push. Never rebase or force-push.",
+];
+
 /** goalFor is the goal for one task: the outcome and how to report it, never step-by-step instructions. */
 export function goalFor(task: string, branch: string, budgetCents: number): string {
   const [repo, number] = task.split("#");
@@ -45,6 +55,7 @@ export function goalFor(task: string, branch: string, budgetCents: number): stri
     "pull request's comments (`gh pr view <number> --comments`), fix every BLOCKING finding of its latest review, and",
     "push to the branch before you report done: an open pull request with green CI is not done while one remains.",
     "`gh` is signed in through GH_TOKEN; use it to read the issue and to open the pull request.",
+    ...CONFLICT_LINES,
     "",
     ...budgetLines(budgetCents),
     "Spend it on the change, not on polishing notes.",
