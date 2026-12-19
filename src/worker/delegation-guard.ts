@@ -18,5 +18,6 @@ export function guardFor(delegations: () => DelegationStore): DelegationGuard {
   return (id, task) => {
     const d = delegations().guard(id as DelegationId);
     if (d.granted.workItem !== task) throw new Error("the delegation is for another work item");
+    return d.effective.bits.value;
   };
 }

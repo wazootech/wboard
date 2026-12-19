@@ -1,3 +1,4 @@
+import { parseAttemptReason } from "@/core/attempt.ts";
 import { isFinal, type RunState } from "@/core/lifecycle.ts";
 import type { EventKind } from "@/core/log/enums.ts";
 import type { Actor, EventDraft } from "@/core/log/types.ts";
@@ -50,9 +51,17 @@ export class RunEvents implements RunLog {
     return { kind: "human", profile_id: this.profileOf(userId, login), agent_profile_id: null };
   }
 
-  private draft(kind: EventKind, run: string | null, task: string, at: number, over: Partial<EventDraft>, dlg = "") {
+  private draft(
+    kind: EventKind,
+    run: string | null,
+    task: string,
+    at: number,
+    over: Partial<EventDraft>,
+    dlg = "",
+    attempt: string | null = null,
+  ) {
     const delegation_id = dlg === "" ? null : dlg;
-    const subject = { work_item: task, run_id: run, attempt_id: null, delegation_id, message_id: null };
+    const subject = { work_item: task, run_id: run, attempt_id: attempt, delegation_id, message_id: null };
     this.log.append({
       kind,
       actor: SYSTEM,
@@ -83,6 +92,10 @@ export class RunEvents implements RunLog {
     );
     const reserved = { actor, detail: { cents: run.budgetCents, payer: run.payer } };
     this.draft("budget_reserved", id, task, at, reserved, run.delegation);
+    const first = (run.attempts ?? [])[0];
+    if (!first) return;
+    const detail = { ordinal: first.ordinal, start_reason: parseAttemptReason(first.reason) };
+    this.draft("attempt_started", id, task, at, { actor, detail }, run.delegation, first.id);
   }
 
   moved(before: RunRecord, after: RunRecord): void {
@@ -106,7 +119,12 @@ export class RunEvents implements RunLog {
       const { endedBy, cause } = after;
       const actor = endedBy === "stop" ? this.human(after.userId, after.pilot) : SYSTEM;
       const failure_reason = failureReasonOf(endedBy, cause);
-      emit(ENDS[state], { terminal_code: state as "completed", failure_reason, actor });
+      const over = { terminal_code: state as "completed", failure_reason, actor };
+      emit(ENDS[state], over);
+      const last = after.attempts[after.attempts.length - 1];
+      if (!last) return;
+      const kind = state === "completed" ? "attempt_completed" : "attempt_failed";
+      this.draft(kind, id, task, at, { ...over, detail: { ordinal: last.ordinal } }, after.delegation, last.id);
     }
   }
 
