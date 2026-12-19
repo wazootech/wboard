@@ -10,6 +10,7 @@ import {
 } from "@/core/delegation/transitions.ts";
 import type { Delegation, DelegationId, Narrowing, Parked } from "@/core/delegation/types.ts";
 import { checkLoggable, type DelegationEvents } from "@/worker/delegation-events.ts";
+import { type SupersedeDeps, supersedeOpen } from "@/worker/delegation-supersede.ts";
 import { createDelegationTables, idsForWorkItem, loadDelegation, saveDelegation } from "@/worker/delegation-rows.ts";
 import type { SpendSql } from "@/worker/spend.ts";
 
@@ -88,12 +89,7 @@ export class DelegationStore {
     const at = this.now();
     const next: Delegation = { ...base, status: "granted", grantedAt: at, grantedBy: by as Delegation["grantedBy"] };
     return this.events.atomically(() => {
-      if (next.supersedes) {
-        this.replace(next.supersedes, next, by, at);
-        // Work items the old code left with two open delegations close both.
-        for (const extra of this.forTask(next.granted.workItem).filter((d) => OPEN.includes(d.status)))
-          this.replace(extra.id, next, by, at);
-      }
+      if (next.supersedes) supersedeOpen(this.supersession, next, by, at);
       checkSingleOpen(this.forTask(next.granted.workItem), next);
       if (drafted) {
         saveDelegation(this.sql, next);
@@ -104,14 +100,13 @@ export class DelegationStore {
     });
   }
 
-  private replace(oldId: string, next: Delegation, by: string, at: number): void {
-    const old = this.mustGet(oldId);
-    if (!OPEN.includes(old.status)) throw new Error(`a ${old.status} delegation cannot be superseded`);
-    if (old.org !== next.org || old.granted.workItem !== next.granted.workItem)
-      throw new Error("a delegation supersedes only one for the same work item");
-    const done: Delegation = { ...old, status: "superseded", supersededBy: next.id };
-    saveDelegation(this.sql, done);
-    this.events.superseded(done, next.id, at, by);
+  private get supersession(): SupersedeDeps {
+    return {
+      sql: this.sql,
+      events: this.events,
+      get: (id) => this.mustGet(id),
+      forTask: (workItem) => this.forTask(workItem),
+    };
   }
 
   /**
