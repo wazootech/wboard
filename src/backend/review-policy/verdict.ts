@@ -3,6 +3,8 @@
  * keeps only the verdict line and its one-line summary; for MERGE it also reads the findings, only to refuse (#150).
  */
 
+import type { FindingsReport } from "@/core/verdict/finding-meta.ts";
+
 /** Verdict is what a reviewer decided: merge the pull request, send it back to the writer, or hand it to a person. */
 export type Verdict = "merge" | "iterate" | "human";
 
@@ -10,6 +12,10 @@ export type Verdict = "merge" | "iterate" | "human";
 export interface ReviewReport {
   verdict: Verdict;
   summary: string;
+  /** findings counts the reviewer's findings by severity, with locations and no text (#318). Older hosts send none. */
+  findings?: FindingsReport;
+  /** outputHash is the SHA-256 of the reviewer's last message as read, 64 hex digits. */
+  outputHash?: string;
 }
 
 /** SUMMARY_MAX caps what wboard keeps from a review, so it stays one line on a card. */
