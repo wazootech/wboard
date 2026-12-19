@@ -16,6 +16,7 @@ import { handleRun, stopRun } from "@/host/run.ts";
 import { runLine } from "@/host/run-line.ts";
 import { SeenRuns, seenFile } from "@/host/seen.ts";
 import type { Fetch } from "@/github/client.ts";
+import { githubSource } from "@/github/review-source.ts";
 
 /** StartDeps is what handling a start touches, replaceable in tests. */
 export interface StartDeps {
@@ -111,7 +112,7 @@ export async function host(options: { config?: string; alias?: boolean }): Promi
     running,
     stopped,
     confirmMs: 1_500,
-    read: { fetch: github, token },
+    source: githubSource({ fetch: github, token }),
     findings: fileFindings,
     isolate: withoutCredentials,
   };

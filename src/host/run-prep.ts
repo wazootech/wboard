@@ -1,5 +1,6 @@
-import { readMaterial } from "@/backend/review-policy/material.ts";
-import { type GitHubRead, pullIn } from "@/backend/review-policy/pull.ts";
+import { readMaterialFrom } from "@/backend/review-policy/material.ts";
+import { pullIn } from "@/backend/review-policy/pull.ts";
+import type { ReviewSource } from "@/core/scm/review-source.ts";
 import type { FindingsStore } from "@/host/findings.ts";
 import type { Isolate } from "@/host/no-credentials.ts";
 import { ensureWorktree, type Exec } from "@/host/launch.ts";
@@ -12,8 +13,8 @@ import type { RunMessage } from "@/presence/run-wire.ts";
 export interface PrepDeps {
   exec: Exec;
   exists: (path: string) => boolean;
-  /** read reads GitHub with the person's own token, for a reviewer's material. */
-  read: GitHubRead;
+  /** source reads a reviewer's material from the task's provider with the person's own credential. */
+  source: ReviewSource;
   findings: FindingsStore;
   /** isolate withholds the person's GitHub credentials from a reviewer. */
   isolate: Isolate;
@@ -71,7 +72,7 @@ export async function prepareRole(message: RunMessage, place: Place, deps: PrepD
   }
   const pull = pullIn(task, role.pullRequest);
   if (pull === undefined) throw new PlanError("the pull request is not in the task's repository");
-  const material = await readWithRetry(() => readMaterial(task, pull, deps.read), deps);
+  const material = await readWithRetry(() => readMaterialFrom(task, pull, deps.source), deps);
   if (role.head && material.headSha !== role.head)
     throw new PlanError(`the pull request moved past ${role.head.slice(0, 12)} after the review was asked`);
   const cwd = `${worktree}-review`;

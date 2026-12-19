@@ -1,5 +1,6 @@
 import { branchFor } from "@/backend/goal.ts";
 import { parseTask, type TaskRef } from "@/backend/managed-agents-map.ts";
+import { TransientError } from "@/core/scm/transient.ts";
 import type { Fetch } from "@/github/client.ts";
 
 /**
@@ -78,6 +79,7 @@ export class GitHubError extends Error {
  * network error. Anything else is an answer, and retrying would only repeat it.
  */
 export function isTransient(error: unknown): boolean {
+  if (error instanceof TransientError) return true;
   if (error instanceof GitHubError) return error.status === 403 || error.status === 429 || error.status >= 500;
   const name = typeof error === "object" && error !== null ? (error as { name?: unknown }).name : undefined;
   const timedOut = error instanceof Error && /timed out|timeout/i.test(error.message);
