@@ -100,6 +100,47 @@ describe("node server adapter", () => {
   });
 });
 
+/** raw sends bytes to a server and returns the first line of its answer. */
+async function raw(port: number, bytes: string): Promise<string> {
+  const socket = connect(port, "127.0.0.1");
+  const chunks: Buffer[] = [];
+  socket.on("data", (chunk) => chunks.push(chunk));
+  socket.on("error", () => {});
+  const closed = new Promise((resolve) => socket.on("close", resolve));
+  socket.write(bytes);
+  await Promise.race([closed, new Promise((resolve) => setTimeout(resolve, 500))]);
+  socket.destroy();
+  return Buffer.concat(chunks).toString().split("\r\n")[0] ?? "";
+}
+
+describe("node server adapter limits", () => {
+  test("answers 400 for a missing, empty or malformed Host", async () => {
+    for (const host of ["", "Host: \r\n", "Host: a b\r\n", "Host: a/b\r\n", "Host: u@h\r\n"]) {
+      expect(await raw(adapter.port, `GET /echo HTTP/1.1\r\n${host}Connection: close\r\n\r\n`)).toContain("400");
+    }
+    const good = "GET /echo HTTP/1.1\r\nHost: localhost:80\r\nConnection: close\r\n\r\n";
+    expect(await raw(adapter.port, good)).toContain("201");
+  });
+
+  test("answers 413 for a body over the limit, declared or streamed", async () => {
+    const small = await serveFetch(async (request) => new Response(await request.text()), {
+      hostname: "127.0.0.1",
+      port: 0,
+      maxBodyBytes: 8,
+    });
+    try {
+      const url = `http://127.0.0.1:${small.port}/`;
+      const ok = await fetch(url, { method: "POST", body: "12345678" });
+      expect([ok.status, await ok.text()]).toEqual([200, "12345678"]);
+      expect((await fetch(url, { method: "POST", body: "123456789" })).status).toBe(413);
+      const head = "POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n";
+      expect(await raw(small.port, `${head}5\r\n12345\r\n5\r\n67890\r\n0\r\n\r\n`)).toContain("413");
+    } finally {
+      small.stop();
+    }
+  });
+});
+
 describe("WebSocket paths", () => {
   /** open connects with an authorization header and resolves with the first message. */
   function open(path: string, token: string, send?: string): Promise<string> {

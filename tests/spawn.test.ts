@@ -1,5 +1,8 @@
 import { expect, test } from "bun:test";
-import { exitCode, NOT_FOUND, ProgramNotFound, runSync, start } from "@/core/proc/spawn.ts";
+import type { ChildProcess } from "node:child_process";
+import { EventEmitter } from "node:events";
+import { spawnInherited } from "@/commands/run.ts";
+import { exitCode, NOT_FOUND, ProgramNotFound, runSync, start, type StartOptions } from "@/core/proc/spawn.ts";
 import { isAlias } from "@/core/proc/which.ts";
 import { spawnDetached } from "@/host/launch.ts";
 
@@ -60,4 +63,11 @@ test("an alias that cannot be stat-ed is found by lstat, but a directory is not"
 test("runSync reports a failing program's code and stderr", () => {
   const ran = runSync([node, "-e", "console.error('bad'); process.exit(3)"]);
   expect(ran).toEqual({ code: 3, stderr: "bad" });
+});
+
+test("spawnInherited leaves windowsHide off, so a windowed program shows its window", () => {
+  let seen: StartOptions | undefined;
+  const child = Object.assign(new EventEmitter(), { kill: () => true, pid: 1 }) as unknown as ChildProcess;
+  spawnInherited(["x"], (_argv, options) => ((seen = options), child));
+  expect(seen).toEqual({ stdio: "inherit", windowsHide: false });
 });

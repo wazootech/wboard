@@ -11,20 +11,22 @@
   "type": "module",
   "packageManager": "bun@1.4.5",
   "engines": {
+    "node": ">=22.0.0",
     "bun": ">=1.4.5"
   },
   "bin": {
-    "wboard": "src/cli.ts"
+    "wboard": "dist/cli.js"
   },
   "files": [
-    "src",
-    "tsconfig.json",
+    "dist",
     "wboard.example.yml"
   ],
   "publishConfig": {
     "access": "public"
   },
   "scripts": {
+    "build": "bun build src/cli.ts --target node --splitting --packages external --outdir dist",
+    "prepack": "bun run build",
     "check": "bun check --no-script",
     "ci": "bun run fmt:check && bun run lint && bun run lint:imports && bun run check && bun run test",
     "fmt": "bun fmt --no-script",
@@ -39,6 +41,7 @@
   "devDependencies": {
     "@cloudflare/workers-types": "5.20261209.1",
     "@types/bun": "1.4.5",
+    "@types/node": "22.20.8",
     "@types/ws": "8.18.2",
     "miniflare": "5.20261208.1",
     "oxlint": "1.97.0",
