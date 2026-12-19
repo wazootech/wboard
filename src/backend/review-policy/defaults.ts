@@ -113,6 +113,8 @@ export const DEFAULT_ALWAYS_HUMAN: readonly string[] = Object.freeze([
   "src/core/verdict/**",
   "src/worker/review-*",
   "tests/verdict-*",
+  "src/core/seal/**",
+  "tests/seal-*",
   // wboard's own entry and GitHub client. They belong in wboard's org policy, but no org stores a review policy yet
   // (#150), so they stay here until one can.
   "src/worker/index.ts",
