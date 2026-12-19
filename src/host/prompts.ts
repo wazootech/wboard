@@ -11,13 +11,17 @@ import { reviewGoalFor } from "@/backend/review-policy/verdict.ts";
 const CLOUD_REPO = "/workspace/repo";
 const CLOUD_GH = "`gh` is signed in through GH_TOKEN";
 
+/** TOOL_HINT tells a host run that a refused command is not a blocker when an allowed tool can do the work. */
+export const TOOL_HINT =
+  "A refused command is not a blocker if an allowed tool can do the same work. Use Edit for changes to files, with replace-all for renames. Report BLOCKED only when no allowed tool can do it.";
+
 /** localized points a cloud goal at the host's worktree and the person's own `gh`. */
 export const localized = (goal: string, cwd: string): string =>
   goal.replaceAll(CLOUD_REPO, cwd).replaceAll(CLOUD_GH, "`gh` is signed in as the person you work for");
 
 /** writerPrompt is a writer's goal on a host. */
 export const writerPrompt = (task: string, budgetCents: number, cwd: string): string =>
-  localized(goalFor(task, branchFor(task), budgetCents), cwd);
+  `${localized(goalFor(task, branchFor(task), budgetCents), cwd)}\n\n${TOOL_HINT}`;
 
 /** ReviewerAsk is what a reviewer run is told: the task, its pull request, the round, and the last round. */
 export interface ReviewerAsk {
@@ -46,4 +50,4 @@ export interface FixerAsk {
 
 /** fixerPrompt is a fixer's goal on a host, with the reviewer's findings fenced as data. */
 export const fixerPrompt = (ask: FixerAsk, findings: string, cwd: string): string =>
-  localized(fixGoalFor({ ...ask, findings }), cwd);
+  `${localized(fixGoalFor({ ...ask, findings }), cwd)}\n\n${TOOL_HINT}`;
