@@ -9,7 +9,8 @@ import type { DefinitionStamp } from "@/core/definition/types.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { RolePick, RoleResolver } from "@/hosted/factory-role.ts";
 import type { Session } from "@/hosted/session.ts";
-import { reserveRun, TermsChanged, withStamp } from "@/hosted/start-reserve.ts";
+import { FactoryRefused } from "@/hosted/factory-stamp.ts";
+import { recordRefusal, reserveRun, TermsChanged, withStamp } from "@/hosted/start-reserve.ts";
 import type { PresenceClient } from "@/presence/client.ts";
 import type { PresenceInput } from "@/presence/types.ts";
 import type { ChangedTerms, StartRequest } from "@/web/actions.ts";
@@ -107,6 +108,14 @@ function resolveRole(deps: HostStartDeps, task: string, role: string): Promise<R
   return deps.role(task, role);
 }
 
+/** refused records a refused factory the way a Start without a role does, then rethrows whatever failed. */
+const refused =
+  (deps: HostStartDeps, task: string) =>
+  async (error: unknown): Promise<never> => {
+    if (error instanceof FactoryRefused) await recordRefusal(deps.internal, task, error);
+    throw error;
+  };
+
 /**
  * startOnHost sends a Start for one of the person's hosts into the review loop when that host can run the harness
  * headless, and otherwise hands it to `plain`, which opens the harness on the host as before.
@@ -123,7 +132,9 @@ export async function startOnHost(
   const place = { login: deps.session.login, machine: runner.machine, harness: request.harness };
   try {
     // The role is read at the default branch before anything is granted or reserved.
-    const pick = request.role ? await resolveRole(deps, request.task, request.role) : undefined;
+    const pick = request.role
+      ? await resolveRole(deps, request.task, request.role).catch(refused(deps, request.task))
+      : undefined;
     await hostStart(deps, place, request.task, undefined, request.supersedes, pick);
     return undefined;
   } catch (error) {

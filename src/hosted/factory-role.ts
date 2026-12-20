@@ -28,14 +28,20 @@ export function roleResolver(read: FactoryReader, modelsAllow: () => Promise<rea
     const found = await read(repo);
     if (!found.found) throw new Error("this repository has no factory, so it has no roles");
     const parsed = parseFactory(found.files, repo);
-    if (!parsed.ok) throw new FactoryRefused(parsed.refusals, repo, found.sha, parsed.ignored);
+    if (!parsed.ok) {
+      const total = { refused: parsed.refusedTotal, ignored: parsed.ignoredTotal };
+      throw new FactoryRefused(parsed.refusals, repo, found.sha, parsed.ignored, total);
+    }
     const { factory } = parsed;
     const wanted = factory.roles.find((candidate) => candidate.name === role);
     if (!wanted) throw new Error(`the factory declares no role ${safeName(role)}`);
     if (wanted.name === factory.coordinator)
       throw new Error(`${safeName(role)} is the foreman, which is not startable`);
     const allow = await modelsAllow();
-    if (allow.length > 0 && !allow.includes(wanted.model)) throw new Error("the role's model is not in models.allow");
+    if (allow.length > 0 && !allow.includes(wanted.model)) {
+      const denied = [{ section: `workers/${wanted.name}`, reason: "model is not in models.allow" }];
+      throw new FactoryRefused(denied, repo, found.sha, factory.ignored);
+    }
     return { name: wanted.name, sha: found.sha, promptHash: wanted.promptHash, model: wanted.model };
   };
 }

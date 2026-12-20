@@ -4,6 +4,8 @@ import { CLOUD_ROLE_REFUSAL, roleLister, roleResolver } from "@/hosted/factory-r
 import { FactoryRefused } from "@/hosted/factory-stamp.ts";
 import { parseFactory } from "@/factory/factory-file.ts";
 import type { StartSpec } from "@/backend/contract.ts";
+import { carriedRole } from "@/backend/review-policy/role-carry.ts";
+import type { RunRecord } from "@/core/run.ts";
 import { hostStart, startOnHost } from "@/hosted/host-start.ts";
 import { handleAction } from "@/web/actions.ts";
 import { hostWorld } from "./fixtures/host-world.ts";
@@ -113,6 +115,31 @@ test("a host Start as a role runs on the role's model and records the role and i
     model: "claude-opus-5-5",
     instructions: { role: "coder", commit: SHA, hash: pick.promptHash },
   });
+});
+
+test("a refused factory with a role is recorded once and starts no run", async () => {
+  const w = hostWorld(() => "x");
+  const events: unknown[] = [];
+  const internal = { ...w.starts.internal, factoryRefused: async (r: unknown) => void events.push(r) };
+  const presence = {
+    ...w.starts.presence,
+    runners: async () => [{ id: "m1", machine: "box", runs: ["claude-code"] }],
+  } as unknown as typeof w.starts.presence;
+  const role = roleResolver(async () => found(`${BASE}hooks: []\n`), allow);
+  const deps = { ...w.starts, internal, presence, role } as typeof w.starts;
+  const request = { runner: "m1", task: TASK, harness: "claude-code", role: "coder" };
+  await expect(startOnHost(deps, request, async () => {})).rejects.toBeInstanceOf(FactoryRefused);
+  expect(events).toHaveLength(1);
+  expect(w.records()).toHaveLength(0);
+});
+
+test("a role's fixer inherits its role and instructions", () => {
+  const ref = { name: "coder", sha: SHA, promptHash: "h" };
+  expect(carriedRole({ factoryRole: ref } as RunRecord)).toEqual({
+    record: { factoryRole: ref },
+    spec: { instructions: { role: "coder", commit: SHA, hash: "h" } },
+  });
+  expect(carriedRole({} as RunRecord)).toEqual({ record: {}, spec: {} });
 });
 
 test("a role on a host that cannot run headless is refused, and the foreman never starts", async () => {

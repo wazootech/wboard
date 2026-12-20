@@ -9,6 +9,7 @@ import { reviewKey } from "@/backend/review-policy/pull.ts";
 import type { FixRecord } from "@/backend/review-policy/record.ts";
 import type { ReviewDeps } from "@/backend/review-policy/reviewer.ts";
 import { placedAfter } from "@/backend/review-policy/placement.ts";
+import { carriedRole } from "@/backend/review-policy/role-carry.ts";
 import { recordOpened } from "@/backend/review-policy/retract.ts";
 import { stopSession } from "@/backend/review-policy/stop.ts";
 import { stateFromNative } from "@/core/lifecycle.ts";
@@ -114,9 +115,11 @@ export async function startFixer(
     delegation: writer.delegation,
   };
   const fixes: FixRecord = { pullRequest, round, reviewer: reviewer.id };
+  const carried = carriedRole(writer);
   const intentKey = fixKey(task, pullRequest, round);
   const reservation = await internal.reserve({
     ...newRecord(intent, adapter, deps.now()),
+    ...carried.record,
     budgetCents,
     intentKey,
     fixes,
@@ -134,6 +137,7 @@ export async function startFixer(
     const placed = placedAfter(writer, role);
     const spec: StartSpec = {
       ...placed,
+      ...carried.spec,
       goal,
       model: writer.model,
       budgetCents,
