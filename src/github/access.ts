@@ -54,7 +54,7 @@ export function githubAccess(deps: AccessDeps): SourceWriter["access"] {
     }
     try {
       const access = await deps.mint(name);
-      const value = { token: access.token, expiresAt: access.expiresAt ?? null, capabilities: FIX_CAPABILITIES };
+      const value = { token: access.token, expiresAt: access.expiresAt ?? null, capabilities: [...FIX_CAPABILITIES] };
       return { ok: true, value, as: { account: "", handle: "wboard-fix" } };
     } catch (error) {
       if (isTransient(error)) throw error;
