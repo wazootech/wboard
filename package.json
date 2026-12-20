@@ -11,26 +11,30 @@
   "type": "module",
   "packageManager": "bun@1.4.5",
   "engines": {
+    "node": ">=22.0.0",
     "bun": ">=1.4.5"
   },
   "bin": {
-    "wboard": "src/cli.ts"
+    "wboard": "dist/cli.js",
+    "wb": "dist/cli.js"
   },
   "files": [
-    "src",
-    "tsconfig.json",
+    "dist",
     "wboard.example.yml"
   ],
   "publishConfig": {
     "access": "public"
   },
   "scripts": {
+    "build": "bun -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && bun build src/cli.ts --target node --splitting --packages external --outdir dist",
+    "prepack": "bun run build",
     "check": "bun check --no-script",
-    "ci": "bun run fmt:check && bun run lint && bun run lint:imports && bun run check && bun run test",
+    "ci": "bun run fmt:check && bun run lint && bun run lint:imports && bun run lint:bun-free && bun run check && bun run test",
     "fmt": "bun fmt --no-script",
     "fmt:check": "bun fmt --no-script --check",
     "lint": "oxlint --deny-warnings",
     "lint:imports": "bun scripts/lint_imports.ts",
+    "lint:bun-free": "bun scripts/lint_bun_free.ts",
     "screenshots": "bun scripts/screenshots.ts",
     "test": "bun test",
     "worker:smoke": "bun scripts/worker_smoke.ts",
@@ -39,6 +43,9 @@
   "devDependencies": {
     "@cloudflare/workers-types": "5.20261209.1",
     "@types/bun": "1.4.5",
+    "@types/node": "22.20.8",
+    "@types/ws": "8.18.2",
+    "ajv": "8.17.1",
     "miniflare": "5.20261208.1",
     "oxlint": "1.97.0",
     "wrangler": "4.173.1"
@@ -46,6 +53,7 @@
   "dependencies": {
     "@anthropic-ai/sdk": "1.20.0",
     "@noble/hashes": "2.5.0",
+    "ws": "8.23.3",
     "yaml": "2.9.1"
   }
 }

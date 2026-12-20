@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { ServerWebSocket } from "bun";
 import { connectHost } from "@/host/connect.ts";
 import { SEEN_MAX, SeenRuns } from "@/host/seen.ts";
-import { startPresenceServer } from "@/presence/bun-server.ts";
+import { startPresenceServer } from "@/presence/server.ts";
 import { PING_TEXT, PONG_TEXT, type HostStatus, type RunMessage } from "@/presence/run-wire.ts";
 import type { HubSocket, SocketTag } from "@/worker/hub.ts";
 import { HOST_NO_SHOW_MS, HostRuns, NEVER_TAKEN } from "@/worker/host-runs.ts";
@@ -238,7 +238,7 @@ describe("a host (#259)", () => {
     stopSilent();
     silent.stop();
     const verify = async () => "ada";
-    const server = startPresenceServer({ org: "acme", hostname: "127.0.0.1", port: 0, verify });
+    const server = await startPresenceServer({ org: "acme", hostname: "127.0.0.1", port: 0, verify });
     const drops: string[] = [];
     const stop = connectHost(
       server.url,

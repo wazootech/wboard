@@ -1,4 +1,4 @@
-import type { Fetch } from "@/github/client.ts";
+import type { Fetch } from "@/core/fetch.ts";
 import { ORG_HEADER, type PresenceStub } from "@/worker/route.ts";
 import { AS_SESSION_PATH, CLAIM_HEADER, type Vouched } from "@/worker/session-access.ts";
 import type { SessionClaim } from "@/worker/session-token.ts";

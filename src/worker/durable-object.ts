@@ -33,6 +33,7 @@ import { DELEGATIONS_PATH, handleDelegations, openDelegations, sweepDelegations 
 import { delegationsRead } from "@/worker/delegations-api.ts";
 import { HostRuns } from "@/worker/host-runs.ts";
 import { handleHostRuns, HOST_RUNS_PATH, hostText } from "@/worker/host-runs-route.ts";
+import { handleSealsAt, SEALS_PATH } from "@/worker/seal-route.ts";
 
 /**
  * PresenceObject is one org's presence server as a SQLite-backed Durable Object. Its WebSockets hibernate, so an idle
@@ -87,14 +88,13 @@ export class PresenceObject {
     return (this.runEvents ??= new RunEvents(
       this.events(),
       (userId, login) => profileFor(kv, { login, userId }, Date.now, { refreshLogin: false }).id,
-      (nativeId) => this.sessions().byNativeId(nativeId)?.id,
+      (nativeId) => this.sessions().byNativeId(nativeId),
     ));
   }
 
   // The delegations of #192, signed under a key derived from SESSION_SECRET and logged in the same transaction.
-  private delegations(): DelegationStore {
-    return (this.delegationStore ??= openDelegations(this.ctx.storage.sql, this.events(), this.env.SESSION_SECRET));
-  }
+  private readonly delegations = (): DelegationStore =>
+    (this.delegationStore ??= openDelegations(this.ctx.storage.sql, this.events(), this.env.SESSION_SECRET));
 
   private spend(): SpendStore {
     return (this.spendStore ??= new SpendStore(this.ctx.storage.sql, Date.now, this.runLog()));
@@ -133,6 +133,7 @@ export class PresenceObject {
     if (path === START_GRANT_PATH)
       return handleStartGrant(request, this.delegations(), this.sessions(), this.env, this.org, this.ctx.storage.kv);
     if (path.startsWith(DELEGATIONS_PATH)) return handleDelegations(request, this.delegations(), this.events());
+    if (path.startsWith(SEALS_PATH)) return handleSealsAt(request, this.ctx.storage.sql, this.events());
     if (isRunsPath(path)) return sessions(request, this.sessions(), this.events(), this.delegations());
     if (path.startsWith(HOST_RUNS_PATH))
       return handleHostRuns(request, { sockets: () => this.ctx.getWebSockets().map(hubSocket), runs: this.hostRuns() });

@@ -16,6 +16,7 @@ import { handleRun, stopRun } from "@/host/run.ts";
 import { runLine } from "@/host/run-line.ts";
 import { SeenRuns, seenFile } from "@/host/seen.ts";
 import type { Fetch } from "@/github/client.ts";
+import { githubSource } from "@/github/review-source.ts";
 
 /** StartDeps is what handling a start touches, replaceable in tests. */
 export interface StartDeps {
@@ -104,11 +105,14 @@ export async function host(options: { config?: string; alias?: boolean }): Promi
   const runs = Object.keys(config.host.runs ?? {});
   const running = new Map<string, Running>();
   const github: Fetch = (url, init) => fetch(url, init);
+  const stopped = new Map<string, boolean>();
   const runDeps = {
     ...deps,
     process: runProcess,
     running,
-    read: { fetch: github, token },
+    stopped,
+    confirmMs: 1_500,
+    source: githubSource({ fetch: github, token }),
     findings: fileFindings,
     isolate: withoutCredentials,
   };
@@ -126,7 +130,7 @@ export async function host(options: { config?: string; alias?: boolean }): Promi
           report(status);
         });
       },
-      onStop: (message) => stopRun(message.id, running),
+      onStop: (message) => stopRun(message.id, running, stopped),
       onClosed: (reason) => log(`disconnected (${reason}); retrying in 5s`),
     },
     { seen: new SeenRuns(seenFile()) },

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import type { NativeStatus } from "@/backend/contract.ts";
 import { DIFF_MAX } from "@/backend/review-policy/material.ts";
 import { pullIn } from "@/backend/review-policy/pull.ts";
@@ -41,10 +41,37 @@ describe("starting a reviewer", () => {
     expect(spec.goal).toContain('title: "Make x"');
     expect(spec.goal).toContain(HEAD_SHA);
     expect(spec.goal).toContain(DIFF);
-    expect(github.calls.map((call) => call.method)).toEqual(["GET", "GET", "GET"]);
+    expect(github.calls.map((call) => call.method)).toEqual(["GET", "GET", "GET", "GET", "GET"]);
     expect(github.calls.every((call) => call.timed)).toBe(true);
     expect(github.calls.some((call) => "authorization" in call.headers)).toBe(false);
     expect(spend.at(-1)).toMatchObject({ session: reviewer!.nativeId, capCents: 380, model: "claude-opus-5-5" });
+  });
+
+  test("a normal run stores the patch identity, base, sync hash and sync base on the reviewer", async () => {
+    const { deps, finish, reviewers } = world();
+    finish();
+    await syncOrg(deps);
+    const review = reviewers()[0]!.review!;
+    expect(review.patchIdentity).toMatch(/^wbdiff-v1:sha256:/);
+    expect(review.baseSha).toBe("b".repeat(40));
+    expect(review.syncHash).toBeDefined();
+    expect(review.syncBase).toBe("a".repeat(40));
+  });
+
+  test("with the file-list read failing, the reviewer still starts and has no identity", async () => {
+    const github = fakeGitHub();
+    const fetch: Fetch = (url, init) =>
+      new URL(url).pathname.endsWith("/pulls/9/files")
+        ? Promise.resolve(new Response("no", { status: 500 }))
+        : github.fetcher(url, init);
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    const { deps, finish, reviewers } = world({}, { fetch });
+    finish();
+    await syncOrg(deps);
+    warn.mockRestore();
+    const [reviewer] = reviewers();
+    expect(reviewer).toMatchObject({ state: "running", review: { head: HEAD_SHA } });
+    expect(reviewer!.review!.patchIdentity).toBeUndefined();
   });
 
   test("repeated and racing syncs start one reviewer per pull request and round", async () => {

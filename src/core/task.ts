@@ -33,6 +33,10 @@ export interface Task {
   /** Issue state, or the pull request's own state for a `pr` task. */
   state: PullState;
   assignees: string[];
+  /** GitHub's numeric account IDs, in step with `assignees` where GitHub gave one; absent when it gave none. */
+  assigneeIds?: (string | undefined)[];
+  /** GitHub's numeric repository ID, as a string, when it was read. */
+  repoId?: string;
   labels: string[];
   /** The project Priority field, or a `P0`-style label when the task is not on a project. */
   priority?: string;

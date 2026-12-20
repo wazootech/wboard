@@ -1,6 +1,8 @@
 import type { DelegationSpend } from "@/core/delegation/types.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { SessionSpend } from "@/core/spend.ts";
+import type { CheckpointSeal } from "@/core/seal/types.ts";
+import { SEALS_PATH } from "@/worker/seal-route.ts";
 import { DELEGATIONS_PATH } from "@/worker/delegations-route.ts";
 import { LEASES_PATH, type LeaseRequest } from "@/worker/leases.ts";
 import type { Reservation } from "@/worker/reserve.ts";
@@ -37,6 +39,10 @@ export interface Internal {
   /** lease renews or releases a lease a session holds, and says whether it held it. */
   lease(action: "renew" | "release", request: LeaseRequest): Promise<boolean>;
   recordSpend(spend: SessionSpend): Promise<void>;
+  /** seal stores a checkpoint seal (#310); a repeat that learns nothing returns the latest. Nothing calls it yet (slice D does). */
+  seal?(seal: CheckpointSeal): Promise<CheckpointSeal>;
+  /** sealsFor lists a run's seals, oldest first. */
+  sealsFor?(runId: string): Promise<CheckpointSeal[]>;
 }
 
 /** internalFor returns the Worker's access to one org's PresenceObject, which only the Worker can reach. */
@@ -94,6 +100,17 @@ export function internalFor(org: string, presence: PresenceStub): Internal {
     },
     async recordSpend(spend) {
       await call("PUT", `${SPEND_PATH}sessions`, spend);
+    },
+    async seal(seal) {
+      const response = await call("POST", SEALS_PATH, seal);
+      const body = (await response.json()) as CheckpointSeal & { error?: string };
+      if (body.error) throw new Error(`seal refused: ${body.error}`);
+      return body;
+    },
+    async sealsFor(runId) {
+      const response = await call("GET", `${SEALS_PATH}?run=${encodeURIComponent(runId)}`);
+      if (!response.ok) throw new Error(`seals for ${runId} failed: ${response.status}`);
+      return (await response.json()) as CheckpointSeal[];
     },
   };
 }

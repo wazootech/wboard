@@ -11,8 +11,9 @@ import type {
 import { readReport, type SessionReport } from "@/backend/goal.ts";
 import { parseTask, sessionUrl, statusOf, usageOf } from "@/backend/managed-agents-map.ts";
 import { createSessionVault, rotateVaultGitHub } from "@/backend/managed-agents-vault.ts";
+import { readReview } from "@/backend/review-policy/read-review.ts";
 import { findingsOf, readVerdict } from "@/backend/review-policy/verdict.ts";
-import type { Fetch } from "@/github/client.ts";
+import type { Fetch } from "@/core/fetch.ts";
 
 /** ManagedAgentsConfig is the paying account's key and the agent and environment it runs sessions in. */
 export interface ManagedAgentsConfig {
@@ -110,7 +111,7 @@ export class ManagedAgentsAdapter implements BackendAdapter {
     }
     const status = statusOf(session, reason);
     if (reason !== "end_turn") return status;
-    const review = last === undefined ? undefined : readVerdict(last);
+    const review = last === undefined ? undefined : readReview(last);
     return { ...status, ...(report && { report }), ...(review && { review }) };
   }
 

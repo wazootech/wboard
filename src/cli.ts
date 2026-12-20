@@ -1,4 +1,4 @@
-#!/usr/bin/env bun
+#!/usr/bin/env node
 import { HELP } from "@/cli/help.ts";
 import { checkOptions, parseCommandLine, UsageError, type Values } from "@/cli/options.ts";
 import { eachTask, taskArgs } from "@/cli/tasks.ts";
@@ -51,7 +51,9 @@ async function run(command: string, args: string[], values: Values, rest?: strin
     await (await import("@/commands/web.ts")).web({ config, port: port(values.port, 4800) });
     return -1;
   } else if (command === "serve") {
-    (await import("@/commands/serve.ts")).serveCommand({
+    await (
+      await import("@/commands/serve.ts")
+    ).serveCommand({
       config,
       org: values.org,
       host: values.host,

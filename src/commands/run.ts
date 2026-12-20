@@ -1,13 +1,12 @@
 import { assignIfFree, holdInput, type HoldOptions, presenceFor } from "@/commands/claim.ts";
 import type { PresenceClient } from "@/presence/client.ts";
 import type { PresenceInput, PresenceRecord } from "@/presence/types.ts";
-import { resolveShim } from "@/host/shim.ts";
+import { exitCode, NOT_FOUND, start } from "@/core/proc/spawn.ts";
+
+export { NOT_FOUND };
 
 /** RENEW_MS is how often `wboard run` renews its hold: well inside the ten-minute lease. */
 export const RENEW_MS = 2 * 60_000;
-
-/** NOT_FOUND is the exit code when the command cannot be started, as in a shell. */
-export const NOT_FOUND = 127;
 
 /** Child is a started command: its exit code, and a way to pass it a signal. */
 export interface Child {
@@ -58,13 +57,11 @@ export async function holdWhile(input: PresenceInput, argv: string[], deps: RunD
   }
 }
 
-const SIGNALS: Record<string, number> = { SIGHUP: 1, SIGINT: 2, SIGTERM: 15 };
-
-function spawnInherited(argv: string[]): Child {
-  const child = Bun.spawn(resolveShim(argv), { stdin: "inherit", stdout: "inherit", stderr: "inherit" });
-  // A child ended by a signal exits 128 + its number, as in a shell.
-  const exited = child.exited.then(() => child.exitCode ?? 128 + (SIGNALS[child.signalCode ?? ""] ?? 0));
-  return { exited, kill: (signal) => child.kill(signal) };
+/** spawnInherited starts a program on this terminal with its window shown: windowsHide is off, as in spawnDetached. */
+export function spawnInherited(argv: string[], begin: typeof start = start): Child {
+  const child = begin(argv, { stdio: "inherit", windowsHide: false });
+  // A child ended by a signal exits 128 + its number, as in a shell; one that fails to start exits NOT_FOUND.
+  return { exited: exitCode(child), kill: (signal) => void child.kill(signal) };
 }
 
 function onSignal(handler: (signal: NodeJS.Signals) => void): () => void {

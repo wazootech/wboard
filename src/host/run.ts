@@ -1,5 +1,6 @@
 import { dollars, readReport } from "@/backend/goal.ts";
-import { blockersOf, findingsOf, readVerdict } from "@/backend/review-policy/verdict.ts";
+import { readReview } from "@/backend/review-policy/read-review.ts";
+import { blockersOf, findingsOf } from "@/backend/review-policy/verdict.ts";
 import type { Config } from "@/config/types.ts";
 import { ARGV_MAX, HEARTBEAT_MS, readOutput, type RunProcess, type Running } from "@/host/headless.ts";
 import { fillCommand, type Place, placeTask } from "@/host/plan.ts";
@@ -19,6 +20,10 @@ export interface RunDeps extends PrepDeps {
   process: RunProcess;
   /** running holds the runs in progress by ID, so a stop can end one. */
   running: Map<string, Running>;
+  /** stopped holds each run being prepared by ID, true once the server ended it, so it never launches (#374). */
+  stopped?: Map<string, boolean>;
+  /** confirmMs is how long a reviewer waits, after reporting it is live, for the server to end it before launching. */
+  confirmMs?: number;
   /** report sends a status to the server as the run goes. */
   report: (status: HostStatus) => void;
 }
@@ -41,7 +46,7 @@ function finish(message: RunMessage, place: Place, code: number, stdout: string,
     deps.log(`${id} on ${place.task} ended: ${dollars(out.listCents)} at list price, paid by your subscription`);
   const usage = out.usage ? { usage: out.usage } : {};
   if (role.kind === "reviewer") {
-    const review = readVerdict(out.text);
+    const review = readReview(out.text);
     if (review?.verdict === "iterate") deps.findings.save(place.repoDir, id, findingsOf(out.text));
     const blockers = blockersOf(out.text);
     if (review) return ended(id, "end_turn", { review, ...(blockers !== undefined && { blockers }), ...usage });
@@ -68,7 +73,22 @@ export async function handleRun(message: RunMessage, deps: RunDeps): Promise<Hos
   }
   try {
     const place = placeTask({ org: deps.config.org, host: section }, message.task, deps.exists);
-    const { cwd, prompt, env } = await prepareRole(message, place, deps);
+    const alive = () => deps.report({ type: "status", id, state: "running" });
+    // A reviewer reports first: the server answers a run it ended with a stop, which can land while its material is read.
+    if (message.role.kind === "reviewer") alive();
+    deps.stopped?.set(id, false);
+    const { cwd, prompt, env } = await prepareRole(message, place, { ...deps, alive });
+    // Report once more and give the server a moment to answer a run it ended with a stop, so a late start is not launched.
+    if (message.role.kind === "reviewer" && deps.confirmMs) {
+      alive();
+      await new Promise((resolve) => setTimeout(resolve, deps.confirmMs));
+    }
+    const wasStopped = deps.stopped?.get(id) === true;
+    deps.stopped?.delete(id);
+    if (wasStopped) {
+      deps.log(`${id} on ${place.task} was ended by the server before it started; not launching it`);
+      return ended(id, "stopped", { failed: true });
+    }
     // A command without `{prompt}` gets the prompt on stdin, as `claude -p` reads it: a reviewer's diff is too long
     // for a Windows command line.
     const stdin = command.some((part) => part.includes("{prompt}")) ? undefined : prompt;
@@ -81,7 +101,6 @@ export async function handleRun(message: RunMessage, deps: RunDeps): Promise<Hos
     // No WBOARD_TASK: wboard's hooks leave the run alone, and the lease stays the one the server holds for it.
     const running = deps.process(argv, cwd, { WBOARD_RUN: id, WBOARD_ROLE: message.role.kind, ...env }, stdin);
     deps.running.set(id, running);
-    const alive = () => deps.report({ type: "status", id, state: "running" });
     alive();
     const heartbeat = setInterval(alive, HEARTBEAT_MS);
     const { code, stdout } = await running.done.finally(() => clearInterval(heartbeat));
@@ -89,13 +108,16 @@ export async function handleRun(message: RunMessage, deps: RunDeps): Promise<Hos
     deps.running.delete(id);
     return stopped ? ended(id, "stopped", { failed: true }) : finish(message, place, code, stdout, deps);
   } catch (error) {
+    deps.stopped?.delete(id);
     return ended(id, error instanceof Error ? error.message : String(error), { failed: true });
   }
 }
 
 /** stopRun ends a run in progress, if this host has it. */
-export function stopRun(id: string, running: Map<string, Running>): void {
+export function stopRun(id: string, running: Map<string, Running>, stopped?: Map<string, boolean>): void {
   const run = running.get(id);
   running.delete(id);
+  // A stop for a run still being prepared is remembered, so handleRun never launches it (#374).
+  if (stopped?.has(id)) stopped.set(id, true);
   run?.kill();
 }

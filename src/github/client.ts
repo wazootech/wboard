@@ -1,3 +1,7 @@
+import { spawnSync } from "node:child_process";
+import type { Fetch } from "@/core/fetch.ts";
+import { which } from "@/core/proc/which.ts";
+
 /** GitHubError is a failed GitHub API call. It never includes the token. */
 export class GitHubError extends Error {}
 
@@ -5,16 +9,23 @@ export class GitHubError extends Error {}
 export function githubToken(): string {
   const fromEnv = process.env.GITHUB_TOKEN ?? process.env.GH_TOKEN;
   if (fromEnv) return fromEnv;
-  const result = Bun.spawnSync(["gh", "auth", "token"], { stdout: "pipe", stderr: "ignore" });
-  const token = result.stdout.toString().trim();
-  if (result.exitCode !== 0 || !token) {
+  const gh = which("gh");
+  const result = gh
+    ? spawnSync(gh, ["auth", "token"], {
+        stdio: ["ignore", "pipe", "ignore"],
+        encoding: "utf8",
+        shell: false,
+        windowsHide: true,
+      })
+    : undefined;
+  const token = result?.stdout?.trim() ?? "";
+  if (!result || result.status !== 0 || !token) {
     throw new GitHubError("no GitHub token: set GITHUB_TOKEN, or sign in with `gh auth login`");
   }
   return token;
 }
 
-/** Fetch is the fetch function GitHub calls go through, replaceable in tests. */
-export type Fetch = (input: string, init: RequestInit) => Promise<Response>;
+export type { Fetch };
 
 /** GitHub runs GraphQL queries with one token. */
 export interface GitHub {

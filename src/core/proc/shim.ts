@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { win32 } from "node:path";
+import { which } from "@/core/proc/which.ts";
 
 /** ShimDeps lets tests replace the platform, the PATH lookup, and file access. */
 export interface ShimDeps {
@@ -12,7 +13,7 @@ export interface ShimDeps {
 /** realShimDeps looks things up on this machine. */
 export const realShimDeps: ShimDeps = {
   platform: process.platform,
-  which: (command) => Bun.which(command),
+  which: (command) => which(command),
   read: (path) => readFileSync(path, "utf8"),
   exists: existsSync,
 };
@@ -22,7 +23,7 @@ const NPM_SHIM = /"%dp0%\\([^"%]+\.js)"\s+%\*/;
 
 /**
  * resolveShim turns an npm `.cmd` shim on Windows, such as `codex`, into `node <script>`. Running the shim would go
- * through cmd.exe, which re-parses the arguments, so Bun refuses arguments with `"`, `&`, `%` or `^`. Any other
+ * through cmd.exe, which re-parses the arguments, and Node refuses `.cmd` files without a shell. Any other
  * command, and every command off Windows, comes back unchanged.
  */
 export function resolveShim(argv: string[], deps: ShimDeps = realShimDeps): string[] {

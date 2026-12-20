@@ -1,9 +1,9 @@
 import type { BackendAdapter, RunRole, StartSpec } from "@/backend/contract.ts";
 import { parseTask } from "@/backend/managed-agents-map.ts";
-import { PAYER_LABEL } from "@/backend/payer.ts";
 import { newRecord } from "@/backend/records.ts";
 import { orgAllowlist } from "@/backend/review-policy/allowlist.ts";
 import { type AppEnv, appAllowlist, appFrom, appReadToken } from "@/backend/review-policy/app-access.ts";
+import { bindMaterial } from "@/backend/review-policy/bind.ts";
 import { materialText, readMaterial } from "@/backend/review-policy/material.ts";
 import { credentialsFor, type ReviewCredentials } from "@/backend/review-policy/credentials.ts";
 import { allowlistRefusal, reviewRead } from "@/backend/review-policy/retry.ts";
@@ -11,8 +11,9 @@ import { delegationLeft } from "@/backend/review-policy/remaining.ts";
 import { reviewerFor } from "@/backend/review-policy/pairing.ts";
 import { recordOpened } from "@/backend/review-policy/retract.ts";
 import { stopSession } from "@/backend/review-policy/stop.ts";
-import { MAX_ROUNDS, orgReviewPolicy, type ReviewPolicy } from "@/backend/review-policy/policy.ts";
-import { pullIn, reviewKey } from "@/backend/review-policy/pull.ts";
+import { MIN_REVIEW_CENTS, refusal } from "@/backend/review-policy/refusal.ts";
+import { orgReviewPolicy, type ReviewPolicy } from "@/backend/review-policy/policy.ts";
+import { againKey, pullIn, reviewKey } from "@/backend/review-policy/pull.ts";
 import { placedAfter } from "@/backend/review-policy/placement.ts";
 import { type ReviewRecord, roundAfter } from "@/backend/review-policy/record.ts";
 import { reviewGoalFor } from "@/backend/review-policy/verdict.ts";
@@ -56,8 +57,7 @@ export interface ReviewEnv extends AppEnv {
   GITHUB_REVIEW_TOKEN?: string;
 }
 
-/** MIN_REVIEW_CENTS is the least budget a review starts with. A delegation with less left gets none, and a person reviews. */
-export const MIN_REVIEW_CENTS = 50;
+export { MIN_REVIEW_CENTS };
 
 /**
  * reviewSettingsFor reads the Worker's review settings for one org: review is on, with the default policy, the org's
@@ -74,25 +74,6 @@ export function reviewSettingsFor(env: ReviewEnv, fetcher: Fetch, org: string): 
   const credentials = credentialsFor(env as unknown as Readonly<Record<string, unknown>>, org, app);
   const base = { policy: orgReviewPolicy(), payer: "org" as const, fetch: fetcher, allowedModels };
   return { ...base, ...(token && { token }), ...(app && { readToken: appReadToken(app, org) }), ...credentials };
-}
-
-function refusal(
-  settings: ReviewSettings,
-  writer: RunRecord,
-  round: number,
-  model?: string,
-  pull?: number,
-  left?: number,
-): string | undefined {
-  const last = Math.min(settings.policy.maxRounds, MAX_ROUNDS);
-  if (round > last) return `round ${round} is past the last round, ${last}, so a person reviews`;
-  if (writer.payer !== settings.payer) return `reviews cannot bill ${PAYER_LABEL[writer.payer]} yet`;
-  if (!model) return `no reviewer model pairs with ${writer.model}`;
-  if (pull === undefined) return "the pull request is not in the task's repository";
-  // Without the writer's cost, what is left of the budget is unknown, so nothing is paid for.
-  if (writer.usage?.cents === undefined) return "writer cost unknown";
-  if ((left ?? 0) < MIN_REVIEW_CENTS) return "too little budget is left to review";
-  return undefined;
 }
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -113,13 +94,15 @@ export async function startReview(
   deps: ReviewDeps,
   writer: RunRecord,
   pullRequest: string,
+  again?: RunRecord,
 ): Promise<RunRecord | undefined> {
   const settings = deps.review;
   if (!settings || settings.policy.mechanism !== "wboard") return undefined;
   // A run from before delegations (#265) has none to share, so it spawns no reviewer.
   if (!writer.delegation) return void console.warn("wboard review:", writer.task, "predates delegations; no reviewer");
   const { adapter, internal } = deps;
-  const round = roundAfter(writer, pullRequest, await internal.forTask(writer.task));
+  // A restart of a review its host never took (#374) has the same round, and its own key and link to that review.
+  const round = again?.review?.round ?? roundAfter(writer, pullRequest, await internal.forTask(writer.task));
   if (round === undefined) return undefined;
   const model = reviewerFor(writer.model, settings.policy);
   const pilot = { userId: writer.userId, login: writer.pilot };
@@ -133,20 +116,23 @@ export async function startReview(
   const review: ReviewRecord = { pullRequest, round, writer: writer.id };
   // The cap is what the delegation has left, not what the writer left (#268).
   const budgetCents = (await delegationLeft(internal, writer)) ?? 0;
-  const intentKey = reviewKey(writer.task, pullRequest, round);
+  const intentKey = again ? againKey(writer.task, pullRequest, round) : reviewKey(writer.task, pullRequest, round);
   const pull = pullIn(writer.task, pullRequest);
   const refused = refusal(settings, writer, round, model, pull, budgetCents);
   // Read the allowlist and get a read token before reserving: a transient failure then leaves nothing reserved, and the
   // sweep tries again.
   const now = deps.now();
-  const allowed = refused || !model ? undefined : await allowlistRefusal(model, settings, writer, now);
+  // A restart counts its GitHub retry window from now, not from the writer's end: the host may be back much later.
+  const window = again ? { ...writer, endedAt: now } : writer;
+  const allowed = refused || !model ? undefined : await allowlistRefusal(model, settings, window, now);
   const repo = parseTask(writer.task)?.repo ?? "";
-  const read = refused || !model || allowed ? undefined : await reviewRead(settings, repo, writer, now);
+  const read = refused || !model || allowed ? undefined : await reviewRead(settings, repo, window, now);
   const allow = allowed ?? (read && "reason" in read ? read : undefined);
   if (allow?.retry)
     return void console.warn("wboard review:", writer.task, pullRequest, "will retry:", allow.reason.slice(0, 200));
   const reservation = await internal.reserve({
     ...newRecord(intent, adapter, deps.now()),
+    ...(again && { retryOf: again.id }),
     budgetCents,
     intentKey,
     review,
@@ -167,7 +153,7 @@ export async function startReview(
   let bound: ReviewRecord = review;
   try {
     const material = await readMaterial(writer.task, pull, read);
-    bound = { ...review, head: material.headSha, truncated: material.issueCut || material.diffCut };
+    bound = bindMaterial(review, material);
     const input = { task: writer.task, pullRequest, round, maxRounds: settings.policy.maxRounds };
     const goal = `${reviewGoalFor(input)}\n\n${materialText(writer.task, material)}`;
     // The role and placement let a person's host build the same goal itself and run it where the writer ran (#256).

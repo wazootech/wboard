@@ -72,6 +72,16 @@ export interface ReviewRecord {
   head?: string;
   /** truncated says the reviewer saw only part of the issue or the diff, so a person should decide. */
   truncated?: boolean;
+  /** patchIdentity is the identity of the patch the reviewer saw (#321, shadow); absent when it could not be computed. */
+  patchIdentity?: string;
+  /** baseSha is the pull request's `base.sha` at review start; for display only. */
+  baseSha?: string;
+  /** syncHash is the hash of the changed files and blob shas at review start. */
+  syncHash?: string;
+  /** syncBase is the base branch tip at review start. */
+  syncBase?: string;
+  /** covered lists the paths inside the reviewer's cut diff; set only when the diff was cut. At most MAX_PATHS paths. */
+  covered?: string[];
   /** verdict is what the reviewer's last line decided. It is absent until then, and when the reviewer gave none. */
   verdict?: Verdict;
   /** summary is the verdict line's one-line summary of the findings. */

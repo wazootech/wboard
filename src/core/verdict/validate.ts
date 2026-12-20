@@ -1,11 +1,9 @@
 import type { VerdictRecord } from "@/core/verdict/record.ts";
 import { agentProfileParts } from "@/core/verdict/ids.ts";
-import { fieldsRefusal } from "@/core/verdict/fields.ts";
+import { fieldsRefusal, plainLine } from "@/core/verdict/fields.ts";
+import { MAX_FINDINGS } from "@/core/verdict/finding-meta.ts";
 import { NON_RUN_KINDS } from "@/core/verdict/producer.ts";
 import type { Evidence } from "@/core/verdict/types.ts";
-
-/** MAX_FINDINGS is how many findings a record lists; findingTotals counts the rest. */
-export const MAX_FINDINGS = 32;
 
 /** MAX_LINE is the longest an evidence pointer or a stoppedAt line may be. */
 export const MAX_LINE = 200;
@@ -33,7 +31,9 @@ export type VerdictRefusal =
   | "reason_on_decided_verdict"
   | "duplicate_check"
   | "field_not_metadata"
-  | "pass_with_broken_check";
+  | "pass_with_broken_check"
+  | "field_not_integer"
+  | "unknown_enum";
 
 /** ValidationContext is what the delegation resolved: the definition hash, and the hashes it must not be. */
 export interface ValidationContext {
@@ -90,6 +90,7 @@ function evidenceRefusal(r: VerdictRecord): VerdictRefusal | undefined {
   for (const e of r.evidence) {
     if (!Number.isInteger(e.grade) || e.grade < 1 || e.grade > 5) return "evidence_grade_out_of_range";
     if (lines(e).some((s) => s.length > MAX_LINE)) return "evidence_text_too_long";
+    if (!lines(e).every(plainLine)) return "field_not_metadata";
     for (const name of e.checks ?? []) {
       if (status.get(name) === "not_checked") return "not_checked_counted_as_holds";
       if (status.get(name) !== "holds") return "vouched_check_not_holding";

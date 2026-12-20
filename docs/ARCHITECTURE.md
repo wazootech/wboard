@@ -7,9 +7,15 @@ than left standing. Deferred items name the trigger that pulls them in, and noth
 implied to exist. This document states invariants concisely, and where an enumerated value list is
 long, the owning issue owns the enumeration and this document says so.
 
-wboard is a GitHub execution control plane. GitHub is the source of truth for work items. wboard is
-the source of truth for execution provenance: who authorized work, under what budget and policy, who
-or what ran it, what evidence settled, and who decided the merge (#197, #195).
+wboard is an execution control plane for source-controlled work. The source-control provider is the
+source of truth for source-control facts: repositories, work items, changes, revisions, reviews,
+checks and merges. wboard is the source of truth for execution facts: profiles, delegations, runs,
+verdicts, spend, leases and gate decisions, which is execution provenance: who authorized work,
+under what budget and policy, who or what ran it, what evidence settled, and who decided the merge
+(#197, #195). GitHub is the reference implementation and the only provider in v1 (#245). The
+reference types exist (#247), and nothing uses them yet: the provider contract is #248, moving
+GitHub access behind it is #249, and moving records to the new references is #250. Today's records
+still use `owner/repo#123` and the GitHub account ID.
 
 ## 1. The v1 proof loop
 
@@ -64,7 +70,7 @@ with, not blocking, unless explicitly listed as blocking (#197).
   truth for execution provenance. Views projected from it name their non-log inputs (#195).
 - **Write class.** A class of external write with its own holder and credential. Branch and pull
   request writes are one class, not two (#192).
-- **Column.** Where a work item stands on the board, computed from GitHub state and presence,
+- **Column.** Where a work item stands on the board, computed from source-control state and presence,
   replacing stage, which is reserved for a declared workflow node (#189).
 - **Activity.** What a holder reports doing, such as claimed, coding, or blocked, replacing phase.
   It is not a lifecycle state (#189, #90).
@@ -82,12 +88,51 @@ with, not blocking, unless explicitly listed as blocking (#197).
   Evaluators are deferred, and measurement is never a merge gate (#33, #196, #199).
 - **Harness.** The program a run executes in, such as Claude Code. The design is harness-agnostic
   and the v1 implementation is Claude only (#33).
-- **Work item.** A GitHub issue or pull request. The bare word task is avoided in new records
-  (#196).
+- **Work item.** An issue-like or change-like item in a repository, named by a `WorkItemRef`. On
+  GitHub, an issue or a pull request. The bare word task is avoided in new records (#196, #247).
+- **Source-control provider.** The system that holds repositories and their work items, changes,
+  reviews, checks and merges. GitHub is the first and only v1 provider, and the provider contract
+  is #248 (#245).
+- **Repository.** A wboard-minted ID, `repo_<uuid>`, with one or more provider bindings. Locators
+  and URLs are for display and are never keys (#245, #247).
+- **Change.** A change under evaluation in a repository. A GitHub pull request is one (#245, #247).
+- **Revision.** An opaque ID for a state of a change's code. A Git SHA is one. The ID is opaque
+  (#245, #247).
 - **Channel.** Derived from scope, never chosen by the sender. The system stamps channel from work
   item, delegation, or run, and labels carry sender intent (#198).
-- **Board.** The org surface and command. The CLI shorthand is wb, and wboard remains the full name
+- **Board.** The org surface and command. The CLI shorthand `wb` is installed beside `wboard`, the full name
   (#196).
+- **Inbox.** A person's or task's mailbox of messages, open by default, keyed by address
+  (`<kind>:<id>`). It holds what others sent, and nothing else (`src/core/message.ts`,
+  `src/worker/mailbox.ts`).
+- **Needs you.** A derived signal, never a mailbox. A review status, and the board's count of
+  work waiting on a person: a hold that failed CI, changes requested, a stale hold, or a review
+  handed to them (`src/backend/review-policy/card.ts`, `src/web/page.html`). It is not
+  the inbox, and a message never sets it.
+- **Execution adapter.** The code behind `BackendAdapter` in `src/backend/`: it starts, steers,
+  reads and stops one kind of session, such as Managed Agents. Backend is the loose word for the
+  same thing, so use execution adapter in new text (#196).
+
+Outside terms map to wboard terms as follows. Open Factory Spec links are to
+[SPEC.md at v0.2.0](https://github.com/warpdotdev/open-factory-spec/blob/b1eb020dfc8de1c475c6bfdc8d2a9b6274370785/SPEC.md#L20-L31),
+and Vercel Board links are to the
+[messages doc](https://github.com/vercel/board/blob/30ec6de38d5bf17ce2b7999d0e2ed4347e784c7b/packages/board/docs/01-board/04-messages.md#L13-L18).
+
+| Outside term | Source                                                                                                                                                                              | wboard term                                                                  |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Factory      | Open Factory Spec: the `factory.yaml` tree                                                                                                                                          | Factory definition (section 11)                                              |
+| Worker       | Open Factory Spec: `workers/<name>`                                                                                                                                                 | Role                                                                         |
+| Foreman      | Open Factory Spec: `workerRole`                                                                                                                                                     | Not used. No foreman primitive                                               |
+| Stage        | Open Factory Spec: `stages/<name>.md`                                                                                                                                               | Stage, only for a declared workflow node                                     |
+| Runner       | Open Factory Spec: `runners/<name>`                                                                                                                                                 | Runner, an execution environment definition                                  |
+| Automation   | Open Factory Spec: `automations/`                                                                                                                                                   | Trigger                                                                      |
+| Scorer       | Open Factory Spec: `scorers/`                                                                                                                                                       | Evaluator                                                                    |
+| Environment  | Open Factory Spec: sandbox or runner                                                                                                                                                | Runner                                                                       |
+| Channel      | Vercel Board: a path messages post to                                                                                                                                               | Channel, derived from scope, not chosen                                      |
+| Thread       | [Vercel Board](https://github.com/vercel/board/blob/30ec6de38d5bf17ce2b7999d0e2ed4347e784c7b/packages/board/docs/01-board/04-messages.md#L62): replies to a message, one level deep | Thread, a message and its replies; visibility is set per thread (section 10) |
+| Label        | Vercel Board: key-value pair on a message                                                                                                                                           | Label, sender intent on a message                                            |
+| Lease        | [Vercel Board](https://github.com/vercel/board/blob/30ec6de38d5bf17ce2b7999d0e2ed4347e784c7b/packages/board/docs/01-board/11-tasks.md#L68): a claim on a task, with a time limit    | Lease, held by a run (section 7)                                             |
+| Message      | Vercel Board                                                                                                                                                                        | Message, private body (section 10)                                           |
 
 There is no foreman primitive, and orchestration is deterministic runtime code. A coordinator, if
 one exists, is a run under a delegation, may only subdivide granted authority, and can never widen
@@ -314,7 +359,7 @@ Whichever cap binds first stops the loop, and delegation detail and the gate rec
 cap (#193, #140).
 
 A retry links to the run it follows: `retryOf` on the run, set at reservation to the latest ended writer
-under the same delegation. A fixer is not a retry, and a reviewer has no link. The reason on the link is
+under the same delegation. A fixer is not a retry, and a reviewer has no link, except a host reviewer restarted once after its host never took it (#374). The reason on the link is
 the predecessor's own termination reason, derived on read and never stored, and a delegation's spend lists
 `retries` as `{ run, retryOf, reason }`. A Start on a work item with an open delegation continues under it;
 a widening needs a superseding delegation; expiry and retraction end authority, and the next Start grants
@@ -400,7 +445,8 @@ same machine, ITERATE gets a fixer there, and the next round follows, recorded u
 server sends a host only structured fields: task, role, model, budget, and pilot. The host builds every prompt with the
 functions the cloud uses, runs the role headless, reads the last line itself, and reports only that reading and token
 counts; transcripts never leave the machine. A reviewer's findings stay on the host for the fixer that answers them,
-and the server holds only the verdict's summary. A host reviewer reads the issue and diff with the person's token and
+and the server holds only the verdict's summary, the findings' counts, paths and line numbers, and a hash of the output,
+never their text; the run's status sits in Durable Object storage until the run is forgotten. A host reviewer reads the issue and diff with the person's token and
 runs without their GitHub credentials. A host verdict comes from the author's own machine, so it is advisory: a host
 review holds no merge credential and never auto-merges, and a person merges. A host run bills the person's own subscription: it records token counts at zero
 cents, since no API money is spent, so the budget never parks it and the round cap bounds the loop. A host that is gone
@@ -409,7 +455,10 @@ A run its host never reported on is sent again when that host registers, and onc
 connected; with no status 3 minutes after that, it ends failed because the host never took it, and the host is told to
 stop it. The host reports `starting` as soon as it takes a run, ignores a run ID it already took (kept in
 `~/.config/wboard/seen-runs.json` across restarts), and pings every 30 seconds, reconnecting when a ping goes
-unanswered (#259).
+unanswered (#259). A reviewer that ends failed with no status from its host is restarted once, after that host says hello
+again (an open socket is no proof, as a sleeping computer's stays half-open), unless a later run of the task exists. The
+host reports a reviewer live before it reads its material and waits a moment for a stop, and the server stops any live
+status for a run it has ended or forgotten (#374).
 
 Patch identity is the diff hash over the canonical diff: changed paths, change types, file modes,
 added, removed, and unchanged context lines in order, hunk boundaries without their offsets, and a
@@ -475,13 +524,13 @@ by design (#157, #170, #140).
 
 The per-org append-only log is the source of truth for execution provenance, including delegation,
 run transitions, attempts, holds, narrowing, checkpoints, verdicts, gate decisions, external writes,
-spend, and visibility changes. GitHub remains truth for work item and pull request facts. Sequence
+spend, and visibility changes. The provider remains truth for work item and change facts. Sequence
 is monotonic per org, and projections state cursor and input snapshot (#195).
 
 Presence, board, and spend name their non-log inputs and never claim derivation from events alone.
 Presence adds the lease clock and heartbeats for liveness, last heartbeat, lease expiry, and
-evaluation time. The board adds GitHub facts, including work item and pull request state, head and
-base SHAs, checks, review threads, and mergeability. Spend adds provider usage, with unreported
+evaluation time. The board adds source-control facts, including work item and change state, head and
+base revisions, checks, review threads, and mergeability. Spend adds provider usage, with unreported
 usage projected as unknown and never zero. Recorded delegation state and run transitions rebuild
 from the log alone, while liveness and lease-expiry endings also need the lease clock (#195).
 
@@ -546,7 +595,10 @@ config and model policy definition fields, the stamp records that no repo defini
 and org policy enters only the envelope hash. Repository declarations are scope checks only (#33,
 #194).
 
-A factory spanning a subset of repositories lives in a home repository. The shared base definition,
+A factory spanning a subset of repositories lives in a home repository. Membership is a list of
+provider-qualified repository references, and members may be on different providers. The factory
+definition names its governing home binding. When the home repository is on two providers, that
+binding's copy supplies the definition hash (#245). The shared base definition,
 factory.yaml plus its worker files, is checked into the home repository, and each member repository
 keeps its own governing factory.yaml that extends the shared base. The home definition lists the
 member repositories it covers, and listing alone does not govern a member's work items, because
@@ -583,6 +635,20 @@ needs-revalidation state show at grant, on the board, and on verdicts under laps
 proceed with lapsed state visible and never substitute the latest version, enforcement is deferred
 (section 13), and no surface calls the stamp a grant gate (#194).
 
+The merge gate treats `workers/*/worker.md` as always-human beside `factory.yaml`: a pull request touching a
+worker's instructions needs a person even with auto-merge on, while other files under `workers/` do not. The
+rule lives in `src/backend/review-policy/factory-paths.ts`, read only by the gate and outside the hashed policy
+(#379, #33).
+
+Start reads the factory behind `WBOARD_FACTORY` (`on`; default `off`, so a flag-off Start makes no new GitHub call and
+every hash is as before). `stamp(task)` reads only the work item's own repository, as the starting person, through
+`readFactory` with a 10-second limit per request. With no factory the stamp is unchanged, after at most two calls. With
+one, its resolved input joins the definition hash, its name, spec version and ignored sections ride on the stamp, and
+one `factory:<hash>` source entry names the file set it read, not one file. An invalid factory or a
+role model outside `models.allow` throws `FactoryRefused`, and a failed read throws `GitHubError`: the preview returns
+`{fix}`, and a Start creates no delegation and no run. A run copies the factory stamp at reserve (#380, #33). Not yet built: the `decision_recorded`
+event for a refusal, the 60-second per-person read cache, and host delivery of worker instructions.
+
 Import is a thin Open Factory Spec layer pinned to v0.2.0, parsing factory.yaml and roles into Start
 presets with the definition stamp, without executing blueprints, automations, runners, scorers, or
 benchmarks (#33). Meaning-changing sections fail closed, including blueprint execution, automations
@@ -602,20 +668,92 @@ declarations, so non-Claude workers fail closed rather than clamp or ignore. Loc
 for other harnesses, such as Codex, may show on a local hold and grant no execution, verdict, merge,
 or spawn authority (#33).
 
+Target membership shapes, for illustration. v1 builds none of them (#33):
+
+- One repository.
+- A subset of repositories on two providers.
+- A whole organization, plus one repository on another provider.
+
+A repository can live on two providers. This is uncommon outside mirroring and gradual migration.
+Identity, bindings and one governing binding per area allow for it, and v1 builds no workflow for
+it (#245).
+
 ### What the hashes cover
 
 Three hashes, each `sha256Hex(canonicalize(input))` over a typed builder's copied fields (`src/core/definition/`). A
 field is in exactly one hash.
 
-| Hash                | Terms field      | Covers                                                                                                                                                             |
-| ------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Resolved definition | `definitionHash` | `schema`, `models.default`, `review.mechanism`, `maxRounds`, `autoMerge`, `deploys`, `publishes`, `pairing` (sorted by key), `alwaysHuman` (sorted, de-duplicated) |
-| Sources             | `sourceHashes`   | `"<path>:<sha256 of raw bytes>"` for each approved file                                                                                                            |
-| Envelope            | `envelopeHash`   | `schema`, configured `models.allow` (sorted), `ceilingBits`, `maxBudgetCents` (shipped), `maxExpiryMs`, `maxWriteRuns`, `payer.offers` (sorted), `payer.default`   |
+| Hash                | Terms field      | Covers                                                                                                                                                                                           |
+| ------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Resolved definition | `definitionHash` | `schema`, `models.default`, `review.mechanism`, `maxRounds`, `autoMerge`, `deploys`, `publishes`, `pairing` (sorted by key), `alwaysHuman` (sorted, de-duplicated), `factory` (when one governs) |
+| Sources             | `sourceHashes`   | `"<path>:<sha256 of raw bytes>"` for each approved file, and `"factory:<sha256 of the factory's file set>"` when a factory governs                                                               |
+| Envelope            | `envelopeHash`   | `schema`, configured `models.allow` (sorted), `ceilingBits`, `maxBudgetCents` (shipped), `maxExpiryMs`, `maxWriteRuns`, `payer.offers` (sorted), `payer.default`                                 |
 
 Left out of every hash: person, payer chosen, model picked, harness, budget ceiling, expiry, bits granted, maximum
 write runs, secret names, timestamps, board sources, hosts and search queries, the paying key's model list,
 `credentialRef`, vault entries, prompts.
+
+The singular `definition_hash` (a run's and an event's) is the resolved hash. A run copies its delegation's
+`definitionHash` and `envelopeHash` onto `RunRecord.definition` at reserve; reviewers and fixers copy their
+delegation's pin, and source hashes stay on the delegation. Old rows have none and read as not stamped.
+
+v1 check: at a writer Start that continues an open delegation, a pin that differs from the current resolved hash
+(in either direction) refuses with `the definition changed since grant; start with new terms`, granting and reserving
+nothing. A null pin, or a request with no stamp (logged with a warning), skips the check. Nothing resolves a latest
+or pinned definition in its place; "start with new terms" supersedes, and the chain holds both. Reviewers and fixers
+the cron starts are not re-checked in v1: that path has no board config and the review policy is a shipped constant.
+
+### The factory in the hash and the stamp (#33)
+
+`DefinitionInput` gains an optional `factory` object, only when a factory exists: `{schema: 1, specVersion, name,
+repositories (sorted), roles (sorted by name: name, kind, effective model, promptHash, spawnableBy sorted or null)}`
+(`factoryOf`). `SCHEMA` stays 1, so a repository with no factory hashes byte for byte as before and open delegations
+stay valid. Only `definitionHash` moves; the envelope hash does not.
+
+The source list gains one entry, `factory:<sha256 of the canonical sorted [[path, sha256 of raw bytes], ...]>` (72
+characters, so with `wboard.yml` the joined list stays under 200). It names a file set (`factory.yaml` and each
+`workers/<name>/worker.md` read), not one file (`factorySourceOf`).
+
+The stamp, the delegation's terms and the run's `definition` pin gain an optional `factory: {name, specVersion,
+ignored}`, omitted when there is none, so the `termsHash` of old and no-factory terms is unchanged. `checkStamp` bounds
+it (name 80, spec version 20, at most 20 ignored names of 80). No `factory` key means no repository definition
+governed; the view derives "org config only" and nothing is stored for it. A run copies `factory` at reserve.
+
+### Parsing factory.yaml (`src/factory/`, #33)
+
+The first slice is a pure parse of a repository's `factory.yaml` and `workers/<name>/worker.md`. It reads nothing
+from GitHub, stamps nothing and executes nothing; later slices read the files at the default branch's head and
+hash the result. Input is untrusted:
+
+- Limits: `factory.yaml` 32 KiB, each `worker.md` 64 KiB, 32 workers, 512 KiB in all, YAML nested at most 8 deep, no
+  aliases, no duplicate keys, worker names `^[a-z0-9][a-z0-9_-]{0,63}$`, factory name at most 80 printable
+  characters. CRLF becomes LF before any hash.
+- Version: exactly `0.2.0`. Anything else, `0.1` included, is refused naming the version found and the one
+  supported. An unknown key without the `x-` prefix is refused; `x-*` keys are ignored and only their names kept.
+- Every key the spec's schemas define sits in a table (`classify.ts`) as accepted, warned, refused, or refused unless
+  empty. Refused: `blueprint`, `hooks`, `secrets`, `mcpServers`, `networkPolicy`, `runner`, `requiredRepos`,
+  `extends`, `params`, `cloudProviders`, `integrations`, `scorerDefaults`, `reasoningLevel`, `auth`, a harness other
+  than `claude-code`, `codeForges` other than `["github"]`, an empty model, `model` with `harness`, `spawnableBy`
+  naming an undeclared worker, zero or two foremen, a worker that fails to parse, and the root directories
+  `automations/`, `skills/`, `scorers/`, `benchmarks/` and `webhooks/`. Warned and ignored: `description`, `x-*`, and a
+  `runners/` directory. A refusal names keys (capped, `[A-Za-z0-9_.-]` only) and never a file value.
+- The parser is hand written and default-deny, because Workers forbid ajv's code generation. Tests check it against
+  the schemas vendored in `tests/fixtures/ofs-0.2.0/` (pinned to commit `b1eb020`, with descriptions removed and the
+  blueprint graph abridged, since every blueprint is refused) with `ajv`, a dev dependency.
+- The result lists each role with its effective model (worker, else `workerDefaults`), role kind, `spawnableBy`
+  (recorded, not enforced) and a SHA-256 of its LF-normalised body. The foreman is the coordinator and is not
+  startable. The repository the work item belongs to must be listed on GitHub; other listed repositories are
+  recorded and govern nothing.
+
+### Reading factory.yaml from GitHub (`src/github/factory-read.ts`, #33)
+
+`readFactory(repo, token, fetch)` reads as the starting person, with the OAuth token and never the run's. It probes
+`contents/factory.yaml` on the default branch. A `404` there is "no factory" only if `repos/{o}/{r}` then reads with the
+same token; a `404` on both refuses, since GitHub also answers `404` for a private repository the token cannot see.
+When the file exists it resolves the default branch head once (`commits/{branch}`), lists the tree recursively, and
+reads `factory.yaml` and each `workers/<name>/worker.md` at that SHA, so all files carry one commit. Any other failure,
+a truncated tree, or a symlink or submodule on a read path throws naming the status; a failure never reads as absent.
+It returns the files, the SHA and `[path, sha256 of raw bytes]` pairs for the later hash. It parses and stamps nothing.
 
 ## 12. Secrets
 
@@ -633,6 +771,12 @@ credential from external writes when its grant is revoked. Placement changes inj
 Deferred does not mean undesigned. Each item reserves its shape now in IDs, event types, and
 nullable fields, and enters when its trigger fires.
 
+- Definition validity (model and harness scopes, revalidation, grant gate). Trigger: the first model or harness
+  upgrade under a pinned definition, or the second external org. Also deferred with it: prompts in the hash,
+  re-checking reviewers and fixers, and `factory.yaml`, each when a pinned definition first depends on it.
+  The always-human gate rule for `workers/*/worker.md` already ships (#379), and Start reads and hashes the
+  factory behind `WBOARD_FACTORY`, off by default (#380). A role on a cloud Start, an org-level default factory
+  and `extends` stay deferred.
 - Context-transfer receipt (#201). Trigger: the first real harness switch, fork, or coordinator
   context pass in production. Version 1 reserves the event type and target run field, records no
   receipt bodies, and multi-repository sealing later binds verdicts per scope.
@@ -649,6 +793,10 @@ nullable fields, and enters when its trigger fires.
   budget or scope. Reserved disjointness and serialization shapes do not authorize them in v1.
 - Triggers and automations (#33), with Start manual in v1. Trigger: the first standing unattended
   automation, arriving with trigger receipts and template caps.
+- Factory import beyond the parse (#33). The parser, the GitHub reader and the hash and stamp types and builders exist
+  (section 11), and Start wiring and the `WBOARD_FACTORY` flag exist (#380). Remaining: host delivery of worker
+  instructions, the `decision_recorded` event, the per-person read cache, and turning the flag on. Trigger: each slice
+  merging. A role on a cloud Start waits until a person wants to run one in the cloud.
 - Extends resolution for home factories (#33). Trigger: the first real second repository
   wanting the same factory. The target shape and its acceptance fixtures are recorded in #33
   now, so the v1 thin import does not paint the pattern into a corner.
@@ -679,6 +827,8 @@ nullable fields, and enters when its trigger fires.
   than a human.
 - Linked identities beyond GitHub (#192, #197). Trigger: the first surface needing a Slack or Vercel
   principal. Profile IDs and key migration are v1 work, not deferred.
+- A second source-control provider (#245). Trigger: a named team or repository that needs wboard on
+  another platform. Its capability gaps are mapped before any code.
 - Deno as a separately supported and CI-tested runtime (#84). Trigger: the portable Node and
   web-standard replacements landing in a shape where Deno support is already free, so the CI
   matrix entry is the whole cost.
@@ -723,6 +873,7 @@ nullable fields, and enters when its trigger fires.
 | Roles run where the writer ran, placement as an adapter, host runs at zero cents to the person    | #256                         |
 | Node support in v1, portable core on Node APIs and web standards, Bun supported, Deno where free  | #84                          |
 | Cloudflare free plan as assumption, terminology sweep                                             | #196, #177, #189, #190       |
+| Source-control provider boundary and canonical references                                         | #245, #247                   |
 
 ## 15. Maintenance rule
 

@@ -118,6 +118,22 @@ Worker's caller sees an error, not an HTTP 500), and a retried cron call finds n
   `act.mergeSha` first appears. These are `system` events on the reviewer's run, stamped when the update happened, not
   when the reviewer ended. A repeated reading, or a deploy check settling, adds nothing.
 
+## Seal emission (#310)
+
+- `SealStore.capture` (`src/worker/seal-store.ts`) inserts into `seals` and appends in one `transactionSync`, so a
+  refused append rolls the row back. All three events are `system` with no profile, subject `checkpoint_id` = the seal ID,
+  `observed_at` = `capturedAt`, and the seal's `definition_hash`.
+- `checkpoint_created`: the first seal of a run. `checkpoint_sealed`: a seal whose scope is `ready`, `error`, or `missing`
+  past the capture deadline. `checkpoint_settlement_recorded`: the settlement state changed to `provider_completed`,
+  `evidence_settled` (`completed`), or `settlement_failed` (`failed`, `evidence_unsettled`).
+- Details hold hashes, refs and counts only (`content_hash`, `end_ref`, `patch_identity`, `authored_paths_hash`,
+  `path_count`, ...), never a path list, file body or diff. A repeat capture with equal scopes writes nothing.
+- `seals` is insert-only: triggers refuse `UPDATE` and `DELETE`, and a test greps `src/` for both. A recapture is a new
+  row with `supersedesSealId`.
+- **Rebuild.** `rebuildSettlements` takes the `checkpoint_*` events plus the `seals` table. Stale needs the live branch
+  head, and a missing scope aging into failure needs the clock of the read, so neither is rebuilt.
+- Nothing calls `capture` outside tests yet (slice D does).
+
 ## Export and authorization (#237)
 
 - **Export.** `GET /<org>/v1/events/export?after=<seq>&limit=<n>` (n at most 5,000) returns NDJSON

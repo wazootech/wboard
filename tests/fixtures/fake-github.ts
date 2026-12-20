@@ -107,7 +107,10 @@ export function fakeGitHub(options: FakeGitHubOptions = {}) {
     const page = new URL(url).searchParams.get("page");
     if (path.endsWith("/issues/7")) return Response.json({ title: "Make x", body: options.body ?? "x should be 1" });
     if (path.endsWith("/pulls/9")) return Response.json(pull());
-    if (path.endsWith("/pulls/9/files")) return Response.json(page === "1" ? (options.files ?? FILES) : []);
+    if (path.endsWith("/pulls/9/files")) {
+      const start = (Number(page ?? 1) - 1) * 100;
+      return Response.json((options.files ?? FILES).slice(start, start + 100));
+    }
     if (path.endsWith("/pulls/9/merge")) {
       const status = options.mergeStatus ?? 200;
       return status === 200 ? Response.json({ merged: true, sha: MERGE_SHA }) : new Response("no", { status });
@@ -130,7 +133,8 @@ export function fakeGitHub(options: FakeGitHubOptions = {}) {
       const start = (Number(page ?? 1) - 1) * 100;
       return Response.json((options.rules ?? REQUIRE_CI).slice(start, start + 100));
     }
-    if (path.endsWith("/branches/main")) return Response.json({ name: "main", protected: false, ...options.branch });
+    if (path.endsWith("/branches/main"))
+      return Response.json({ name: "main", protected: false, commit: { sha: "a".repeat(40) }, ...options.branch });
     if (path.includes("/git/trees/")) {
       if (options.treeStatus) return new Response("no", { status: options.treeStatus });
       return Response.json({ tree: options.tree ?? [], truncated: false });

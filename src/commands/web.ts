@@ -57,7 +57,7 @@ export async function web(options: WebCommandOptions): Promise<void> {
   };
   // The login only drives the page title's count, so a slow or failed lookup shows no count rather than stopping the board.
   const login = await loginWithin(() => viewerLogin(token), 5000, warn);
-  const { url } = serve(
+  const { url } = await serve(
     {
       board,
       stream,

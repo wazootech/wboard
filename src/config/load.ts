@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { parse as parseYaml } from "yaml";
 import { ConfigError, parseConfig } from "@/config/parse.ts";
 import type { Config } from "@/config/types.ts";
 
@@ -19,7 +20,7 @@ export function loadConfig(explicit?: string): { config: Config; path: string } 
   if (!path) throw new ConfigError(`no config found; looked in ${paths.join(", ")}`);
   let document: unknown;
   try {
-    document = Bun.YAML.parse(readFileSync(path, "utf8"));
+    document = parseYaml(readFileSync(path, "utf8"));
   } catch (error) {
     throw new ConfigError(`${path}: not valid YAML: ${error instanceof Error ? error.message : String(error)}`);
   }

@@ -1,5 +1,6 @@
 import type { CheckState } from "@/backend/review-policy/ci.ts";
 import { DEFAULT_ALWAYS_HUMAN } from "@/backend/review-policy/defaults.ts";
+import { FACTORY_ALWAYS_HUMAN } from "@/backend/review-policy/factory-paths.ts";
 import { BudgetSpent, compileGlob, splitPath, type WorkBudget } from "@/backend/review-policy/glob.ts";
 import { unsafePath } from "@/backend/review-policy/path.ts";
 import { MAX_ORG_GLOBS, MAX_ROUNDS, type ReviewPolicy } from "@/backend/review-policy/policy.ts";
@@ -95,6 +96,7 @@ function pathProblem(facts: PullFacts, policy: ReviewPolicy, budget: WorkBudget)
   if (own.length > MAX_ORG_GLOBS) return `the policy adds more than ${MAX_ORG_GLOBS} always-human globs`;
   const matchers = [
     ...DEFAULT_ALWAYS_HUMAN.map((glob) => compileGlob(glob)),
+    ...FACTORY_ALWAYS_HUMAN.map((glob) => compileGlob(glob)),
     ...own.map((g) => compileGlob(g, budget)),
   ];
   const split = (facts.paths as string[]).map(splitPath);

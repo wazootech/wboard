@@ -20,6 +20,22 @@ const DELEGATION_TERM_KEYS = [
   "sources",
 ] as const;
 
+/** CHECKPOINT_KEYS are the keys a seal event logs: hashes, refs and counts, never a path or a diff. */
+const CHECKPOINT_KEYS = [
+  "content_hash",
+  "scope_count",
+  "repository",
+  "end_ref",
+  "patch_identity",
+  "authored_paths_hash",
+  "path_count",
+  "scope_status",
+  "capture_failure",
+  "provider_end",
+  "supersedes",
+  "parent_seal",
+] as const;
+
 /**
  * DETAIL_KEYS is the closed list of `detail` keys each kind may carry. A kind not listed carries none. Each emitting
  * slice adds its kinds here, so a new key is a reviewed change. No key names a login or a token.
@@ -54,6 +70,9 @@ export const DETAIL_KEYS: Partial<Record<EventKind, readonly string[]>> = {
   export_recorded: ["from_seq", "to_seq", "count"],
   export_authorization_granted: ["member"],
   export_authorization_revoked: ["member"],
+  checkpoint_created: [...CHECKPOINT_KEYS],
+  checkpoint_sealed: [...CHECKPOINT_KEYS],
+  checkpoint_settlement_recorded: ["state", "partial", "ready_count", "scope_count"],
 };
 
 const DRAFT_KEYS = [
