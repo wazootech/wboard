@@ -125,11 +125,12 @@ test("recapture: a failed run's request with a name is recorded, without one is 
 });
 
 test("rebuild ignores events that are not checkpoint events (#417)", async () => {
-  const { log, run, call } = world();
+  const { log, run, call, store } = world();
   log.append(draft({}, run.id));
   expect(await (await call("?rebuild")).json()).toEqual({});
-  // sealEvents on its own: rebuild filters again, so this guards the filter in sealEvents itself.
+  // Each filter on its own: sealEvents drops the event before the route rebuilds, and rebuild drops it when fed raw.
   expect(sealEvents(log)).toEqual([]);
+  expect(store.rebuild(log.range(0, 100))).toEqual({});
 });
 
 test("a capture that stores nothing new keeps the recapture request; a new seal clears it (#417)", async () => {
