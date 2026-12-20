@@ -80,12 +80,17 @@ test("an invalid factory, or a model outside models.allow, refuses", async () =>
 });
 
 test("a refusal carries the repository and the commit", async () => {
-  const refused = await stamp(async () => found(`${BASE}hooks: []\n`)).catch((e: unknown) => e);
+  const refused = await stamp(async () => found(`${BASE}hooks: []\nx-foo: 1\n`)).catch((e: unknown) => e);
   expect(refused).toBeInstanceOf(FactoryRefused);
-  const { repo, sha, ignored } = refused as FactoryRefused;
-  expect(repo).not.toBe("");
-  expect(sha).not.toBe("");
-  expect(Array.isArray(ignored)).toBe(true);
+  const { repo, sha, ignored, refusals } = refused as FactoryRefused;
+  expect(repo).toBe("acme/app");
+  expect(sha).toBe("a".repeat(40));
+  expect(ignored).toEqual(["x-foo"]);
+  expect(refusals.map((r) => r.section)).toContain("hooks");
+  const denied = await stamp(async () => found(`${BASE}x-bar: 1\n`), ["claude-opus-5-5"]).catch((e: unknown) => e);
+  const model = denied as FactoryRefused;
+  expect([model.repo, model.sha, model.ignored]).toEqual(["acme/app", "a".repeat(40), ["x-bar"]]);
+  expect(model.refusals[0]?.section).toBe("workers/boss");
 });
 
 test("a failed read refuses and never reads as no factory", async () => {

@@ -2,6 +2,7 @@ import { factoryOf, factorySourceOf, factoryStampOf } from "@/core/definition/bu
 import type { FactoryInput, FactoryStamp } from "@/core/definition/types.ts";
 import type { FactoryRead } from "@/github/factory-read.ts";
 import { parseFactory } from "@/factory/factory-file.ts";
+import type { Refusal } from "@/factory/types.ts";
 
 /** FactoryReader reads one repository's factory as the starting person. */
 export type FactoryReader = (repo: string) => Promise<FactoryRead>;
@@ -16,15 +17,16 @@ export interface FactoryPin {
 /** FactoryRefused is a Start refused because the repository's factory asks for something wboard will not honour. */
 export class FactoryRefused extends Error {
   constructor(
-    readonly reasons: string[],
+    /** refusals: each refused section and why; names only, never file values. */
+    readonly refusals: Refusal[],
     /** repo: the repository whose factory is refused, `owner/name`. */
-    readonly repo = "",
+    readonly repo: string,
     /** sha: the default branch commit the factory was read at. */
-    readonly sha = "",
-    /** ignored: names of warned and ignored sections; empty when the factory did not parse. */
-    readonly ignored: string[] = [],
+    readonly sha: string,
+    /** ignored: names of warned and ignored sections. */
+    readonly ignored: string[],
   ) {
-    super(`the repository's factory is refused: ${reasons.join("; ")}`);
+    super(`the repository's factory is refused: ${refusals.map((r) => `${r.section}: ${r.reason}`).join("; ")}`);
   }
 }
 
@@ -48,18 +50,13 @@ export async function factoryPin(
   const found = await read(repo);
   if (!found.found) return undefined;
   const parsed = parseFactory(found.files, repo);
-  if (!parsed.ok)
-    throw new FactoryRefused(
-      parsed.refusals.map((r) => `${r.section}: ${r.reason}`),
-      repo,
-      found.sha,
-    );
+  if (!parsed.ok) throw new FactoryRefused(parsed.refusals, repo, found.sha, parsed.ignored);
   const { factory } = parsed;
   if (modelsAllow.length > 0) {
     const denied = factory.roles.filter((role) => !modelsAllow.includes(role.model));
     if (denied.length > 0)
       throw new FactoryRefused(
-        denied.map((role) => `workers/${role.name}: model is not in models.allow`),
+        denied.map((role) => ({ section: `workers/${role.name}`, reason: "model is not in models.allow" })),
         repo,
         found.sha,
         factory.ignored,
