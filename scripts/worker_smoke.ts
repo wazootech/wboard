@@ -20,6 +20,7 @@ import { driveEvents } from "./smoke_events.ts";
 import { driveHostRuns, within } from "./smoke_host_runs.ts";
 import { driveMcp } from "./smoke_mcp.ts";
 import { driveMessageApi, driveMessages } from "./smoke_messages.ts";
+import { driveSeals } from "./smoke_seals.ts";
 import { driveSessionToken } from "./smoke_session_token.ts";
 import { driveWriteRuns } from "./smoke_write_runs.ts";
 
@@ -109,19 +110,6 @@ async function driveSpend(mf: Miniflare): Promise<void> {
   if (put.status !== 204) throw new Error(`recording spend got HTTP ${put.status}`);
   const tasks = ((await (await stub.fetch(url)).json()) as { data: Record<string, { cents: number }> }).data;
   if (tasks["acme/app#7"]?.cents !== 42) throw new Error("the recorded spend did not read back");
-}
-
-/** driveSeals reads the seals route on real Durable Object SQLite, so its table, triggers and json_each query run. */
-async function driveSeals(mf: Miniflare): Promise<void> {
-  const namespace = await mf.getDurableObjectNamespace("PRESENCE");
-  const stub = namespace.get(namespace.idFromName("acme"));
-  const base = "https://presence.internal/internal/seals/";
-  const rebuilt = await stub.fetch(`${base}?rebuild`);
-  if (rebuilt.status !== 200 || JSON.stringify(await rebuilt.json()) !== "{}") throw new Error("seal rebuild failed");
-  const run = await stub.fetch(`${base}?run=ws_none`);
-  if (run.status !== 200 || JSON.stringify(await run.json()) !== "[]") throw new Error("seal read failed");
-  const post = await stub.fetch(base, { method: "POST", body: "{}" });
-  if (post.status !== 409) throw new Error(`a bad seal got HTTP ${post.status}`);
 }
 
 const outdir = await mkdtemp(join(tmpdir(), "wboard-worker-"));
