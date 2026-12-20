@@ -98,6 +98,8 @@ function refsRefusal(r: VerdictRecord): VerdictRefusal | undefined {
     c?.oldBase,
     c?.newBase,
     r.checkpointId,
+    r.delegationId,
+    r.gitPatchId,
     r.authorRunId,
     r.authorPersonProfile,
     r.countersignerProfile,
@@ -106,9 +108,10 @@ function refsRefusal(r: VerdictRecord): VerdictRefusal | undefined {
     v.runId,
     v.personProfile,
     v.outputHash,
-    ...r.evidence.flatMap((e) => Object.values(e.formal ?? {})),
+    ...r.evidence.flatMap((e) => Object.entries(e.formal ?? {}).flat()),
   ];
   if (!refs.every((s) => s === undefined || s === null || pointerShape(s))) return "field_not_metadata";
+  if (r.pullRequest !== undefined && !workItemShape(r.pullRequest)) return "field_not_metadata";
   const q = r.requirement;
   const paths = q.coverage === "every_changed_path" ? [] : q.coverage.paths;
   if (paths.length > MAX_LIST || q.negativeControlFor.length > MAX_LIST) return "field_not_metadata";

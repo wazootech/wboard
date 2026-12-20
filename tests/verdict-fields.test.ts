@@ -166,4 +166,8 @@ test("an ID or hash field that is a sentence is refused (#323)", () => {
   }
   const ev = { kind: "formal" as const, pointer: "p", grade: 3 as const, formal: { trust: s } };
   expect(refused(record({ evidence: [ev] }))).toBe(true);
+  expect(refused(record({ evidence: [{ ...ev, formal: { [s]: "x" } }] }))).toBe(true);
+  expect(refused(record({ delegationId: s }))).toBe(true);
+  expect(refused(record({ gitPatchId: s }))).toBe(true);
+  expect(refused(record({ pullRequest: s }))).toBe(true);
 });
