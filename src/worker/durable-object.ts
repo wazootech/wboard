@@ -12,8 +12,8 @@ import { exportDeps } from "@/worker/export-deps.ts";
 import { handleExport, isExportApi } from "@/worker/export-route.ts";
 import { kvProfiles } from "@/worker/profiles.ts";
 import { handleLeases, LEASES_PATH } from "@/worker/leases.ts";
-import { MessageEvents } from "@/worker/message-events.ts";
-import { MessageStore } from "@/worker/messages.ts";
+import type { MessageStore } from "@/worker/messages.ts";
+import { openMessages } from "@/worker/messages-open.ts";
 import { handleMessagesApi, isMessagesApi } from "@/worker/messages-api.ts";
 import { handleMessages, MESSAGES_PATH } from "@/worker/messages-route.ts";
 import { AS_SESSION_PATH, handleSessionAccess } from "@/worker/session-access.ts";
@@ -22,7 +22,7 @@ import { RunStore } from "@/worker/runs.ts";
 import { isRunsPath } from "@/worker/runs-route.ts";
 import { handleSpend, SPEND_PATH, SpendStore } from "@/worker/spend.ts";
 import { durableLogSql, EventLog } from "@/worker/event-log.ts";
-import { EVENTS_PATH, handleEvents } from "@/worker/events-route.ts";
+import { EVENTS_PATH, routeEvents } from "@/worker/events-route.ts";
 import { handleVault, VAULT_PATH } from "@/worker/vault.ts";
 import { BINDINGS_PATH, handleBindings } from "@/worker/bindings.ts";
 import { actingAs } from "@/worker/acting-as.ts";
@@ -33,7 +33,8 @@ import { DELEGATIONS_PATH, handleDelegations, openDelegations, sweepDelegations 
 import { delegationsRead } from "@/worker/delegations-api.ts";
 import { HostRuns } from "@/worker/host-runs.ts";
 import { handleHostRuns, HOST_RUNS_PATH, hostText } from "@/worker/host-runs-route.ts";
-import { handleSealsAt, runsAt, SEALS_PATH, registryOf } from "@/worker/seal-route.ts";
+import { handleEvidenceAt, isEvidencePath } from "@/worker/evidence-route.ts";
+import { runsAt, registryOf } from "@/worker/seal-route.ts";
 
 /**
  * PresenceObject is one org's presence server as a SQLite-backed Durable Object. Its WebSockets hibernate, so an idle
@@ -101,16 +102,7 @@ export class PresenceObject {
   }
 
   private messages(): MessageStore {
-    return (this.messageStore ??= new MessageStore(
-      this.ctx.storage.sql,
-      Date.now,
-      undefined,
-      new MessageEvents(
-        this.events(),
-        (id) => this.sessions().get(id),
-        (userId, login) => profileFor(this.ctx.storage.kv, { login, userId }, Date.now, { refreshLogin: false }).id,
-      ),
-    ));
+    return (this.messageStore ??= openMessages(this.ctx.storage, this.events(), (id) => this.sessions().get(id)));
   }
 
   private readonly hostRuns = (): HostRuns => (this.hostRunStore ??= new HostRuns(this.ctx.storage.kv));
@@ -129,11 +121,11 @@ export class PresenceObject {
     if (path.startsWith(BINDINGS_PATH)) return handleBindings(request, this.ctx.storage.kv);
     if (path.startsWith(CODES_PATH))
       return Promise.resolve(handleCodes(request, (this.codeStore ??= new CodeStore(this.ctx.storage.sql))));
-    if (path.startsWith(EVENTS_PATH)) return Promise.resolve(handleEvents(request, this.events()));
+    if (path.startsWith(EVENTS_PATH)) return routeEvents(request, this.events());
     if (path === START_GRANT_PATH)
       return handleStartGrant(request, this.delegations(), this.sessions(), this.env, this.org, this.ctx.storage.kv);
     if (path.startsWith(DELEGATIONS_PATH)) return handleDelegations(request, this.delegations(), this.events());
-    if (path.startsWith(SEALS_PATH)) return handleSealsAt(request, this.ctx.storage, this.events());
+    if (isEvidencePath(path)) return handleEvidenceAt(request, this.ctx.storage, this.events());
     if (isRunsPath(path)) return runsAt(request, this.sessions(), this.events(), this.delegations(), this.ctx.storage);
     if (path.startsWith(HOST_RUNS_PATH))
       return handleHostRuns(request, { sockets: () => this.ctx.getWebSockets().map(hubSocket), runs: this.hostRuns() });

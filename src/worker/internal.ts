@@ -2,8 +2,12 @@ import type { DelegationSpend } from "@/core/delegation/types.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { SessionSpend } from "@/core/spend.ts";
 import type { CheckpointSeal } from "@/core/seal/types.ts";
+import { FACTORY_REFUSAL_PATH, type FactoryRefusalRecord } from "@/worker/factory-refusal.ts";
+import type { VerdictRecord } from "@/core/verdict/record.ts";
+import type { ValidationContext } from "@/core/verdict/validate.ts";
 import { Refused } from "@/web/delegation-routes.ts";
 import { SEALS_PATH } from "@/worker/seal-route.ts";
+import { verdictCalls } from "@/worker/internal-verdicts.ts";
 import { DELEGATIONS_PATH } from "@/worker/delegations-route.ts";
 import { LEASES_PATH, type LeaseRequest } from "@/worker/leases.ts";
 import type { Reservation } from "@/worker/reserve.ts";
@@ -40,6 +44,8 @@ export interface Internal {
   /** lease renews or releases a lease a session holds, and says whether it held it. */
   lease(action: "renew" | "release", request: LeaseRequest): Promise<boolean>;
   recordSpend(spend: SessionSpend): Promise<void>;
+  /** factoryRefused records a refused factory Start as a `decision_recorded` event. */
+  factoryRefused?(record: FactoryRefusalRecord): Promise<void>;
   /** seal stores a checkpoint seal (#310); a repeat that learns nothing returns the latest. */
   seal?(seal: CheckpointSeal, options?: { force?: boolean }): Promise<CheckpointSeal>;
   /** org is the org this access reaches, which a seal names. */
@@ -50,6 +56,10 @@ export interface Internal {
   unsettled?(adapter: string, from: number): Promise<RunRecord[]>;
   /** sealsFor lists a run's seals, oldest first. */
   sealsFor?(runId: string): Promise<CheckpointSeal[]>;
+  /** verdicts lists a work item's verdicts, oldest first (#322). */
+  verdicts?(workItem: string): Promise<VerdictRecord[]>;
+  /** appendVerdict stores a verdict; the context is what its delegation resolved. */
+  appendVerdict?(record: VerdictRecord, context: ValidationContext): Promise<VerdictRecord>;
   /** recaptures lists the runs a person asked to recapture (#313). */
   recaptures?(): Promise<RunRecord[]>;
   /** requestRecapture records the person's request; it refuses unless the run's settlement failed. */
@@ -113,6 +123,10 @@ export function internalFor(org: string, presence: PresenceStub): Internal {
     async recordSpend(spend) {
       await call("PUT", `${SPEND_PATH}sessions`, spend);
     },
+    async factoryRefused(record) {
+      const response = await call("POST", FACTORY_REFUSAL_PATH, record);
+      if (!response.ok) throw new Error(`the refusal was not recorded: HTTP ${response.status}`);
+    },
     async seal(seal, options) {
       const response = await call("POST", options?.force ? `${SEALS_PATH}?force` : SEALS_PATH, seal);
       const body = (await response.json()) as CheckpointSeal & { error?: string };
@@ -145,5 +159,6 @@ export function internalFor(org: string, presence: PresenceStub): Internal {
       if (!response.ok) throw new Error(`seals for ${runId} failed: ${response.status}`);
       return (await response.json()) as CheckpointSeal[];
     },
+    ...verdictCalls(call),
   };
 }

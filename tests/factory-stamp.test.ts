@@ -79,6 +79,20 @@ test("an invalid factory, or a model outside models.allow, refuses", async () =>
   await expect(stamp(async () => found(BASE), ["claude-opus-5-5"])).rejects.toThrow("models.allow");
 });
 
+test("a refusal carries the repository, the commit, and the refused and ignored names", async () => {
+  const refused = await stamp(async () => found(`${BASE}hooks: []\nx-foo: 1\n`)).catch((e: unknown) => e);
+  expect(refused).toBeInstanceOf(FactoryRefused);
+  const { repo, sha, ignored, refusals } = refused as FactoryRefused;
+  expect(repo).toBe("acme/app");
+  expect(sha).toBe("a".repeat(40));
+  expect(ignored).toEqual(["x-foo"]);
+  expect(refusals.map((r) => r.section)).toContain("hooks");
+  const denied = await stamp(async () => found(`${BASE}x-bar: 1\n`), ["claude-opus-5-5"]).catch((e: unknown) => e);
+  const model = denied as FactoryRefused;
+  expect([model.repo, model.sha, model.ignored]).toEqual(["acme/app", "a".repeat(40), ["x-bar"]]);
+  expect(model.refusals[0]?.section).toBe("workers/boss");
+});
+
 test("a failed read refuses and never reads as no factory", async () => {
   await expect(
     stamp(async () => {

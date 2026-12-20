@@ -75,7 +75,7 @@ export async function cloudStart(
   const pilot = { userId: session.userId, login: session.login };
   const bare = newRecord({ pilot, task, model, payer }, adapter, deps.now());
   const allowed = models.map((choice) => choice.id);
-  const stamped = await withStamp(shown ?? {}, deps.stamp, delegation, task);
+  const stamped = await withStamp(shown ?? {}, deps.stamp, delegation, task, internal);
   const reservation = await reserveRun(internal, bare, allowed, delegation, stamped);
   if (reservation.kind === "existing") return;
   if (reservation.kind === "refused") throw new Error(`not started: ${reservation.reason}`);
