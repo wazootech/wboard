@@ -25,6 +25,8 @@ export function parseFindings(value: unknown): FindingsReport | undefined {
   if (!Array.isArray(f.items) || f.items.length > MAX_FINDINGS) return undefined;
   const items = f.items.map(item);
   if (items.some((entry) => entry === undefined)) return undefined;
+  const listed = (severity: string) => items.filter((entry) => entry?.severity === severity).length;
+  if (listed("blocking") > f.blocking || listed("minor") > f.minor || listed("nit") > f.nit) return undefined;
   return { blocking: f.blocking, minor: f.minor, nit: f.nit, items: items as FindingMeta[] };
 }
 

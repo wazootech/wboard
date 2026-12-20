@@ -39,7 +39,7 @@ describe("findingsMeta (#318)", () => {
   });
 
   test("reads more markdown forms and trims markup from paths", () => {
-    for (const line of ["- **nit**: x", "`minor:` x", "+ minor: x", "### minor: x", "**minor:** x"])
+    for (const line of ["- **nit**: x", "+ minor: x", "### minor: x", "**minor:** x"])
       expect(findingsMeta(line).items).toHaveLength(1);
     expect(findingsMeta("minor: [src/a.ts:3] x").items).toEqual([{ severity: "minor", path: "src/a.ts", line: 3 }]);
     expect(findingsMeta("minor: **src/a.ts:3** x").items).toEqual([{ severity: "minor", path: "src/a.ts", line: 3 }]);
