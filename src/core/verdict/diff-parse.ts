@@ -54,6 +54,7 @@ function buildBlock(h: Header, names: string, lines: HunkLine[], modes: Record<s
   if (kinds.filter((k) => k !== undefined).length > 1) return undefined;
   if ((h.renameFrom === undefined) !== (h.renameTo === undefined)) return undefined;
   if ((h.copyFrom === undefined) !== (h.copyTo === undefined)) return undefined;
+  if ((h.oldMode === undefined) !== (h.newMode === undefined)) return undefined;
   const same = namesOf(names);
   const change = changeOf(h, lines.length > 0);
   if (lines.length === 0 && !h.binary && contentUnknown(h, change)) return undefined;

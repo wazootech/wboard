@@ -13,6 +13,21 @@ const PROSE = ["me@example.com", "sk_live_" + "a1B2c3D4".repeat(4), "this is a s
 const find = (f: object) =>
   record({ findings: [{ severity: "nit" as const, ...f }], findingTotals: { blocking: 0, minor: 0, nit: 1 } });
 
+test("malformed refuses each field of the wrong type, called directly (#425)", () => {
+  const over = (o: object) => malformed({ ...record(), ...o });
+  expect(malformed(record())).toBe(false);
+  const finding = { severity: "nit" as const };
+  expect(over({ findings: [{ ...finding, path: 5 }] })).toBe(true);
+  expect(over({ findings: [{ ...finding, textHash: 5 }] })).toBe(true);
+  expect(over({ findings: "" })).toBe(true);
+  expect(over({ checks: "" })).toBe(true);
+  const req = record().requirement;
+  expect(over({ requirement: { ...req, coverage: { paths: "x" } } })).toBe(true);
+  expect(over({ requirement: { ...req, negativeControlFor: [5] } })).toBe(true);
+  const ev = record().evidence[0] ?? { kind: "k", pointer: "p", grade: 1 };
+  expect(over({ evidence: [{ ...ev, checks: [5] }] })).toBe(true);
+});
+
 test("safePath refuses a segment with a run of 32 hex or base64 characters", () => {
   expect(safePath("src/" + "a".repeat(32) + ".ts")).toBe(false);
   expect(safePath("src/" + "Ab1+".repeat(8))).toBe(false);
