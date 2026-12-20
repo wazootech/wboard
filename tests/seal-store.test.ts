@@ -215,6 +215,32 @@ test("a late failing recapture logs the move to settlement_failed, and rebuild e
   expect(store.rebuild(log.range(0, 100))[run.id]).toEqual(live as never);
 });
 
+const MISSING = { status: "missing", failure: "github_unavailable", endRef: null, patchIdentity: null } as const;
+
+test("a seal with a wrong content hash, or for an unknown run, is refused (#417)", () => {
+  const { store, kinds } = world();
+  expect(() => store.capture({ ...seal([scope()]), contentHash: "wrong" })).toThrow("content hash");
+  expect(() => store.capture(seal([scope()], { runId: "ws_unknown" }))).toThrow("no run ws_unknown");
+  expect(store.forRun("ws_1")).toEqual([]);
+  expect(kinds()).toEqual([]);
+});
+
+test("a forced recapture that reads nothing never replaces a ready seal (#417)", () => {
+  const { store } = world();
+  const ready = store.capture(seal([scope()]));
+  const result = store.capture(seal([scope(MISSING)]), true);
+  expect(result.id).toBe(ready.id);
+  expect(store.forRun("ws_1")).toHaveLength(1);
+});
+
+test("ready_count counts only the ready scopes (#417)", () => {
+  const { store, log } = world();
+  store.capture(seal([scope(MISSING)]));
+  const settled = log.range(0, 100).find((e) => e.kind === "checkpoint_settlement_recorded");
+  expect(settled).toBeDefined();
+  expect(settled!.detail).toMatchObject({ ready_count: 0, scope_count: 1 });
+});
+
 test("capture takes providerEnd and attemptId from the run, and refuses another delegation", () => {
   const ends: [Partial<RunRecord>, CheckpointSeal["providerEnd"]][] = [
     [{ endedBy: "stop" }, "stopped"],
