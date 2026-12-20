@@ -11,6 +11,8 @@ import { sweepActions } from "@/worker/review-followup.ts";
 import { expireReviewer, isNotFound, sweepMissedReviews } from "@/worker/review-sweep.ts";
 import type { Internal } from "@/worker/internal.ts";
 import type { MessageAccess } from "@/worker/message-access.ts";
+import { sealRun } from "@/worker/seal-run.ts";
+import { sweepSeals } from "@/worker/seal-sweep.ts";
 import { spendFrom } from "@/worker/spend-line.ts";
 
 /** NEVER_STARTED_MS is how long a reservation may wait for its paid session before wboard gives up on it. */
@@ -58,6 +60,8 @@ export async function syncSession(deps: SyncDeps, record: RunRecord): Promise<bo
   }
   await internal.lease("release", lease);
   await adapter.stop(record.nativeId).catch(() => {});
+  // A failure to seal never fails the sync; the sweep tries again (#311).
+  await sealRun(deps, updated).catch((error) => console.error("wboard seal:", errorText(error)));
   if (done && updated.state === "completed") await startReview(deps, updated, done);
   // A failure to act leaves the review unacted, and the next sync's sweep tries again.
   if (updated.review?.verdict && updated.state === "completed")
@@ -110,6 +114,7 @@ export async function syncOrg(given: SyncDeps): Promise<number> {
       await expireReviewer(deps, record, sync.lost).catch((error) => console.error("wboard expire:", errorText(error)));
   }
   await sweepMissedReviews(deps).catch((error) => console.error("wboard sweep:", errorText(error)));
+  await sweepSeals(deps).catch((error) => console.error("wboard seal:", errorText(error)));
   await sweepActions(deps).catch((error) => console.error("wboard act sweep:", errorText(error)));
   return synced;
 }
