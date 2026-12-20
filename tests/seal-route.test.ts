@@ -4,7 +4,7 @@ import type { CheckpointSeal, SealScope } from "@/core/seal/types.ts";
 import { EventLog } from "@/worker/event-log.ts";
 import { saveRun } from "@/worker/run-tables.ts";
 import type { RecaptureKv } from "@/worker/seal-recapture.ts";
-import { handleSeals, SEALS_PATH } from "@/worker/seal-route.ts";
+import { handleSeals, SEALS_PATH, sealEvents } from "@/worker/seal-route.ts";
 import { SealEvents } from "@/worker/seal-events.ts";
 import { SealStore } from "@/worker/seal-store.ts";
 import { draft, NOW } from "./fixtures/event-draft.ts";
@@ -125,9 +125,12 @@ test("recapture: a failed run's request with a name is recorded, without one is 
 });
 
 test("rebuild ignores events that are not checkpoint events (#417)", async () => {
-  const { log, run, call } = world();
+  const { log, run, call, store } = world();
   log.append(draft({}, run.id));
   expect(await (await call("?rebuild")).json()).toEqual({});
+  // Each filter on its own: sealEvents drops the event before the route rebuilds, and rebuild drops it when fed raw.
+  expect(sealEvents(log)).toEqual([]);
+  expect(store.rebuild(log.range(0, 100))).toEqual({});
 });
 
 test("a capture that stores nothing new keeps the recapture request; a new seal clears it (#417)", async () => {
