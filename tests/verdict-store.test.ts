@@ -137,12 +137,13 @@ test("a carry is refused unless it is a faithful receipt", () => {
 test("prose in a declared field is refused with no row and no event", () => {
   const { store, kinds } = world();
   const PROSE = "the reviewer says this code leaks secrets";
-  const req = { minGrade: 2 as const, coverage: { paths: [PROSE] }, negativeControlFor: [] };
+  const req = { minGrade: 2 as const, coverage: "every_changed_path" as const, negativeControlFor: [] };
   const cases: Partial<VerdictRecord>[] = [
     { status: "inconclusive", inconclusiveReason: PROSE as never },
     { evidence: [{ ...record().evidence[0], kind: PROSE as never }] },
-    { requirement: req },
-    { requirement: { ...req, coverage: "every_changed_path", negativeControlFor: [PROSE] } },
+    { requirement: { ...req, negativeControlFor: [PROSE] } },
+    { checkpointId: PROSE },
+    { authorRunId: PROSE as never },
     { headSha: PROSE },
     { baseSha: PROSE },
     { patchIdentity: PROSE },

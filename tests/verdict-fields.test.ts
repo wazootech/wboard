@@ -88,7 +88,7 @@ test("one bad path among good ones is refused, in covers and in the requirement'
   expect(validateVerdict(record({ coverage: { covers, syncHash: "s", syncBase: "b" } }), CONTEXT)).toBe(
     "field_not_metadata",
   );
-  const coverage = { paths: ["a.ts", "b c.ts", "c.ts"] };
+  const coverage = { paths: ["a.ts", "../b.ts", "c.ts"] };
   const requirement = { ...record().requirement, coverage };
   expect(validateVerdict(record({ requirement }), CONTEXT)).toBe("field_not_metadata");
   const good = { ...record().requirement, coverage: { paths: ["a.ts", "c.ts"] } };
@@ -140,4 +140,30 @@ test("a textHash changes the hash against the same finding without one", () => {
   const without = verdictContentHash(find({}));
   expect(verdictContentHash(find({ textHash: "a".repeat(64) }))).not.toBe(without);
   expect(verdictContentHash(find({ textHash: undefined }))).toBe(without);
+});
+
+test("a path with a space is covered and accepted in the requirement's paths (#323)", () => {
+  const coverage = { paths: ["docs/my file.md"] };
+  const requirement = { ...record().requirement, coverage };
+  const covers = ["docs/my file.md"];
+  expect(
+    validateVerdict(record({ requirement, coverage: { covers, syncHash: "s", syncBase: "b" } }), CONTEXT),
+  ).toBeUndefined();
+});
+
+test("an ID or hash field that is a sentence is refused (#323)", () => {
+  const s = "this is a sentence";
+  const base = record();
+  const refused = (r: VerdictRecord) => validateVerdict(r, CONTEXT) === "field_not_metadata";
+  expect(refused(record({ checkpointId: s }))).toBe(true);
+  expect(refused(record({ authorRunId: s as never }))).toBe(true);
+  expect(refused(record({ authorPersonProfile: s as never }))).toBe(true);
+  expect(refused(record({ countersignerProfile: s as never }))).toBe(true);
+  expect(refused(record({ coverage: { ...base.coverage, syncHash: s } }))).toBe(true);
+  expect(refused(record({ coverage: { ...base.coverage, syncBase: s } }))).toBe(true);
+  for (const k of ["runId", "personProfile", "outputHash"] as const) {
+    expect(refused(record({ verifier: { ...base.verifier, [k]: s } }))).toBe(true);
+  }
+  const ev = { kind: "formal" as const, pointer: "p", grade: 3 as const, formal: { trust: s } };
+  expect(refused(record({ evidence: [ev] }))).toBe(true);
 });
