@@ -46,6 +46,27 @@ export function requestRecapture(store: SealStore, kv: RecaptureKv, runId: strin
   });
 }
 
+/**
+ * handleRecapture answers `POST <run>/recapture` (a person asks, body `{ by }`) and `GET ?recaptures` (the runs waiting
+ * for the sweep), or returns undefined for any other request. A refusal is thrown to the route's 409.
+ */
+export async function handleRecapture(
+  request: Request,
+  store: SealStore,
+  kv: RecaptureKv,
+  id: string,
+): Promise<Response | undefined> {
+  if (request.method === "POST" && id.endsWith("/recapture")) {
+    const { by } = (await request.json().catch(() => ({}))) as { by?: string };
+    if (!by) return Response.json({ error: "name who asks" }, { status: 400 });
+    requestRecapture(store, kv, id.slice(0, -"/recapture".length), by, Date.now());
+    return Response.json({ requested: true });
+  }
+  if (request.method === "GET" && new URL(request.url).searchParams.has("recaptures"))
+    return Response.json(recaptureIds(kv).flatMap((runId) => store.run(runId) ?? []));
+  return undefined;
+}
+
 /** evidenceOfRun is a run's evidence as the card and run lines show it: a reviewer shows none, a legacy or old run says so. */
 export function evidenceOfRun(store: SealStore, run: RunRecord, now: number): EvidenceView | undefined {
   const ended = run.endedAt;

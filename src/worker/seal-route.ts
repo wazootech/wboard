@@ -1,13 +1,7 @@
 import type { ReadEvent } from "@/core/log/types.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { EvidenceView } from "@/core/seal/view.ts";
-import {
-  clearRecapture,
-  evidenceOfRun,
-  type RecaptureKv,
-  recaptureIds,
-  requestRecapture,
-} from "@/worker/seal-recapture.ts";
+import { clearRecapture, evidenceOfRun, handleRecapture, type RecaptureKv } from "@/worker/seal-recapture.ts";
 import type { CheckpointSeal } from "@/core/seal/types.ts";
 import type { EventLog } from "@/worker/event-log.ts";
 import { SealEvents } from "@/worker/seal-events.ts";
@@ -72,16 +66,8 @@ export async function handleSeals(
   const url = new URL(request.url);
   try {
     const id = decodeURIComponent(url.pathname.slice(SEALS_PATH.length));
-    if (kv && id.endsWith("/recapture") && request.method === "POST") {
-      const { by } = (await request.json().catch(() => ({}))) as { by?: string };
-      if (!by) return json(400, { error: "name who asks" });
-      requestRecapture(store, kv, id.slice(0, -"/recapture".length), by, Date.now());
-      return json(200, { requested: true });
-    }
-    if (kv && request.method === "GET" && url.searchParams.has("recaptures")) {
-      const runs = recaptureIds(kv).flatMap((runId) => store.run(runId) ?? []);
-      return json(200, runs);
-    }
+    const recapture = kv && (await handleRecapture(request, store, kv, id));
+    if (recapture) return recapture;
     if (request.method === "GET" && id === "") {
       const run = url.searchParams.get("run");
       if (run) return json(200, store.forRun(run));
