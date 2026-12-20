@@ -703,7 +703,13 @@
           role.hidden = names.length === 0;
         });
         button.addEventListener("click", () => start(task.id, select.value, button, line, role.value));
-        return el("div", { className: "start-block" }, el("div", { className: "start" }, select, role, button), line, goneLine);
+        return el(
+          "div",
+          { className: "start-block" },
+          el("div", { className: "start" }, select, role, button),
+          line,
+          goneLine,
+        );
       }
 
       // Past sessions come from the linked pull requests' Claude-Session commit trailers.

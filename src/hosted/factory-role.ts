@@ -12,7 +12,7 @@ export interface RolePick extends FactoryRoleRef {
 /** RoleResolver names a role of the task's repository factory, or throws why it cannot be started. */
 export type RoleResolver = (task: string, role: string) => Promise<RolePick>;
 
-/** RoleLister lists the startable roles of the task's repository factory; empty when it has none. */
+/** RoleLister lists the startable roles of the task's repository factory; empty when it has none. A failed read throws. */
 export type RoleLister = (task: string) => Promise<string[]>;
 
 /** CLOUD_ROLE_REFUSAL is why a cloud Start with a role is refused in v1. */
@@ -46,14 +46,14 @@ export function roleResolver(read: FactoryReader, modelsAllow: () => Promise<rea
   };
 }
 
-/** roleLister lists every worker except the foreman; a refused or unreadable factory lists none. */
+/** roleLister lists every worker except the foreman. An unreadable or refused factory throws, so it never reads as empty. */
 export function roleLister(read: FactoryReader): RoleLister {
   return async (task) => {
     const repo = repoOf(task);
-    const found = await read(repo).catch(() => undefined);
-    if (!found?.found) return [];
+    const found = await read(repo);
+    if (!found.found) return [];
     const parsed = parseFactory(found.files, repo);
-    if (!parsed.ok) return [];
+    if (!parsed.ok) throw new Error("the factory was refused, so its roles are unknown");
     return parsed.factory.roles.filter((r) => r.name !== parsed.factory.coordinator).map((r) => r.name);
   };
 }
