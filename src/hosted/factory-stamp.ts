@@ -23,7 +23,7 @@ export class FactoryRefused extends Error {
 /** repoOf is the repository of a task id, the part before `#`. */
 export const repoOf = (task: string): string => task.slice(0, Math.max(0, task.indexOf("#")));
 
-/** factoryFlagOn says whether `WBOARD_FACTORY` turns factory reading on. It is off unless it is exactly `on`. */
+/** factoryFlagOn says whether `WBOARD_FACTORY` turns factory reading on. It is off unless it is `on`, ignoring case and surrounding spaces. */
 export const factoryFlagOn = (value: string | undefined): boolean => value?.trim().toLowerCase() === "on";
 
 /**

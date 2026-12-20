@@ -643,9 +643,9 @@ Start reads the factory behind `WBOARD_FACTORY` (`on`; default `off`, so a flag-
 every hash is as before). `stamp(task)` reads only the work item's own repository, as the starting person, through
 `readFactory` with a 10-second limit per request. With no factory the stamp is unchanged, after at most two calls. With
 one, its resolved input joins the definition hash, its name, spec version and ignored sections ride on the stamp, and
-one `factory:<hash>` source entry names the file set it read, not one file. An invalid factory, a failed read, or a
-role model outside `models.allow` throws `FactoryRefused`: the preview returns `{fix}`, and a Start creates no
-delegation and no run. A run copies the factory stamp at reserve (#380, #33). Not yet built: the `decision_recorded`
+one `factory:<hash>` source entry names the file set it read, not one file. An invalid factory or a
+role model outside `models.allow` throws `FactoryRefused`, and a failed read throws `GitHubError`: the preview returns
+`{fix}`, and a Start creates no delegation and no run. A run copies the factory stamp at reserve (#380, #33). Not yet built: the `decision_recorded`
 event for a refusal, the 60-second per-person read cache, and host delivery of worker instructions.
 
 Import is a thin Open Factory Spec layer pinned to v0.2.0, parsing factory.yaml and roles into Start
@@ -793,8 +793,9 @@ nullable fields, and enters when its trigger fires.
 - Triggers and automations (#33), with Start manual in v1. Trigger: the first standing unattended
   automation, arriving with trigger receipts and template caps.
 - Factory import beyond the parse (#33). The parser, the GitHub reader and the hash and stamp types and builders exist
-  (section 11); wiring them into Start, host delivery of worker instructions and `WBOARD_FACTORY` are the later
-  slices. Trigger: each slice merging. A role on a cloud Start waits until a person wants to run one in the cloud.
+  (section 11), and Start wiring and the `WBOARD_FACTORY` flag exist (#380). Remaining: host delivery of worker
+  instructions, the `decision_recorded` event, the per-person read cache, and turning the flag on. Trigger: each slice
+  merging. A role on a cloud Start waits until a person wants to run one in the cloud.
 - Extends resolution for home factories (#33). Trigger: the first real second repository
   wanting the same factory. The target shape and its acceptance fixtures are recorded in #33
   now, so the v1 thin import does not paint the pattern into a corner.
