@@ -10,6 +10,7 @@ import { allowlistRefusal, reviewRead } from "@/backend/review-policy/retry.ts";
 import { delegationLeft } from "@/backend/review-policy/remaining.ts";
 import { reviewerFor } from "@/backend/review-policy/pairing.ts";
 import { recordOpened } from "@/backend/review-policy/retract.ts";
+import { evidenceStart } from "@/backend/review-policy/reviewer-evidence.ts";
 import { stopSession } from "@/backend/review-policy/stop.ts";
 import { MIN_REVIEW_CENTS, refusal } from "@/backend/review-policy/refusal.ts";
 import { orgReviewPolicy, type ReviewPolicy } from "@/backend/review-policy/policy.ts";
@@ -81,7 +82,8 @@ const errorText = (error: unknown) => (error instanceof Error ? error.message : 
 /**
  * startReview starts one reviewer session for a pull request a cloud session reported done, for the round after the
  * pull request's last ended review, unless a reviewer started after the writer ended. Past the policy's last round it
- * records a failed review instead, so the card sends it to a person. It reads the org's model allowlist, then reserves
+ * records a failed review instead, so the card sends it to a person. Unsettled evidence (#312) reserves nothing, and
+ * failed evidence reserves a failed review for a person; restarting one after a recapture is slice F's work. It reads the org's model allowlist, then reserves
  * the review by pull request and round, so a repeated or racing sync starts nothing new. If
  * GitHub could not be asked yet (a rate limit, a server error, a timeout), it reserves nothing, so the sweep tries
  * again until REVIEW_RETRY_MS after the writer ended. When it cannot start one for good, it leaves the reservation
@@ -101,13 +103,13 @@ export async function startReview(
   // A run from before delegations (#265) has none to share, so it spawns no reviewer.
   if (!writer.delegation) return void console.warn("wboard review:", writer.task, "predates delegations; no reviewer");
   const { adapter, internal } = deps;
+  const evidence = await evidenceStart(internal, writer, deps.now());
   // A restart of a review its host never took (#374) has the same round, and its own key and link to that review.
   const round = again?.review?.round ?? roundAfter(writer, pullRequest, await internal.forTask(writer.task));
-  if (round === undefined) return undefined;
+  if (round === undefined || evidence.wait) return undefined;
   const model = reviewerFor(writer.model, settings.policy);
-  const pilot = { userId: writer.userId, login: writer.pilot };
   const intent = {
-    pilot,
+    pilot: { userId: writer.userId, login: writer.pilot },
     task: writer.task,
     model: model ?? "none",
     payer: writer.payer,
@@ -118,7 +120,7 @@ export async function startReview(
   const budgetCents = (await delegationLeft(internal, writer)) ?? 0;
   const intentKey = again ? againKey(writer.task, pullRequest, round) : reviewKey(writer.task, pullRequest, round);
   const pull = pullIn(writer.task, pullRequest);
-  const refused = refusal(settings, writer, round, model, pull, budgetCents);
+  const refused = evidence.failed || refusal(settings, writer, round, model, pull, budgetCents);
   // Read the allowlist and get a read token before reserving: a transient failure then leaves nothing reserved, and the
   // sweep tries again.
   const now = deps.now();

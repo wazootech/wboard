@@ -23,9 +23,11 @@ import type { Internal } from "@/worker/internal.ts";
 import { reserveStart } from "@/worker/reserve.ts";
 import { RunStore } from "@/worker/runs.ts";
 import { githubSource } from "@/github/review-source.ts";
-import { fakeGitHub } from "./fake-github.ts";
+import type { CheckpointSeal } from "@/core/seal/types.ts";
+import { fakeGitHub, HEAD_SHA } from "./fake-github.ts";
 import { memoryKv } from "./memory-kv.ts";
 import { memorySql, SEEDED } from "./memory-sql.ts";
+import { scope, seal } from "./seal-fixtures.ts";
 
 /** TASK and PR are the task and pull request the host world works on, as fakeGitHub answers them. */
 export const TASK = "acme/app#7";
@@ -142,6 +144,8 @@ export function hostWorld(
   });
   const adapter = hostAdapter(link);
   const spend: SessionSpend[] = [];
+  /** seals overrides a run's seals by run id; any other run has one settled seal at the fake pull request's head. */
+  const seals: Record<string, CheckpointSeal[]> = {};
   const internal: Internal = {
     start: async ({ run }) => reserveStart(store, { ...run, delegation: SEEDED }),
     reserve: async (record) => reserveStart(store, { delegation: SEEDED, ...record }),
@@ -154,6 +158,8 @@ export function hostWorld(
     unacted: async (adapter) => store.unacted(adapter),
     lease: async () => true,
     recordSpend: async (line) => void spend.push(line),
+    sealsSince: async () => 0,
+    sealsFor: async (runId) => seals[runId] ?? [seal({ runId, scopes: [scope({ endRef: HEAD_SHA })] })],
   };
   const org: ReviewSettings = {
     policy: DEFAULT_REVIEW_POLICY,
@@ -199,6 +205,7 @@ export function hostWorld(
     deps,
     starts,
     spend,
+    seals,
     leases,
     records,
     gh,

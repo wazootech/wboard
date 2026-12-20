@@ -4,6 +4,7 @@ import { FACTORY_ALWAYS_HUMAN } from "@/backend/review-policy/factory-paths.ts";
 import { BudgetSpent, compileGlob, splitPath, type WorkBudget } from "@/backend/review-policy/glob.ts";
 import { unsafePath } from "@/backend/review-policy/path.ts";
 import { MAX_ORG_GLOBS, MAX_ROUNDS, type ReviewPolicy } from "@/backend/review-policy/policy.ts";
+import type { GateSettlement } from "@/core/seal/gate-input.ts";
 import type { Verdict } from "@/backend/review-policy/verdict.ts";
 
 /**
@@ -47,6 +48,8 @@ export interface PullFacts {
   head: string;
   /** truncated is true when the reviewer saw only part of the issue or the diff. Only false means it saw all of it. */
   truncated: boolean;
+  /** settlement is how the writer's seals stand at `head` (#312). Only a MERGE reads it; missing refuses the merge. */
+  settlement?: GateSettlement;
 }
 
 /** GateOutcome is what to do next: merge, send the findings back to the writer, or ask a person. */
@@ -110,6 +113,16 @@ function notGreen(facts: PullFacts, failed: string): string {
   return unavailable ? `${CHECKS_UNAVAILABLE}: the checks were cancelled, missing or never finished` : failed;
 }
 
+/** evidenceBlocker says why the writer's evidence is not settled at the reviewed head (#312); only a MERGE reads it. */
+function evidenceBlocker(facts: PullFacts): string | undefined {
+  const s = facts.settlement;
+  if (!s) return "evidence_unsettled: settlement unknown";
+  if (s.state === "not_applicable") return "evidence_unsettled: no seal for this run (it predates seals)";
+  if (s.state === "evidence_settled" && s.bound && s.unsettled.length === 0) return undefined;
+  const repos = s.unsettled.length > 0 ? ` (${s.unsettled.join(", ")})` : "";
+  return `evidence_unsettled: ${s.bound || s.state !== "evidence_settled" ? s.state : "no seal for this head"}${repos}`;
+}
+
 function mergeBlocker(facts: PullFacts, policy: ReviewPolicy): string | undefined {
   // A cut review weakens a MERGE, not an ITERATE: a reviewer who saw the start can still send findings back (#242).
   if (facts.truncated !== false) return "the reviewer saw only part of the issue or the diff";
@@ -159,7 +172,7 @@ function decide(verdict: Verdict | undefined, facts: PullFacts, policy: ReviewPo
   const pathBlocker = pathProblem(facts, policy, { left: GATE_WORK_BUDGET });
   if (pathBlocker) return human(pathBlocker);
   if (facts.modeProblem !== undefined) return human(String(facts.modeProblem));
-  const blocker = mergeBlocker(facts, policy);
+  const blocker = evidenceBlocker(facts) ?? mergeBlocker(facts, policy);
   if (blocker) return human(blocker);
   return { outcome: "merge", reason: "the reviewer passed it, CI is green, and the policy allows the merge" };
 }
