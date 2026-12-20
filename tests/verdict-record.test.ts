@@ -41,8 +41,8 @@ describe("recording the verdict object (#323)", () => {
       expect(stored).toHaveLength(1);
       expect(stored[0]?.verifier.placement).toBe("cloud");
       expect(JSON.stringify(stored)).not.toContain(SENTINEL);
-      const status = { merge: "pass_with_notes", iterate: "fail", human: "inconclusive" }[verdict];
-      expect(stored[0]?.status).toBe(status);
+      const status = { merge: "pass_with_notes", iterate: "fail", human: "inconclusive" } as const;
+      expect(stored[0]?.status).toBe(status[verdict]);
     });
   }
 

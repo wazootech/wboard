@@ -16,11 +16,16 @@ export function openVerdicts(sql: SpendSql, log: EventLog): VerdictStore {
 
 const opened = new WeakMap<object, VerdictStore>();
 
-/** handleVerdictsAt opens the org's verdict store once per SQL storage, then answers the request. */
-export function handleVerdictsAt(request: Request, sql: SpendSql, log: EventLog): Promise<Response> {
+/** verdictsAt opens the org's verdict store once per SQL storage. */
+export function verdictsAt(sql: SpendSql, log: EventLog): VerdictStore {
   const store = opened.get(sql) ?? openVerdicts(sql, log);
   opened.set(sql, store);
-  return handleVerdicts(request, store, log);
+  return store;
+}
+
+/** handleVerdictsAt opens the org's verdict store once per SQL storage, then answers the request. */
+export function handleVerdictsAt(request: Request, sql: SpendSql, log: EventLog): Promise<Response> {
+  return handleVerdicts(request, verdictsAt(sql, log), log);
 }
 
 const json = (status: number, body: unknown) => Response.json(body, { status });

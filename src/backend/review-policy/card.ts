@@ -1,6 +1,7 @@
 import type { DeployCheck } from "@/backend/review-policy/record.ts";
 import type { Verdict } from "@/backend/review-policy/verdict.ts";
 import { isFinal } from "@/core/lifecycle.ts";
+import type { CardRecord } from "@/core/verdict/card-record.ts";
 import type { RunRecord } from "@/core/run.ts";
 
 /**
@@ -26,6 +27,8 @@ export interface CardReview {
   deploy?: DeployCheck;
   /** head is the commit the reviewer read. A pull request whose head has moved since was updated after the review. */
   head?: string;
+  /** record is the pull request's latest verdict record as the card shows it (#323), joined where the board reads reviews. */
+  record?: CardRecord;
 }
 
 /**

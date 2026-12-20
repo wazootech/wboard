@@ -1,4 +1,4 @@
-import { pullIn } from "@/backend/review-policy/pull.ts";
+import { verdictPull } from "@/core/verdict/card-record.ts";
 import type { CheckState } from "@/backend/review-policy/ci.ts";
 import type { ReviewFacts } from "@/backend/review-policy/facts.ts";
 import type { RunRecord } from "@/core/run.ts";
@@ -43,9 +43,8 @@ export async function recordVerdict(deps: SyncDeps, reviewer: RunRecord, facts?:
   const review = reviewer.review;
   if (!internal.verdicts || !internal.appendVerdict || !review?.verdict || !review.writer) return;
   const task = reviewer.task;
-  const pull = pullIn(task, review.pullRequest);
-  if (pull === undefined) return;
-  const pullRequest = `${task.split("#")[0]}#${pull}`;
+  const pullRequest = verdictPull(task, review.pullRequest);
+  if (pullRequest === undefined) return;
   const all = await internal.verdicts(task);
   if (all.some((v) => v.verifier.runId === reviewer.id)) return;
   const writer = await internal.get(review.writer);
