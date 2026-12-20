@@ -20,6 +20,18 @@ export interface RunMessage {
   budgetCents: number;
   /** by is the run's pilot, always the host's own login. */
   by: string;
+  /** instructions names a factory role's worker file to deliver ahead of the prompt; absent for a run with no role. */
+  instructions?: RoleInstructions;
+}
+
+/** RoleInstructions names the checked instructions of a factory role: never their text, which the host reads itself. */
+export interface RoleInstructions {
+  /** role is the worker's directory name. */
+  role: string;
+  /** commit is the factory commit the instructions are read at, a full SHA. */
+  commit: string;
+  /** hash is SHA-256 of the LF-normalised body of `workers/<role>/worker.md`. */
+  hash: string;
 }
 
 /** StopMessage asks a host to end one run. */
@@ -82,6 +94,16 @@ function role(value: unknown): RunRole | undefined {
   return { kind: "fixer", pullRequest, round, reviewerRun: r.reviewerRun, ...summary };
 }
 
+/** instructionsOf reads the optional role fields: undefined when absent, null when present but malformed. */
+function instructionsOf(value: unknown): RoleInstructions | null | undefined {
+  if (value === undefined) return undefined;
+  const { role: name, commit, hash } = (value ?? {}) as Fields;
+  const ok = (v: unknown, pattern: RegExp) => typeof v === "string" && pattern.test(v);
+  if (!ok(name, /^[a-z0-9][a-z0-9_-]{0,63}$/) || !ok(commit, /^[0-9a-f]{40}$/) || !ok(hash, /^[0-9a-f]{64}$/))
+    return null;
+  return { role: name as string, commit: commit as string, hash: hash as string };
+}
+
 /** parseRun reads a run message, or undefined for anything else. */
 export function parseRun(text: string): RunMessage | undefined {
   const v = parse(text);
@@ -89,7 +111,19 @@ export function parseRun(text: string): RunMessage | undefined {
   if (v?.type !== "run" || !parsed || !isText(v.id) || !isText(v.task) || !isText(v.harness)) return undefined;
   if (!isText(v.model) || !isCount(v.budgetCents) || !isText(v.by)) return undefined;
   const { id, task, harness, model, budgetCents, by } = v;
-  return { type: "run", id, task, harness, role: parsed, model, budgetCents, by };
+  const given = instructionsOf(v.instructions);
+  if (given === null) return undefined;
+  return {
+    type: "run",
+    id,
+    task,
+    harness,
+    role: parsed,
+    model,
+    budgetCents,
+    by,
+    ...(given && { instructions: given }),
+  };
 }
 
 /** isPing says whether a socket message is a host's ping, however its JSON is spaced. */

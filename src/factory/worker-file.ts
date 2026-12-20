@@ -18,7 +18,7 @@ export interface WorkerRead {
 }
 
 /** splitWorker separates the frontmatter from the body of an LF-normalised `worker.md`. Null means a missing or unclosed fence. */
-function splitWorker(text: string): { front: string; body: string } | null {
+export function splitWorker(text: string): { front: string; body: string } | null {
   if (!text.startsWith("---\n")) return null;
   const close = text.indexOf("\n---\n", 3);
   if (close >= 0) return { front: text.slice(4, close), body: text.slice(close + 5) };

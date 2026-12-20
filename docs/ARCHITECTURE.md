@@ -755,6 +755,16 @@ reads `factory.yaml` and each `workers/<name>/worker.md` at that SHA, so all fil
 a truncated tree, or a symlink or submodule on a read path throws naming the status; a failure never reads as absent.
 It returns the files, the SHA and `[path, sha256 of raw bytes]` pairs for the later hash. It parses and stamps nothing.
 
+### Delivering a role's instructions on the host (`src/host/role-instructions.ts`, #33)
+
+A run message may carry `instructions: {role, commit, hash}`: the worker's name, the factory commit and the SHA-256 of
+its LF-normalised body, never the text. `parseRun` refuses a malformed one. The host fetches the commit if its clone
+lacks it, reads `workers/<role>/worker.md` with `git show <commit>:<path>`, hashes the body and compares. A missing
+file, an unknown commit or a different hash throws a `PlanError`, so the run fails before it launches and the text is
+never dropped. The writer's and the fixer's prompts put the text ahead of wboard's own prompt, which keeps the last
+word. A reviewer's prompt never has it: a role must not steer its own review. A message without `instructions` gives
+the prompt it always did.
+
 ## 12. Secrets
 
 Roles declare secret names and delegations grant a subset for the work item. Runs receive scoped
@@ -794,8 +804,8 @@ nullable fields, and enters when its trigger fires.
 - Triggers and automations (#33), with Start manual in v1. Trigger: the first standing unattended
   automation, arriving with trigger receipts and template caps.
 - Factory import beyond the parse (#33). The parser, the GitHub reader and the hash and stamp types and builders exist
-  (section 11), and Start wiring and the `WBOARD_FACTORY` flag exist (#380). Remaining: host delivery of worker
-  instructions, the `decision_recorded` event, the per-person read cache, and turning the flag on. Trigger: each slice
+  (section 11), and Start wiring and the `WBOARD_FACTORY` flag exist (#380). The host's checked delivery of worker
+  instructions exists (section 11); the server does not yet send the role fields. Remaining: the `decision_recorded` event, the per-person read cache, and turning the flag on. Trigger: each slice
   merging. A role on a cloud Start waits until a person wants to run one in the cloud.
 - Extends resolution for home factories (#33). Trigger: the first real second repository
   wanting the same factory. The target shape and its acceptance fixtures are recorded in #33
