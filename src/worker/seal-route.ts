@@ -75,7 +75,7 @@ export function registryOf(
 const json = (status: number, body: unknown) => Response.json(body, { status });
 
 /** sealEvents reads the log page by page, keeping only checkpoint events, without their sensitive fields. */
-function sealEvents(log: EventLog): ReadEvent[] {
+export function sealEvents(log: EventLog): ReadEvent[] {
   const out: ReadEvent[] = [];
   let after = 0;
   for (let page = log.range(after, 1000); page.length; page = log.range(after, 1000)) {

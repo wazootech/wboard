@@ -35,6 +35,23 @@ describe("a mode change with only one mode (#417)", () => {
   });
 });
 
+describe("a mode line with content changes (#425)", () => {
+  const body = (modes: string, index = "index 1111111..2222222") =>
+    `diff --git a/run.sh b/run.sh\n${modes}${index}\n--- a/run.sh\n+++ b/run.sh\n${EDIT}`;
+
+  test("one mode line alone gives no identity, even with content changes", () => {
+    expect(patchIdentityOf(input(body("new mode 100755\n")))).toBeUndefined();
+    expect(patchIdentityOf(input(body("old mode 100644\n", "index 1111111..2222222 100644")))).toBeUndefined();
+  });
+
+  test("both modes, and none, still give an identity", () => {
+    const both = patchIdentityOf(input(body("old mode 100644\nnew mode 100755\n")));
+    const none = patchIdentityOf(input(body("", "index 1111111..2222222 100644")));
+    expect(both).toBe("wbdiff-v1:sha256:f5ea4a45cf6c0c3f0a4e84e21fabfb049ce5e1505e6afa7f2f23df21826730f9");
+    expect(none).toBe("wbdiff-v1:sha256:53a15b05b1fe6a5e9f3d73cf8add6f530a53d8827a7052d158ce14a4593055bc");
+  });
+});
+
 describe("quoted paths (#417)", () => {
   test("an escaped tab, an octal byte and the rest after the quote are decoded", () => {
     expect(quotedPrefix('"a\\tb" rest')).toEqual({ value: "a\tb", rest: " rest" });

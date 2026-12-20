@@ -27,6 +27,7 @@ describe("a writer that never sealed (#417)", () => {
   });
 
   test("long after the deadline, a writer whose seals are all superseded waits", async () => {
+    // The two seals supersede each other on purpose: none is left standing, so the writer still waits.
     const a = seal({ id: "seal_a", runId: writer.id, supersedesSealId: "seal_b" });
     const b = seal({ id: "seal_b", runId: writer.id, supersedesSealId: "seal_a" });
     const result = await evidenceStart(internalOf([a, b]), writer, ENDED + 3 * CAPTURE_DEADLINE_MS);
