@@ -12,7 +12,7 @@ function stub(answers: Record<string, Answer>) {
   const accepts: string[] = [];
   const fetch = (async (url: string, init?: RequestInit) => {
     urls.push(url);
-    accepts.push(String((init?.headers as Record<string, string>).accept));
+    accepts.push(String((init?.headers as Record<string, string> | undefined)?.accept));
     const key = Object.keys(answers).find((k) => url.endsWith(k));
     if (!key) return new Response("{}", { status: 404 });
     const a = answers[key] as Answer;
