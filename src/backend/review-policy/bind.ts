@@ -7,7 +7,8 @@ import { syncHashOf } from "@/core/verdict/sync-hash.ts";
  * patch identity (#321). The identity fields stay off when the material had none. Nothing here fails a review.
  */
 export function bindMaterial(review: ReviewRecord, material: Material): ReviewRecord {
-  const bound: ReviewRecord = { ...review, head: material.headSha, truncated: material.issueCut || material.diffCut };
+  const { issueCut, diffCut } = material;
+  const bound: ReviewRecord = { ...review, head: material.headSha, truncated: issueCut || diffCut, issueCut, diffCut };
   try {
     const syncHash = material.files ? syncHashOf(material.files) : undefined;
     if (material.patchIdentity) bound.patchIdentity = material.patchIdentity;

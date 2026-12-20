@@ -85,6 +85,9 @@ export interface ReviewRecord {
   covered?: string[];
   /** verdict is what the reviewer's last line decided. It is absent until then, and when the reviewer gave none. */
   verdict?: Verdict;
+  /** diffCut and issueCut say which part the reviewer saw cut; absent on an older run, which has only `truncated`. */
+  diffCut?: boolean;
+  issueCut?: boolean;
   /** summary is the verdict line's one-line summary of the findings. */
   summary?: string;
   /** findings counts the findings by severity, with locations and no text (#318); absent on a run from an older host. */

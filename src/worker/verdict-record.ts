@@ -1,9 +1,9 @@
-import { verdictPull } from "@/core/verdict/card-record.ts";
 import type { CheckState } from "@/backend/review-policy/ci.ts";
 import type { ReviewFacts } from "@/backend/review-policy/facts.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { ProfileId } from "@/core/profile.ts";
 import type { CheckpointSeal } from "@/core/seal/types.ts";
+import { verdictPull } from "@/core/verdict/card-record.ts";
 import { fromReviewer } from "@/core/verdict/from-reviewer.ts";
 import { verdictContentHash } from "@/core/verdict/hash.ts";
 import type { RunId, VerdictId } from "@/core/verdict/ids.ts";
@@ -72,8 +72,8 @@ export async function recordVerdict(deps: SyncDeps, reviewer: RunRecord, facts?:
     cover: {
       changedPaths: facts?.paths ?? covered ?? [],
       coveredPaths: covered ?? [],
-      diffCut: covered !== undefined,
-      issueCut: review.truncated === true,
+      diffCut: review.diffCut ?? review.truncated === true,
+      issueCut: review.issueCut ?? review.truncated === true,
     },
     ci: ciOf(facts),
     workItem: task,

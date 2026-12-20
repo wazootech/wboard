@@ -56,16 +56,22 @@ function evidenceByTask(
 }
 
 /** RecordFor reads the latest verdict record of a task's pull request (`owner/repo#n`), as the card shows it. */
-type RecordFor = (task: string, pullRequest: string) => CardRecord | undefined;
+type RecordFor = (task: string, pullRequest: string, runExists: boolean) => CardRecord | undefined;
 
 /** withRecords joins each task's review with its pull request's latest verdict record (#323). */
-function withRecords(reviews: Record<string, CardReview>, recordFor?: RecordFor): Record<string, CardReview> {
+function withRecords(
+  reviews: Record<string, CardReview>,
+  has: (runId: string) => boolean,
+  recordFor?: RecordFor,
+): Record<string, CardReview> {
   if (!recordFor) return reviews;
   const out: Record<string, CardReview> = {};
   for (const [task, review] of Object.entries(reviews)) {
     const pull = verdictPull(task, review.pullRequest);
-    const record = pull === undefined ? undefined : recordFor(task, pull);
-    out[task] = record ? { ...review, record } : review;
+    // Only the record of the run the card was built from shows: another round's result is not this card's.
+    const id = review.runId;
+    const record = pull === undefined || id === undefined ? undefined : recordFor(task, pull, has(id));
+    out[task] = record?.reviewerRunId === id ? { ...review, record } : review;
   }
   return out;
 }
@@ -109,7 +115,7 @@ export async function handleRuns(
     const acting = url.searchParams.get("unacted");
     if (acting) return json(200, store.unacted(acting));
     if (url.searchParams.has("reviews")) {
-      const data = withRecords(store.reviews(), recordFor);
+      const data = withRecords(store.reviews(), (id) => store.get(id) !== undefined, recordFor);
       const inputs: Inputs = { registry: { evaluatedAt: Date.now(), tasks: Object.keys(data).length } };
       const body: Projected<Record<string, CardReview>> = { cursor: cursorOf(log), inputs, data };
       return json(200, body);

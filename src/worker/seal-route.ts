@@ -45,9 +45,9 @@ export function runsAt(
   storage: SealStorage,
 ): Promise<Response> {
   const verdicts = verdictsAt(storage.sql, log);
-  const recordFor = (task: string, pullRequest: string) => {
+  const recordFor = (task: string, pullRequest: string, runExists: boolean) => {
     const record = verdicts.latest(task, pullRequest);
-    return record && cardRecord(record, verdicts.provisional(record));
+    return record && cardRecord(record, verdicts.provisional(record), runExists);
   };
   return handleRuns(request, store, log, delegations, sealEvidence(storage.sql, log), recordFor);
 }

@@ -27,6 +27,8 @@ export interface CardReview {
   deploy?: DeployCheck;
   /** head is the commit the reviewer read. A pull request whose head has moved since was updated after the review. */
   head?: string;
+  /** runId is the reviewer run the card was built from; a verdict record shows only when it is that run's. */
+  runId?: string;
   /** record is the pull request's latest verdict record as the card shows it (#323), joined where the board reads reviews. */
   record?: CardRecord;
 }
@@ -61,7 +63,7 @@ export function cardReview(record: RunRecord): CardReview | undefined {
   if (!review) return fromFixer(record);
   const { pullRequest, round, verdict, summary } = review;
   const said = { ...(verdict && { verdict }), ...(summary && { summary }), ...(review.head && { head: review.head }) };
-  const base = { pullRequest, round, pilot: record.pilot, ...said };
+  const base = { pullRequest, round, pilot: record.pilot, runId: record.id, ...said };
   if (!isFinal(record.state)) return { ...base, status: "reviewing" };
   if (record.state !== "completed") return needsYou(base, record.reason ?? "the review did not finish");
   const action = review.action;

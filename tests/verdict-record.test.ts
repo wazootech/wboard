@@ -12,7 +12,7 @@ import { scope, seal } from "./fixtures/seal-fixtures.ts";
 const SENTINEL = "SENTINEL-finding-text-xyz";
 
 /** recording is a world whose Internal keeps verdicts in a list; `fail` makes every append throw. */
-async function recording(over: { fail?: boolean; kind?: "local" } = {}) {
+async function recording(over: { fail?: boolean } = {}) {
   const r = await reviewed({}, undefined, undefined, { profile: "prof_ada" });
   const stored: VerdictRecord[] = [];
   let appends = 0;
@@ -28,10 +28,10 @@ async function recording(over: { fail?: boolean; kind?: "local" } = {}) {
   return { r, stored, appends: () => appends };
 }
 
-const MERGE_ONLY = ["merge", "iterate", "human"] as const;
+const VERDICTS = ["merge", "iterate", "human"] as const;
 
 describe("recording the verdict object (#323)", () => {
-  for (const verdict of MERGE_ONLY) {
+  for (const verdict of VERDICTS) {
     test(`a completed ${verdict} review records one verdict, however often it is acted on`, async () => {
       const { r, stored } = await recording();
       r.say("fake_2", verdict, verdict === "merge" ? "" : SENTINEL);

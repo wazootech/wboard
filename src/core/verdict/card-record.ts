@@ -16,6 +16,12 @@ export interface CardRecord {
   advisory: boolean;
   /** notesUnknown is true for a MERGE from an older host that sent no findings data. */
   notesUnknown: boolean;
+  /** producer is the agent profile that produced the verdict. */
+  producer: string;
+  /** reviewerRunId is the reviewer run that holds the notes of a pass_with_notes. */
+  reviewerRunId: string | null;
+  /** notes says where a pass_with_notes keeps its notes: the reviewer run, or unavailable when that run is gone. */
+  notes?: "run" | "unavailable";
 }
 
 /** verdictPull is the `owner/repo#n` a verdict names a pull request by, or undefined for a link outside the task's repo. */
@@ -25,7 +31,7 @@ export function verdictPull(task: string, link: string): string | undefined {
 }
 
 /** cardRecord reduces a verdict record to what the card shows. */
-export function cardRecord(record: VerdictRecord, provisional: boolean): CardRecord {
+export function cardRecord(record: VerdictRecord, provisional: boolean, runExists = true): CardRecord {
   return {
     status: record.status,
     grade: Math.max(0, ...record.evidence.map((e) => e.grade)),
@@ -33,5 +39,8 @@ export function cardRecord(record: VerdictRecord, provisional: boolean): CardRec
     provisional,
     advisory: record.verifier.placement === "local",
     notesUnknown: record.checks.some((c) => c.name === NOTES_UNKNOWN),
+    producer: record.verifier.agentProfile,
+    reviewerRunId: record.verifier.runId,
+    ...(record.status === "pass_with_notes" && { notes: runExists ? ("run" as const) : ("unavailable" as const) }),
   };
 }
