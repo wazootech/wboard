@@ -1,0 +1,22 @@
+import type { Material } from "@/backend/review-policy/material.ts";
+import type { ReviewRecord } from "@/backend/review-policy/record.ts";
+import { syncHashOf } from "@/core/verdict/sync-hash.ts";
+
+/**
+ * bindMaterial binds a review record to what its reviewer was given: the head, whether anything was cut, and the shadow
+ * patch identity (#321). The identity fields stay off when the material had none. Nothing here fails a review.
+ */
+export function bindMaterial(review: ReviewRecord, material: Material): ReviewRecord {
+  const bound: ReviewRecord = { ...review, head: material.headSha, truncated: material.issueCut || material.diffCut };
+  try {
+    const syncHash = material.files ? syncHashOf(material.files) : undefined;
+    if (material.patchIdentity) bound.patchIdentity = material.patchIdentity;
+    if (material.baseSha) bound.baseSha = material.baseSha;
+    if (material.syncBase) bound.syncBase = material.syncBase;
+    if (syncHash) bound.syncHash = syncHash;
+    if (material.covered) bound.covered = material.covered;
+  } catch (error) {
+    console.warn("wboard identity:", review.pullRequest, error instanceof Error ? error.name : "failed");
+  }
+  return bound;
+}

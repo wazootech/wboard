@@ -3,6 +3,7 @@ import { parseTask } from "@/backend/managed-agents-map.ts";
 import { newRecord } from "@/backend/records.ts";
 import { orgAllowlist } from "@/backend/review-policy/allowlist.ts";
 import { type AppEnv, appAllowlist, appFrom, appReadToken } from "@/backend/review-policy/app-access.ts";
+import { bindMaterial } from "@/backend/review-policy/bind.ts";
 import { materialText, readMaterial } from "@/backend/review-policy/material.ts";
 import { credentialsFor, type ReviewCredentials } from "@/backend/review-policy/credentials.ts";
 import { allowlistRefusal, reviewRead } from "@/backend/review-policy/retry.ts";
@@ -152,7 +153,7 @@ export async function startReview(
   let bound: ReviewRecord = review;
   try {
     const material = await readMaterial(writer.task, pull, read);
-    bound = { ...review, head: material.headSha, truncated: material.issueCut || material.diffCut };
+    bound = bindMaterial(review, material);
     const input = { task: writer.task, pullRequest, round, maxRounds: settings.policy.maxRounds };
     const goal = `${reviewGoalFor(input)}\n\n${materialText(writer.task, material)}`;
     // The role and placement let a person's host build the same goal itself and run it where the writer ran (#256).
