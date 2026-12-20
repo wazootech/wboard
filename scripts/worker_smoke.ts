@@ -20,6 +20,7 @@ import { driveEvents } from "./smoke_events.ts";
 import { driveHostRuns, within } from "./smoke_host_runs.ts";
 import { driveMcp } from "./smoke_mcp.ts";
 import { driveMessageApi, driveMessages } from "./smoke_messages.ts";
+import { driveSeals } from "./smoke_seals.ts";
 import { driveSessionToken } from "./smoke_session_token.ts";
 import { driveWriteRuns } from "./smoke_write_runs.ts";
 
@@ -136,6 +137,7 @@ try {
   await driveHosted(url.origin, within);
   await driveMcp(url.origin);
   await driveSpend(mf);
+  await driveSeals(mf);
   await driveEvents(mf, HOSTED_BINDINGS.SESSION_SECRET);
   await driveWriteRuns(mf, HOSTED_BINDINGS.SESSION_SECRET);
   await driveOrphan(outdir);
