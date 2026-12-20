@@ -1,6 +1,7 @@
 import type { BackendAdapter } from "@/backend/contract.ts";
 import { hostAdapter } from "@/backend/host-adapter.ts";
 import { boardDelegations } from "@/hosted/delegation-actions.ts";
+import { runActions } from "@/hosted/run-actions.ts";
 import { CLOUD_RUNNER, type CloudDeps, cloudRunner } from "@/hosted/cloud-start.ts";
 import { cloudStartWithTerms, cloudTerms } from "@/hosted/cloud-terms.ts";
 import { type HostStartDeps, startOnHost } from "@/hosted/host-start.ts";
@@ -18,7 +19,7 @@ import type { Fetch } from "@/github/client.ts";
 import { hostedStamp } from "@/hosted/hosted-stamp.ts";
 import { boardConfig } from "@/hosted/board-config.ts";
 import type { Session } from "@/hosted/session.ts";
-import { provenance, readTaskReviews, readTaskSpend } from "@/hosted/spend.ts";
+import { provenance, readTaskEvidence, readTaskReviews, readTaskSpend } from "@/hosted/spend.ts";
 import { readSnapshots, requestTasks } from "@/hosted/tasks.ts";
 import { humanMessage } from "@/web/human-message.ts";
 import { createMessageClient } from "@/presence/messages.ts";
@@ -85,10 +86,8 @@ function cloudActions(deps: BoardDeps, presence: PresenceClient): Pick<Actions, 
       const [runners, own] = await Promise.all([local.runners(), cloudRunner(cloudDeps).catch(() => undefined)]);
       return own && own.harnesses.length > 0 ? [own, ...runners] : runners;
     },
-    start: async (request) => {
-      if (request.runner !== CLOUD_RUNNER) return local.start(request);
-      return cloudStartWithTerms(cloudDeps, deps.bindings, request);
-    },
+    start: async (request) =>
+      request.runner !== CLOUD_RUNNER ? local.start(request) : cloudStartWithTerms(cloudDeps, deps.bindings, request),
     terms: (request) => cloudTerms(cloudDeps, deps.bindings, request),
   };
 }
@@ -135,21 +134,22 @@ export function hostedBoard(deps: BoardDeps): WebDeps {
   const presence = createPresenceClient(INTERNAL, session.accessToken, toPresence(deps));
   const stream: BoardStream = async (emit) => {
     const config = await boardConfig(org, session.accessToken, deps.fetch);
-    const [response, [records, evaluatedAt], spend, reviews] = await Promise.all([
+    const [response, [records, evaluatedAt], spend, reviews, evidence] = await Promise.all([
       requestTasks(deps.board, session.accessToken, config),
       presence.list().then((list) => [list, Date.now()] as const),
       readTaskSpend(org, deps.presence),
       readTaskReviews(org, deps.presence),
+      readTaskEvidence(org, deps.presence),
     ]);
     const mirror = new PresenceMirror();
     mirror.apply({ type: "snapshot", records });
     const holders = mirror.holders();
     await readSnapshots(response, ({ tasks, readAt, done }) =>
       emit({
-        columns: buildBoard(tasks, holders, spend.data, reviews.data),
+        columns: buildBoard(tasks, holders, spend.data, reviews.data, evidence.data),
         readAt,
         done,
-        ...provenance([spend, reviews], { records: records.length, evaluatedAt }, readAt),
+        ...provenance([spend, reviews, evidence], { records: records.length, evaluatedAt }, readAt),
       }),
     );
   };
@@ -166,6 +166,7 @@ export function hostedBoard(deps: BoardDeps): WebDeps {
       token: session.csrf,
       ...cloudActions(deps, presence),
       delegations: boardDelegations(deps),
+      runs: runActions(deps),
       message: humanMessage(createMessageClient(INTERNAL, session.accessToken, "", toPresence(deps))),
     },
     signOut: "/auth/logout",

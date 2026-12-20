@@ -10,6 +10,7 @@ import type { ReviewAction } from "@/backend/review-policy/record.ts";
 import type { ReviewSettings } from "@/backend/review-policy/reviewer.ts";
 import type { Verdict } from "@/backend/review-policy/verdict.ts";
 import type { RunRecord } from "@/core/run.ts";
+import { settlementFor } from "@/core/seal/gate-input.ts";
 import type { SyncDeps } from "@/worker/cloud-sync.ts";
 
 /**
@@ -113,6 +114,15 @@ async function readFor(settings: ReviewSettings, reviewer: RunRecord): Promise<R
     );
 }
 
+/** withSeals adds how the writer's seals stand at the reviewed head (#312). Without them the gate sees none and refuses. */
+async function withSeals(deps: SyncDeps, reviewer: RunRecord, reading: Reading): Promise<Reading> {
+  const writer = reviewer.review?.writer;
+  if ("error" in reading || !writer || !deps.internal.sealsFor) return reading;
+  // A failed read of the seals propagates: the review stays unclaimed and a later sweep reads again.
+  const seals = await deps.internal.sealsFor(writer);
+  return { facts: { ...reading.facts, settlement: settlementFor(seals, reading.facts.head, deps.now()) } };
+}
+
 /**
  * actOnReview acts once on a completed reviewer's verdict: merge at the reviewed head, start a fixer, or hand it to a
  * person. Within CI_WAIT_MS of the review's end it waits when mustWait says so; it acts on a review at most once a
@@ -124,7 +134,7 @@ export async function actOnReview(deps: SyncDeps, reviewer: RunRecord): Promise<
   if (!settings || !review?.verdict || review.action || reviewer.state !== "completed") return;
   if (deps.acted?.has(reviewer.id)) return;
   deps.acted?.add(reviewer.id);
-  const reading = await readFor(settings, reviewer);
+  const reading = await withSeals(deps, reviewer, await readFor(settings, reviewer));
   const young = deps.now() - (reviewer.endedAt ?? reviewer.startedAt) < CI_WAIT_MS;
   if (young && mustWait(review.verdict, reading)) return;
   const decision =

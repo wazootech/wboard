@@ -10,7 +10,9 @@ import type { Internal } from "@/worker/internal.ts";
 import { reserveStart } from "@/worker/reserve.ts";
 import { RunStore } from "@/worker/runs.ts";
 import { FakeAdapter } from "./fake-adapter.ts";
-import { fakeGitHub } from "./fake-github.ts";
+import { fakeGitHub, HEAD_SHA } from "./fake-github.ts";
+import type { CheckpointSeal } from "@/core/seal/types.ts";
+import { scope, seal } from "./seal-fixtures.ts";
 import { signingKey } from "@/core/delegation/sign.ts";
 import { DelegationEvents } from "@/worker/delegation-events.ts";
 import { DelegationStore } from "@/worker/delegations.ts";
@@ -51,6 +53,8 @@ export function world(
   const spend: SessionSpend[] = [];
   /** ceiling is the delegation's budget ceiling in cents, independent of the writer's own cap. */
   const ceiling = { cents: writer.budgetCents ?? 500 };
+  /** seals overrides a run's seals by run id; any other run has one settled seal at the fake pull request's head. */
+  const seals: Record<string, CheckpointSeal[]> = {};
   const internal: Internal = {
     start: async ({ run }) => reserveStart(store, { ...run, delegation: under }, checked),
     reserve: async (record) => reserveStart(store, { delegation: under, ...record }, checked),
@@ -63,6 +67,8 @@ export function world(
     unacted: async (adapter) => store.unacted(adapter),
     lease: async () => true,
     recordSpend: async (line) => void spend.push(line),
+    sealsSince: async () => 0,
+    sealsFor: async (runId) => seals[runId] ?? [seal({ runId, scopes: [scope({ endRef: HEAD_SHA })] })],
   };
   const github = fakeGitHub();
   const review: ReviewSettings = {
@@ -90,5 +96,5 @@ export function world(
   const finish = (status: NativeStatus = { state: "idle", reason: "end_turn", report: { kind: "done", detail: PR } }) =>
     void (adapter.sessions.get("w_1")!.status = status);
   const reviewers = () => store.forTask(TASK).filter((session) => session.review);
-  return { store, adapter, spend, ceiling, deps, github, finish, reviewers, writer: record, now };
+  return { store, adapter, spend, ceiling, seals, deps, github, finish, reviewers, writer: record, now };
 }

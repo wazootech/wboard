@@ -1,5 +1,6 @@
 import type { DelegationView } from "@/core/delegation/view.ts";
 import type { RunRecord } from "@/core/run.ts";
+import type { SettlementView } from "@/core/seal/types.ts";
 
 /** Refused is a refusal that carries the HTTP status to answer with: 403 not allowed, 404 unknown, 409 not legal now. */
 export class Refused extends Error {
@@ -11,10 +12,16 @@ export class Refused extends Error {
   }
 }
 
+/** DelegationRun is a run under a delegation; a write run also says where its evidence settlement stands (#313). */
+export type DelegationRun = Pick<
+  RunRecord,
+  "id" | "state" | "harness" | "model" | "startedAt" | "endedAt" | "reason" | "cause"
+> & { settlement?: SettlementView; unsettled?: string[] };
+
 /** DelegationDetail is a delegation with the runs under it, which stay readable whatever its status. */
 export interface DelegationDetail {
   delegation: DelegationView;
-  runs: Pick<RunRecord, "id" | "state" | "harness" | "model" | "startedAt" | "endedAt" | "reason" | "cause">[];
+  runs: DelegationRun[];
 }
 
 /** DelegationActions is what the web view does with delegations, as the signed-in person. */

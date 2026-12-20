@@ -113,10 +113,19 @@ Worker's caller sees an error, not an HTTP 500), and a retried cron call finds n
   deletes it with the message, so a `message_sent` hash can be checked only while the body is kept (30 days). A body with
   a lone surrogate cannot be hashed, so the API answers 400 with the reason and writes nothing.
 - `RunStore.update`: `verdict_recorded` (verdict, round, head SHA; `verdict_id` null until #199) whenever
-  `review.verdict` changes; `gate_decided` (outcome; `merge_gate_blocked` when the outcome is `human`,
+  `review.verdict` changes; `gate_decided` (outcome; `merge_gate_blocked` when the outcome is `human` (not for an `evidence_unsettled` reason),
   `review_send_back` when it is `iterate`) when `act.stage` becomes `done`; `merge_recorded` (merge SHA) when
   `act.mergeSha` first appears. These are `system` events on the reviewer's run, stamped when the update happened, not
   when the reviewer ended. A repeated reading, or a deploy check settling, adds nothing.
+
+## Verdict emission (#322)
+
+`VerdictStore.append` writes a row of the insert-only `verdicts` table and `verdict_recorded` in one transaction; a
+record that supersedes another also writes `verdict_superseded` (terminal code `superseded`, `supersedes_seq` the old
+`verdict_recorded` event). A carry is a new verdict that supersedes the old. The new event has `verdict_id` set; a
+`verdict_recorded` with no `verdict_id` is the pre-object record from `ReviewRecord.verdict`, which is never backfilled.
+Details hold enums, counts, hashes and refs, never finding text or a path. `rebuild` reads the `verdict_*` events and
+the table to give each work item's current verdict.
 
 ## Seal emission (#310)
 
@@ -130,6 +139,10 @@ Worker's caller sees an error, not an HTTP 500), and a retried cron call finds n
   `path_count`, ...), never a path list, file body or diff. A repeat capture with equal scopes writes nothing.
 - `seals` is insert-only: triggers refuse `UPDATE` and `DELETE`, and a test greps `src/` for both. A recapture is a new
   row with `supersedesSealId`.
+- **Recapture request (#313).** A person (the run's pilot or an org owner) asks to recapture a `settlement_failed` run
+  through `POST /api/runs/<id>/recapture`. The request is `recapture:<runId>` in the org's key-value storage (profile ID
+  and time only) and a `decision_recorded` event: actor `human` with the profile ID, subject `run_id` and `checkpoint_id`
+  (the failed seal), `detail.decision = "recapture_requested"`. The next seal sweep forces a new seal and clears the request.
 - **Rebuild.** `rebuildSettlements` takes the `checkpoint_*` events plus the `seals` table. Stale needs the live branch
   head, and a missing scope aging into failure needs the clock of the read, so neither is rebuilt.
 - Nothing calls `capture` outside tests yet (slice D does).

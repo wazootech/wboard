@@ -520,6 +520,10 @@ bit, since merge requires that bit plus a passing verdict. Fifth, the verdict co
 run and agent profile from the writer. Missing any precondition sends the pull request to a person
 by design (#157, #170, #140).
 
+A MERGE also needs the writer's evidence seal settled: the gate reads the seal by head (its end ref
+equals the reviewed head) until #199 binds it by patch identity, and refuses with
+`evidence_unsettled` otherwise (#312).
+
 ## 10. Event log, projections, and message privacy
 
 The per-org append-only log is the source of truth for execution provenance, including delegation,
@@ -851,6 +855,7 @@ nullable fields, and enters when its trigger fires.
 - Deno as a separately supported and CI-tested runtime (#84). Trigger: the portable Node and
   web-standard replacements landing in a shape where Deno support is already free, so the CI
   matrix entry is the whole cost.
+- Rollback refusal for seals (#200). Trigger: the first operation that reverts a tree to a seal.
 
 ## 14. Decision index
 

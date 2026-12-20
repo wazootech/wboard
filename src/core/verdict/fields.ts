@@ -1,5 +1,5 @@
 import { safePath } from "@/core/verdict/finding-meta.ts";
-import { coveredPath, workItemShape } from "@/core/verdict/shape.ts";
+import { coveredPath, pointerShape, workItemShape } from "@/core/verdict/shape.ts";
 import type { VerdictRecord } from "@/core/verdict/record.ts";
 import type { VerdictRefusal } from "@/core/verdict/validate.ts";
 
@@ -13,6 +13,19 @@ const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
 const STATUSES = ["pass", "pass_with_notes", "fail", "inconclusive"];
 const SEVERITIES = ["blocking", "minor", "nit"];
 const CHECK_STATUSES = ["holds", "broken", "not_checked"];
+const REASONS = [
+  "evidence_below_required_grade",
+  "negative_control_missing",
+  "spread_exceeds_effect",
+  "limiter_unnamed",
+  "coverage_stale",
+  "verifier_unavailable",
+  "scope_not_checked",
+  "needs_person",
+];
+const EVIDENCE_KINDS = ["review", "ci", "live_run", "test", "measurement", "formal", "human"];
+/** MAX_LIST caps the path and check-name lists a requirement may carry. */
+const MAX_LIST = 1000;
 const PLACEMENTS = [null, "cloud", "local", "human"];
 
 /** plainLine is true for a string with no control character or line break. */
@@ -61,12 +74,28 @@ function shapeRefusal(r: VerdictRecord): VerdictRefusal | undefined {
     STATUSES.includes(r.status) &&
     r.findings.every((f) => SEVERITIES.includes(f.severity)) &&
     r.checks.every((c) => CHECK_STATUSES.includes(c.status)) &&
-    PLACEMENTS.includes(r.verifier.placement);
+    PLACEMENTS.includes(r.verifier.placement) &&
+    (r.inconclusiveReason === undefined || REASONS.includes(r.inconclusiveReason)) &&
+    r.evidence.every((e) => EVIDENCE_KINDS.includes(e.kind));
   if (!known) return "unknown_enum";
   const numbers = [r.recordedAt, ...Object.values(r.findingTotals), ...r.findings.map((f) => f.line ?? 0)];
   if (!numbers.every((n) => Number.isSafeInteger(n))) return "field_not_integer";
   const ids = identifiers(r).filter((s): s is string => typeof s === "string");
-  return ids.every((s) => s.length <= MAX_FIELD && plainLine(s)) ? undefined : "field_not_metadata";
+  if (!ids.every((s) => s.length <= MAX_FIELD && plainLine(s))) return "field_not_metadata";
+  return refsRefusal(r);
+}
+
+/** refsRefusal refuses a SHA, patch identity or carry ref with whitespace, and a requirement that is prose. */
+function refsRefusal(r: VerdictRecord): VerdictRefusal | undefined {
+  const c = r.carry;
+  const refs = [r.headSha, r.baseSha, r.patchIdentity, c?.oldHead, c?.newHead, c?.oldBase, c?.newBase];
+  if (!refs.every((s) => s === undefined || s === null || pointerShape(s))) return "field_not_metadata";
+  const q = r.requirement;
+  const paths = q.coverage === "every_changed_path" ? [] : q.coverage.paths;
+  if (paths.length > MAX_LIST || q.negativeControlFor.length > MAX_LIST) return "field_not_metadata";
+  const ok =
+    paths.every((p) => coveredPath(p) && !/\s/.test(p)) && q.negativeControlFor.every((n) => CHECK_NAME.test(n));
+  return ok ? undefined : "field_not_metadata";
 }
 
 /** fieldsRefusal refuses repeated or non-metadata names, paths and hashes, and any enum or number outside its type. */

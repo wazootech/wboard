@@ -4,6 +4,7 @@ import { endRetracted } from "@/backend/review-policy/retract.ts";
 import type { Delegation } from "@/core/delegation/types.ts";
 import { type DelegationView, viewOf } from "@/core/delegation/view.ts";
 import { isFinal } from "@/core/lifecycle.ts";
+import { withSettlement } from "@/hosted/run-settlement.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { Fetch } from "@/github/client.ts";
 import { isOrgOwner } from "@/hosted/org-role.ts";
@@ -101,7 +102,7 @@ export function delegationActions(deps: DelegationActionDeps): DelegationActions
       const d = await read(id);
       if (!d) return undefined;
       const runs = (await internal.forTask(d.granted.workItem)).filter((r) => r.delegation === id);
-      return { delegation: await view(d), runs: runs.map(runLine) };
+      return { delegation: await view(d), runs: await withSettlement(internal, runs.map(runLine), runs) };
     },
     // A narrowing from the web never clears a parked delegation's binding: a parked delegation ends by supersession or retraction.
     async narrow(id, term, to) {
