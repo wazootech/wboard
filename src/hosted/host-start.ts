@@ -61,7 +61,7 @@ export async function hostStart(
   // The attempt is built after the harness and place are known, so it names them from the start.
   const placed = { ...bare, harness: place.harness, meta: hostMeta(place) };
   const wanted = { ...placed, attempts: [firstAttempt(placed)] };
-  const shown = await withStamp(supersedes ? { supersedes } : {}, deps.stamp, delegation, task);
+  const shown = await withStamp(supersedes ? { supersedes } : {}, deps.stamp, delegation, task, internal);
   const reservation = await reserveRun(internal, wanted, [HOST_MODEL], delegation, shown);
   if (reservation.kind === "existing") return;
   if (reservation.kind === "refused") throw new Error(`not started: ${reservation.reason}`);

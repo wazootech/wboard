@@ -2,6 +2,7 @@ import type { DelegationSpend } from "@/core/delegation/types.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { SessionSpend } from "@/core/spend.ts";
 import type { CheckpointSeal } from "@/core/seal/types.ts";
+import { FACTORY_REFUSAL_PATH, type FactoryRefusalRecord } from "@/worker/factory-refusal.ts";
 import type { VerdictRecord } from "@/core/verdict/record.ts";
 import type { ValidationContext } from "@/core/verdict/validate.ts";
 import { Refused } from "@/web/delegation-routes.ts";
@@ -43,6 +44,8 @@ export interface Internal {
   /** lease renews or releases a lease a session holds, and says whether it held it. */
   lease(action: "renew" | "release", request: LeaseRequest): Promise<boolean>;
   recordSpend(spend: SessionSpend): Promise<void>;
+  /** factoryRefused records a refused factory Start as a `decision_recorded` event. */
+  factoryRefused?(record: FactoryRefusalRecord): Promise<void>;
   /** seal stores a checkpoint seal (#310); a repeat that learns nothing returns the latest. */
   seal?(seal: CheckpointSeal, options?: { force?: boolean }): Promise<CheckpointSeal>;
   /** org is the org this access reaches, which a seal names. */
@@ -119,6 +122,10 @@ export function internalFor(org: string, presence: PresenceStub): Internal {
     },
     async recordSpend(spend) {
       await call("PUT", `${SPEND_PATH}sessions`, spend);
+    },
+    async factoryRefused(record) {
+      const response = await call("POST", FACTORY_REFUSAL_PATH, record);
+      if (!response.ok) throw new Error(`the refusal was not recorded: HTTP ${response.status}`);
     },
     async seal(seal, options) {
       const response = await call("POST", options?.force ? `${SEALS_PATH}?force` : SEALS_PATH, seal);

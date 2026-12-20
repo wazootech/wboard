@@ -9,6 +9,7 @@ export const LIMITS = {
   depth: 8,
   nameChars: 80,
   ignoredNames: 20,
+  refusals: 20,
 } as const;
 
 /** WORKER_NAME is the shape of a worker's directory name. */

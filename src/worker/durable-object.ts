@@ -22,7 +22,7 @@ import { RunStore } from "@/worker/runs.ts";
 import { isRunsPath } from "@/worker/runs-route.ts";
 import { handleSpend, SPEND_PATH, SpendStore } from "@/worker/spend.ts";
 import { durableLogSql, EventLog } from "@/worker/event-log.ts";
-import { EVENTS_PATH, handleEvents } from "@/worker/events-route.ts";
+import { EVENTS_PATH, routeEvents } from "@/worker/events-route.ts";
 import { handleVault, VAULT_PATH } from "@/worker/vault.ts";
 import { BINDINGS_PATH, handleBindings } from "@/worker/bindings.ts";
 import { actingAs } from "@/worker/acting-as.ts";
@@ -121,7 +121,7 @@ export class PresenceObject {
     if (path.startsWith(BINDINGS_PATH)) return handleBindings(request, this.ctx.storage.kv);
     if (path.startsWith(CODES_PATH))
       return Promise.resolve(handleCodes(request, (this.codeStore ??= new CodeStore(this.ctx.storage.sql))));
-    if (path.startsWith(EVENTS_PATH)) return Promise.resolve(handleEvents(request, this.events()));
+    if (path.startsWith(EVENTS_PATH)) return routeEvents(request, this.events());
     if (path === START_GRANT_PATH)
       return handleStartGrant(request, this.delegations(), this.sessions(), this.env, this.org, this.ctx.storage.kv);
     if (path.startsWith(DELEGATIONS_PATH)) return handleDelegations(request, this.delegations(), this.events());

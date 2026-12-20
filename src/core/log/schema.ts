@@ -86,6 +86,7 @@ export const DETAIL_KEYS: Partial<Record<EventKind, readonly string[]>> = {
   verdict_superseded: ["superseded_by"],
   gate_decided: ["outcome"],
   merge_recorded: ["merge_sha"],
+  decision_recorded: ["decision", "repository", "commit", "refused", "refused_count", "ignored", "ignored_count"],
   message_sent: ["from", "to", "message_kind", "priority"],
   redaction_tombstone_recorded: ["fields", "category"],
   export_recorded: ["from_seq", "to_seq", "count"],
@@ -93,7 +94,6 @@ export const DETAIL_KEYS: Partial<Record<EventKind, readonly string[]>> = {
   export_authorization_revoked: ["member"],
   checkpoint_created: [...CHECKPOINT_KEYS],
   checkpoint_sealed: [...CHECKPOINT_KEYS],
-  decision_recorded: ["decision"],
   checkpoint_settlement_recorded: ["state", "partial", "ready_count", "scope_count"],
 };
 

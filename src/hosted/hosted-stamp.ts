@@ -1,4 +1,5 @@
 import type { Fetch } from "@/core/fetch.ts";
+import { cachedFactory } from "@/hosted/factory-cache.ts";
 import { readFactory } from "@/github/factory-read.ts";
 import { boardConfigRead } from "@/hosted/board-config.ts";
 import { boardStamp } from "@/hosted/definition-stamp.ts";
@@ -19,5 +20,7 @@ export const hostedStamp = (deps: StampDeps) =>
   boardStamp(
     () => boardConfigRead(deps.org, deps.session.accessToken, deps.fetch),
     deps.bindings,
-    deps.factory ? (repo) => readFactory(repo, deps.session.accessToken, deps.fetch) : undefined,
+    deps.factory
+      ? cachedFactory(deps.session.accessToken, (repo) => readFactory(repo, deps.session.accessToken, deps.fetch))
+      : undefined,
   );

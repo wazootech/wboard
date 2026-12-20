@@ -36,13 +36,25 @@ function defaultModel(value: unknown, found: Classified): string | null {
   return model;
 }
 
-/** parseFactory reads a repository's factory files. `repo` is `owner/name`. Nothing partial comes back. */
+/**
+ * parseFactory reads a repository's factory files. `repo` is `owner/name`. Nothing partial comes back. A refusal lists
+ * at most LIMITS.refusals sections, with one more saying how many were left out.
+ */
 export function parseFactory(files: FactoryFiles, repo: string): FactoryParse {
+  const parsed = parseAll(files, repo);
+  if (parsed.ok || parsed.refusals.length <= LIMITS.refusals) return parsed;
+  const left = parsed.refusals.length - LIMITS.refusals;
+  const shown = parsed.refusals.slice(0, LIMITS.refusals);
+  return { ...parsed, refusals: [...shown, { section: "refusals", reason: `${left} more not shown` }] };
+}
+
+function parseAll(files: FactoryFiles, repo: string): FactoryParse {
   const refusals = checkLimits(files);
-  if (refusals.length > 0) return { ok: false, refusals };
+  if (refusals.length > 0) return { ok: false, refusals, ignored: [] };
   const yaml = parseYaml(files.factory);
-  if (!yaml.ok) return { ok: false, refusals: [{ section: "factory.yaml", reason: yaml.reason }] };
-  if (!isRecord(yaml.value)) return { ok: false, refusals: [{ section: "factory.yaml", reason: "must be a mapping" }] };
+  if (!yaml.ok) return { ok: false, refusals: [{ section: "factory.yaml", reason: yaml.reason }], ignored: [] };
+  if (!isRecord(yaml.value))
+    return { ok: false, refusals: [{ section: "factory.yaml", reason: "must be a mapping" }], ignored: [] };
   const root = yaml.value;
   const found = classifyKeys(root, FACTORY_TABLE, "");
   const version = root.schemaVersion;
@@ -90,8 +102,11 @@ export function parseFactory(files: FactoryFiles, repo: string): FactoryParse {
       });
   }
   if (foremen !== 1) found.refusals.push({ section: "workers", reason: `exactly one foreman, found ${foremen}` });
-  if (found.refusals.length > 0) return { ok: false, refusals: found.refusals };
-  const ignored = [...new Set(found.ignored)].sort().map((item) => item.slice(0, LIMITS.nameChars));
+  const ignored = [...new Set(found.ignored)]
+    .sort()
+    .map((item) => item.slice(0, LIMITS.nameChars))
+    .slice(0, LIMITS.ignoredNames);
+  if (found.refusals.length > 0) return { ok: false, refusals: found.refusals, ignored };
   const coordinator = roles.find((role) => role.kind === "foreman")?.name ?? "";
   return {
     ok: true,
@@ -101,7 +116,7 @@ export function parseFactory(files: FactoryFiles, repo: string): FactoryParse {
       repositories: repos.listed,
       roles,
       coordinator,
-      ignored: ignored.slice(0, LIMITS.ignoredNames),
+      ignored,
     },
   };
 }
