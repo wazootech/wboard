@@ -35,6 +35,8 @@ const TEXT_MAX = 200_000;
 const FENCE = /^[ \t]*(```|~~~)/;
 const SEGMENT = /^@?[A-Za-z0-9_.+[\]()-]+$/;
 const BARE_FILE = /^[A-Za-z0-9_+-][A-Za-z0-9_.+-]*\.[A-Za-z][A-Za-z0-9]*$/;
+/** ROOT_NAME is a bare root dotfile such as `.gitignore`, or one of `LICENSE`, `Dockerfile` and `Makefile`. */
+const ROOT_NAME = /^(?:\.[A-Za-z0-9_][A-Za-z0-9_.-]*|LICENSE|Dockerfile|Makefile)$/;
 /** TOKEN_RUN is 32 or more hex or base64 characters in a row: a digest or a secret, not a file name. */
 const TOKEN_RUN = /[A-Za-z0-9+]{32,}/;
 
@@ -57,7 +59,7 @@ export function safePath(path: string): boolean {
   if (path.length === 0 || path.length > PATH_MAX || !balanced(path)) return false;
   const segments = path.split("/");
   if (segments.some((s) => s === ".." || !SEGMENT.test(s) || TOKEN_RUN.test(s))) return false;
-  return segments.length > 1 || BARE_FILE.test(path);
+  return segments.length > 1 || BARE_FILE.test(path) || ROOT_NAME.test(path);
 }
 
 function locate(rest: string): Pick<FindingMeta, "path" | "line"> {

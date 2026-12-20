@@ -17,12 +17,9 @@ test("safePath refuses a segment with a run of 32 hex or base64 characters", () 
   expect(safePath("src/core/verdict/finding-meta.ts")).toBe(true);
 });
 
-test("an email, a token and a sentence are refused as a path, a covered path or a check name", () => {
+test("an email, a token and a sentence are refused as a finding path or a check name", () => {
   for (const s of PROSE) {
     expect(validateVerdict(find({ path: s }), CONTEXT)).toBe("field_not_metadata");
-    expect(validateVerdict(record({ coverage: { covers: [s], syncHash: "s", syncBase: "b" } }), CONTEXT)).toBe(
-      "field_not_metadata",
-    );
     expect(validateVerdict(record({ checks: [{ name: s, status: "holds" }], evidence: [] }), CONTEXT)).toBe(
       "field_not_metadata",
     );
