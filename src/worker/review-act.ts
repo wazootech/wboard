@@ -118,8 +118,8 @@ async function readFor(settings: ReviewSettings, reviewer: RunRecord): Promise<R
 async function withSeals(deps: SyncDeps, reviewer: RunRecord, reading: Reading): Promise<Reading> {
   const writer = reviewer.review?.writer;
   if ("error" in reading || !writer || !deps.internal.sealsFor) return reading;
-  const seals = await deps.internal.sealsFor(writer).catch(() => undefined);
-  if (!seals) return reading;
+  // A failed read of the seals propagates: the review stays unclaimed and a later sweep reads again.
+  const seals = await deps.internal.sealsFor(writer);
   return { facts: { ...reading.facts, settlement: settlementFor(seals, reading.facts.head, deps.now()) } };
 }
 

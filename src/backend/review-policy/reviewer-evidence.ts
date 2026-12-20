@@ -1,5 +1,5 @@
 import type { RunRecord } from "@/core/run.ts";
-import { settlementOf } from "@/core/seal/rollup.ts";
+import { CAPTURE_DEADLINE_MS, settlementOf } from "@/core/seal/rollup.ts";
 import type { CheckpointSeal } from "@/core/seal/types.ts";
 import type { Internal } from "@/worker/internal.ts";
 
@@ -28,6 +28,9 @@ export async function evidenceStart(internal: Internal, writer: RunRecord, now: 
   const applicable = !writer.legacy && !writer.review && ended !== undefined && ended >= (await internal.sealsSince());
   const seals = await internal.sealsFor(writer.id);
   const { state } = settlementOf(seals, { applicable, endedAt: ended ?? now, now });
+  if (state === "pending" && applicable && seals.length === 0 && now - (ended ?? now) > CAPTURE_DEADLINE_MS * 2) {
+    return { wait: false, failed: "evidence unsettled (never sealed), so a person reviews" };
+  }
   if (state === "pending" || state === "provider_completed") return { wait: true };
   if (state !== "settlement_failed") return { wait: false };
   return { wait: false, failed: `evidence unsettled (${failureOf(seals)}), so a person reviews` };

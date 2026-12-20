@@ -82,7 +82,8 @@ const errorText = (error: unknown) => (error instanceof Error ? error.message : 
 /**
  * startReview starts one reviewer session for a pull request a cloud session reported done, for the round after the
  * pull request's last ended review, unless a reviewer started after the writer ended. Past the policy's last round it
- * records a failed review instead, so the card sends it to a person. It reads the org's model allowlist, then reserves
+ * records a failed review instead, so the card sends it to a person. Unsettled evidence (#312) reserves nothing, and
+ * failed evidence reserves a failed review for a person; restarting one after a recapture is slice F's work. It reads the org's model allowlist, then reserves
  * the review by pull request and round, so a repeated or racing sync starts nothing new. If
  * GitHub could not be asked yet (a rate limit, a server error, a timeout), it reserves nothing, so the sweep tries
  * again until REVIEW_RETRY_MS after the writer ended. When it cannot start one for good, it leaves the reservation

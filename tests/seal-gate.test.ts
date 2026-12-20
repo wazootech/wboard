@@ -39,6 +39,10 @@ describe("the merge gate reads the writer's seal (#312)", () => {
       [at(OLD), "evidence_unsettled: no seal for this head (o/r)"],
       [at(HEAD, { status: "missing", failure: "github_unavailable" }), "evidence_unsettled: provider_completed (o/r)"],
       [at(HEAD, { status: "error", failure: "diff_incomplete" }), "evidence_unsettled: settlement_failed (o/r)"],
+      [
+        [seal({ scopes: [scope({ status: "error", failure: "diff_incomplete", endRef: null, patchIdentity: null })] })],
+        "evidence_unsettled: settlement_failed (o/r)",
+      ],
       [undefined, "evidence_unsettled: settlement unknown"],
     ];
     for (const [seals, reason] of cases) expect(refusal(seals)).toEqual({ outcome: "human", reason });

@@ -18,7 +18,7 @@ const GATE_REASON: Partial<Record<GateOutcome, FailureReason>> = {
 /**
  * reviewEvents says what a reviewer session's change recorded (#195): a verdict whenever it changes, the gate's
  * decision once wboard acted, and the merge commit once it merged. A repeated reading or a deploy check settling adds
- * nothing. A gate that routes to a person is `merge_gate_blocked`, and one that sends the writer back is
+ * nothing. A gate that routes to a person is `merge_gate_blocked` (not for an `evidence_unsettled` reason), and one that sends the writer back is
  * `review_send_back`. The verdict has no `verdict_id` until #199, and its head SHA is display evidence.
  */
 export function reviewEvents(before: RunRecord, after: RunRecord): ReviewEvent[] {

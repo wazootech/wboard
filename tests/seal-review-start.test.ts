@@ -23,6 +23,24 @@ describe("a reviewer starts only on settled evidence (#312)", () => {
     expect(reviewers()).toMatchObject([{ state: "running" }]);
   });
 
+  test("a legacy writer starts as today", async () => {
+    const { deps, finish, reviewers, seals, writer } = world({ legacy: true });
+    seals[writer.id] = [];
+    finish();
+    await syncOrg(deps);
+    expect(reviewers()).toMatchObject([{ state: "running" }]);
+  });
+
+  test("a provider_completed seal waits and reserves nothing", async () => {
+    const { deps, finish, reviewers, seals, writer } = world();
+    seals[writer.id] = [
+      seal({ runId: writer.id, scopes: [scope({ status: "missing", failure: "github_unavailable" })] }),
+    ];
+    finish();
+    await syncOrg(deps);
+    expect(reviewers()).toEqual([]);
+  });
+
   test("a failed settlement reserves a failed review with the reason", async () => {
     const { deps, finish, reviewers, seals, writer } = world();
     seals[writer.id] = [

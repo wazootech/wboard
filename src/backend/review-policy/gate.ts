@@ -120,7 +120,7 @@ function evidenceBlocker(facts: PullFacts): string | undefined {
   if (s.state === "not_applicable") return "evidence_unsettled: no seal for this run (it predates seals)";
   if (s.state === "evidence_settled" && s.bound && s.unsettled.length === 0) return undefined;
   const repos = s.unsettled.length > 0 ? ` (${s.unsettled.join(", ")})` : "";
-  return `evidence_unsettled: ${s.bound ? s.state : "no seal for this head"}${repos}`;
+  return `evidence_unsettled: ${s.bound || s.state !== "evidence_settled" ? s.state : "no seal for this head"}${repos}`;
 }
 
 function mergeBlocker(facts: PullFacts, policy: ReviewPolicy): string | undefined {
