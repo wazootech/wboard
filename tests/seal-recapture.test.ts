@@ -3,7 +3,7 @@ import { contentHashOf } from "@/core/seal/hash.ts";
 import type { CheckpointSeal, SealScope } from "@/core/seal/types.ts";
 import { EventLog } from "@/worker/event-log.ts";
 import { saveRun } from "@/worker/run-tables.ts";
-import { clearRecapture, recaptureIds, type RecaptureKv, requestRecapture } from "@/worker/seal-recapture.ts";
+import { clearRecapture, evidenceOfRun, recaptureIds, type RecaptureKv, requestRecapture } from "@/worker/seal-recapture.ts";
 import { SealEvents } from "@/worker/seal-events.ts";
 import { SealStore } from "@/worker/seal-store.ts";
 import { NOW } from "./fixtures/event-draft.ts";
@@ -98,4 +98,20 @@ test("a new seal supersedes the failed one and the request is cleared", () => {
   expect(second.supersedesSealId).toBe(first.id);
   expect(store.supersededBy(first.id)?.id).toBe(second.id);
   expect(recaptureIds(kv)).toEqual([]);
+});
+
+test("a live delegated write run reads as evidence pending, a live reviewer shows none", () => {
+  const { store, run } = world();
+  const live = { ...run, state: "running" as const, endedAt: undefined };
+  expect(evidenceOfRun(store, live, NOW)?.state).toBe("pending");
+  expect(evidenceOfRun(store, { ...live, review: {} as never }, NOW)).toBeUndefined();
+  expect(evidenceOfRun(store, { ...live, delegation: undefined }, NOW)).toBeUndefined();
+});
+
+test("a repeat request for a failed run logs nothing more", () => {
+  const { store, kv, run, capture, log } = world();
+  capture([scope(failed)]);
+  requestRecapture(store, kv, run.id, P, NOW + 1000);
+  requestRecapture(store, kv, run.id, P, NOW + 2000);
+  expect(log.range(0, 100).filter((e) => e.kind === "decision_recorded")).toHaveLength(1);
 });

@@ -75,7 +75,9 @@ export class SealStore {
     // A `force` (a person's recapture, #313) writes a superseding seal even for equal scopes, and logs the settlement again.
     if (latest && !force && sameScopes(latest, seal)) return latest;
     // A slow failing read from an overlapping tick never replaces a settled seal.
-    if (latest && latest.scopes[0]?.status !== "missing" && seal.scopes[0]?.status === "missing") return latest;
+    // A forced recapture over a seal that is not ready still stores its result, so a repeat failure is recorded.
+    const replaceable = force && latest?.scopes[0]?.status !== "ready";
+    if (latest && !replaceable && latest.scopes[0]?.status !== "missing" && seal.scopes[0]?.status === "missing") return latest;
     const linked = {
       ...seal,
       providerEnd: providerEndOf(run),

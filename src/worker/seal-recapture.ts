@@ -38,6 +38,7 @@ export function requestRecapture(store: SealStore, kv: RecaptureKv, runId: strin
   if (!run) throw new Error(`no run ${runId}`);
   const settlement = store.settlement(run, now);
   if (settlement.state !== "settlement_failed") throw new Error("only a run whose evidence failed can be recaptured");
+  if (kv.get(`${PREFIX}${runId}`)) return;
   const failed = latestSeal(store.forRun(runId));
   if (!failed) throw new Error("the run has no seal to recapture");
   store.events.atomically(() => {
@@ -80,6 +81,12 @@ export function evidenceOfRun(store: SealStore, run: RunRecord, now: number): Ev
   const ended = run.endedAt;
   const write = !!run.delegation && !run.legacy && ended !== undefined && ended >= store.since();
   const role = run.review ? "read" : write ? "write" : "predates";
-  if (!run.review && ended === undefined) return undefined;
-  return evidenceView({ seals: store.forRun(run.id), endedAt: ended ?? now, now, role });
+  // A live write run has nothing sealed yet, so it reads as pending; any other live run shows none.
+  if (ended === undefined && (run.review || !run.delegation || run.legacy)) return undefined;
+  return evidenceView({
+    seals: store.forRun(run.id),
+    endedAt: ended ?? now,
+    now,
+    role: ended === undefined ? "write" : role,
+  });
 }
