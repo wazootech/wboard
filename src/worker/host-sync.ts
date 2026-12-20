@@ -38,7 +38,9 @@ export function hostReview(settings: ReviewSettings | undefined, org: string): R
     };
   };
   const write = { ...settings.provider.write, merge, access };
-  return { ...settings, policy, payer: "personal", provider: { ...settings.provider, write } };
+  // Drop the owner so the reader never picks the org's merge secret: a host run reads with the read-only token.
+  const reader: ReviewSettings["reader"] = (repo) => settings.reader(repo);
+  return { ...settings, policy, payer: "personal", reader, provider: { ...settings.provider, write } };
 }
 
 /** syncHosts runs the review loop for one org's runs on people's hosts, on the same cron as the cloud's. */

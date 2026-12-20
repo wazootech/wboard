@@ -146,6 +146,11 @@ describe("a host verdict is advisory (#256)", () => {
     expect(settings?.policy.autoMerge).toBe(false);
     expect(settings?.payer).toBe("personal");
   });
+
+  test("a host review reads with the read-only token, never the org's merge secret", async () => {
+    const settings = hostReview(testSettings(fetch, { policy: MERGING, ...CREDENTIALS, token: "read-token" }), "acme");
+    expect(await settings?.reader("app", "acme")).toMatchObject({ token: "read-token" });
+  });
 });
 
 describe("a long prompt (#256)", () => {
