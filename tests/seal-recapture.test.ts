@@ -3,7 +3,13 @@ import { contentHashOf } from "@/core/seal/hash.ts";
 import type { CheckpointSeal, SealScope } from "@/core/seal/types.ts";
 import { EventLog } from "@/worker/event-log.ts";
 import { saveRun } from "@/worker/run-tables.ts";
-import { clearRecapture, evidenceOfRun, recaptureIds, type RecaptureKv, requestRecapture } from "@/worker/seal-recapture.ts";
+import {
+  clearRecapture,
+  evidenceOfRun,
+  recaptureIds,
+  type RecaptureKv,
+  requestRecapture,
+} from "@/worker/seal-recapture.ts";
 import { SealEvents } from "@/worker/seal-events.ts";
 import { SealStore } from "@/worker/seal-store.ts";
 import { NOW } from "./fixtures/event-draft.ts";

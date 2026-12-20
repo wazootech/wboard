@@ -77,7 +77,8 @@ export class SealStore {
     // A slow failing read from an overlapping tick never replaces a settled seal.
     // A forced recapture over a seal that is not ready still stores its result, so a repeat failure is recorded.
     const replaceable = force && latest?.scopes[0]?.status !== "ready";
-    if (latest && !replaceable && latest.scopes[0]?.status !== "missing" && seal.scopes[0]?.status === "missing") return latest;
+    if (latest && !replaceable && latest.scopes[0]?.status !== "missing" && seal.scopes[0]?.status === "missing")
+      return latest;
     const linked = {
       ...seal,
       providerEnd: providerEndOf(run),
