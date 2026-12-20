@@ -150,7 +150,9 @@ describe("the Managed Agents adapter", () => {
     const idle = { type: "session.status_idle", id: "e1", stop_reason: { type: "end_turn" } };
     const verdict = "Findings: none.\nBLOCKERS: 0\nWBOARD: REVIEW MERGE";
     const { fetcher } = fakeApi("idle", [idle, message(verdict)]);
-    expect((await adapter(fetcher).status("sesn_1")).review).toEqual({ verdict: "merge", summary: "" });
+    const merged = (await adapter(fetcher).status("sesn_1")).review;
+    expect(merged).toMatchObject({ verdict: "merge", summary: "", findings: { blocking: 0, minor: 0, nit: 0 } });
+    expect(merged?.outputHash).toMatch(/^[0-9a-f]{64}$/);
     const older = fakeApi("idle", [idle, message("still thinking"), message(verdict)]);
     expect((await adapter(older.fetcher).status("sesn_1")).review).toBeUndefined();
   });

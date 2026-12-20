@@ -169,3 +169,28 @@ describe("a long prompt (#256)", () => {
     expect(reviewer).toMatchObject({ state: "failed", reason: expect.stringContaining("drop {prompt}") });
   });
 });
+
+describe("a host reviewer reports finding counts, never text (#318)", () => {
+  test("ITERATE and MERGE statuses carry findings and an output hash; a failed run carries none", async () => {
+    const replies = [
+      [`${HOST_FINDINGS}\nBLOCKERS: 1\nWBOARD: REVIEW ITERATE fix x`, "iterate", 1],
+      ["nit: fine\nBLOCKERS: 0\nWBOARD: REVIEW MERGE", "merge", 0],
+    ] as const;
+    for (const [reply, verdict, blocking] of replies) {
+      const w = hostWorld((run) => (run.role.kind === "reviewer" ? reply : `Opened it.\nWBOARD: DONE ${PR}`));
+      await hostStart(w.starts, PLACE, TASK);
+      await w.settle();
+      w.now.at += 1_000;
+      await syncOrg(w.deps);
+      await w.settle();
+      const review = w.toServer.map((text) => JSON.parse(text)).find((status) => status.review)?.review;
+      expect(review).toMatchObject({ verdict, findings: { blocking } });
+      expect(review.outputHash).toMatch(/^[0-9a-f]{64}$/);
+      expect(w.toServer.join("\n")).not.toContain("local-only-finding-7f3a");
+    }
+    const failing = hostWorld(() => "no verdict here");
+    await hostStart(failing.starts, PLACE, TASK);
+    await failing.settle();
+    expect(failing.toServer.join("\n")).not.toContain('"findings"');
+  });
+});

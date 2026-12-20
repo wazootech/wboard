@@ -605,8 +605,9 @@ then:
   with the pull request's head checked out, reading the issue and diff with your own token. The reviewer runs without
   your `gh` login and git credential helpers; an SSH key in your agent stays reachable, so its goal still says to
   change nothing;
-- keeps a reviewer's findings in the checkout's `.git/wboard/` folder for the fixer, and sends the board only the last
-  line's reading and token counts. Transcripts and findings never leave the machine.
+- keeps a reviewer's findings in the checkout's `.git/wboard/` folder for the fixer, and sends the board the last
+  line's reading, token counts, each finding's severity, path and line number, and a hash of the output. Transcripts
+  and finding text never leave the machine.
 
 A host reviewer runs on your own machine, so its verdict is advisory: a `MERGE` from it goes to a person, never to
 auto-merge. Without a `runs:` entry for the harness, Start opens the harness as before, and the host refuses review-loop runs. A run
