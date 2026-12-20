@@ -241,6 +241,22 @@ test("ready_count counts only the ready scopes (#417)", () => {
   expect(settled!.detail).toMatchObject({ ready_count: 0, scope_count: 1 });
 });
 
+test("ready_count is the number of ready scopes, not zero (#417)", () => {
+  const { store, log } = world();
+  store.capture(seal([scope()]));
+  const settled = log.range(0, 100).find((e) => e.kind === "checkpoint_settlement_recorded");
+  expect(settled!.detail).toMatchObject({ ready_count: 1, scope_count: 1 });
+});
+
+test("a forced recapture replaces a seal that is not ready (#417)", () => {
+  const { store } = world();
+  const failed = store.capture(seal([scope({ status: "error", failure: "diff_incomplete" })]));
+  const result = store.capture(seal([scope(MISSING)]), true);
+  expect(result.id).not.toBe(failed.id);
+  expect(result.supersedesSealId).toBe(failed.id);
+  expect(store.forRun("ws_1")).toHaveLength(2);
+});
+
 test("capture takes providerEnd and attemptId from the run, and refuses another delegation", () => {
   const ends: [Partial<RunRecord>, CheckpointSeal["providerEnd"]][] = [
     [{ endedBy: "stop" }, "stopped"],

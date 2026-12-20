@@ -25,4 +25,17 @@ describe("a writer that never sealed (#417)", () => {
     const result = await evidenceStart(internalOf([missing]), writer, ENDED + 3 * CAPTURE_DEADLINE_MS);
     expect(result.failed ?? "").not.toContain("never sealed");
   });
+
+  test("long after the deadline, a writer whose seals are all superseded waits", async () => {
+    const a = seal({ id: "seal_a", runId: writer.id, supersedesSealId: "seal_b" });
+    const b = seal({ id: "seal_b", runId: writer.id, supersedesSealId: "seal_a" });
+    const result = await evidenceStart(internalOf([a, b]), writer, ENDED + 3 * CAPTURE_DEADLINE_MS);
+    expect(result).toEqual({ wait: true });
+  });
+
+  test("long after the deadline, a run no seal applies to starts its review", async () => {
+    const legacy = { ...writer, legacy: true };
+    const result = await evidenceStart(internalOf([]), legacy, ENDED + 3 * CAPTURE_DEADLINE_MS);
+    expect(result).toEqual({ wait: false });
+  });
 });

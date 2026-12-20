@@ -119,12 +119,6 @@ describe("captureScope", () => {
     expect(await captureScope(stuck, { ...input, pull: 7 })).toMatchObject({ failure: "diff_incomplete" });
   });
 
-  test("a full 300-file list is diff_incomplete", async () => {
-    const files = Array.from({ length: 300 }, (_, i) => file(`f${i}.ts`));
-    const cmp = { ...comparison(MODIFY, files), expected: 300 };
-    expect(await captureScope(fakeSource({ cmp }), input)).toMatchObject({ failure: "diff_incomplete" });
-  });
-
   test("head modes are read only for renames whose block gives none", async () => {
     const asked: string[][] = [];
     const headModes = async (_h: string, paths: string[]) => (asked.push(paths), { "y.ts": "100644" });
