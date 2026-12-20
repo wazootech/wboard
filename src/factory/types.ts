@@ -49,7 +49,17 @@ export interface ParsedFactory {
 }
 
 /** FactoryParse is the outcome of a parse: a factory, or every reason it is refused and the sections ignored so far. */
-export type FactoryParse = { ok: true; factory: ParsedFactory } | { ok: false; refusals: Refusal[]; ignored: string[] };
+export type FactoryParse =
+  | { ok: true; factory: ParsedFactory }
+  | {
+      ok: false;
+      refusals: Refusal[];
+      ignored: string[];
+      /** refusedTotal: how many sections were refused in all, though `refusals` is cut to a few. */
+      refusedTotal: number;
+      /** ignoredTotal: how many names were ignored in all, though `ignored` is cut to 20. */
+      ignoredTotal: number;
+    };
 
 /** YamlResult is a safe YAML read: the value, or a fixed reason it was refused. */
 export type YamlResult = { ok: true; value: unknown } | { ok: false; reason: string };

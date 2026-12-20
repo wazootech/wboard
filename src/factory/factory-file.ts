@@ -48,13 +48,17 @@ export function parseFactory(files: FactoryFiles, repo: string): FactoryParse {
   return { ...parsed, refusals: [...shown, { section: "refusals", reason: `${left} more not shown` }] };
 }
 
+/** fail builds a refused parse, counting every refusal and ignored name before any list is cut. */
+function fail(refusals: Refusal[], ignored: string[], ignoredTotal = ignored.length): FactoryParse {
+  return { ok: false, refusals, ignored, refusedTotal: refusals.length, ignoredTotal };
+}
+
 function parseAll(files: FactoryFiles, repo: string): FactoryParse {
   const refusals = checkLimits(files);
-  if (refusals.length > 0) return { ok: false, refusals, ignored: [] };
+  if (refusals.length > 0) return fail(refusals, []);
   const yaml = parseYaml(files.factory);
-  if (!yaml.ok) return { ok: false, refusals: [{ section: "factory.yaml", reason: yaml.reason }], ignored: [] };
-  if (!isRecord(yaml.value))
-    return { ok: false, refusals: [{ section: "factory.yaml", reason: "must be a mapping" }], ignored: [] };
+  if (!yaml.ok) return fail([{ section: "factory.yaml", reason: yaml.reason }], []);
+  if (!isRecord(yaml.value)) return fail([{ section: "factory.yaml", reason: "must be a mapping" }], []);
   const root = yaml.value;
   const found = classifyKeys(root, FACTORY_TABLE, "");
   const version = root.schemaVersion;
@@ -102,11 +106,9 @@ function parseAll(files: FactoryFiles, repo: string): FactoryParse {
       });
   }
   if (foremen !== 1) found.refusals.push({ section: "workers", reason: `exactly one foreman, found ${foremen}` });
-  const ignored = [...new Set(found.ignored)]
-    .sort()
-    .map((item) => item.slice(0, LIMITS.nameChars))
-    .slice(0, LIMITS.ignoredNames);
-  if (found.refusals.length > 0) return { ok: false, refusals: found.refusals, ignored };
+  const every = [...new Set(found.ignored)].sort().map((item) => item.slice(0, LIMITS.nameChars));
+  const ignored = every.slice(0, LIMITS.ignoredNames);
+  if (found.refusals.length > 0) return fail(found.refusals, ignored, every.length);
   const coordinator = roles.find((role) => role.kind === "foreman")?.name ?? "";
   return {
     ok: true,

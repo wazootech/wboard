@@ -121,7 +121,7 @@ export async function host(options: { config?: string; alias?: boolean }): Promi
   connectHost(
     config.server,
     token,
-    { machine, harnesses, ...(runs.length > 0 && { runs }) },
+    { machine, harnesses, ...(runs.length > 0 && { runs, roles: true as const }) },
     {
       onRegistered: (id) => log(`registered as ${id}: ${machine} (${harnesses.join(", ")}) for ${login}`),
       onStart: (message) => void handleStart(message, deps).then(log),

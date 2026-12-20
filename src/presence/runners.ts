@@ -8,6 +8,8 @@ export interface RunnerInfo {
   harnesses: string[];
   /** runs lists the harnesses this host can run headless, for review-loop runs (#256); absent means none. */
   runs?: string[];
+  /** roles is true when this host delivers a factory role's instructions (#382); absent means it would drop them. */
+  roles?: true;
 }
 
 /** StartMessage is what the server sends a host to start a session. The host builds the prompt itself. */
@@ -37,14 +39,22 @@ export class RunnerRegistry {
    * restoring a host it already registered passes the host's `id`.
    */
   add(login: string, hello: unknown, send: (text: string) => void, id?: string): string | undefined {
-    const { machine, harnesses, runs } = (hello ?? {}) as { machine?: unknown; harnesses?: unknown; runs?: unknown };
+    const { machine, harnesses, runs, roles } = (hello ?? {}) as {
+      machine?: unknown;
+      harnesses?: unknown;
+      runs?: unknown;
+      roles?: unknown;
+    };
     if (typeof machine !== "string" || !NAME.test(machine)) return undefined;
     if (!Array.isArray(harnesses) || !harnesses.every((name) => typeof name === "string" && NAME.test(name))) {
       return undefined;
     }
     const key = id ?? this.newId?.() ?? `r${this.next++}`;
     const headless = Array.isArray(runs) ? runs.filter((name) => typeof name === "string" && NAME.test(name)) : [];
-    const extra = headless.length > 0 ? { runs: headless.slice(0, 20) } : {};
+    const extra = {
+      ...(headless.length > 0 && { runs: headless.slice(0, 20) }),
+      ...(roles === true && { roles: true as const }),
+    };
     this.runners.set(key, { id: key, login, machine, harnesses: harnesses.slice(0, 20), ...extra, send });
     return key;
   }

@@ -131,3 +131,14 @@ test("refused_count carries the real total when the list was cut", async () => {
   await start(`${BASE}${keys}\n`, events);
   expect(events.range(0, 100)[0]?.detail.refused_count).toBe(30);
 });
+
+test("FactoryRefused carries the refused and ignored totals as numbers, past the cut lists", async () => {
+  const events = log();
+  const keys = Array.from({ length: 30 }, (_, i) => `k${i}: 1`).join("\n");
+  const ignored = Array.from({ length: 25 }, (_, i) => `x-k${i}: 1`).join("\n");
+  const refused = await start(`${BASE}${keys}\n${ignored}\n`, events);
+  expect(refused).toBeInstanceOf(FactoryRefused);
+  expect((refused as FactoryRefused).total).toEqual({ refused: 30, ignored: 25 });
+  expect((refused as FactoryRefused).ignored).toHaveLength(20);
+  expect(events.range(0, 100)[0]?.detail).toMatchObject({ refused_count: 30, ignored_count: 25 });
+});

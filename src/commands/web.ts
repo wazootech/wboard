@@ -37,7 +37,11 @@ export async function web(options: WebCommandOptions): Promise<void> {
   const actions = presence && {
     token: crypto.randomUUID(),
     runners: () => presence.runners(),
-    start: (request: StartRequest) => presence.start(request),
+    start: (request: StartRequest) => {
+      // A local board has no factory roles; the presence server would open the harness without one.
+      if (request.role) throw new Error("factory roles need a hosted board");
+      return presence.start(request);
+    },
     message: humanMessage(createMessageClient(config.server ?? "", token, "")),
   };
   if (presence) {

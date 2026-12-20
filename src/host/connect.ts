@@ -17,6 +17,8 @@ export interface HostHello {
   harnesses: string[];
   /** runs lists the harnesses this host can run headless for the review loop (#256). */
   runs?: string[];
+  /** roles says this host delivers a factory role's instructions (#382); an older host would drop them. */
+  roles?: true;
 }
 
 /** HostEvents are the callbacks a host connection reports to. */

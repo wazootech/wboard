@@ -93,6 +93,7 @@ export function hostAdapter(link: HostLink): BackendAdapter {
         model,
         budgetCents,
         by: place.login,
+        ...(spec.instructions && { instructions: spec.instructions }),
       };
       await link.send(place, run);
       return { nativeId: id, status: { state: "starting" }, meta: hostMeta(place) };

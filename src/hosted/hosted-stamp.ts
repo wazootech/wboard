@@ -1,5 +1,6 @@
 import type { Fetch } from "@/core/fetch.ts";
 import { cachedFactory } from "@/hosted/factory-cache.ts";
+import { type RoleLister, type RoleResolver, roleLister, roleResolver } from "@/hosted/factory-role.ts";
 import { readFactory } from "@/github/factory-read.ts";
 import { boardConfigRead } from "@/hosted/board-config.ts";
 import { boardStamp } from "@/hosted/definition-stamp.ts";
@@ -24,3 +25,18 @@ export const hostedStamp = (deps: StampDeps) =>
       ? cachedFactory(deps.session.accessToken, (repo) => readFactory(repo, deps.session.accessToken, deps.fetch))
       : undefined,
   );
+
+/** HostedRoles are the factory role lookups of one person's board. */
+export interface HostedRoles {
+  role: RoleResolver;
+  roles: RoleLister;
+}
+
+/** hostedRoles reads roles from the starting repository's factory as the person; undefined while the switch is off. */
+export function hostedRoles(deps: StampDeps): HostedRoles | undefined {
+  if (!deps.factory) return undefined;
+  const { accessToken } = deps.session;
+  const read = cachedFactory(accessToken, (repo) => readFactory(repo, accessToken, deps.fetch));
+  const allow = async () => (await boardConfigRead(deps.org, accessToken, deps.fetch)).config.models?.allow ?? [];
+  return { role: roleResolver(read, allow), roles: roleLister(read) };
+}

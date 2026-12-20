@@ -619,6 +619,10 @@ release can be counted from those logs. In wboard, a host is the machine's
 daemon; "runner" is reserved for the Open Factory Spec's sandbox environment definition, which wboard will import as an
 environment.
 
+With `WBOARD_FACTORY=on` and a `factory.yaml` in the task's repository, the Start menu offers a role select (every
+worker but the foreman). A role starts on a host only, runs on the role's own model, and the host delivers the
+worker's instructions ahead of wboard's prompt. A cloud Start with a role is refused.
+
 ### Past sessions
 
 Each card lists the sessions that worked on its task, such as "2 past sessions", with a link to each. `wboard ls` shows

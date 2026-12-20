@@ -1,4 +1,5 @@
 import type { NativeStatus } from "@/backend/contract.ts";
+import type { RunRecord } from "@/core/run.ts";
 import { DEFAULT_REVIEW_POLICY, type ReviewPolicy } from "@/backend/review-policy/policy.ts";
 import type { TestSettings } from "./review-settings.ts";
 import type { Verdict } from "@/backend/review-policy/verdict.ts";
@@ -23,9 +24,10 @@ export async function reviewed(
   github: FakeGitHubOptions = {},
   settings: TestSettings = { policy: MERGING, ...CREDENTIALS },
   limits?: { maxWriteRuns: number },
+  writer: Partial<RunRecord> = {},
 ) {
   const gh = fakeGitHub(github);
-  const w = world({}, { fetch: gh.fetcher, ...settings }, limits);
+  const w = world(writer, { fetch: gh.fetcher, ...settings }, limits);
   w.finish();
   await syncOrg(w.deps);
   const say = (nativeId: string, verdict: Verdict, summary = "", cents = 50) => {

@@ -4,6 +4,7 @@ import { type DelegationActions, handleDelegationApi } from "@/web/delegation-ro
 import { handleRunApi, type RunActions } from "@/web/run-routes.ts";
 import type { Payer } from "@/core/spend.ts";
 import { parseTaskId } from "@/core/task.ts";
+import { BAD_ROLE, showRoles, showTerms, validRole } from "@/web/terms-route.ts";
 import { PresenceError } from "@/presence/client.ts";
 import { BODY_MAX } from "@/presence/messages.ts";
 import type { RunnerInfo } from "@/presence/runners.ts";
@@ -19,10 +20,12 @@ export interface StartRequest {
   termsHash?: string;
   /** supersedes is the open delegation a Start with new terms replaces. */
   supersedes?: string;
+  /** role is the factory worker to start as, by directory name; only a host Start takes one, and its model wins. */
+  role?: string;
 }
 
 /** TermsRequest is what the page asks to see before a Start. */
-export type TermsRequest = Pick<StartRequest, "runner" | "task" | "harness" | "payer" | "supersedes">;
+export type TermsRequest = Pick<StartRequest, "runner" | "task" | "harness" | "payer" | "supersedes" | "role">;
 
 /** TermsReply is the terms a Start would grant, their hash, and the computed labels, or what to fix first. */
 export interface TermsReply extends Partial<StartTermsView> {
@@ -60,6 +63,8 @@ export interface Actions {
   start(request: StartRequest): Promise<Confirmation | ChangedTerms | void>;
   /** terms shows the terms a cloud Start would grant. Only a hosted board has them; a cloud Start there needs their hash. */
   terms?(request: TermsRequest): Promise<TermsReply>;
+  /** roles lists the factory roles a Start on this task can take; only a hosted board with a factory has any. */
+  roles?(task: string): Promise<string[]>;
   /** message sends the signed-in person's message to the task, labeled human, as that person and never as a session. */
   message(request: MessageRequest): Promise<void>;
   /** delegations reads and changes a hosted board's delegations (#192). */
@@ -118,6 +123,7 @@ export async function handleAction(request: Request, actions: Actions | undefine
     return actions ? sendMessage(request, actions) : json(404, { error: "no presence server configured" });
   }
   if (path === "/api/start-terms") return showTerms(request, actions);
+  if (path === "/api/roles" && request.method === "GET") return showRoles(request, actions);
   const runApi = await handleRunApi(request, actions?.runs, (r) => allowed(r, actions?.token ?? ""));
   if (runApi) return runApi;
   const delegation = await handleDelegationApi(request, actions?.delegations, (r) => allowed(r, actions?.token ?? ""));
@@ -130,39 +136,21 @@ export async function handleAction(request: Request, actions: Actions | undefine
   if (!body || typeof body.runner !== "string" || typeof body.task !== "string" || typeof body.harness !== "string") {
     return json(400, { error: "send runner, task, and harness" });
   }
-  const { runner, task, harness, payer, termsHash, supersedes } = body;
+  const { runner, task, harness, payer, termsHash, supersedes, role } = body;
   if (payer !== undefined && payer !== "org" && payer !== "personal") return json(400, { error: "pick who pays" });
+  if (!validRole(role)) return json(400, { error: BAD_ROLE });
   if (actions.terms && runner === "cloud" && typeof termsHash !== "string")
     return json(400, { error: "send the termsHash from /api/start-terms" });
   const extra = {
     ...(payer && { payer }),
     ...(typeof termsHash === "string" && { termsHash }),
     ...(typeof supersedes === "string" && { supersedes }),
+    ...(typeof role === "string" && { role }),
   };
   try {
     const result = await actions.start({ runner, task, harness, ...extra });
     if (!result) return json(202, { ok: true });
     return "changed" in result ? json(409, result) : json(409, { confirm: result });
-  } catch (error) {
-    return json(502, { error: error instanceof Error ? error.message : String(error) });
-  }
-}
-
-/** showTerms answers `GET /api/start-terms`: the terms a Start would grant, before the click. */
-async function showTerms(request: Request, actions: Actions | undefined): Promise<Response> {
-  if (request.method !== "GET") return json(405, { error: "method not allowed" });
-  if (!actions?.terms) return json(404, { error: "this board shows no terms" });
-  const query = new URL(request.url).searchParams;
-  const [runner, task, harness, payer, supersedes] = ["runner", "task", "harness", "payer", "supersedes"].map(
-    (key) => query.get(key) ?? undefined,
-  );
-  if (!runner || !task || !harness) return json(400, { error: "send runner, task, and harness" });
-  if (payer !== undefined && payer !== "org" && payer !== "personal") return json(400, { error: "pick who pays" });
-  try {
-    return json(
-      200,
-      await actions.terms({ runner, task, harness, ...(payer && { payer }), ...(supersedes && { supersedes }) }),
-    );
   } catch (error) {
     return json(502, { error: error instanceof Error ? error.message : String(error) });
   }
