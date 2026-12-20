@@ -53,7 +53,7 @@ test("a carry supersedes the old verdict, and the chain reads both ways", () => 
   const { store, events, kinds } = world();
   const a = store.append(rec(1, chain()), CONTEXT);
   const carry = { fromVerdict: a.id, oldHead: "h", newHead: "h2", oldBase: "b", newBase: "b2" };
-  const b = store.append(rec(2, chain({ supersedes: a.id, carry, headSha: "h2" })), CONTEXT);
+  const b = store.append(rec(2, chain({ supersedes: a.id, carry, headSha: "h2", baseSha: "b2" })), CONTEXT);
   expect(kinds()).toEqual(["verdict_recorded", "verdict_recorded", "verdict_superseded"]);
   const [first, second, superseded] = events();
   expect(second.detail.new_head).toBe("h2");
@@ -73,6 +73,46 @@ test("a carry must come from the verdict it supersedes", () => {
   const wrong = { ...carry, fromVerdict: "vrd_x" as VerdictId };
   expect(() => store.append(rec(2, chain({ supersedes: a.id, carry: wrong })), CONTEXT)).toThrow("carry");
   expect(() => store.append(rec(3, chain({ carry })), CONTEXT)).toThrow();
+});
+
+test("a carry is refused unless it is a faithful receipt", () => {
+  const { store, kinds } = world();
+  const a = store.append(rec(1, chain()), CONTEXT);
+  const ok = { fromVerdict: a.id, oldHead: "h", newHead: "h2", oldBase: "b", newBase: "b2" };
+  const next = { supersedes: a.id, headSha: "h2", baseSha: "b2" };
+  const bad: Partial<VerdictRecord>[] = [
+    { carry: { ...ok, oldHead: "other" } },
+    { carry: { ...ok, oldBase: "other" } },
+    { carry: { ...ok, newHead: "other" } },
+    { carry: { ...ok, newBase: "other" } },
+    { patchIdentity: "wbdiff-v1:sha256:different" },
+    { status: "pass_with_notes" },
+    { findingTotals: { blocking: 0, minor: 1, nit: 0 } },
+    { verifier: { ...a.verifier, family: "gpt" } },
+  ];
+  for (const over of bad) {
+    const r = rec(2, chain({ ...next, carry: ok, ...over }));
+    expect(() => store.append(r, CONTEXT)).toThrow();
+  }
+  expect(kinds()).toHaveLength(1);
+  store.append(rec(3, chain({ ...next, carry: ok })), CONTEXT);
+});
+
+test("prose in a declared field is refused with no row and no event", () => {
+  const { store, kinds } = world();
+  const PROSE = "the reviewer says this code leaks secrets";
+  const req = { minGrade: 2 as const, coverage: { paths: [PROSE] }, negativeControlFor: [] };
+  const cases: Partial<VerdictRecord>[] = [
+    { status: "inconclusive", inconclusiveReason: PROSE as never },
+    { evidence: [{ ...record().evidence[0], kind: PROSE as never }] },
+    { requirement: req },
+    { requirement: { ...req, coverage: "every_changed_path", negativeControlFor: [PROSE] } },
+    { headSha: PROSE },
+    { baseSha: PROSE },
+    { patchIdentity: PROSE },
+  ];
+  for (const over of cases) expect(() => store.append(rec(1, over), CONTEXT)).toThrow("refused");
+  expect(kinds()).toHaveLength(0);
 });
 
 test("refusals: superseded twice, unknown, another pull request, a second root, a wrong id", () => {
@@ -157,7 +197,8 @@ test("rebuild equals the live current verdict for one, a carried, and an iterate
   const item = (n: number) => `wazootech/wboard#${n}`;
   store.append(rec(1, { workItem: item(1) }), CONTEXT);
   const two = store.append(rec(2, { workItem: item(2) }), CONTEXT);
-  const carried = store.append(rec(3, { workItem: item(2), supersedes: two.id, headSha: "h2" }), CONTEXT);
+  const carry = { fromVerdict: two.id, oldHead: "h", newHead: "h2", oldBase: "b", newBase: "b" };
+  const carried = store.append(rec(3, { workItem: item(2), supersedes: two.id, headSha: "h2", carry }), CONTEXT);
   const failing = { status: "fail" as const, findingTotals: { blocking: 1, minor: 0, nit: 0 } };
   const four = store.append(rec(4, { workItem: item(3), ...failing }), CONTEXT);
   const five = store.append(rec(5, { workItem: item(3), supersedes: four.id }), CONTEXT);

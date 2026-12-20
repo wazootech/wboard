@@ -4,6 +4,7 @@ import type { VerdictRecord } from "@/core/verdict/record.ts";
 import { validateVerdict, type ValidationContext } from "@/core/verdict/validate.ts";
 import type { SpendSql } from "@/worker/spend.ts";
 import type { VerdictEvents } from "@/worker/verdict-events.ts";
+import { isFaithfulCarry } from "@/worker/verdict-carry-check.ts";
 import { rebuildVerdicts } from "@/worker/verdict-rebuild.ts";
 import {
   createVerdictTables,
@@ -83,6 +84,8 @@ export class VerdictStore {
       if (this.supersededBy(old.id)) throw new Error("verdict refused: that verdict is already superseded");
       if (old.workItem !== record.workItem || old.pullRequest !== record.pullRequest)
         throw new Error("verdict refused: it supersedes a verdict of another pull request");
+      if (record.carry && !isFaithfulCarry(record, old))
+        throw new Error("verdict refused: a carry must repeat the old verdict and name its own heads");
     }
     return this.events.atomically(() => {
       saveVerdict(this.sql, record, hash);
