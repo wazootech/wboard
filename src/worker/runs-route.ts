@@ -1,6 +1,7 @@
 import type { CardReview } from "@/backend/review-policy/card.ts";
 import type { Inputs, Projected } from "@/core/log/inputs.ts";
 import type { RunRecord } from "@/core/run.ts";
+import type { CardEvidence } from "@/core/seal/view.ts";
 import { cursorOf } from "@/worker/cursor.ts";
 import type { DelegationStore } from "@/worker/delegations.ts";
 import type { EventLog } from "@/worker/event-log.ts";
@@ -33,12 +34,33 @@ const isRecord = (value: unknown): value is RunRecord => {
 };
 
 /**
+ * evidenceByTask is each task's evidence: the settlement of its latest run that is not a reviewer (#313). It needs no
+ * review, so a lone writer whose seal failed still shows it.
+ */
+function evidenceByTask(
+  store: RunStore,
+  evidenceFor: (run: RunRecord) => CardEvidence | undefined,
+): Record<string, CardEvidence> {
+  const latest = new Map<string, RunRecord>();
+  for (const run of store.writers()) {
+    const seen = latest.get(run.task);
+    if (!seen || run.startedAt > seen.startedAt) latest.set(run.task, run);
+  }
+  const out: Record<string, CardEvidence> = {};
+  for (const [task, run] of latest) {
+    const evidence = evidenceFor(run);
+    if (evidence) out[task] = evidence;
+  }
+  return out;
+}
+
+/**
  * handleRuns answers `/internal/runs/` (and `/internal/sessions/`, its alias):
  *
  * - `GET ?task=<task>` lists a task's runs, `GET ?live` the runs that have not ended, and
  *   `GET ?unreviewed=<adapter>` that adapter's recent writers whose review never started (#150),
  *   `GET ?unacted=<adapter>` its reviewers wboard has yet to act on, and `GET ?reviews` each task's review (#158), as
- *   `Projected<Record<string, CardReview>>`.
+ *   `Projected<Record<string, CardReview>>`; `GET ?evidence` each task's latest writer's evidence (#313), likewise.
  * - `GET <id>` reads one run.
  * - `GET ?spend=<delegation>` returns that delegation's `DelegationSpend` (#268).
  * - `POST reserve` registers a run only if its intent and task are free (#91) and its delegation is granted (#265).
@@ -50,6 +72,7 @@ export async function handleRuns(
   store: RunStore,
   log?: EventLog,
   delegations?: DelegationStore,
+  evidenceFor?: (run: RunRecord) => CardEvidence | undefined,
 ): Promise<Response> {
   const url = new URL(request.url);
   const prefix = url.pathname.startsWith(OLD_RUNS_PATH) ? OLD_RUNS_PATH : RUNS_PATH;
@@ -72,6 +95,12 @@ export async function handleRuns(
       const data = store.reviews();
       const inputs: Inputs = { registry: { evaluatedAt: Date.now(), tasks: Object.keys(data).length } };
       const body: Projected<Record<string, CardReview>> = { cursor: cursorOf(log), inputs, data };
+      return json(200, body);
+    }
+    if (url.searchParams.has("evidence")) {
+      const data = evidenceFor ? evidenceByTask(store, evidenceFor) : {};
+      const inputs: Inputs = { registry: { evaluatedAt: Date.now(), tasks: Object.keys(data).length } };
+      const body: Projected<Record<string, CardEvidence>> = { cursor: cursorOf(log), inputs, data };
       return json(200, body);
     }
     return url.searchParams.has("live") ? json(200, store.live()) : json(400, { error: "name a task or ask for live" });

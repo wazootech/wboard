@@ -2,6 +2,7 @@ import { cloudDelivery, leaseDelivery } from "@/core/delivery.ts";
 import type { Address } from "@/core/message.ts";
 import type { ProfileId } from "@/core/profile.ts";
 import type { RunRecord } from "@/core/run.ts";
+import type { EvidenceView } from "@/core/seal/view.ts";
 import type { LiveRun } from "@/presence/messages.ts";
 import type { PresenceRecord } from "@/presence/types.ts";
 
@@ -22,6 +23,8 @@ export interface Registry {
   live: RunRecord[];
   /** delegation reads a run's delegation status and spend, when the org's store is at hand. */
   delegation?: (id: string) => LiveRun["delegation"];
+  /** evidence reads a run's evidence from the org's seals, when they are at hand (#313). */
+  evidence?: (run: RunRecord) => EvidenceView | undefined;
 }
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -61,6 +64,7 @@ export function identifyCaller(
 export function liveSessions(registry: Registry): LiveRun[] {
   const listed = registry.live.map((record): LiveRun => {
     const delegation = record.delegation ? registry.delegation?.(record.delegation) : undefined;
+    const evidence = registry.evidence?.(record)?.state;
     return {
       id: record.id,
       login: record.pilot,
@@ -71,6 +75,7 @@ export function liveSessions(registry: Registry): LiveRun[] {
       delivery: cloudDelivery(record.capabilities),
       ...(record.legacy && { legacy: true as const }),
       ...(delegation && { delegation }),
+      ...(evidence && { evidence }),
     };
   });
   const ids = new Set(listed.map((session) => session.id));

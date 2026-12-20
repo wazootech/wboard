@@ -130,6 +130,10 @@ Worker's caller sees an error, not an HTTP 500), and a retried cron call finds n
   `path_count`, ...), never a path list, file body or diff. A repeat capture with equal scopes writes nothing.
 - `seals` is insert-only: triggers refuse `UPDATE` and `DELETE`, and a test greps `src/` for both. A recapture is a new
   row with `supersedesSealId`.
+- **Recapture request (#313).** A person (the run's pilot or an org owner) asks to recapture a `settlement_failed` run
+  through `POST /api/runs/<id>/recapture`. The request is `recapture:<runId>` in the org's key-value storage (profile ID
+  and time only) and a `decision_recorded` event: actor `human` with the profile ID, subject `run_id` and `checkpoint_id`
+  (the failed seal), `detail.decision = "recapture_requested"`. The next seal sweep forces a new seal and clears the request.
 - **Rebuild.** `rebuildSettlements` takes the `checkpoint_*` events plus the `seals` table. Stale needs the live branch
   head, and a missing scope aging into failure needs the clock of the read, so neither is rebuilt.
 - Nothing calls `capture` outside tests yet (slice D does).

@@ -72,6 +72,7 @@ export const DETAIL_KEYS: Partial<Record<EventKind, readonly string[]>> = {
   export_authorization_revoked: ["member"],
   checkpoint_created: [...CHECKPOINT_KEYS],
   checkpoint_sealed: [...CHECKPOINT_KEYS],
+  decision_recorded: ["decision"],
   checkpoint_settlement_recorded: ["state", "partial", "ready_count", "scope_count"],
 };
 

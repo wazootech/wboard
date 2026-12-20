@@ -28,6 +28,8 @@ export interface LiveRun {
   delivery?: Delivery;
   /** The delegation the run is under, with its status and spend (#192); absent for a lease and for a legacy run. */
   delegation?: { id: string; status: string; spentCents: number; ceilingCents: number };
+  /** Where the run's evidence settlement stands (#313): a state name only, never a path or a diff. */
+  evidence?: string;
   /** True for a run from before delegations, shown as pre-delegation. */
   legacy?: true;
 }
