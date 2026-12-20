@@ -646,10 +646,17 @@ every hash is as before). `stamp(task)` reads only the work item's own repositor
 one, its resolved input joins the definition hash, its name, spec version and ignored sections ride on the stamp, and
 one `factory:<hash>` source entry names the file set it read, not one file. An invalid factory or a
 role model outside `models.allow` throws `FactoryRefused`, and a failed read throws `GitHubError`: the preview returns
-`{fix}`, and a Start creates no delegation and no run. A run copies the factory stamp at reserve (#380, #33). `FactoryRefused` carries the repository, the commit, each
-refused section and each ignored section name (also when the factory fails to parse). A factory read is reused for 60
-seconds, keyed by a hash of the person's token and the repository, so it is never shared between people; only settled
-reads are kept, and a failure is not. Not yet built: the `decision_recorded` event for a refusal.
+`{fix}`, and a Start creates no delegation and no run. A run copies the factory stamp at reserve (#380, #33). `FactoryRefused` carries the
+repository, the commit, each refused section (at most 20, then one line counting the rest) and each ignored section
+name (also when the factory fails to parse). Only `section` is free of file values; `reason` may quote the found schema
+version, so the log never stores it. A factory read is reused for 60 seconds, keyed by a hash of the person's token and
+the repository, so it is never shared between people; only settled reads are kept, and a failure is not.
+
+Each refused Start, new or continuing, cloud or host, leaves one `decision_recorded` event (#383): the Start path
+catches `FactoryRefused` and posts it to `/internal/factory-refusals/`, which appends the event with decision
+`factory_refused`, the repository, the commit, and the refused and ignored names with their counts (names joined to 200
+characters). It holds no file value and no reason. A preview, an accepted Start, and a run under a delegation write
+none. If the write fails the person still sees the refusal.
 
 Import is a thin Open Factory Spec layer pinned to v0.2.0, parsing factory.yaml and roles into Start
 presets with the definition stamp, without executing blueprints, automations, runners, scorers, or
@@ -807,8 +814,8 @@ nullable fields, and enters when its trigger fires.
   automation, arriving with trigger receipts and template caps.
 - Factory import beyond the parse (#33). The parser, the GitHub reader and the hash and stamp types and builders exist
   (section 11), and Start wiring and the `WBOARD_FACTORY` flag exist (#380). The host's checked delivery of worker
-  instructions exists (section 11); the server does not yet send the role fields. The 60-second per-person read cache exists. Remaining: the `decision_recorded` event, and turning the flag on. Trigger: each slice
-  merging. A role on a cloud Start waits until a person wants to run one in the cloud.
+  instructions exists (section 11); the server does not yet send the role fields. The 60-second per-person read cache
+  and the `decision_recorded` event for a refusal exist. Remaining: turning the flag on. Trigger: each slice merging. A role on a cloud Start waits until a person wants to run one in the cloud.
 - Extends resolution for home factories (#33). Trigger: the first real second repository
   wanting the same factory. The target shape and its acceptance fixtures are recorded in #33
   now, so the v1 thin import does not paint the pattern into a corner.

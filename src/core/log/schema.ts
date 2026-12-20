@@ -65,6 +65,7 @@ export const DETAIL_KEYS: Partial<Record<EventKind, readonly string[]>> = {
   verdict_recorded: ["verdict", "round", "head_sha"],
   gate_decided: ["outcome"],
   merge_recorded: ["merge_sha"],
+  decision_recorded: ["decision", "repository", "commit", "refused", "refused_count", "ignored", "ignored_count"],
   message_sent: ["from", "to", "message_kind", "priority"],
   redaction_tombstone_recorded: ["fields", "category"],
   export_recorded: ["from_seq", "to_seq", "count"],

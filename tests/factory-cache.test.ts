@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 import { cachedFactory, FACTORY_TTL_MS } from "@/hosted/factory-cache.ts";
 import type { FactoryRead } from "@/github/factory-read.ts";
+import type { Fetch } from "@/core/fetch.ts";
+import { hostedStamp } from "@/hosted/hosted-stamp.ts";
 import { keyedCache } from "@/web/cache.ts";
 
 const fresh = (now: () => number = () => 0) => keyedCache<FactoryRead>(FACTORY_TTL_MS, now);
@@ -53,4 +55,23 @@ test("overlapping calls each run their own read", async () => {
   );
   await Promise.all([a("o/r"), a("o/r")]);
   expect(calls).toBe(2);
+});
+
+test("hostedStamp reuses a person's read, and another person's token reads again", async () => {
+  const probes: string[] = [];
+  const fetcher = (async (url: string, init?: { headers?: Record<string, string> }) => {
+    if (url.endsWith("/contents/wboard.yml")) return new Response("sources:\n  - project: 1\n");
+    if (url.endsWith("/contents/factory.yaml")) {
+      probes.push(String(init?.headers?.authorization));
+      return new Response("", { status: 404 });
+    }
+    return Response.json({ default_branch: "main" });
+  }) as Fetch;
+  const stampFor = (token: string) =>
+    hostedStamp({ org: "cache-org", session: { accessToken: token }, fetch: fetcher, factory: true });
+  await stampFor("token-a")("acme/app#1");
+  await stampFor("token-a")("acme/app#2");
+  expect(probes).toEqual(["bearer token-a"]);
+  await stampFor("token-b")("acme/app#1");
+  expect(probes).toEqual(["bearer token-a", "bearer token-b"]);
 });

@@ -17,7 +17,10 @@ export interface FactoryPin {
 /** FactoryRefused is a Start refused because the repository's factory asks for something wboard will not honour. */
 export class FactoryRefused extends Error {
   constructor(
-    /** refusals: each refused section and why; names only, never file values. */
+    /**
+     * refusals: each refused section and why. Only `section` is free of file values; `reason` may quote the found
+     * schema version, so an event stores sections only.
+     */
     readonly refusals: Refusal[],
     /** repo: the repository whose factory is refused, `owner/name`. */
     readonly repo: string,

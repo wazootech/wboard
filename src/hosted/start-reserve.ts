@@ -1,6 +1,7 @@
 import type { DefinitionStamp } from "@/core/definition/types.ts";
 import type { StartTermsView } from "@/core/delegation/start-terms.ts";
 import type { RunRecord } from "@/core/run.ts";
+import { FactoryRefused } from "@/hosted/factory-stamp.ts";
 import type { Reservation } from "@/worker/reserve.ts";
 import type { Internal } from "@/worker/internal.ts";
 
@@ -25,9 +26,25 @@ export async function withStamp(
   stamp?: (task?: string) => Promise<DefinitionStamp | undefined>,
   delegation?: string,
   task?: string,
+  internal?: Internal,
 ): Promise<ShownTerms> {
-  const definition = delegation ? undefined : await stamp?.(task);
-  return definition ? { ...shown, definition } : shown;
+  if (delegation) return shown;
+  try {
+    const definition = await stamp?.(task);
+    return definition ? { ...shown, definition } : shown;
+  } catch (error) {
+    if (error instanceof FactoryRefused && task) await recordRefusal(internal, task, error);
+    throw error;
+  }
+}
+
+/** recordRefusal leaves the refused Start's `decision_recorded` event; a failure to write it never hides the refusal. */
+async function recordRefusal(internal: Internal | undefined, task: string, error: FactoryRefused): Promise<void> {
+  const sections = error.refusals.map((r) => r.section);
+  const record = { task, repo: error.repo, sha: error.sha, refused: sections, ignored: error.ignored };
+  await internal?.factoryRefused?.(record).catch((failed: unknown) => {
+    console.warn(`factory refusal for ${task} not recorded: ${failed instanceof Error ? failed.message : "failed"}`);
+  });
 }
 
 /** TermsChanged is a Start refused because the terms changed since they were shown; nothing was granted or started. */
