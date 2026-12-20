@@ -36,6 +36,15 @@ const PR = "wazootech/wboard#9";
 const WI = "wazootech/wboard#1";
 const chain = (over: Partial<VerdictRecord> = {}) => ({ pullRequest: PR, ...over });
 
+test("a first record that supersedes an unknown verdict, or one of another pull request, is refused (#417)", () => {
+  const { store } = world();
+  const unknown = rec(1, chain({ supersedes: `vrd_${"0".repeat(64)}` as VerdictId }));
+  expect(() => store.append(unknown, CONTEXT)).toThrow("supersedes an unknown verdict");
+  const other = store.append(rec(2, { pullRequest: "wazootech/wboard#8" }), CONTEXT);
+  const crossed = rec(3, chain({ supersedes: other.id }));
+  expect(() => store.append(crossed, CONTEXT)).toThrow("supersedes a verdict of another pull request");
+});
+
 test("append writes a row and its event, and reads back", () => {
   const { store, events } = world();
   const a = store.append(rec(1), CONTEXT);
