@@ -685,6 +685,26 @@
         "needs-you": "needs you",
         updated: "updated since",
       };
+      // The task's latest writer's evidence: the Worker words the line; a failed seal shows the button to every viewer; only the pilot or an org owner may use it, and others learn so from a 403.
+      async function recapture(runId, button, line) {
+        button.disabled = true;
+        const response = await fetch(`api/runs/${encodeURIComponent(runId)}/recapture`, {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-wboard-token": token },
+          body: "{}",
+        }).catch(() => undefined);
+        const body = response ? await response.json().catch(() => ({})) : {};
+        line.textContent =
+          response && response.ok ? "evidence recapture requested" : `recapture failed: ${body.error || "no answer"}`;
+      }
+      function evidenceControl(evidence) {
+        if (!evidence || !evidence.line) return undefined;
+        const line = el("span", {}, evidence.line);
+        if (evidence.state !== "settlement_failed") return el("div", { className: "meta evidence" }, line);
+        const button = el("button", { type: "button" }, "Recapture evidence");
+        button.addEventListener("click", () => recapture(evidence.runId, button, line));
+        return el("div", { className: "meta evidence" }, line, " ", button);
+      }
       function reviewLine(review) {
         if (!review) return undefined;
         const deploy = review.deploy ? ` · deploy ${review.deploy}` : "";
@@ -738,6 +758,7 @@
           sessions(task),
           spend(rest),
           reviewLine(rest.review),
+          evidenceControl(rest.evidence),
           legacyLine(rest),
           column === "todo" && !holder ? startControl(task) : undefined,
           holder && !holder.stale ? messageControl(task) : undefined,

@@ -119,6 +119,11 @@ export class RunStore {
     return this.rows(where, since).filter(waiting).slice(0, REVIEW_SWEEP_MAX);
   }
 
+  /** writers returns the recent runs that are not reviewers, for each task's evidence line (#313). */
+  writers(): RunRecord[] {
+    return this.rows("started_at >= ? AND json_extract(detail, '$.review') IS NULL", this.now() - REVIEW_CARD_MS);
+  }
+
   /** reviews returns each task's latest review or fix as its card shows it (#158). */
   reviews(): Record<string, CardReview> {
     const where =
