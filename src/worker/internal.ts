@@ -6,6 +6,8 @@ import { FACTORY_REFUSAL_PATH, type FactoryRefusalRecord } from "@/worker/factor
 import type { VerdictRecord } from "@/core/verdict/record.ts";
 import type { ValidationContext } from "@/core/verdict/validate.ts";
 import { Refused } from "@/web/delegation-routes.ts";
+import type { SettlementWaiver } from "@/core/seal/waiver.ts";
+import { WAIVERS_PATH } from "@/worker/waiver-route.ts";
 import { SEALS_PATH } from "@/worker/seal-route.ts";
 import { verdictCalls } from "@/worker/internal-verdicts.ts";
 import { DELEGATIONS_PATH } from "@/worker/delegations-route.ts";
@@ -56,6 +58,8 @@ export interface Internal {
   unsettled?(adapter: string, from: number): Promise<RunRecord[]>;
   /** sealsFor lists a run's seals, oldest first. */
   sealsFor?(runId: string): Promise<CheckpointSeal[]>;
+  /** waiversFor lists a run's waivers whose signature verifies, oldest first. */
+  waiversFor?(runId: string): Promise<SettlementWaiver[]>;
   /** verdicts lists a work item's verdicts, oldest first (#322). */
   verdicts?(workItem: string): Promise<VerdictRecord[]>;
   /** appendVerdict stores a verdict; the context is what its delegation resolved. */
@@ -158,6 +162,11 @@ export function internalFor(org: string, presence: PresenceStub): Internal {
       const response = await call("GET", `${SEALS_PATH}?run=${encodeURIComponent(runId)}`);
       if (!response.ok) throw new Error(`seals for ${runId} failed: ${response.status}`);
       return (await response.json()) as CheckpointSeal[];
+    },
+    async waiversFor(runId) {
+      const response = await call("GET", `${WAIVERS_PATH}?run=${encodeURIComponent(runId)}`);
+      if (!response.ok) throw new Error(`waivers for ${runId} failed: ${response.status}`);
+      return (await response.json()) as SettlementWaiver[];
     },
     ...verdictCalls(call),
   };

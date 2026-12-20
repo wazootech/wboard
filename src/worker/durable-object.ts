@@ -33,6 +33,7 @@ import { DELEGATIONS_PATH, handleDelegations, openDelegations, sweepDelegations 
 import { delegationsRead } from "@/worker/delegations-api.ts";
 import { HostRuns } from "@/worker/host-runs.ts";
 import { handleHostRuns, HOST_RUNS_PATH, hostText } from "@/worker/host-runs-route.ts";
+import { handleWaivers, openWaivers, WAIVERS_PATH } from "@/worker/waiver-route.ts";
 import { handleEvidenceAt, isEvidencePath } from "@/worker/evidence-route.ts";
 import { runsAt, registryOf } from "@/worker/seal-route.ts";
 
@@ -125,6 +126,8 @@ export class PresenceObject {
     if (path === START_GRANT_PATH)
       return handleStartGrant(request, this.delegations(), this.sessions(), this.env, this.org, this.ctx.storage.kv);
     if (path.startsWith(DELEGATIONS_PATH)) return handleDelegations(request, this.delegations(), this.events());
+    if (path.startsWith(WAIVERS_PATH))
+      return handleWaivers(request, openWaivers(this.ctx.storage.sql, this.events(), this.env.SESSION_SECRET));
     if (isEvidencePath(path)) return handleEvidenceAt(request, this.ctx.storage, this.events());
     if (isRunsPath(path)) return runsAt(request, this.sessions(), this.events(), this.delegations(), this.ctx.storage);
     if (path.startsWith(HOST_RUNS_PATH))

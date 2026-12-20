@@ -36,6 +36,8 @@ export interface ReviewAction {
   mergeSha?: string;
   /** deploy is how the merge commit's checks went, once merged. */
   deploy?: DeployCheck;
+  /** waiverId is the waiver whose cover let the evidence gate pass, when one did. */
+  waiverId?: string;
   /** fixer is wboard's ID for the fixer session an ITERATE started. */
   fixer?: string;
 }

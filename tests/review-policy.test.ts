@@ -85,6 +85,7 @@ describe("DEFAULT_ALWAYS_HUMAN", () => {
     ["**/*session*", "src/hosted/session.ts"],
     ["src/core/run.ts", "src/core/run.ts"],
     ["src/worker/runs.ts", "src/worker/runs.ts"],
+    ["src/worker/waiver-*", "src/worker/waiver-store.ts"],
     ["src/worker/runs-route.ts", "src/worker/runs-route.ts"],
     ["src/worker/run-tables.ts", "src/worker/run-tables.ts"],
     ["src/worker/run-update.ts", "src/worker/run-update.ts"],

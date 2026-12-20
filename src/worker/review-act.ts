@@ -139,7 +139,9 @@ async function withSeals(deps: SyncDeps, reviewer: RunRecord, reading: Reading):
   if ("error" in reading || !writer || !deps.internal.sealsFor) return reading;
   // A failed read of the seals propagates: the review stays unclaimed and a later sweep reads again.
   const seals = await deps.internal.sealsFor(writer);
-  return { facts: { ...reading.facts, settlement: settlementFor(seals, reading.facts.head, deps.now()) } };
+  const waivers = (await deps.internal.waiversFor?.(writer)) ?? [];
+  const input = { waivers, patchIdentity: reading.facts.patchIdentity ?? null };
+  return { facts: { ...reading.facts, settlement: settlementFor(seals, reading.facts.head, deps.now(), input) } };
 }
 
 /**
@@ -167,7 +169,14 @@ export async function actOnReview(deps: SyncDeps, reviewer: RunRecord): Promise<
   // A fixer's token is had before the claim, so a transient failure to mint it waits for a later tick, as a read does.
   const fix = decision.outcome === "iterate" ? await fixAccess(settings, reviewer.task) : {};
   if (young && "error" in fix && isTransient(fix.error)) return;
-  const action: ReviewAction = { stage: "acting", claim: crypto.randomUUID(), ...decision, at: deps.now() };
+  const waiverId = decision.outcome === "merge" && "facts" in reading ? reading.facts.settlement?.waiverId : null;
+  const action: ReviewAction = {
+    stage: "acting",
+    claim: crypto.randomUUID(),
+    ...decision,
+    ...(waiverId && { waiverId }),
+    at: deps.now(),
+  };
   const claimed = await deps.internal.update(reviewer.id, { act: action });
   if (claimed?.review?.action?.claim !== action.claim) return;
   const result = await carryOut(deps, claimed, decision, fix).catch((error: unknown) =>

@@ -45,6 +45,7 @@ const DETAIL_REFS: Record<string, (value: unknown, what: string) => void> = {
   to: (value, what) => ref(value, [PROFILE, RUN], what),
   member: (value, what) => ref(value, [PROFILE], what),
   delegator: (value, what) => ref(value, [PROFILE], what),
+  waived_by: (value, what) => ref(value, [PROFILE], what),
   payer: (value, what) => oneOf(value, ["org", "personal"], what),
 };
 
