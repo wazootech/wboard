@@ -1,0 +1,23 @@
+import type { Fetch } from "@/core/fetch.ts";
+import { readFactory } from "@/github/factory-read.ts";
+import { boardConfigRead } from "@/hosted/board-config.ts";
+import { boardStamp } from "@/hosted/definition-stamp.ts";
+import type { PersonBindings } from "@/hosted/person-bindings.ts";
+
+/** StampDeps is what a signed-in person's hosted board gives the stamp source. */
+export interface StampDeps {
+  org: string;
+  session: { accessToken: string };
+  fetch: Fetch;
+  bindings?: PersonBindings;
+  /** factory reads the starting repository's factory; off by default (`WBOARD_FACTORY`), and then nothing new is called. */
+  factory?: boolean;
+}
+
+/** hostedStamp is the stamp source of one person's board: the org's config read as them, and their factory read. */
+export const hostedStamp = (deps: StampDeps) =>
+  boardStamp(
+    () => boardConfigRead(deps.org, deps.session.accessToken, deps.fetch),
+    deps.bindings,
+    deps.factory ? (repo) => readFactory(repo, deps.session.accessToken, deps.fetch) : undefined,
+  );

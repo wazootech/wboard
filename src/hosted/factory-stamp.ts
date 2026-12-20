@@ -1,7 +1,6 @@
 import { factoryOf, factorySourceOf, factoryStampOf } from "@/core/definition/build.ts";
 import type { FactoryInput, FactoryStamp } from "@/core/definition/types.ts";
-import type { Fetch } from "@/core/fetch.ts";
-import { type FactoryRead, readFactory } from "@/github/factory-read.ts";
+import type { FactoryRead } from "@/github/factory-read.ts";
 import { parseFactory } from "@/factory/factory-file.ts";
 
 /** FactoryReader reads one repository's factory as the starting person. */
@@ -20,10 +19,6 @@ export class FactoryRefused extends Error {
     super(`the repository's factory is refused: ${reasons.join("; ")}`);
   }
 }
-
-/** factoryReader is the person's factory reader, or undefined while the switch is off so nothing new is called. */
-export const factoryReader = (on: boolean | undefined, token: string, fetcher: Fetch): FactoryReader | undefined =>
-  on ? (repo) => readFactory(repo, token, fetcher) : undefined;
 
 /** repoOf is the repository of a task id, the part before `#`. */
 export const repoOf = (task: string): string => task.slice(0, Math.max(0, task.indexOf("#")));

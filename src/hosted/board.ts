@@ -15,9 +15,8 @@ import type { Config } from "@/config/types.ts";
 import { viewerTeams } from "@/github/teams.ts";
 import { buildBoard } from "@/core/board.ts";
 import type { Fetch } from "@/github/client.ts";
-import { factoryReader } from "@/hosted/factory-stamp.ts";
-import { boardStamp } from "@/hosted/definition-stamp.ts";
-import { boardConfig, boardConfigRead } from "@/hosted/board-config.ts";
+import { hostedStamp } from "@/hosted/hosted-stamp.ts";
+import { boardConfig } from "@/hosted/board-config.ts";
 import type { Session } from "@/hosted/session.ts";
 import { provenance, readTaskReviews, readTaskSpend } from "@/hosted/spend.ts";
 import { readSnapshots, requestTasks } from "@/hosted/tasks.ts";
@@ -64,8 +63,7 @@ function cloudActions(deps: BoardDeps, presence: PresenceClient): Pick<Actions, 
   const plain = (request: StartRequest) => presence.start(request);
   const internal = internalFor(org, deps.presence);
   // A Start on a host that can run headless enters the review loop (#256); otherwise it opens the harness as before.
-  const read = factoryReader(deps.factory, session.accessToken, deps.fetch);
-  const stamp = boardStamp(() => boardConfigRead(org, session.accessToken, deps.fetch), deps.bindings, read);
+  const stamp = hostedStamp(deps);
   const hosts: HostStartDeps = {
     session,
     adapter: hostAdapter(hostLinkFor(org, deps.presence)),
