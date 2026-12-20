@@ -7,6 +7,7 @@ import { ensureWorktree, type Exec } from "@/host/launch.ts";
 import { type Place, PlanError } from "@/host/plan.ts";
 import { readWithRetry } from "@/host/read-retry.ts";
 import { fixerPrompt, reviewerPrompt, writerPrompt } from "@/host/prompts.ts";
+import { roleInstructions } from "@/host/role-instructions.ts";
 import type { RunMessage } from "@/presence/run-wire.ts";
 
 /** PrepDeps is what preparing a review-loop run on a host touches, replaceable in tests. */
@@ -18,6 +19,8 @@ export interface PrepDeps {
   findings: FindingsStore;
   /** isolate withholds the person's GitHub credentials from a reviewer. */
   isolate: Isolate;
+  /** show reads a file at a commit from a clone (`git show <sha>:<path>`); a role's instructions need it. */
+  show?: (repoDir: string, sha: string, path: string) => string | undefined;
   /** assign assigns the task to the host's login when nobody has it, and returns a warning when it could not. */
   assign: (task: string) => Promise<string | undefined>;
   log: (line: string) => void;
@@ -55,11 +58,13 @@ function checkoutHead(place: Place, cwd: string, sha: string, pull: number, deps
 export async function prepareRole(message: RunMessage, place: Place, deps: PrepDeps): Promise<Prepared> {
   const { role, budgetCents } = message;
   const { task, worktree } = place;
+  // A reviewer never gets a role's instructions: a role must not steer its own review.
+  const text = role.kind === "reviewer" ? undefined : roleInstructions(message.instructions, place, deps);
   if (role.kind === "writer") {
     ensureWorktree(place, deps.exec, deps.exists);
     const warning = await deps.assign(task);
     if (warning) deps.log(warning);
-    return { cwd: worktree, prompt: writerPrompt(task, budgetCents, worktree) };
+    return { cwd: worktree, prompt: writerPrompt(task, budgetCents, worktree, text) };
   }
   if (role.kind === "fixer") {
     const findings = deps.findings.load(place.repoDir, role.reviewerRun)?.trim() || role.summary?.trim();
@@ -68,7 +73,7 @@ export async function prepareRole(message: RunMessage, place: Place, deps: PrepD
     // Best effort: the branch may have moved since the writer ran here; the fixer pulls again if it must.
     deps.exec(["git", "-C", worktree, "pull", "--ff-only", "origin", place.branch]);
     const ask = { task, pullRequest: role.pullRequest, round: role.round, budgetCents };
-    return { cwd: worktree, prompt: fixerPrompt(ask, findings, worktree) };
+    return { cwd: worktree, prompt: fixerPrompt(ask, findings, worktree, text) };
   }
   const pull = pullIn(task, role.pullRequest);
   if (pull === undefined) throw new PlanError("the pull request is not in the task's repository");

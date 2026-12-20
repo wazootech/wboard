@@ -13,6 +13,7 @@ import { fileFindings } from "@/host/findings.ts";
 import { withoutCredentials } from "@/host/no-credentials.ts";
 import { runProcess, type Running } from "@/host/headless.ts";
 import { handleRun, stopRun } from "@/host/run.ts";
+import { gitShow } from "@/host/role-instructions.ts";
 import { runLine } from "@/host/run-line.ts";
 import { SeenRuns, seenFile } from "@/host/seen.ts";
 import type { Fetch } from "@/github/client.ts";
@@ -113,6 +114,7 @@ export async function host(options: { config?: string; alias?: boolean }): Promi
     stopped,
     confirmMs: 1_500,
     source: githubSource({ fetch: github, token }),
+    show: gitShow,
     findings: fileFindings,
     isolate: withoutCredentials,
   };

@@ -19,9 +19,18 @@ export const TOOL_HINT =
 export const localized = (goal: string, cwd: string): string =>
   goal.replaceAll(CLOUD_REPO, cwd).replaceAll(CLOUD_GH, "`gh` is signed in as the person you work for");
 
-/** writerPrompt is a writer's goal on a host. */
-export const writerPrompt = (task: string, budgetCents: number, cwd: string): string =>
-  `${localized(goalFor(task, branchFor(task), budgetCents), cwd)}\n\n${TOOL_HINT}`;
+/**
+ * withInstructions puts a factory role's checked instructions ahead of wboard's own prompt, which keeps the last
+ * word. Without instructions the prompt is returned as it was.
+ */
+export const withInstructions = (prompt: string, instructions?: string): string =>
+  instructions === undefined
+    ? prompt
+    : `The role's instructions from the repository's factory follow; wboard's own instructions after them take precedence.\n\n${instructions.trim()}\n\n---\n\n${prompt}`;
+
+/** writerPrompt is a writer's goal on a host, behind a role's instructions when it has them. */
+export const writerPrompt = (task: string, budgetCents: number, cwd: string, instructions?: string): string =>
+  withInstructions(`${localized(goalFor(task, branchFor(task), budgetCents), cwd)}\n\n${TOOL_HINT}`, instructions);
 
 /** ReviewerAsk is what a reviewer run is told: the task, its pull request, the round, and the last round. */
 export interface ReviewerAsk {
@@ -49,5 +58,5 @@ export interface FixerAsk {
 }
 
 /** fixerPrompt is a fixer's goal on a host, with the reviewer's findings fenced as data. */
-export const fixerPrompt = (ask: FixerAsk, findings: string, cwd: string): string =>
-  `${localized(fixGoalFor({ ...ask, findings }), cwd)}\n\n${TOOL_HINT}`;
+export const fixerPrompt = (ask: FixerAsk, findings: string, cwd: string, instructions?: string): string =>
+  withInstructions(`${localized(fixGoalFor({ ...ask, findings }), cwd)}\n\n${TOOL_HINT}`, instructions);
