@@ -15,6 +15,7 @@ const facts = (over: Partial<PullFacts> = {}): PullFacts => ({
   round: 1,
   head: HEAD,
   truncated: false,
+  settlement: { state: "evidence_settled", unsettled: [], bound: true },
   ...over,
 });
 const policy = (over: Partial<ReviewPolicy> = {}): ReviewPolicy => ({ ...DEFAULT_REVIEW_POLICY, ...over });

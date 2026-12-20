@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { CAPTURE_DEADLINE_MS, rollup, scopeStateNow, sealProblem, settlementOf } from "@/core/seal/rollup.ts";
 import type { CheckpointSeal } from "@/core/seal/types.ts";
-import { scope, seal } from "./seal-fixtures.ts";
+import { scope, seal } from "./fixtures/seal-fixtures.ts";
 
 const missing = scope({
   repository: "o/m",

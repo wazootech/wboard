@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { authoredPathsHash, contentHashOf } from "@/core/seal/hash.ts";
-import { scope, seal } from "./seal-fixtures.ts";
+import { scope, seal } from "./fixtures/seal-fixtures.ts";
 
 function reversed<T extends object>(o: T): T {
   return Object.fromEntries(Object.entries(o).reverse()) as T;
