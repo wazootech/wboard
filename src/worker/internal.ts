@@ -39,8 +39,14 @@ export interface Internal {
   /** lease renews or releases a lease a session holds, and says whether it held it. */
   lease(action: "renew" | "release", request: LeaseRequest): Promise<boolean>;
   recordSpend(spend: SessionSpend): Promise<void>;
-  /** seal stores a checkpoint seal (#310); a repeat that learns nothing returns the latest. Nothing calls it yet (slice D does). */
+  /** seal stores a checkpoint seal (#310); a repeat that learns nothing returns the latest. */
   seal?(seal: CheckpointSeal): Promise<CheckpointSeal>;
+  /** org is the org this access reaches, which a seal names. */
+  org?: string;
+  /** sealsSince is when the org's seals table was created; a run that ended before it gets no seal. */
+  sealsSince?(): Promise<number>;
+  /** unsettled lists an adapter's ended write runs, from `from`, with no seal or a missing one. */
+  unsettled?(adapter: string, from: number): Promise<RunRecord[]>;
   /** sealsFor lists a run's seals, oldest first. */
   sealsFor?(runId: string): Promise<CheckpointSeal[]>;
 }
@@ -55,6 +61,7 @@ export function internalFor(org: string, presence: PresenceStub): Internal {
     return response;
   };
   return {
+    org,
     async start(request) {
       const response = await call("POST", START_GRANT_PATH, request);
       const body = (await response.json()) as StartResult & { error?: string };
@@ -106,6 +113,16 @@ export function internalFor(org: string, presence: PresenceStub): Internal {
       const body = (await response.json()) as CheckpointSeal & { error?: string };
       if (body.error) throw new Error(`seal refused: ${body.error}`);
       return body;
+    },
+    async sealsSince() {
+      const response = await call("GET", `${SEALS_PATH}?since`);
+      if (!response.ok) throw new Error(`seals since failed: ${response.status}`);
+      return ((await response.json()) as { since: number }).since;
+    },
+    async unsettled(adapter, from) {
+      const response = await call("GET", `${SEALS_PATH}?unsettled=${encodeURIComponent(adapter)}&from=${from}`);
+      if (!response.ok) throw new Error(`unsettled seals failed: ${response.status}`);
+      return (await response.json()) as RunRecord[];
     },
     async sealsFor(runId) {
       const response = await call("GET", `${SEALS_PATH}?run=${encodeURIComponent(runId)}`);
