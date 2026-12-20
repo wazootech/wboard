@@ -19,7 +19,7 @@ import { handleMessages, MESSAGES_PATH } from "@/worker/messages-route.ts";
 import { AS_SESSION_PATH, handleSessionAccess } from "@/worker/session-access.ts";
 import { RunEvents } from "@/worker/run-events.ts";
 import { RunStore } from "@/worker/runs.ts";
-import { handleRuns as sessions, isRunsPath } from "@/worker/runs-route.ts";
+import { isRunsPath } from "@/worker/runs-route.ts";
 import { handleSpend, SPEND_PATH, SpendStore } from "@/worker/spend.ts";
 import { durableLogSql, EventLog } from "@/worker/event-log.ts";
 import { EVENTS_PATH, handleEvents } from "@/worker/events-route.ts";

@@ -86,10 +86,8 @@ function cloudActions(deps: BoardDeps, presence: PresenceClient): Pick<Actions, 
       const [runners, own] = await Promise.all([local.runners(), cloudRunner(cloudDeps).catch(() => undefined)]);
       return own && own.harnesses.length > 0 ? [own, ...runners] : runners;
     },
-    start: async (request) => {
-      if (request.runner !== CLOUD_RUNNER) return local.start(request);
-      return cloudStartWithTerms(cloudDeps, deps.bindings, request);
-    },
+    start: async (request) =>
+      request.runner !== CLOUD_RUNNER ? local.start(request) : cloudStartWithTerms(cloudDeps, deps.bindings, request),
     terms: (request) => cloudTerms(cloudDeps, deps.bindings, request),
   };
 }
@@ -166,7 +164,8 @@ export function hostedBoard(deps: BoardDeps): WebDeps {
     actions: {
       token: session.csrf,
       ...cloudActions(deps, presence),
-      ...{ delegations: boardDelegations(deps), runs: runActions(deps) },
+      delegations: boardDelegations(deps),
+      runs: runActions(deps),
       message: humanMessage(createMessageClient(INTERNAL, session.accessToken, "", toPresence(deps))),
     },
     signOut: "/auth/logout",
