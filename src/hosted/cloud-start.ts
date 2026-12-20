@@ -32,7 +32,7 @@ export interface CloudDeps {
   /** tools gives sessions the wboard MCP server at `url`, with a token issued for each session (#131). */
   tools?: { url: string; issue: IssueSessionToken };
   /** stamp reads the definition identity a new delegation is granted under (#303). */
-  stamp?: () => Promise<DefinitionStamp | undefined>;
+  stamp?: (task?: string) => Promise<DefinitionStamp | undefined>;
 }
 
 /** cloudRunner is the cloud as an entry on the Start menu, offering each allowed model. */
@@ -75,7 +75,7 @@ export async function cloudStart(
   const pilot = { userId: session.userId, login: session.login };
   const bare = newRecord({ pilot, task, model, payer }, adapter, deps.now());
   const allowed = models.map((choice) => choice.id);
-  const stamped = await withStamp(shown ?? {}, deps.stamp, delegation);
+  const stamped = await withStamp(shown ?? {}, deps.stamp, delegation, task);
   const reservation = await reserveRun(internal, bare, allowed, delegation, stamped);
   if (reservation.kind === "existing") return;
   if (reservation.kind === "refused") throw new Error(`not started: ${reservation.reason}`);

@@ -27,6 +27,8 @@ export interface HostedEnv {
   MANAGED_AGENT_ID?: string;
   /** The Managed Agents environment (`env_…`) cloud sessions run in. */
   MANAGED_ENVIRONMENT_ID?: string;
+  /** `on` reads each repository's factory.yaml at Start (#33). Anything else, or unset, is off. */
+  WBOARD_FACTORY?: string;
 }
 
 /** cloudAdapter is the Managed Agents backend, when the org key, agent, and environment are all set. */
@@ -100,6 +102,7 @@ export async function createHosted(
         now,
         anthropicKey: env.ANTHROPIC_API_KEY,
         cloudAdapter: cloudAdapter(env),
+        factory: env.WBOARD_FACTORY,
       }),
     mcp: (org, request) => serveMcp(org, request, { app, verifier, presence, boards, fetch: fetcher, now }),
     asSession: (org, request, path) => serveSessionApi(org, request, path, { app, presence, now }),

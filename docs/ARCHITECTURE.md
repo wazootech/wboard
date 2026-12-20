@@ -639,6 +639,15 @@ worker's instructions needs a person even with auto-merge on, while other files 
 rule lives in `src/backend/review-policy/factory-paths.ts`, read only by the gate and outside the hashed policy
 (#379, #33).
 
+Start reads the factory behind `WBOARD_FACTORY` (`on`; default `off`, so a flag-off Start makes no new GitHub call and
+every hash is as before). `stamp(task)` reads only the work item's own repository, as the starting person, through
+`readFactory` with a 10-second limit per request. With no factory the stamp is unchanged, after at most two calls. With
+one, its resolved input joins the definition hash, its name, spec version and ignored sections ride on the stamp, and
+one `factory:<hash>` source entry names the file set it read, not one file. An invalid factory or a
+role model outside `models.allow` throws `FactoryRefused`, and a failed read throws `GitHubError`: the preview returns
+`{fix}`, and a Start creates no delegation and no run. A run copies the factory stamp at reserve (#380, #33). Not yet built: the `decision_recorded`
+event for a refusal, the 60-second per-person read cache, and host delivery of worker instructions.
+
 Import is a thin Open Factory Spec layer pinned to v0.2.0, parsing factory.yaml and roles into Start
 presets with the definition stamp, without executing blueprints, automations, runners, scorers, or
 benchmarks (#33). Meaning-changing sections fail closed, including blueprint execution, automations
@@ -764,8 +773,9 @@ nullable fields, and enters when its trigger fires.
 - Definition validity (model and harness scopes, revalidation, grant gate). Trigger: the first model or harness
   upgrade under a pinned definition, or the second external org. Also deferred with it: prompts in the hash,
   re-checking reviewers and fixers, and `factory.yaml`, each when a pinned definition first depends on it.
-  The always-human gate rule for `workers/*/worker.md` already ships (#379); reading and hashing the factory
-  does not.
+  The always-human gate rule for `workers/*/worker.md` already ships (#379), and Start reads and hashes the
+  factory behind `WBOARD_FACTORY`, off by default (#380). A role on a cloud Start, an org-level default factory
+  and `extends` stay deferred.
 - Context-transfer receipt (#201). Trigger: the first real harness switch, fork, or coordinator
   context pass in production. Version 1 reserves the event type and target run field, records no
   receipt bodies, and multi-repository sealing later binds verdicts per scope.
@@ -783,8 +793,9 @@ nullable fields, and enters when its trigger fires.
 - Triggers and automations (#33), with Start manual in v1. Trigger: the first standing unattended
   automation, arriving with trigger receipts and template caps.
 - Factory import beyond the parse (#33). The parser, the GitHub reader and the hash and stamp types and builders exist
-  (section 11); wiring them into Start, host delivery of worker instructions and `WBOARD_FACTORY` are the later
-  slices. Trigger: each slice merging. A role on a cloud Start waits until a person wants to run one in the cloud.
+  (section 11), and Start wiring and the `WBOARD_FACTORY` flag exist (#380). Remaining: host delivery of worker
+  instructions, the `decision_recorded` event, the per-person read cache, and turning the flag on. Trigger: each slice
+  merging. A role on a cloud Start waits until a person wants to run one in the cloud.
 - Extends resolution for home factories (#33). Trigger: the first real second repository
   wanting the same factory. The target shape and its acceptance fixtures are recorded in #33
   now, so the v1 thin import does not paint the pattern into a corner.

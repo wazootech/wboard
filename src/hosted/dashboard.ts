@@ -1,5 +1,6 @@
 import type { BackendAdapter } from "@/backend/contract.ts";
 import type { CloudBackend } from "@/hosted/board.ts";
+import { factoryFlagOn } from "@/hosted/factory-stamp.ts";
 import { cloudReady } from "@/hosted/start-plan.ts";
 import { allowedModels, modelsFor } from "@/hosted/models.ts";
 import type { Config } from "@/config/types.ts";
@@ -35,6 +36,8 @@ export interface DashboardDeps {
   anthropic?: Fetch;
   /** cloudAdapter starts cloud sessions, paid for by anthropicKey. Without both, Start offers only local hosts. */
   cloudAdapter?: BackendAdapter;
+  /** factory is `WBOARD_FACTORY`: `on` reads the repository factory at Start (#33). Anything else is off. */
+  factory?: string;
 }
 
 /**
@@ -128,6 +131,7 @@ export async function dashboard(org: string, request: Request, path: string, dep
     fetch: deps.fetch,
     cloud: cloudFor(deps, org, url.origin, deps.app.sessionKey),
     bindings: settings.bindings,
+    factory: factoryFlagOn(deps.factory),
   });
   return withCookies(await handle(inner, web), [current.setCookie]);
 }
