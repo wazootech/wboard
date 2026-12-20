@@ -22,6 +22,13 @@ const base: PullFacts = {
   truncated: false,
 };
 
+function permutations<T>(items: T[]): T[][] {
+  if (items.length <= 1) return [items];
+  return items.flatMap((item, i) =>
+    permutations([...items.slice(0, i), ...items.slice(i + 1)]).map((rest) => [item, ...rest]),
+  );
+}
+
 describe("each condition of the settlement alone stops a merge (#417)", () => {
   const settled: GateSettlement = { state: "evidence_settled", unsettled: [], bound: true };
   test("the all-clear merges", () => {
@@ -63,6 +70,14 @@ describe("settlementFor reads seals the same way in any order", () => {
     expect(settlementFor([late, old, replacement], HEAD, 10)).toEqual(forward);
   });
 
+  test("the latest live seal is read, by repository, in every order", () => {
+    const early = seal({ id: "e", capturedAt: 3, scopes: [scope({ repository: "o/early", endRef: OLD })] });
+    const later = seal({ id: "l", capturedAt: 7, scopes: [scope({ repository: "o/later", endRef: OLD })] });
+    for (const seals of permutations([early, later])) {
+      expect(settlementFor(seals, HEAD, 10).unsettled).toEqual(["o/later"]);
+    }
+  });
+
   test("the seal at the head wins over a later one elsewhere", () => {
     const at = seal({ id: "at", capturedAt: 1, scopes: [scope({ endRef: HEAD })] });
     const elsewhere = seal({ id: "else", capturedAt: 8, scopes: [scope({ endRef: OLD })] });
@@ -91,6 +106,29 @@ describe("settlementOf and evidenceView pick the latest live seal", () => {
       const view = evidenceView({ seals, endedAt: 0, now: 1, role: "write" });
       expect(view?.state).toBe("provider_completed");
       expect(view?.unsettled).toEqual(["github_unavailable (o/r)"]);
+    }
+  });
+
+  test("two live seals: the later one wins in every order, by repository", () => {
+    const early = seal({ id: "e", capturedAt: 3, scopes: [scope({ repository: "o/early" })] });
+    const later = seal({ id: "l", capturedAt: 7, scopes: [scope({ repository: "o/later" })] });
+    for (const seals of permutations([early, later])) {
+      expect(settlementOf(seals, ctx)).toMatchObject({ sealId: "l" });
+      expect(evidenceView({ seals, endedAt: 0, now: 1, role: "write" })?.ready).toEqual(["o/later"]);
+    }
+  });
+
+  test("the head check reads the live seal, not the superseded or the earlier live one", () => {
+    const heads = { "o/r": HEAD };
+    const superseded = seal({ id: "s", capturedAt: 99, scopes: [scope({ endRef: HEAD })] });
+    const live = seal({ id: "v", capturedAt: 2, supersedesSealId: "s", scopes: [scope({ endRef: OLD })] });
+    for (const seals of permutations([superseded, live])) {
+      expect(evidenceView({ seals, endedAt: 0, now: 1, role: "write", heads })?.head).toBe("stale");
+    }
+    const early = seal({ id: "e", capturedAt: 3, scopes: [scope({ endRef: HEAD })] });
+    const later = seal({ id: "l", capturedAt: 7, scopes: [scope({ endRef: OLD })] });
+    for (const seals of permutations([early, later])) {
+      expect(evidenceView({ seals, endedAt: 0, now: 1, role: "write", heads })?.head).toBe("stale");
     }
   });
 
