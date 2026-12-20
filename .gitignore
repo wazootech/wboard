@@ -3,3 +3,5 @@ dist/
 .wrangler/
 .dev.vars
 wboard.yml
+.stryker-tmp/
+reports/
