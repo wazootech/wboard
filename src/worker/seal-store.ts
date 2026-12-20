@@ -1,14 +1,13 @@
 import type { ReadEvent } from "@/core/log/types.ts";
 import { contentHashOf } from "@/core/seal/hash.ts";
-import { CAPTURE_DEADLINE_MS, rollup, sealProblem, settlementOf } from "@/core/seal/rollup.ts";
+import { CAPTURE_DEADLINE_MS, isPartial, rollup, sealProblem, settlementOf } from "@/core/seal/rollup.ts";
 import type { SettlementProjection } from "@/core/seal/rollup.ts";
 import type { CheckpointSeal, SealScope, SealSettlement } from "@/core/seal/types.ts";
 import type { RunRecord } from "@/core/run.ts";
-import { isPartial } from "@/core/seal/rollup.ts";
 import type { SealEvents } from "@/worker/seal-events.ts";
 import { rebuildSettlements } from "@/worker/seal-rebuild.ts";
 import { createSealTables, loadAllSeals, loadSeals, saveSeal, sealsSince, supersededBy } from "@/worker/seal-rows.ts";
-import { latestSeal, sameScopes } from "@/worker/seal-run.ts";
+import { lastAttemptId, latestSeal, providerEndOf, sameScopes } from "@/worker/seal-run.ts";
 import { createRunTables, readRuns } from "@/worker/run-tables.ts";
 import type { SpendSql } from "@/worker/spend.ts";
 
@@ -17,7 +16,7 @@ const LATEST_MISSING = `EXISTS (SELECT 1 FROM seals x WHERE x.run_id = sessions.
   AND NOT EXISTS (SELECT 1 FROM seals y WHERE y.supersedes_seal_id = x.id)
   AND EXISTS (SELECT 1 FROM json_each(x.detail, '$.scopes') j WHERE json_extract(j.value, '$.status') = 'missing'))`;
 
-/** sealed is true when a stored scope is final for the first time: ready, error, or missing past the deadline. */
+/** isFinal is true when a stored scope is final for the first time: ready, error, or missing past the deadline. */
 function isFinal(scope: SealScope | undefined, late: boolean): boolean {
   return scope !== undefined && (scope.status !== "missing" || late);
 }
@@ -67,13 +66,22 @@ export class SealStore {
     if (seal.contentHash !== contentHashOf(seal)) throw new Error("seal refused: its content hash does not match");
     const run = this.run(seal.runId);
     if (!run) throw new Error(`seal refused: no run ${seal.runId}`);
+    if (seal.delegationId !== run.delegation) throw new Error("seal refused: its delegation is not the run's");
     const prior = this.forRun(seal.runId);
     const latest = latestSeal(prior);
     if (latest && sameScopes(latest, seal)) return latest;
-    const linked = { ...seal, supersedesSealId: latest?.id ?? null };
+    const linked = {
+      ...seal,
+      providerEnd: providerEndOf(run),
+      attemptId: lastAttemptId(run),
+      supersedesSealId: latest?.id ?? null,
+    };
     const next = { ...linked, contentHash: contentHashOf(linked) };
     const clock = { endedAt: run.endedAt ?? next.capturedAt, now: next.capturedAt };
-    const before = settlementOf(prior, { ...clock, applicable: true }).state;
+    // The state last recorded: the latest seal read at its own capture time, not the new seal's clock.
+    const before = latest
+      ? rollup(latest.scopes, { endedAt: clock.endedAt, now: latest.capturedAt })
+      : settlementOf(prior, { ...clock, applicable: true }).state;
     const after = rollup(next.scopes, clock);
     return this.events.atomically(() => {
       saveSeal(this.sql, next);

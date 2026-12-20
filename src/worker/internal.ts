@@ -109,6 +109,7 @@ export function internalFor(org: string, presence: PresenceStub): Internal {
     },
     async sealsFor(runId) {
       const response = await call("GET", `${SEALS_PATH}?run=${encodeURIComponent(runId)}`);
+      if (!response.ok) throw new Error(`seals for ${runId} failed: ${response.status}`);
       return (await response.json()) as CheckpointSeal[];
     },
   };

@@ -166,3 +166,32 @@ test("a late missing capture seals and fails; a failed append rolls the row back
   expect(bad.store.forRun("ws_1")).toEqual([]);
   expect(sql.exec("SELECT COUNT(*) AS c FROM seals").toArray()[0]?.c).toBe(1);
 });
+
+test("a late failing recapture logs the move to settlement_failed, and rebuild equals live", () => {
+  const { store, log, run } = world();
+  store.capture(seal([scope({ status: "missing", failure: "github_unavailable", endRef: null, patchIdentity: null })]));
+  const late = (run.endedAt ?? NOW) + CAPTURE_DEADLINE_MS + 1;
+  store.capture(seal([scope({ status: "error", failure: "diff_incomplete" })], { capturedAt: late }));
+  const settled = log.range(0, 100).filter((e) => e.kind === "checkpoint_settlement_recorded");
+  expect(settled).toHaveLength(2);
+  const live = store.settlement(run, late);
+  expect(live.state).toBe("settlement_failed");
+  expect(store.rebuild(log.range(0, 100))[run.id]).toEqual(live as never);
+});
+
+test("capture takes providerEnd and attemptId from the run, and refuses another delegation", () => {
+  const ends: [Partial<RunRecord>, CheckpointSeal["providerEnd"]][] = [
+    [{ endedBy: "stop" }, "stopped"],
+    [{ endedBy: "lease-expiry" }, "lease_expired"],
+    [{ endedBy: "adapter" }, "reported"],
+  ];
+  for (const [over, providerEnd] of ends) {
+    const { store, run } = world(over);
+    const stored = store.capture(seal([scope()], { providerEnd: "reported", attemptId: "forged" }));
+    expect(stored.providerEnd).toBe(providerEnd);
+    expect(stored.attemptId).toBe(run.attempts.at(-1)?.id ?? null);
+    expect(stored.contentHash).toBe(contentHashOf(stored));
+  }
+  const other = world();
+  expect(() => other.store.capture(seal([scope()], { delegationId: "dlg_other" }))).toThrow("delegation");
+});
