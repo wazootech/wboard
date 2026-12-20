@@ -114,3 +114,19 @@ export function parseDiff(diff: string, modes: Record<string, string> = {}): Dif
   }
   return flush() ? blocks : undefined;
 }
+
+/**
+ * pathsBeforeCut lists the paths of the blocks that lie wholly inside the first `max` characters of a diff, the part a
+ * reviewer saw when the diff was cut. A block that does not parse is left out.
+ */
+export function pathsBeforeCut(diff: string, max: number): string[] {
+  const starts = [...diff.matchAll(/^diff --git /gm)].map((m) => m.index);
+  const paths: string[] = [];
+  starts.forEach((start, i) => {
+    const end = starts[i + 1] ?? diff.length;
+    if (end > max) return;
+    const block = parseDiff(diff.slice(start, end))?.[0];
+    if (block) paths.push(block.change === "deleted" ? block.oldPath : block.newPath);
+  });
+  return paths;
+}

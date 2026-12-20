@@ -19,13 +19,13 @@ const ROUTER_PREFIX = /^(?:[a-z0-9_.-]+\/)+/;
 /** GPT is an OpenAI model by any of its names: `gpt-*`, `chatgpt-*`, `openai-*`, or a bare `4o` or `o3`. */
 const GPT = /^(?:chat)?gpt|^openai|^\d*o\d*(?![a-z])/;
 
-const familyOf = (id: string): string | undefined => FAMILIES.find((family) => id.includes(family));
+export const familyOf = (id: string): string | undefined => FAMILIES.find((family) => id.includes(family));
 
 /**
  * vendor is who makes a model: `claude` for a Claude family or a `claude-` ID, `gpt` for every OpenAI name, and
  * otherwise the ID's leading word, such as `gemini`. An ID that starts with no word, such as `4.1`, has no vendor.
  */
-function vendor(id: string): string | undefined {
+export function vendor(id: string): string | undefined {
   if (id.startsWith("claude") || familyOf(id)) return "claude";
   if (GPT.test(id)) return "gpt";
   return /^[a-z]+/.exec(id)?.[0];
