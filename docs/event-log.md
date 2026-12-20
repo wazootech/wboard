@@ -118,6 +118,15 @@ Worker's caller sees an error, not an HTTP 500), and a retried cron call finds n
   `act.mergeSha` first appears. These are `system` events on the reviewer's run, stamped when the update happened, not
   when the reviewer ended. A repeated reading, or a deploy check settling, adds nothing.
 
+## Verdict emission (#322)
+
+`VerdictStore.append` writes a row of the insert-only `verdicts` table and `verdict_recorded` in one transaction; a
+record that supersedes another also writes `verdict_superseded` (terminal code `superseded`, `supersedes_seq` the old
+`verdict_recorded` event). A carry is a new verdict that supersedes the old. The new event has `verdict_id` set; a
+`verdict_recorded` with no `verdict_id` is the pre-object record from `ReviewRecord.verdict`, which is never backfilled.
+Details hold enums, counts, hashes and refs, never finding text or a path. `rebuild` reads the `verdict_*` events and
+the table to give each work item's current verdict.
+
 ## Seal emission (#310)
 
 - `SealStore.capture` (`src/worker/seal-store.ts`) inserts into `seals` and appends in one `transactionSync`, so a

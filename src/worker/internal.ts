@@ -2,7 +2,10 @@ import type { DelegationSpend } from "@/core/delegation/types.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { SessionSpend } from "@/core/spend.ts";
 import type { CheckpointSeal } from "@/core/seal/types.ts";
+import type { VerdictRecord } from "@/core/verdict/record.ts";
+import type { ValidationContext } from "@/core/verdict/validate.ts";
 import { SEALS_PATH } from "@/worker/seal-route.ts";
+import { VERDICTS_PATH } from "@/worker/verdict-route.ts";
 import { DELEGATIONS_PATH } from "@/worker/delegations-route.ts";
 import { LEASES_PATH, type LeaseRequest } from "@/worker/leases.ts";
 import type { Reservation } from "@/worker/reserve.ts";
@@ -49,6 +52,10 @@ export interface Internal {
   unsettled?(adapter: string, from: number): Promise<RunRecord[]>;
   /** sealsFor lists a run's seals, oldest first. */
   sealsFor?(runId: string): Promise<CheckpointSeal[]>;
+  /** verdicts lists a work item's verdicts, oldest first (#322). */
+  verdicts?(workItem: string): Promise<VerdictRecord[]>;
+  /** appendVerdict stores a verdict; the context is what its delegation resolved. */
+  appendVerdict?(record: VerdictRecord, context: ValidationContext): Promise<VerdictRecord>;
 }
 
 /** internalFor returns the Worker's access to one org's PresenceObject, which only the Worker can reach. */
@@ -128,6 +135,17 @@ export function internalFor(org: string, presence: PresenceStub): Internal {
       const response = await call("GET", `${SEALS_PATH}?run=${encodeURIComponent(runId)}`);
       if (!response.ok) throw new Error(`seals for ${runId} failed: ${response.status}`);
       return (await response.json()) as CheckpointSeal[];
+    },
+    async verdicts(workItem) {
+      const response = await call("GET", `${VERDICTS_PATH}?work=${encodeURIComponent(workItem)}`);
+      if (!response.ok) throw new Error(`verdicts for ${workItem} failed: ${response.status}`);
+      return (await response.json()) as VerdictRecord[];
+    },
+    async appendVerdict(record, context) {
+      const response = await call("POST", VERDICTS_PATH, { record, context });
+      const body = (await response.json()) as VerdictRecord & { error?: string };
+      if (body.error) throw new Error(`verdict refused: ${body.error}`);
+      return body;
     },
   };
 }
