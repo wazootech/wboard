@@ -113,10 +113,19 @@ export const DEFAULT_ALWAYS_HUMAN: readonly string[] = Object.freeze([
   "src/core/verdict/**",
   "src/worker/review-*",
   "tests/verdict-*",
+  "src/core/seal/**",
+  "tests/seal-*",
   // wboard's own entry and GitHub client. They belong in wboard's org policy, but no org stores a review policy yet
   // (#150), so they stay here until one can.
   "src/worker/index.ts",
   "src/github/client.ts",
+  // The own-change checks and the material a reviewer is shown, once under review-policy (#361).
+  "src/core/scm/own-change.ts",
+  "src/github/review-read.ts",
+  "src/github/review-source.ts",
+  // Which repository's facts are read, and what decides the CI state and the required checks (#362).
+  "src/github/checks.ts",
+  "src/github/directory.ts",
   "**/cloud-sync.*",
   "**/managed-agents*",
   ...SENSITIVE_WORDS.map((word) => `**/*${word}*`),

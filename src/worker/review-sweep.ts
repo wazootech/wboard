@@ -2,6 +2,7 @@ import { startReview } from "@/backend/review-policy/reviewer.ts";
 import { stopSession } from "@/backend/review-policy/stop.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { SyncDeps } from "@/worker/cloud-sync.ts";
+import { noShowOf } from "@/worker/review-restart.ts";
 import { spendFrom } from "@/worker/spend-line.ts";
 
 /**
@@ -79,6 +80,10 @@ export async function sweepMissedReviews(deps: SyncDeps): Promise<void> {
   if (!deps.review) return;
   for (const writer of await deps.internal.unreviewed(deps.adapter.id)) {
     if (writer.adapter !== deps.adapter.id || writer.review || !writer.done) continue;
-    await startReview(deps, writer, writer.done);
+    const lost = noShowOf(writer, writer.done, await deps.internal.forTask(writer.task));
+    // A review its host never took waits for that host to be back; a restart is its own run (#374).
+    if (lost && (await deps.adapter.reachable?.(lost.meta ?? writer.meta, lost.endedAt ?? lost.startedAt)) === false)
+      continue;
+    await startReview(deps, writer, writer.done, lost);
   }
 }

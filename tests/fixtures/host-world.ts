@@ -7,7 +7,7 @@ import type { RunRecord } from "@/core/run.ts";
 import type { SessionSpend } from "@/core/spend.ts";
 import type { FindingsStore } from "@/host/findings.ts";
 import type { Running } from "@/host/headless.ts";
-import { handleRun, type RunDeps } from "@/host/run.ts";
+import { handleRun, stopRun, type RunDeps } from "@/host/run.ts";
 import type { HostStartDeps } from "@/hosted/host-start.ts";
 import type { Session } from "@/hosted/session.ts";
 import type { PresenceClient } from "@/presence/client.ts";
@@ -17,11 +17,12 @@ import type { SyncDeps } from "@/worker/cloud-sync.ts";
 import type { HubSocket, SocketTag } from "@/worker/hub.ts";
 import { hostLinkFor } from "@/worker/host-link.ts";
 import { HostRuns } from "@/worker/host-runs.ts";
-import { handleHostRuns, hostSocketMessage } from "@/worker/host-runs-route.ts";
+import { handleHostRuns, hostSocketMessage, sendUnstarted } from "@/worker/host-runs-route.ts";
 import { hostReview } from "@/worker/host-sync.ts";
 import type { Internal } from "@/worker/internal.ts";
 import { reserveStart } from "@/worker/reserve.ts";
 import { RunStore } from "@/worker/runs.ts";
+import { githubSource } from "@/github/review-source.ts";
 import { fakeGitHub } from "./fake-github.ts";
 import { memoryKv } from "./memory-kv.ts";
 import { memorySql, SEEDED } from "./memory-sql.ts";
@@ -76,6 +77,7 @@ export function hostWorld(
   reply: (run: RunMessage) => string,
   settings: Partial<ReviewSettings> = {},
   runs: Record<string, string[]> = RUNS,
+  extra: (run: RunMessage) => Partial<RunDeps> = () => ({}),
 ) {
   const now = { at: 1_000_000 };
   const store = new RunStore(memorySql(), () => now.at);
@@ -96,8 +98,15 @@ export function hostWorld(
     server: "http://p",
     host: { root: "/w", harnesses: { "claude-code": ["claude", "{prompt}"] }, runs },
   });
+  /** host.asleep drops what the server sends, as a sleeping computer's half-open socket does. */
+  const host = { asleep: false };
+  const hostRunning = new Map<string, Running>();
+  const stopped = new Map<string, boolean>();
   const socket: HubSocket = fakeSocket("ada", "box", (text) => {
     toHost.push(text);
+    if (host.asleep) return;
+    const stop = JSON.parse(text) as { type?: string; id?: string };
+    if (stop.type === "stop" && stop.id) return stopRun(stop.id, hostRunning, stopped);
     const run = parseRun(text);
     if (run) pending.push(handleRun(run, hostDeps(run)).then(report));
   });
@@ -111,17 +120,21 @@ export function hostWorld(
     login: "ada",
     exec: () => ({ code: 0, stderr: "" }),
     exists: (path) => path.replaceAll("\\", "/") === "/w/repos/app/.git",
-    read: { fetch: gh.fetcher },
+    source: githubSource({ fetch: gh.fetcher }),
     findings,
     isolate: () => ({ GH_TOKEN: "" }),
     assign: async () => undefined,
     log: () => {},
-    running: new Map<string, Running>(),
+    running: hostRunning,
+    stopped,
+    confirmMs: 1,
+    sleep: async () => {},
     report,
     process: (argv, cwd, env, input) => {
       launched.push({ run, argv, cwd, env, ...(input !== undefined && { input }) });
       return { done: Promise.resolve({ code: 0, stdout: claudeJson(reply(run)) }), kill: () => {} };
     },
+    ...extra(run),
   });
   const sockets = [socket];
   const link = hostLinkFor("acme", {
@@ -163,7 +176,18 @@ export function hostWorld(
     while (pending.length > 0) await pending.shift();
   };
   const records = (): RunRecord[] => store.forTask(TASK);
+  /** wake is the host coming back: a new hello is accepted, and what it never took is sent again. */
+  const wake = () => {
+    host.asleep = false;
+    socket.retag({ ...(socket.tag() as Extract<SocketTag, { kind: "runner" }>), registeredAt: now.at });
+    sendUnstarted(socket, store_);
+  };
+  /** deliver hands the host a run it was sent earlier, as a late send does after it wakes. */
+  const deliver = (run: RunMessage) => void pending.push(handleRun(run, hostDeps(run)).then(report));
   return {
+    host,
+    wake,
+    deliver,
     now,
     store,
     runs: store_,

@@ -87,7 +87,7 @@ export class PresenceObject {
     return (this.runEvents ??= new RunEvents(
       this.events(),
       (userId, login) => profileFor(kv, { login, userId }, Date.now, { refreshLogin: false }).id,
-      (nativeId) => this.sessions().byNativeId(nativeId)?.id,
+      (nativeId) => this.sessions().byNativeId(nativeId),
     ));
   }
 

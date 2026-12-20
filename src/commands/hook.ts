@@ -1,10 +1,11 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { text as readAll } from "node:stream/consumers";
 import { attachedTask, hookSession } from "@/commands/attach.ts";
 import { holdInput, presenceFor } from "@/commands/claim.ts";
 import { inboxOutput } from "@/commands/hook-inbox.ts";
-import { isSessionUrl } from "@/github/sessions.ts";
+import { isSessionUrl } from "@/core/sessions.ts";
 import type { PresenceClient } from "@/presence/client.ts";
 import { createMessageClient, type Waiting } from "@/presence/messages.ts";
 
@@ -110,9 +111,9 @@ export async function runHook(payload: HookPayload, deps: HookDeps): Promise<Hoo
 
 /** readPayload reads the hook's JSON from stdin (hook events) or from the last argument (Codex notify). */
 async function readPayload(arg: string | undefined): Promise<HookPayload> {
-  const text = arg ?? (await Bun.stdin.text());
+  const raw = arg ?? (await readAll(process.stdin));
   try {
-    const value: unknown = JSON.parse(text || "{}");
+    const value: unknown = JSON.parse(raw || "{}");
     return typeof value === "object" && value !== null ? (value as HookPayload) : {};
   } catch {
     return {};

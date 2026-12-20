@@ -1,3 +1,4 @@
+import { text } from "node:stream/consumers";
 import { ConfigError } from "@/config/parse.ts";
 import { parseTaskId } from "@/core/task.ts";
 import { PresenceError } from "@/presence/client.ts";
@@ -11,7 +12,7 @@ const taskField = (line: string): string => line.split("\t").find((field) => par
  */
 export async function taskArgs(
   args: string[],
-  readStdin: () => Promise<string> = () => Bun.stdin.text(),
+  readStdin: () => Promise<string> = () => text(process.stdin),
 ): Promise<string[]> {
   if (args.length === 0) throw new ConfigError("name a task: owner/repo#123, or - to read tasks from stdin");
   const tasks: string[] = [];

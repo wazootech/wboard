@@ -1,5 +1,5 @@
 import type { DelegationId } from "@/core/delegation/types.ts";
-import type { RunLog } from "@/worker/run-events.ts";
+import type { RunLog } from "@/worker/run-log.ts";
 import { RunStore } from "@/worker/runs.ts";
 import type { SpendSql } from "@/worker/spend.ts";
 import type { DelegationStore } from "@/worker/delegations.ts";

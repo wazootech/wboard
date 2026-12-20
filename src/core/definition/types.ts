@@ -32,6 +32,40 @@ export interface DefinitionInput {
   pairing: [string, string][];
   /** alwaysHuman is the path globs a person must review, sorted and de-duplicated (definition hash). */
   alwaysHuman: string[];
+  /** factory is the repository factory's resolved roles; present only when a factory governs (definition hash). */
+  factory?: FactoryInput;
+}
+
+/** FactoryRoleInput is one role as the definition hash sees it. */
+export interface FactoryRoleInput {
+  name: string;
+  kind: string;
+  /** model is the effective model after the cascade. */
+  model: string;
+  /** promptHash is the SHA-256 of the LF-normalised worker body. */
+  promptHash: string;
+  /** spawnableBy is the sorted declared names, or null when omitted. */
+  spawnableBy: string[] | null;
+}
+
+/** FactoryInput is the factory part of the definition hash, present only when a factory exists. */
+export interface FactoryInput {
+  /** schema is the factory input shape version. */
+  schema: number;
+  specVersion: string;
+  name: string;
+  /** repositories is sorted. */
+  repositories: string[];
+  /** roles is sorted by name. */
+  roles: FactoryRoleInput[];
+}
+
+/** FactoryStamp is what a delegation's terms and a run record about the factory; it is no hash input. */
+export interface FactoryStamp {
+  name: string;
+  specVersion: string;
+  /** ignored names the warned and ignored sections, at most 20, each at most 80 characters. */
+  ignored: string[];
 }
 
 /** EnvelopeInput is what the envelope hash covers: the org policy that bounded the grant. */
@@ -63,4 +97,6 @@ export interface DefinitionStamp {
   envelopeHash: string;
   /** sourceHashes lists `"<path>:<sha256 of raw bytes>"` for each file a person approved. */
   sourceHashes: string[];
+  /** factory is set only when a repository factory governed; absent otherwise. */
+  factory?: FactoryStamp;
 }

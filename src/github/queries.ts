@@ -1,5 +1,5 @@
 import { TEAM_FRAGMENT } from "@/github/client.ts";
-import { SESSION_COMMITS } from "@/github/sessions.ts";
+import { SESSION_COMMITS } from "@/core/sessions.ts";
 
 const PULL = `
   number url state isDraft reviewDecision headRefOid
@@ -10,8 +10,8 @@ const PULL = `
 // IssueState and PullRequestState are different enums, so the issue's state needs its own name.
 const COMMON = `
   number title url updatedAt
-  repository { nameWithOwner }
-  assignees(first: 10) { nodes { login } }
+  repository { nameWithOwner databaseId }
+  assignees(first: 10) { nodes { login databaseId } }
   labels(first: 20) { nodes { name } }`;
 
 /** TASK_FIELDS selects what wboard reads from an issue or pull request. */
@@ -41,6 +41,7 @@ export const PROJECT_QUERY = `
         items(first: $first, after: $after, query: $query) {
           pageInfo { hasNextPage endCursor }
           nodes {
+            updatedAt
             status: fieldValueByName(name: $status) { ... on ProjectV2ItemFieldSingleSelectValue { name } }
             priority: fieldValueByName(name: $priority) { ... on ProjectV2ItemFieldSingleSelectValue { name } }
             content { ${TASK_FIELDS} }

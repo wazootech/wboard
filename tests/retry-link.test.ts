@@ -75,6 +75,30 @@ test("a fixer and a reviewer get no retryOf", async () => {
   expect(w.store.get("rev1")?.retryOf).toBeUndefined();
 });
 
+test("a writer after a fixer links to the earlier writer, not to the fixer", async () => {
+  const w = startWorld();
+  const first = await start(w);
+  end(w, "completed");
+  const base = newRecord({ pilot: ADA, task: TASK, model: MODEL, payer: "org" }, w.deps.adapter, w.now.at + 1);
+  const fixer = { ...base, delegation: first.delegation, id: "fix1", intentKey: "fix1", fixes: { reviewer: first.id } };
+  // @ts-expect-error the fixture records carry only the fields reserveStart reads
+  expect(reserveStart(w.store, fixer)).toMatchObject({ kind: "new" });
+  end(w, "completed");
+  const second = await start(w);
+  expect(second.retryOf).toBe(first.id);
+});
+
+test("a writer under a different delegation gets no retryOf", async () => {
+  const w = startWorld();
+  const first = await start(w);
+  end(w, "completed");
+  w.now.at += 120_000;
+  await cloudStart(w.deps, TASK, MODEL, "org", undefined, { supersedes: first.delegation! });
+  const [, second] = w.store.forTask(TASK);
+  expect(second!.delegation).not.toBe(first.delegation);
+  expect(second!.retryOf).toBeUndefined();
+});
+
 test("a chain of three reads in both directions", async () => {
   const w = startWorld();
   const a = await start(w);

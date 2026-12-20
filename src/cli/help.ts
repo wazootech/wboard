@@ -1,5 +1,5 @@
 /** HELP is the text `wboard --help` prints. */
-export const HELP = `wboard: who is working on which GitHub task
+export const HELP = `wboard: who is working on which GitHub task (wb is short for wboard.)
 
 Usage:
   wboard ls [--json] [--done]       print the board once: grouped on a terminal, one card per line when piped

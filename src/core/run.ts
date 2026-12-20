@@ -1,6 +1,7 @@
 import type { AdapterMeta, Capabilities, Usage } from "@/backend/contract.ts";
 import type { FixRecord, ReviewRecord } from "@/backend/review-policy/record.ts";
 import type { AttemptRecord } from "@/core/attempt.ts";
+import type { FactoryStamp } from "@/core/definition/types.ts";
 import type { Cause, EndedBy, RunState } from "@/core/lifecycle.ts";
 import type { Payer } from "@/core/spend.ts";
 
@@ -45,6 +46,8 @@ export interface RunRecord {
   usage?: Usage;
   /** The delegation that authorized the run (#192). Every new run has one; only `legacy` runs have none. */
   delegation?: string;
+  /** The delegation's definition and envelope hashes, copied at reserve (#304). Old rows have none: not stamped. */
+  definition?: { hash: string; envelope: string; factory?: FactoryStamp };
   /** True for a run that predates delegations (#265): never backfilled, shown as pre-delegation, spawns no reviewer or fixer. */
   legacy?: boolean;
   /** The pilot's profile ID, stored beside the account ID in `userId` (#192). */
@@ -64,7 +67,10 @@ export interface RunRecord {
   done?: string;
   /** fixes marks a fixer run (#158): the pull request it fixes and the review round whose findings it was given. */
   fixes?: FixRecord;
-  /** retryOf is the run this writer retries: the latest ended writer under the same delegation (#301). Old rows have none. */
+  /**
+   * retryOf is the run this writer retries: the latest ended writer under the same delegation (#301). A reviewer
+   * restarted after its host never took it (#374) links to that review. Old rows have none.
+   */
   retryOf?: string;
   /** githubExpiresAt is when the session's GitHub token expires, in ms, when wboard rotates it before then (#183). */
   githubExpiresAt?: number;

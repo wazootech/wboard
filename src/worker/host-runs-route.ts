@@ -1,6 +1,6 @@
 import { isPing, parseRun, parseStatus, PONG_TEXT, type StopMessage } from "@/presence/run-wire.ts";
 import type { HubSocket } from "@/worker/hub.ts";
-import type { HostRuns } from "@/worker/host-runs.ts";
+import { NOT_CONNECTED, type HostRuns } from "@/worker/host-runs.ts";
 import { hostSocket } from "@/worker/host-socket.ts";
 
 /** HOST_RUNS_PATH is where the Worker sends, reads, and stops runs on people's hosts (#256). Never routed from outside. */
@@ -21,7 +21,7 @@ async function send(request: Request, deps: HostRunsDeps): Promise<Response> {
   if (!run || typeof login !== "string" || typeof machine !== "string" || run.by !== login)
     return json(400, { error: "send login, machine, and a run by that login" });
   const socket = hostSocket(deps.sockets(), login, machine);
-  if (!socket) return json(409, { error: `the host ${machine} is not connected` });
+  if (!socket) return json(409, { error: `the host ${machine} ${NOT_CONNECTED}` });
   deps.runs.sent(run, machine);
   socket.send(JSON.stringify(run));
   return json(202, { sent: run.id });
@@ -43,8 +43,16 @@ function stop(id: string, deps: HostRunsDeps): Response {
  * the run and forgets it once it has ended.
  */
 export async function handleHostRuns(request: Request, deps: HostRunsDeps): Promise<Response> {
-  const rest = new URL(request.url).pathname.slice(HOST_RUNS_PATH.length);
+  const url = new URL(request.url);
+  const rest = url.pathname.slice(HOST_RUNS_PATH.length);
   if (request.method === "POST" && rest === "send") return send(request, deps);
+  if (request.method === "GET" && rest === "online") {
+    const { login, machine, since } = Object.fromEntries(url.searchParams);
+    // An open socket is not proof: a sleeping computer's stays half-open. Only a hello, ping, or status received after `since` is.
+    const tag = login && machine ? hostSocket(deps.sockets(), login, machine)?.tag() : undefined;
+    const at = tag?.kind === "runner" ? Math.max(tag.registeredAt ?? 0, tag.heardAt ?? 0) : undefined;
+    return json(200, { online: at !== undefined && at > Number(since ?? 0) });
+  }
   const [id, action] = rest.split("/").map(decodeURIComponent);
   if (!id) return json(404, { error: "not found" });
   if (request.method === "POST" && action === "stop") return stop(id, deps);
@@ -71,8 +79,12 @@ export function hostSocketMessage(socket: HubSocket, text: string, runs: () => H
   if (tag?.kind !== "runner" || !tag.runner) return false;
   const status = parseStatus(text);
   if (!status) return false;
-  if (!runs().report(tag.login, tag.runner.machine, status))
+  const stop = () => socket.send(JSON.stringify({ type: "stop", id: status.id } satisfies StopMessage));
+  if (!runs().report(tag.login, tag.runner.machine, status)) {
     console.warn("wboard host:", tag.login, tag.runner.machine, "sent a status for a run it was not sent");
+    // A run with no entry was ended and forgotten: a host still working on it, as a late start, is told to stop (#374).
+    if (status.state !== "ended" && !runs().entry(status.id)) stop();
+  } else if (status.state !== "ended" && runs().read(status.id, true)?.status.state === "ended") stop();
   return true;
 }
 
@@ -87,7 +99,15 @@ export function sendUnstarted(socket: HubSocket, runs: HostRuns): void {
  * hostText handles one socket message: a ping gets a pong and changes nothing, a host's status is stored, and anything
  * else goes to `hub`. A host whose hello `hub` just accepted, after a reconnect or a restart, gets its unstarted runs.
  */
-export function hostText(socket: HubSocket, text: string, runs: () => HostRuns, hub: (text: string) => void): void {
+export function hostText(
+  socket: HubSocket,
+  text: string,
+  runs: () => HostRuns,
+  hub: (text: string) => void,
+  now: () => number = Date.now,
+): void {
+  const heard = socket.tag();
+  if (heard?.kind === "runner" && heard.runner) socket.retag({ ...heard, heardAt: now() });
   if (isPing(text)) return socket.send(PONG_TEXT);
   if (hostSocketMessage(socket, text, runs)) return;
   const tag = socket.tag();

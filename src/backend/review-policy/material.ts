@@ -1,5 +1,8 @@
 import { parseTask } from "@/backend/managed-agents-map.ts";
-import { type GitHubRead, githubGet, readPull } from "@/backend/review-policy/pull.ts";
+import type { GitHubRead } from "@/backend/review-policy/pull.ts";
+import { ownChange } from "@/core/scm/own-change.ts";
+import type { ReviewSource } from "@/core/scm/review-source.ts";
+import { githubSource } from "@/github/review-source.ts";
 
 /**
  * What a reviewer reads (#140): the issue and the pull request's diff at the head commit wboard checked. wboard
@@ -24,25 +27,34 @@ export interface Material {
   diffCut: boolean;
 }
 
-/** readMaterial checks the pull request is the writer's own, then fetches the issue and its diff at the head it read. */
-export async function readMaterial(task: string, pull: number, read: GitHubRead): Promise<Material> {
+/**
+ * readMaterialFrom checks the pull request is the writer's own, then reads the issue and its diff at the head it read,
+ * through a provider's readers.
+ */
+export async function readMaterialFrom(task: string, pull: number, source: ReviewSource): Promise<Material> {
   const ref = parseTask(task);
   if (!ref) throw new Error(`not a task: ${task}`);
-  const { baseSha, headSha } = await readPull(read, ref, task, pull);
-  const [issue, diff] = await Promise.all([
-    githubGet(read, ref, `/issues/${ref.number}`, "application/vnd.github+json").then((response) => response.json()),
-    githubGet(read, ref, `/compare/${baseSha}...${headSha}`, "application/vnd.github.diff").then((r) => r.text()),
+  const repo = await source.directory.resolve(`${ref.owner}/${ref.repo}`);
+  if (!repo) throw new Error(`the repository ${ref.owner}/${ref.repo} is not visible`);
+  const view = await source.reader.readChange({ repo, id: String(pull) });
+  ownChange(view, task);
+  const [issue, patch] = await Promise.all([
+    source.reader.readWorkItemText({ repo, kind: "issue", id: String(ref.number) }),
+    source.reader.readPatch(view.pin),
   ]);
-  const { title, body } = (issue ?? {}) as { title?: unknown; body?: unknown };
-  const text = typeof body === "string" ? body : "";
   return {
-    title: typeof title === "string" ? title : "",
-    body: text.slice(0, ISSUE_MAX),
-    diff: diff.slice(0, DIFF_MAX),
-    headSha,
-    issueCut: text.length > ISSUE_MAX,
-    diffCut: diff.length > DIFF_MAX,
+    title: issue.title,
+    body: issue.body.slice(0, ISSUE_MAX),
+    diff: patch.text.slice(0, DIFF_MAX),
+    headSha: view.pin.head.id,
+    issueCut: issue.body.length > ISSUE_MAX,
+    diffCut: patch.text.length > DIFF_MAX,
   };
+}
+
+/** readMaterial reads a review's material from GitHub with `read`, as readMaterialFrom does. */
+export function readMaterial(task: string, pull: number, read: GitHubRead): Promise<Material> {
+  return readMaterialFrom(task, pull, githubSource(read));
 }
 
 /**

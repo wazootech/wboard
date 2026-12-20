@@ -1,5 +1,5 @@
 import { parseAttemptReason } from "@/core/attempt.ts";
-import { isFinal, type RunState } from "@/core/lifecycle.ts";
+import { isFinal } from "@/core/lifecycle.ts";
 import type { EventKind } from "@/core/log/enums.ts";
 import type { Actor, EventDraft } from "@/core/log/types.ts";
 import { failureReasonOf } from "@/core/run-events.ts";
@@ -7,28 +7,7 @@ import type { RunRecord } from "@/core/run.ts";
 import type { SessionSpend } from "@/core/spend.ts";
 import type { EventLog } from "@/worker/event-log.ts";
 import { reviewEvents } from "@/worker/review-events.ts";
-
-/** RunLog is what the session and spend stores tell the log, inside the transaction of the write they record. */
-export interface RunLog {
-  /** atomically runs a store's write and its appends together, so a failed append rolls the write back. */
-  atomically<T>(work: () => T): T;
-  /** claimed records a new run and the budget reserved for it. */
-  claimed(record: RunRecord): void;
-  /** moved records what changed between two readings of one run. */
-  moved(before: RunRecord, after: RunRecord): void;
-  /** settled records a run's final spend, once. */
-  settled(spend: SessionSpend): void;
-}
-
-/** quietLog records nothing, for a store with no log. */
-export const quietLog: RunLog = { atomically: (work) => work(), claimed() {}, moved() {}, settled() {} };
-
-const ENDS: Partial<Record<RunState, EventKind>> = {
-  completed: "run_completed",
-  failed: "run_failed",
-  stopped: "run_stopped",
-  lost: "run_lost",
-};
+import { ENDS, type RunLog } from "@/worker/run-log.ts";
 
 /** SYSTEM is the actor of an event nobody caused by hand. It names no person: `profile_id` is null for every system event. */
 const SYSTEM: Actor = { kind: "system", profile_id: null, agent_profile_id: null };
@@ -39,8 +18,8 @@ export class RunEvents implements RunLog {
     private readonly log: EventLog,
     /** The profile of a GitHub account, minted if it has none, so a person's act always names who is accountable. */
     private readonly profileOf: (userId: number, login: string) => string,
-    /** The wboard run ID of a backend session ID, if one is registered. */
-    private readonly runOf: (nativeId: string) => string | undefined,
+    /** The wboard run of a backend session ID, if one is registered. */
+    private readonly runOf: (nativeId: string) => RunRecord | undefined,
   ) {}
 
   atomically<T>(work: () => T): T {
@@ -82,27 +61,33 @@ export class RunEvents implements RunLog {
   claimed(run: RunRecord): void {
     const { id, task, userId, pilot, startedAt: at } = run;
     const actor = run.review || run.fixes ? SYSTEM : this.human(userId, pilot);
+    const definition_hash = run.definition?.hash ?? null;
     this.draft(
       "run_claimed",
       id,
       task,
       at,
-      { actor, detail: { adapter: run.adapter, kind: run.kind, ...(run.retryOf ? { retry_of: run.retryOf } : {}) } },
+      {
+        actor,
+        definition_hash,
+        detail: { adapter: run.adapter, kind: run.kind, ...(run.retryOf ? { retry_of: run.retryOf } : {}) },
+      },
       run.delegation,
     );
-    const reserved = { actor, detail: { cents: run.budgetCents, payer: run.payer } };
+    const reserved = { actor, definition_hash, detail: { cents: run.budgetCents, payer: run.payer } };
     this.draft("budget_reserved", id, task, at, reserved, run.delegation);
     const first = (run.attempts ?? [])[0];
     if (!first) return;
     const detail = { ordinal: first.ordinal, start_reason: parseAttemptReason(first.reason) };
-    this.draft("attempt_started", id, task, at, { actor, detail }, run.delegation, first.id);
+    this.draft("attempt_started", id, task, at, { actor, definition_hash, detail }, run.delegation, first.id);
   }
 
   moved(before: RunRecord, after: RunRecord): void {
     const { id, task, state } = after;
     const at = after.endedAt ?? after.heartbeatAt;
+    const definition_hash = after.definition?.hash ?? null;
     const emit = (kind: EventKind, over: Partial<EventDraft> = {}) =>
-      this.draft(kind, id, task, at, { detail: { state }, ...over }, after.delegation);
+      this.draft(kind, id, task, at, { detail: { state }, definition_hash, ...over }, after.delegation);
     // A run starts when its backend session first shows, and again at each move back into running. The start is
     // not logged twice: a backend ID that arrives after the move to running, or a move after the ID, adds nothing.
     const first = before.state === "starting" && !before.nativeId && Boolean(after.nativeId);
@@ -111,7 +96,14 @@ export class RunEvents implements RunLog {
     if ((first || resumed) && !isFinal(state)) emit("run_started");
     // The gate and the merge happen after the reviewer ended, at this update's time, not at its `endedAt`.
     for (const event of reviewEvents(before, after))
-      this.draft(event.kind, id, task, after.heartbeatAt, { detail: { state }, ...event.over }, after.delegation);
+      this.draft(
+        event.kind,
+        id,
+        task,
+        after.heartbeatAt,
+        { detail: { state }, definition_hash, ...event.over },
+        after.delegation,
+      );
     if (before.state === state) return;
     if (state === "waiting") emit("run_waiting_recorded");
     else if (state === "blocked") emit("run_activity_changed", { activity: "blocked" });
@@ -124,21 +116,30 @@ export class RunEvents implements RunLog {
       const last = after.attempts[after.attempts.length - 1];
       if (!last) return;
       const kind = state === "completed" ? "attempt_completed" : "attempt_failed";
-      this.draft(kind, id, task, at, { ...over, detail: { ordinal: last.ordinal } }, after.delegation, last.id);
+      this.draft(
+        kind,
+        id,
+        task,
+        at,
+        { ...over, definition_hash, detail: { ordinal: last.ordinal } },
+        after.delegation,
+        last.id,
+      );
     }
   }
 
   /** settled logs a run's final spend. What the harness did not report is null, never zero (ARCHITECTURE §5). */
   settled(spend: SessionSpend): void {
     const { session, task, payer, unknown } = spend;
-    const run = this.runOf(session) ?? null;
+    const found = this.runOf(session);
+    const run = found?.id ?? null;
+    const definition_hash = found?.definition?.hash ?? null;
     const at = spend.endedAt ?? spend.startedAt;
     const cents = unknown ? null : spend.cents;
-    this.draft("budget_settled", run, task, at, { detail: { cents, payer } });
-    const none = unknown === "usage";
-    const input_tokens = none ? null : spend.inputTokens;
-    const output_tokens = none ? null : spend.outputTokens;
+    this.draft("budget_settled", run, task, at, { definition_hash, detail: { cents, payer } });
+    const [input_tokens, output_tokens] = unknown === "usage" ? [null, null] : [spend.inputTokens, spend.outputTokens];
     this.draft("spend_recorded", run, task, at, {
+      definition_hash,
       detail: { cents, payer, model: spend.model, input_tokens, output_tokens },
     });
   }

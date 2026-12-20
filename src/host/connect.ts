@@ -1,3 +1,4 @@
+import { WebSocket } from "ws";
 import {
   type HostStatus,
   isPong,
@@ -127,6 +128,8 @@ export function connectHost(
     socket = ws;
     registered = false;
     let pong = () => {};
+    // A failed connect also closes the socket, which retries; the error event only needs a listener.
+    ws.on("error", () => {});
     ws.onopen = () => ws.send(JSON.stringify(hello));
     ws.onmessage = (message) => {
       const text = String(message.data);
