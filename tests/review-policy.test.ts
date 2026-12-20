@@ -95,6 +95,8 @@ describe("DEFAULT_ALWAYS_HUMAN", () => {
     ["src/github/review-source.ts", "src/github/review-source.ts"],
     ["src/github/checks.ts", "src/github/checks.ts"],
     ["src/github/directory.ts", "src/github/directory.ts"],
+    ["src/github/merge.ts", "src/github/merge.ts"],
+    ["src/github/review-settings.ts", "src/github/review-settings.ts"],
     ["**/*policy*", "src/backend/review-policy/gate.ts"],
     ["**/*spend*", "src/core/spend.ts"],
     ["**/*credential*", "app/credentials.rb"],

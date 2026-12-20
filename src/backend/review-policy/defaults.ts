@@ -126,6 +126,9 @@ export const DEFAULT_ALWAYS_HUMAN: readonly string[] = Object.freeze([
   // Which repository's facts are read, and what decides the CI state and the required checks (#362).
   "src/github/checks.ts",
   "src/github/directory.ts",
+  // The merge call with its head pin, and the code that reads the merge secret and wires the credentials (#363).
+  "src/github/merge.ts",
+  "src/github/review-settings.ts",
   "**/cloud-sync.*",
   "**/managed-agents*",
   ...SENSITIVE_WORDS.map((word) => `**/*${word}*`),

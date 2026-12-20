@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { readFacts } from "@/backend/review-policy/facts.ts";
 import { fixGoalFor, fixKey } from "@/backend/review-policy/fixer.ts";
-import { credentialsFor, orgSecret } from "@/backend/review-policy/credentials.ts";
+import { orgSecret } from "@/github/access.ts";
+import { reviewSettingsFor } from "@/github/review-settings.ts";
 import { diffFiles, modeProblem } from "@/backend/review-policy/modes.ts";
 import { applyAction, type ReviewAction, type ReviewRecord } from "@/backend/review-policy/record.ts";
 import { fakeGitHub, HEAD_SHA } from "./fixtures/fake-github.ts";
@@ -104,12 +105,17 @@ describe("claims and keys", () => {
 
   test("each credential is its org's own secret, and answers only for that org's tasks (#158)", async () => {
     expect(orgSecret("GITHUB_MERGE_TOKEN", "wazoo-tech.x")).toBe("GITHUB_MERGE_TOKEN_WAZOO_TECH_X");
-    expect(credentialsFor({}, "acme")).toEqual({});
-    expect(credentialsFor({ GITHUB_MERGE_TOKEN_ACME: "  ", GITHUB_MERGE_TOKEN: "m" }, "acme")).toEqual({});
-    const both = credentialsFor({ GITHUB_MERGE_TOKEN_ACME: " m ", GITHUB_FIX_TOKEN_ACME: "f" }, "Acme");
-    expect(await both.merge?.access(TASK)).toEqual({ token: "m" });
+    const fetcher = fakeGitHub().fetcher;
+    const reads = async (env: Record<string, string>, org: string, owner: string) =>
+      (await reviewSettingsFor(env, fetcher, org)?.reader("app", owner))?.token;
+    expect(await reads({}, "acme", "acme")).toBeUndefined();
+    expect(await reads({ GITHUB_MERGE_TOKEN_ACME: "  ", GITHUB_MERGE_TOKEN: "m" }, "acme", "acme")).toBeUndefined();
+    const both: Record<string, string> = { GITHUB_MERGE_TOKEN_ACME: " m ", GITHUB_FIX_TOKEN_ACME: "f" };
+    expect(await reads(both, "Acme", "acme")).toBe("m");
+    expect(await reads(both, "Acme", "evil")).toBeUndefined();
     // The fix token secret is gone: without the App, no fixer gets a credential (#183).
-    expect(both.fix).toBeUndefined();
-    expect(await both.merge?.access("evil/app#7")).toBeUndefined();
+    const settings = reviewSettingsFor(both, fetcher, "Acme")!;
+    const repo = (await settings.directory.resolve("acme/app"))!;
+    expect(await settings.provider.write.access(repo, ["push_branch"])).toMatchObject({ refusal: "not_granted" });
   });
 });

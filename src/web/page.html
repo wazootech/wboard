@@ -609,6 +609,13 @@
         if (!picks.has(task)) picks.set(task, { choice: "", role: "" });
         return picks.get(task);
       }
+      // A role the loaded list no longer has is dropped, and `gone` names it until the person picks again. A list that
+      // failed to load (undefined) keeps the pick, since the server checks it at Start.
+      function settleRole(pick, names) {
+        if (!names || !pick.role || names.includes(pick.role)) return;
+        pick.gone = pick.role;
+        pick.role = "";
+      }
       // startPicksEnd
       // The role list per repository for 60 seconds; the pending promise is shared, so many cards read once.
       const roleLists = new Map();
@@ -618,8 +625,8 @@
         if (held && Date.now() - held.at < 60_000) return held.names;
         const names = fetch(`api/roles?task=${encodeURIComponent(task)}`)
           .then((r) => r.json())
-          .then((list) => (Array.isArray(list) ? list : []))
-          .catch(() => []);
+          .then((list) => (Array.isArray(list) ? list : undefined))
+          .catch(() => undefined);
         roleLists.set(repo, { at: Date.now(), names });
         return names;
       }
@@ -677,15 +684,26 @@
           role.value = pick.role;
           role.hidden = false;
         }
-        role.addEventListener("change", () => (pick.role = role.value));
+        const goneLine = el("div", { className: "start-terms" });
+        const showGone = () =>
+          (goneLine.textContent = pick.gone ? `Role ${pick.gone} is no longer in the factory; pick another` : "");
+        showGone();
+        role.addEventListener("change", () => {
+          pick.role = role.value;
+          pick.gone = undefined;
+          showGone();
+        });
         rolesFor(task.id).then((names) => {
-          if (names.length === 0) return;
-          for (const name of names) if (name !== pick.role) addRole(name);
+          settleRole(pick, names);
+          showGone();
+          if (!names) return;
+          role.replaceChildren(role.options[0]);
+          names.forEach(addRole);
           role.value = pick.role;
-          role.hidden = false;
+          role.hidden = names.length === 0;
         });
         button.addEventListener("click", () => start(task.id, select.value, button, line, role.value));
-        return el("div", { className: "start-block" }, el("div", { className: "start" }, select, role, button), line);
+        return el("div", { className: "start-block" }, el("div", { className: "start" }, select, role, button), line, goneLine);
       }
 
       // Past sessions come from the linked pull requests' Claude-Session commit trailers.

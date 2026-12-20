@@ -68,6 +68,30 @@ export function transitionalDirectory(token: string, fetcher: Fetch = fetch): Re
 }
 
 /**
+ * knownDirectory resolves any `owner/repo` with no lookup, for code that acts on tasks it already holds. Its refs are
+ * process-local and never stored; one locator keeps one ref for the life of the directory.
+ */
+export function knownDirectory(): RepoDirectory {
+  const byLocator = new Map<string, RepoDirectory & { ref: RepoRef }>();
+  const byRepo = new Map<string, string>();
+  return {
+    resolve: async (locator) => {
+      const key = locator.trim().toLowerCase();
+      const name = key.split("/")[1];
+      if (!LOCATOR.test(key) || name === "." || name === "..") return undefined;
+      let fixed = byLocator.get(key);
+      if (!fixed) {
+        fixed = fixedDirectory(key);
+        byLocator.set(key, fixed);
+        byRepo.set(fixed.ref.repo, key);
+      }
+      return fixed.ref;
+    },
+    locatorOf: (ref) => byRepo.get(ref.repo),
+  };
+}
+
+/**
  * fixedDirectory is a directory of one repository whose locator is already known, for code that holds `owner/repo` and
  * reads it with no lookup. Its ref is process-local and never stored.
  */

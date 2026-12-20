@@ -8,10 +8,13 @@ const source = /\/\/ startPicksStart\n([\s\S]*?)\/\/ startPicksEnd/.exec(page)?.
 interface Pick {
   choice: string;
   role: string;
+  /** gone names a picked role the factory no longer has. */
+  gone?: string;
 }
 
-const { pickFor } = new Function(`${source}; return { pickFor };`)() as {
+const { pickFor, settleRole } = new Function(`${source}; return { pickFor, settleRole };`)() as {
   pickFor(picks: Map<string, Pick>, task: string): Pick;
+  settleRole(pick: Pick, names: string[] | undefined): void;
 };
 
 test("a picked role and host choice outlive the card, so a refresh does not lose them", () => {
@@ -25,4 +28,20 @@ test("a picked role and host choice outlive the card, so a refresh does not lose
 test("the page restores the pick before the role list loads, and shares one role read per repository", () => {
   expect(page).toContain("if (pick.role) {");
   expect(page).toContain("roleLists.get(repo)");
+});
+
+test("a picked role the factory no longer has is dropped and named, so Start cannot send it", () => {
+  for (const names of [["reviewer"], []]) {
+    const pick: Pick = { choice: "m1|claude", role: "coder" };
+    settleRole(pick, names);
+    expect(pick).toEqual({ choice: "m1|claude", role: "", gone: "coder" });
+  }
+});
+
+test("a picked role stays when the list still has it, or when the list failed to load", () => {
+  for (const names of [["coder", "reviewer"], undefined]) {
+    const pick: Pick = { choice: "m1|claude", role: "coder" };
+    settleRole(pick, names);
+    expect(pick).toEqual({ choice: "m1|claude", role: "coder" });
+  }
 });

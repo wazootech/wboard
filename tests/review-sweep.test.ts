@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { orgAllowlist } from "@/backend/review-policy/allowlist.ts";
-import { reviewSettingsFor } from "@/backend/review-policy/reviewer.ts";
+import { reviewSettingsFor } from "@/github/review-settings.ts";
 import type { Fetch } from "@/github/client.ts";
 import { syncOrg } from "@/worker/cloud-sync.ts";
 import { REVIEWER_HARD_MS, REVIEWER_MAX_MS } from "@/worker/review-sweep.ts";

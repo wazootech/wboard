@@ -61,6 +61,29 @@ describe("captureScope", () => {
     expect(scope).toMatchObject({ status: "error", failure: "diff_incomplete", patchIdentity: null });
   });
 
+  test("a complete-looking diff with fewer listed files than expected is diff_incomplete (#417)", async () => {
+    const two = MODIFY + MODIFY.replaceAll("src/a.ts", "src/b.ts");
+    const cmp = { ...comparison(two, [file("src/a.ts")]), expected: 2 };
+    expect(await captureScope(fakeSource({ cmp }), input)).toMatchObject({
+      status: "error",
+      failure: "diff_incomplete",
+    });
+  });
+
+  test("a full 300-file list may have been cut, so it is diff_incomplete (#417)", async () => {
+    const names = Array.from({ length: 300 }, (_, i) => `src/f${i}.ts`);
+    const diff = names.map((n) => MODIFY.replaceAll("src/a.ts", n)).join("");
+    const cmp = comparison(
+      diff,
+      names.map((n) => file(n)),
+    );
+    expect(cmp.expected).toBe(300);
+    expect(await captureScope(fakeSource({ cmp }), input)).toMatchObject({
+      status: "error",
+      failure: "diff_incomplete",
+    });
+  });
+
   test("a binary file with no sha is binary_unhashable", async () => {
     const cmp = comparison(diffOf("binary"), [file("i.png", { sha: null })]);
     expect(await captureScope(fakeSource({ cmp }), input)).toMatchObject({
@@ -94,12 +117,6 @@ describe("captureScope", () => {
     expect(compared).toEqual(["main", "a".repeat(40)]);
     const stuck = fakeSource({ pullHead, cmp: empty });
     expect(await captureScope(stuck, { ...input, pull: 7 })).toMatchObject({ failure: "diff_incomplete" });
-  });
-
-  test("a full 300-file list is diff_incomplete", async () => {
-    const files = Array.from({ length: 300 }, (_, i) => file(`f${i}.ts`));
-    const cmp = { ...comparison(MODIFY, files), expected: 300 };
-    expect(await captureScope(fakeSource({ cmp }), input)).toMatchObject({ failure: "diff_incomplete" });
   });
 
   test("head modes are read only for renames whose block gives none", async () => {

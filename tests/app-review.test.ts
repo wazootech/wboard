@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { AllowlistUnavailable } from "@/backend/review-policy/allowlist.ts";
 import { CONFIG_PERMISSIONS, REVIEW_PERMISSIONS } from "@/backend/review-policy/app-access.ts";
-import { appFix, FIX_PERMISSIONS, orgScoped } from "@/backend/review-policy/credentials.ts";
-import { reviewSettingsFor } from "@/backend/review-policy/reviewer.ts";
+import type { ReviewSettings } from "@/backend/review-policy/reviewer.ts";
+import { FIX_PERMISSIONS } from "@/github/access.ts";
+import { reviewSettingsFor } from "@/github/review-settings.ts";
 import { GitHubApp, newAppCache } from "@/github/app-token.ts";
 import type { Fetch } from "@/github/client.ts";
 import { syncOrg } from "@/worker/cloud-sync.ts";
@@ -10,9 +11,17 @@ import { ROTATE_BEFORE_MS } from "@/worker/fixer-rotate.ts";
 import { fakeApp, testKeys } from "./fixtures/fake-app.ts";
 import { fakeGitHub } from "./fixtures/fake-github.ts";
 import { MERGING, reviewed } from "./fixtures/review-acting.ts";
-import { TASK } from "./fixtures/review-world.ts";
 
 const CONFIG: Fetch = async () => new Response("sources:\n  - search: is:open\nmodels:\n  allow: [m]\n");
+/** appFix is the fix credential of an App, as the Worker mints it: fresh, for the task's repository alone. */
+const appFix = (app: GitHubApp) => ({
+  mint: (repo: string) => app.token({ org: "acme", repo, permissions: FIX_PERMISSIONS, fresh: true }),
+});
+/** fixOf asks the settings' provider for a fixer's credential on a repository, as the review loop does. */
+async function fixOf(settings: ReviewSettings, locator = "acme/app") {
+  const repo = (await settings.directory.resolve(locator))!;
+  return settings.provider.write.access(repo, ["push_branch"]);
+}
 const appEnv = () => ({ GITHUB_APP_ID: " 6178297 ", GITHUB_APP_PRIVATE_KEY: testKeys().pkcs1 });
 
 describe("review settings with and without the App (#183)", () => {
@@ -24,9 +33,8 @@ describe("review settings with and without the App (#183)", () => {
     const fake = fakeApp({ rest: CONFIG });
     for (const env of [{}, { GITHUB_APP_ID: "6178297" }, { GITHUB_APP_PRIVATE_KEY: testKeys().pkcs1 }]) {
       const settings = reviewSettingsFor({ ...env, GITHUB_REVIEW_TOKEN: "ro" }, fake.fetcher, "acme")!;
-      expect(settings.token).toBe("ro");
-      expect(settings.readToken).toBeUndefined();
-      expect(settings.fix).toBeUndefined();
+      expect((await settings.reader("app")).token).toBe("ro");
+      expect(await fixOf(settings)).toMatchObject({ ok: false, refusal: "not_granted" });
       expect(await settings.allowedModels()).toEqual(["m"]);
     }
     expect(fake.mints()).toEqual([]);
@@ -35,9 +43,8 @@ describe("review settings with and without the App (#183)", () => {
   test("with the App, the allowlist and review reads each get a read-only token for their repository", async () => {
     const fake = fakeApp({ rest: CONFIG });
     const settings = reviewSettingsFor({ ...appEnv(), GITHUB_REVIEW_TOKEN: "ro" }, fake.fetcher, "acme")!;
-    expect(settings.token).toBeUndefined();
     expect(await settings.allowedModels()).toEqual(["m"]);
-    expect(await settings.readToken!("app")).toMatch(/^ghs_/);
+    expect((await settings.reader("app")).token).toMatch(/^ghs_/);
     expect(fake.mints().map((call) => call.body)).toEqual([
       { repositories: [".github"], permissions: CONFIG_PERMISSIONS },
       { repositories: ["app"], permissions: REVIEW_PERMISSIONS },
@@ -55,16 +62,22 @@ describe("review settings with and without the App (#183)", () => {
 
   test("a fixer's token is fresh, for the task's repository only, and a task outside the org gets nothing", async () => {
     const fake = fakeApp();
-    const fix = reviewSettingsFor(appEnv(), fake.fetcher, "acme")!.fix!;
-    const first = await fix.access(TASK);
-    const second = await fix.access(TASK);
-    expect(first?.token).not.toBe(second?.token);
-    expect(first?.expiresAt).toBeGreaterThan(Date.now() + 55 * 60_000);
+    const settings = reviewSettingsFor(appEnv(), fake.fetcher, "acme")!;
+    const first = await fixOf(settings);
+    const second = await fixOf(settings);
+    if (!first.ok || !second.ok) throw new Error("no fix credential");
+    expect(first.value.token).not.toBe(second.value.token);
+    expect(first.value.expiresAt).toBeGreaterThan(Date.now() + 55 * 60_000);
+    expect(first.value.capabilities).toEqual(["push_branch", "open_change", "update_change", "comment"]);
     expect(fake.mints().map((call) => call.body)).toEqual([
       { repositories: ["app"], permissions: FIX_PERMISSIONS },
       { repositories: ["app"], permissions: FIX_PERMISSIONS },
     ]);
-    expect(await fix.access("evil/app#7")).toBeUndefined();
+    expect(await fixOf(settings, "evil/app")).toMatchObject({ ok: false, refusal: "not_granted" });
+    const repo = (await settings.directory.resolve("acme/app"))!;
+    for (const caps of [["merge"], ["assign", "comment"]] as const) {
+      expect(await settings.provider.write.access(repo, [...caps])).toMatchObject({ ok: false, refusal: "refused" });
+    }
     expect(fake.mints()).toHaveLength(2);
   });
 });
@@ -74,7 +87,7 @@ describe("fixers on App tokens (#183)", () => {
     const gh = fakeGitHub();
     const fake = fakeApp({ rest: gh.fetcher });
     const app = new GitHubApp({ appId: "1", privateKey: testKeys().pkcs8, fetch: fake.fetcher }, newAppCache());
-    const r = await reviewed({}, { policy: MERGING, fix: appFix(app, "acme") });
+    const r = await reviewed({}, { policy: MERGING, ...appFix(app) });
     r.say("fake_2", "iterate", "x must be 2");
     await syncOrg(r.deps);
     const fixer = r.fixers()[0]!;
@@ -86,8 +99,8 @@ describe("fixers on App tokens (#183)", () => {
   test("a live fixer gets a fresh token through rotateGitHub before its own expires, and not before", async () => {
     let minted = 0;
     const clock = { at: 0 };
-    const fix = orgScoped("acme", async () => ({ token: `fix-${++minted}`, expiresAt: clock.at + 3_600_000 }));
-    const r = await reviewed({}, { policy: MERGING, fix });
+    const mint = async () => ({ token: `fix-${++minted}`, expiresAt: clock.at + 3_600_000 });
+    const r = await reviewed({}, { policy: MERGING, mint });
     clock.at = r.now.at;
     r.say("fake_2", "iterate", "x must be 2");
     clock.at = r.now.at;
@@ -113,13 +126,13 @@ describe("fixers on App tokens (#183)", () => {
     const gh = fakeGitHub();
     const limited = fakeApp({ rest: gh.fetcher, mintStatus: 503 });
     const app = new GitHubApp({ appId: "1", privateKey: testKeys().pkcs8, fetch: limited.fetcher }, newAppCache());
-    const r = await reviewed({}, { policy: MERGING, fix: appFix(app, "acme") });
+    const r = await reviewed({}, { policy: MERGING, ...appFix(app) });
     r.say("fake_2", "iterate", "x must be 2");
     await syncOrg(r.deps);
     expect(r.action()).toBeUndefined();
     const refused = fakeApp({ rest: gh.fetcher, mintStatus: 422 });
     const other = new GitHubApp({ appId: "1", privateKey: testKeys().pkcs8, fetch: refused.fetcher }, newAppCache());
-    const s = await reviewed({}, { policy: MERGING, fix: appFix(other, "acme") });
+    const s = await reviewed({}, { policy: MERGING, ...appFix(other) });
     s.say("fake_2", "iterate", "x must be 2");
     await syncOrg(s.deps);
     expect(s.action()).toMatchObject({ outcome: "human", reason: expect.stringContaining("fix credential") });

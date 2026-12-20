@@ -1,5 +1,8 @@
 import { expect, test } from "bun:test";
+import { cleanVerdict } from "@/core/verdict/clean.ts";
+import type { VerdictId } from "@/core/verdict/ids.ts";
 import { safePath } from "@/core/verdict/finding-meta.ts";
+import { malformed } from "@/core/verdict/shape.ts";
 import { verdictContentHash } from "@/core/verdict/hash.ts";
 import type { VerdictRecord } from "@/core/verdict/record.ts";
 import { validateVerdict } from "@/core/verdict/validate.ts";
@@ -63,6 +66,59 @@ test("an unknown status, severity, check status or placement is refused", () => 
   expect(validateVerdict(find({ severity: "huge" }), CONTEXT)).toBe("unknown_enum");
   expect(validateVerdict(bad({ checks: [{ name: "ci", status: "maybe" }] }), CONTEXT)).toBe("unknown_enum");
   expect(validateVerdict(bad({ verifier: producer({ placement: "moon" as never }) }), CONTEXT)).toBe("unknown_enum");
+});
+
+test("one bad path among good ones is refused, in covers and in the requirement's paths (#417)", () => {
+  const covers = ["a.ts", "../b.ts", "c.ts"];
+  expect(validateVerdict(record({ coverage: { covers, syncHash: "s", syncBase: "b" } }), CONTEXT)).toBe(
+    "field_not_metadata",
+  );
+  const coverage = { paths: ["a.ts", "b c.ts", "c.ts"] };
+  const requirement = { ...record().requirement, coverage };
+  expect(validateVerdict(record({ requirement }), CONTEXT)).toBe("field_not_metadata");
+  const good = { ...record().requirement, coverage: { paths: ["a.ts", "c.ts"] } };
+  expect(validateVerdict(record({ requirement: good }), CONTEXT)).toBeUndefined();
+});
+
+test("evidence with a formal entry, and a carry, read back as written (#417)", () => {
+  const carry = { fromVerdict: "vrd_0" as VerdictId, oldHead: "h0", newHead: "h", oldBase: "b0", newBase: "b" };
+  const evidence = [{ kind: "formal" as const, pointer: "p", grade: 3 as const, formal: { trust: "kernel" } }];
+  const written = record({ carry, evidence, supersedes: "vrd_0" as VerdictId });
+  expect(cleanVerdict(written)).toEqual(written);
+});
+
+test("a wrong type in a nullable, optional or list field, or in formal, is malformed (#417)", () => {
+  const base = record();
+  const v = base.verifier;
+  const ev = { kind: "review", pointer: "ws_rev", grade: 2 };
+  const wrong: [string, object][] = [
+    ["patchIdentity", { patchIdentity: 5 }],
+    ["definitionHash", { definitionHash: 5 }],
+    ["checkpointId", { checkpointId: 5 }],
+    ["delegationId", { delegationId: 5 }],
+    ["pullRequest", { pullRequest: 5 }],
+    ["supersedes", { supersedes: 5 }],
+    ["countersignerProfile", { countersignerProfile: 5 }],
+    ["gitPatchId", { gitPatchId: 5 }],
+    ["inconclusiveReason", { inconclusiveReason: 5 }],
+    ["verifier.runId", { verifier: { ...v, runId: 5 } }],
+    ["verifier.personProfile", { verifier: { ...v, personProfile: 5 } }],
+    ["verifier.placement", { verifier: { ...v, placement: 5 } }],
+    ["checks list", { checks: "ci" }],
+    ["evidence list", { evidence: {} }],
+    ["covers list", { coverage: { ...base.coverage, covers: "a.ts" } }],
+    ["covers entry", { coverage: { ...base.coverage, covers: [5] } }],
+    ["findings entry", { findings: [5] }],
+    ["negativeControlFor", { requirement: { ...base.requirement, negativeControlFor: "ci" } }],
+    ["formal not an object", { evidence: [{ ...ev, formal: "kernel" }] }],
+    ["formal value", { evidence: [{ ...ev, formal: { trust: 5 } }] }],
+    ["evidence checks", { evidence: [{ ...ev, checks: "ci" }] }],
+    ["evidence stoppedAt", { evidence: [{ ...ev, stoppedAt: 5 }] }],
+    ["finding line", { findings: [{ severity: "nit", line: "4" }] }],
+  ];
+  for (const [name, over] of wrong) expect({ name, bad: malformed({ ...base, ...over }) }).toEqual({ name, bad: true });
+  expect(malformed({ ...base, evidence: [{ ...ev, formal: { trust: "kernel" } }] })).toBe(false);
+  expect(malformed(base)).toBe(false);
 });
 
 test("a textHash changes the hash against the same finding without one", () => {

@@ -35,12 +35,6 @@ export function appFrom(env: AppEnv, fetcher: Fetch): GitHubApp | undefined {
   return appId && privateKey ? new GitHubApp({ appId, privateKey, fetch: fetcher }) : undefined;
 }
 
-/** appReadToken reads one of an org's repositories with an App token that may only read what a review needs. */
-export const appReadToken =
-  (app: GitHubApp, org: string) =>
-  async (repo: string): Promise<string> =>
-    (await app.token({ org, repo, permissions: REVIEW_PERMISSIONS })).token;
-
 /**
  * appAllowlist reads an org's model allowlist with an App token for its `.github` repository. A transient failure to
  * mint one is AllowlistUnavailable, so the review is tried again, as for a failed read.
@@ -57,11 +51,8 @@ export async function appAllowlist(app: GitHubApp, org: string, fetcher: Fetch):
 }
 
 /**
- * readerFor is how a review reads one of the org's repositories: with an App token when the App is set, else with
- * `fallback`, else with the read-only token, else anonymously.
+ * readerFor is how a review reads one of the org's repositories: with an App token when the App is set, else with the
+ * merge credential when `mergeOwner` is the org, else with the read-only token, else anonymously.
  */
-export async function readerFor(settings: ReviewSettings, repo: string, fallback?: string): Promise<GitHubRead> {
-  if (settings.readToken) return { fetch: settings.fetch, token: await settings.readToken(repo) };
-  const token = fallback ?? settings.token;
-  return { fetch: settings.fetch, ...(token && { token }) };
-}
+export const readerFor = (settings: ReviewSettings, repo: string, mergeOwner?: string): Promise<GitHubRead> =>
+  settings.reader(repo, mergeOwner);
