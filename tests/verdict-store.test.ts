@@ -45,6 +45,33 @@ test("a first record that supersedes an unknown verdict, or one of another pull 
   expect(() => store.append(crossed, CONTEXT)).toThrow("supersedes a verdict of another pull request");
 });
 
+test("a full record reads back equal, and a rebuild from reordered events keeps the replacement (#417)", () => {
+  const { store, events } = world();
+  const full = rec(1, {
+    status: "pass_with_notes",
+    findings: [{ severity: "nit", path: "a.ts", line: 4, textHash: "f".repeat(64) }],
+    findingTotals: { blocking: 0, minor: 0, nit: 1 },
+    checks: [{ name: "ci", status: "holds" }],
+    evidence: [
+      {
+        kind: "review",
+        pointer: "ws_rev",
+        grade: 2,
+        stoppedAt: "read the diff",
+        checks: ["ci"],
+        negativeControl: { mutation: "m", observedFailure: "f" },
+      },
+    ],
+    requirement: { minGrade: 2, coverage: { paths: ["a.ts"] }, negativeControlFor: ["ci"] },
+  });
+  expect(store.append(full, CONTEXT)).toEqual(full);
+  expect(store.get(full.id)).toEqual(full);
+  const next = rec(2, { supersedes: full.id });
+  store.append(next, CONTEXT);
+  const rebuilt = store.rebuild([...events()].reverse());
+  expect(rebuilt[WI]?.id).toBe(next.id);
+});
+
 test("append writes a row and its event, and reads back", () => {
   const { store, events } = world();
   const a = store.append(rec(1), CONTEXT);

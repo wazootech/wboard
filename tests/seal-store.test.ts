@@ -237,7 +237,8 @@ test("ready_count counts only the ready scopes (#417)", () => {
   const { store, log } = world();
   store.capture(seal([scope(MISSING)]));
   const settled = log.range(0, 100).find((e) => e.kind === "checkpoint_settlement_recorded");
-  expect((settled?.detail as { ready_count: number }).ready_count).toBe(0);
+  expect(settled).toBeDefined();
+  expect(settled!.detail).toMatchObject({ ready_count: 0, scope_count: 1 });
 });
 
 test("capture takes providerEnd and attemptId from the run, and refuses another delegation", () => {

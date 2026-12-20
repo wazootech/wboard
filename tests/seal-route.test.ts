@@ -14,7 +14,12 @@ import { session } from "./fixtures/run-world.ts";
 import { scope } from "./fixtures/seal-fixtures.ts";
 
 const P = "prof_00000000-0000-0000-0000-000000000001";
-const failed: Partial<SealScope> = { status: "error", failure: "github_unavailable", endRef: null, patchIdentity: null };
+const failed: Partial<SealScope> = {
+  status: "error",
+  failure: "github_unavailable",
+  endRef: null,
+  patchIdentity: null,
+};
 
 function world() {
   const sql = memorySql();

@@ -66,10 +66,10 @@ describe("staleness (#417)", () => {
 });
 
 describe("evidence prose (#417)", () => {
-  const entry = (checks: string[]) => record({ evidence: [{ kind: "review", pointer: "ws_rev", grade: 2, checks }] });
   test("one line of prose among plain lines is refused", () => {
-    const prose = entry(["ci"]);
-    prose.evidence[0] = { ...prose.evidence[0], stoppedAt: "line one\nline two" };
+    const prose = record({
+      evidence: [{ kind: "review", pointer: "ws_rev", grade: 2, checks: ["ci"], stoppedAt: "line one\nline two" }],
+    });
     expect(evidenceRefusal(prose)).toBe("field_not_metadata");
     expect(
       evidenceRefusal(record({ evidence: [{ kind: "review", pointer: "ws_rev", grade: 2, stoppedAt: "ok" }] })),
