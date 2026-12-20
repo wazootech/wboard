@@ -9,10 +9,20 @@ const DIFF_TYPE = "application/vnd.github.diff";
 /** statusOf is a GitHub answer's HTTP status, or undefined when the failure was not an answer. */
 const statusOf = (e: unknown): number | undefined => (e instanceof GitHubError ? e.status : undefined);
 
-/** get makes one GET; a failure worth retrying is thrown as a TransientError, and any other answer as itself. */
-async function get(read: GitHubRead, ref: TaskRef, path: string, accept: string): Promise<Response> {
+/**
+ * get makes one GET and reads its body; a failure worth retrying, in the headers or in the body, is thrown as a
+ * TransientError, and any other answer as itself.
+ */
+async function get(
+  read: GitHubRead,
+  ref: TaskRef,
+  path: string,
+  accept: string,
+  as: "json" | "text",
+): Promise<unknown> {
   try {
-    return await githubGet(read, ref, path, accept);
+    const response = await githubGet(read, ref, path, accept);
+    return as === "json" ? await response.json() : await response.text();
   } catch (error) {
     if (isTransient(error)) {
       throw new TransientError(error instanceof Error ? error.message : "GitHub failed", { cause: error });
@@ -57,7 +67,7 @@ export function githubSource(read: GitHubRead, ref: TaskRef): ScopeSource {
   return {
     async repo() {
       try {
-        const json = (await (await get(read, ref, "", JSON_TYPE)).json()) as { default_branch?: unknown };
+        const json = (await get(read, ref, "", JSON_TYPE, "json")) as { default_branch?: unknown };
         return typeof json.default_branch === "string" && json.default_branch
           ? { defaultBranch: json.default_branch }
           : null;
@@ -69,7 +79,7 @@ export function githubSource(read: GitHubRead, ref: TaskRef): ScopeSource {
     async branchHead(branch) {
       try {
         const path = `/git/ref/heads/${branch.split("/").map(encodeURIComponent).join("/")}`;
-        const json = (await (await get(read, ref, path, JSON_TYPE)).json()) as { object?: { sha?: unknown } };
+        const json = (await get(read, ref, path, JSON_TYPE, "json")) as { object?: { sha?: unknown } };
         const sha = json.object?.sha;
         if (typeof sha !== "string") throw new Error("GitHub gave a branch without a commit");
         return sha;
@@ -79,23 +89,28 @@ export function githubSource(read: GitHubRead, ref: TaskRef): ScopeSource {
       }
     },
     async pullHead(pull): Promise<PullEnd | null> {
-      const json = (await (await get(read, ref, `/pulls/${pull}`, JSON_TYPE)).json()) as {
-        head?: { ref?: unknown; sha?: unknown };
+      const json = (await get(read, ref, `/pulls/${pull}`, JSON_TYPE, "json")) as {
+        head?: { ref?: unknown; sha?: unknown; repo?: { full_name?: unknown } | null };
         base?: { sha?: unknown };
       };
       const { head, base } = json;
       if (typeof head?.ref !== "string" || typeof head.sha !== "string" || typeof base?.sha !== "string") return null;
+      // A fork's pull request can use the same branch name; it is not this run's push.
+      const own = `${ref.owner}/${ref.repo}`.toLowerCase();
+      if (typeof head.repo?.full_name !== "string" || head.repo.full_name.toLowerCase() !== own) {
+        throw new Error("the pull request head is not in this repository");
+      }
       return { headRef: head.ref, headSha: head.sha, baseSha: base.sha };
     },
     async compare(base, head): Promise<Comparison> {
       const range = `/compare/${encodeURIComponent(base)}...${head}`;
-      const meta = (await (await get(read, ref, `${range}?per_page=1&page=1`, JSON_TYPE)).json()) as CompareJson;
+      const meta = (await get(read, ref, `${range}?per_page=1&page=1`, JSON_TYPE, "json")) as CompareJson;
       const mergeBase = meta.merge_base_commit?.sha;
       if (typeof mergeBase !== "string" || !Array.isArray(meta.files)) throw new Error("GitHub gave no comparison");
       const files = (meta.files as FileJson[]).map(fileOf);
       let diff: string | undefined;
       try {
-        diff = await (await get(read, ref, range, DIFF_TYPE)).text();
+        diff = (await get(read, ref, range, DIFF_TYPE, "text")) as string;
       } catch (error) {
         // GitHub refuses a diff that is too large with 406 or 422.
         if (statusOf(error) !== 406 && statusOf(error) !== 422) throw error;
@@ -104,7 +119,7 @@ export function githubSource(read: GitHubRead, ref: TaskRef): ScopeSource {
     },
     async headModes(head, paths) {
       try {
-        const json = (await (await get(read, ref, `/git/trees/${head}?recursive=1`, JSON_TYPE)).json()) as {
+        const json = (await get(read, ref, `/git/trees/${head}?recursive=1`, JSON_TYPE, "json")) as {
           tree?: { path?: unknown; mode?: unknown }[];
           truncated?: unknown;
         };

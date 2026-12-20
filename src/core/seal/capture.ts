@@ -1,4 +1,5 @@
 import { TransientError } from "@/core/scm/transient.ts";
+import { isBinary, modeless } from "@/core/seal/blocks.ts";
 import { authoredPathsHash } from "@/core/seal/hash.ts";
 import type { Comparison, ScopeSource } from "@/core/seal/source.ts";
 import type { CaptureFailure, SealScope } from "@/core/seal/types.ts";
@@ -42,20 +43,39 @@ class Stop extends Error {
   }
 }
 
+/** End is where the run ended: its head commit and, when a pull request names it, the pull's base commit. */
+interface End {
+  endRef: string;
+  baseSha?: string;
+}
+
 /** endOf finds the head the run ended at, or null when nothing was pushed. */
-async function endOf(source: ScopeSource, input: CaptureInput): Promise<string | null> {
+async function endOf(source: ScopeSource, input: CaptureInput): Promise<End | null> {
   if (input.pull !== undefined) {
+    // A known pull reads only the pull: falling back to the branch could seal a partial read as "nothing pushed".
     const pull = await source.pullHead(input.pull);
-    if (pull) {
-      if (pull.headRef !== input.branch) throw new Stop("error", "head_mismatch");
-      return pull.headSha;
-    }
+    if (!pull) throw new Stop("error", "diff_incomplete");
+    if (pull.headRef !== input.branch) throw new Stop("error", "head_mismatch");
+    return { endRef: pull.headSha, baseSha: pull.baseSha };
   }
   const head = await source.branchHead(input.branch);
-  if (head !== null) return head;
+  if (head !== null) return { endRef: head };
   // A 404 also answers a private repository the App cannot see, so it means "nothing pushed" only if the repo reads.
   if ((await source.repo()) === null) throw new Stop("missing", "github_unavailable");
   return null;
+}
+
+/**
+ * compareOf compares the default branch with the head. After a merge commit the head is an ancestor of the default
+ * branch and that comparison is empty, so a known pull is compared from its base commit instead.
+ */
+async function compareOf(source: ScopeSource, input: CaptureInput, branch: string, end: End): Promise<Comparison> {
+  const cmp = await source.compare(branch, end.endRef);
+  if (input.pull === undefined || cmp.mergeBase !== end.endRef) return cmp;
+  if (end.baseSha === undefined) throw new Stop("error", "diff_incomplete");
+  const again = await source.compare(end.baseSha, end.endRef);
+  if (again.files.length === 0) throw new Stop("error", "diff_incomplete");
+  return again;
 }
 
 /** pathsOf lists both sides of a rename or copy, sorted and de-duplicated. */
@@ -66,11 +86,16 @@ function pathsOf(files: Comparison["files"]): string[] {
 
 /** identityOf hashes a complete comparison, or fails closed. */
 async function identityOf(source: ScopeSource, cmp: Comparison, endRef: string): Promise<string> {
-  if (cmp.diff === undefined || cmp.files.length !== cmp.expected) throw new Stop("error", "diff_incomplete");
-  if (cmp.files.some((f) => f.sha === null)) throw new Stop("error", "binary_unhashable");
+  // GitHub lists at most 300 files, so a full list may have been cut at the same point as the diff.
+  if (cmp.diff === undefined || cmp.files.length !== cmp.expected || cmp.files.length >= MAX_FILES) {
+    throw new Stop("error", "diff_incomplete");
+  }
   const binaryShas: Record<string, string> = {};
-  for (const f of cmp.files) if (f.sha !== null) binaryShas[f.filename] = f.sha;
-  const moved = cmp.files.filter((f) => f.previous_filename !== undefined).map((f) => f.filename);
+  for (const f of cmp.files) {
+    if (f.sha !== null) binaryShas[f.filename] = f.sha;
+    else if (isBinary(cmp.diff, f)) throw new Stop("error", "binary_unhashable");
+  }
+  const moved = modeless(cmp.diff, cmp.files);
   const modes = moved.length > 0 ? await source.headModes(endRef, moved) : {};
   const identity = patchIdentityOf({
     diff: cmp.diff,
@@ -91,11 +116,12 @@ async function identityOf(source: ScopeSource, cmp: Comparison, endRef: string):
 export async function captureScope(source: ScopeSource, input: CaptureInput): Promise<SealScope> {
   let part: Partial<SealScope> = {};
   try {
-    const endRef = await endOf(source, input);
-    if (endRef === null) return scopeOf(input, {});
+    const end = await endOf(source, input);
+    if (end === null) return scopeOf(input, {});
+    const { endRef } = end;
     const repo = await source.repo();
     if (!repo) throw new Stop("missing", "github_unavailable");
-    const cmp = await source.compare(repo.defaultBranch, endRef);
+    const cmp = await compareOf(source, input, repo.defaultBranch, end);
     part = { endRef, diffBase: cmp.mergeBase };
     const patchIdentity = await identityOf(source, cmp, endRef);
     const authoredPaths = pathsOf(cmp.files);

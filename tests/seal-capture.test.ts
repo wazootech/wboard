@@ -61,12 +61,53 @@ describe("captureScope", () => {
     expect(scope).toMatchObject({ status: "error", failure: "diff_incomplete", patchIdentity: null });
   });
 
-  test("a file with no sha is binary_unhashable", async () => {
-    const cmp = comparison(MODIFY, [file("src/a.ts", { sha: null })]);
+  test("a binary file with no sha is binary_unhashable", async () => {
+    const cmp = comparison(diffOf("binary"), [file("i.png", { sha: null })]);
     expect(await captureScope(fakeSource({ cmp }), input)).toMatchObject({
       status: "error",
       failure: "binary_unhashable",
     });
+  });
+
+  test("a known pull that gives no head is diff_incomplete, even when the branch reads", async () => {
+    const source = fakeSource({ pullHead: async () => null, cmp: comparison(MODIFY, [file("src/a.ts")]) });
+    expect(await captureScope(source, { ...input, pull: 7 })).toMatchObject({
+      status: "error",
+      failure: "diff_incomplete",
+    });
+  });
+
+  test("a pull merged with a merge commit is compared from its base commit", async () => {
+    const head = "p".repeat(40);
+    const pullHead = async () => ({ headRef: "wboard-1", headSha: head, baseSha: "a".repeat(40) });
+    const empty = comparison("", [], head);
+    const real = comparison(MODIFY, [file("src/a.ts")], "a".repeat(40));
+    const compared: string[] = [];
+    const source = fakeSource({
+      pullHead,
+      compare: async () => (compared.length === 1 ? empty : real),
+    });
+    const inner = source.compare;
+    source.compare = (b, h) => (compared.push(b), inner(b, h));
+    const scope = await captureScope(source, { ...input, pull: 7 });
+    expect(scope).toMatchObject({ status: "ready", authoredPaths: ["src/a.ts"] });
+    expect(compared).toEqual(["main", "a".repeat(40)]);
+    const stuck = fakeSource({ pullHead, cmp: empty });
+    expect(await captureScope(stuck, { ...input, pull: 7 })).toMatchObject({ failure: "diff_incomplete" });
+  });
+
+  test("a full 300-file list is diff_incomplete", async () => {
+    const files = Array.from({ length: 300 }, (_, i) => file(`f${i}.ts`));
+    const cmp = { ...comparison(MODIFY, files), expected: 300 };
+    expect(await captureScope(fakeSource({ cmp }), input)).toMatchObject({ failure: "diff_incomplete" });
+  });
+
+  test("head modes are read only for renames whose block gives none", async () => {
+    const asked: string[][] = [];
+    const headModes = async (_h: string, paths: string[]) => (asked.push(paths), { "y.ts": "100644" });
+    const edited = comparison(diffOf("renameWithEdits"), [file("y.ts", { previous_filename: "x.ts" })]);
+    expect((await captureScope(fakeSource({ cmp: edited, headModes }), input)).status).toBe("ready");
+    expect(asked).toEqual([]);
   });
 
   test("a transient failure is missing; any other is error", async () => {
