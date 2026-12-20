@@ -15,7 +15,15 @@ export interface FactoryPin {
 
 /** FactoryRefused is a Start refused because the repository's factory asks for something wboard will not honour. */
 export class FactoryRefused extends Error {
-  constructor(readonly reasons: string[]) {
+  constructor(
+    readonly reasons: string[],
+    /** repo: the repository whose factory is refused, `owner/name`. */
+    readonly repo = "",
+    /** sha: the default branch commit the factory was read at. */
+    readonly sha = "",
+    /** ignored: names of warned and ignored sections; empty when the factory did not parse. */
+    readonly ignored: string[] = [],
+  ) {
     super(`the repository's factory is refused: ${reasons.join("; ")}`);
   }
 }
@@ -40,12 +48,22 @@ export async function factoryPin(
   const found = await read(repo);
   if (!found.found) return undefined;
   const parsed = parseFactory(found.files, repo);
-  if (!parsed.ok) throw new FactoryRefused(parsed.refusals.map((r) => `${r.section}: ${r.reason}`));
+  if (!parsed.ok)
+    throw new FactoryRefused(
+      parsed.refusals.map((r) => `${r.section}: ${r.reason}`),
+      repo,
+      found.sha,
+    );
   const { factory } = parsed;
   if (modelsAllow.length > 0) {
     const denied = factory.roles.filter((role) => !modelsAllow.includes(role.model));
     if (denied.length > 0)
-      throw new FactoryRefused(denied.map((role) => `workers/${role.name}: model is not in models.allow`));
+      throw new FactoryRefused(
+        denied.map((role) => `workers/${role.name}: model is not in models.allow`),
+        repo,
+        found.sha,
+        factory.ignored,
+      );
   }
   return { input: factoryOf(factory), stamp: factoryStampOf(factory), source: factorySourceOf(found.sources) };
 }
