@@ -49,6 +49,10 @@ export interface Internal {
   unsettled?(adapter: string, from: number): Promise<RunRecord[]>;
   /** sealsFor lists a run's seals, oldest first. */
   sealsFor?(runId: string): Promise<CheckpointSeal[]>;
+  /** recaptures lists the runs a person asked to recapture (#313). */
+  recaptures?(): Promise<RunRecord[]>;
+  /** requestRecapture records the person's request; it refuses unless the run's settlement failed. */
+  requestRecapture?(runId: string, by: string): Promise<void>;
 }
 
 /** internalFor returns the Worker's access to one org's PresenceObject, which only the Worker can reach. */
@@ -123,6 +127,16 @@ export function internalFor(org: string, presence: PresenceStub): Internal {
       const response = await call("GET", `${SEALS_PATH}?unsettled=${encodeURIComponent(adapter)}&from=${from}`);
       if (!response.ok) throw new Error(`unsettled seals failed: ${response.status}`);
       return (await response.json()) as RunRecord[];
+    },
+    async recaptures() {
+      const response = await call("GET", `${SEALS_PATH}?recaptures`);
+      if (!response.ok) throw new Error(`recaptures failed: ${response.status}`);
+      return (await response.json()) as RunRecord[];
+    },
+    async requestRecapture(runId, by) {
+      const response = await call("POST", `${SEALS_PATH}${encodeURIComponent(runId)}/recapture`, { by });
+      if (!response.ok)
+        throw new Error(((await response.json()) as { error?: string }).error ?? `HTTP ${response.status}`);
     },
     async sealsFor(runId) {
       const response = await call("GET", `${SEALS_PATH}?run=${encodeURIComponent(runId)}`);

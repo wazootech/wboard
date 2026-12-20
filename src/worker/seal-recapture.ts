@@ -1,0 +1,56 @@
+import type { RunRecord } from "@/core/run.ts";
+import { type EvidenceView, evidenceView } from "@/core/seal/view.ts";
+import { latestSeal } from "@/worker/seal-run.ts";
+import type { SealStore } from "@/worker/seal-store.ts";
+
+/** RecaptureKv is the part of the org's key-value storage the recapture requests use. */
+export interface RecaptureKv {
+  get<T>(key: string): T | undefined;
+  put<T>(key: string, value: T): void;
+  delete(key: string): boolean;
+  list<T>(options: { prefix: string }): Iterable<[string, T]>;
+}
+
+/** RecaptureRequest is all a request holds: who asked and when. */
+export interface RecaptureRequest {
+  by: string;
+  at: number;
+}
+
+const PREFIX = "recapture:";
+
+/** recaptureIds lists the runs with a recapture request waiting for the sweep. */
+export function recaptureIds(kv: RecaptureKv): string[] {
+  return [...kv.list<RecaptureRequest>({ prefix: PREFIX })].map(([key]) => key.slice(PREFIX.length));
+}
+
+/** clearRecapture drops a run's request, once a new seal is stored. */
+export function clearRecapture(kv: RecaptureKv, runId: string): void {
+  kv.delete(`${PREFIX}${runId}`);
+}
+
+/**
+ * requestRecapture records a person's request to capture a failed run's evidence again, and logs it with the person as
+ * actor. It refuses unless the run's settlement is `settlement_failed`: a settled or pending run is never recaptured.
+ */
+export function requestRecapture(store: SealStore, kv: RecaptureKv, runId: string, by: string, now: number): void {
+  const run = store.run(runId);
+  if (!run) throw new Error(`no run ${runId}`);
+  const settlement = store.settlement(run, now);
+  if (settlement.state !== "settlement_failed") throw new Error("only a run whose evidence failed can be recaptured");
+  const failed = latestSeal(store.forRun(runId));
+  if (!failed) throw new Error("the run has no seal to recapture");
+  store.events.atomically(() => {
+    kv.put<RecaptureRequest>(`${PREFIX}${runId}`, { by, at: now });
+    store.events.recaptureRequested(failed, run.task, by);
+  });
+}
+
+/** evidenceOfRun is a run's evidence as the card and run lines show it: a reviewer shows none, a legacy or old run says so. */
+export function evidenceOfRun(store: SealStore, run: RunRecord, now: number): EvidenceView | undefined {
+  const ended = run.endedAt;
+  const write = !!run.delegation && !run.legacy && ended !== undefined && ended >= store.since();
+  const role = run.review ? "read" : write ? "write" : "predates";
+  if (!run.review && ended === undefined) return undefined;
+  return evidenceView({ seals: store.forRun(run.id), endedAt: ended ?? now, now, role });
+}

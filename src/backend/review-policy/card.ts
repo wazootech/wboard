@@ -2,6 +2,7 @@ import type { DeployCheck } from "@/backend/review-policy/record.ts";
 import type { Verdict } from "@/backend/review-policy/verdict.ts";
 import { isFinal } from "@/core/lifecycle.ts";
 import type { RunRecord } from "@/core/run.ts";
+import type { EvidenceView } from "@/core/seal/view.ts";
 
 /**
  * A task's review as its card shows it (#158): where the review stands, and when a person must decide, why. It is read
@@ -26,6 +27,8 @@ export interface CardReview {
   deploy?: DeployCheck;
   /** head is the commit the reviewer read. A pull request whose head has moved since was updated after the review. */
   head?: string;
+  /** evidence is the settlement of the task's latest writer or fixer (#313); the Worker fills it from the seals. */
+  evidence?: EvidenceView & { runId: string; line?: string };
 }
 
 /**

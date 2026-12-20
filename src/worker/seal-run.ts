@@ -13,9 +13,13 @@ export type SealRunDeps = Pick<SyncDeps, "internal" | "now" | "review">;
 /**
  * sealRun captures what a write run pushed and stores it as a seal, once the run has ended (#311). It returns at once
  * for a reviewer, a legacy run, a run that ended before seals existed, or when review (and so GitHub access) is off. A
- * run already ready or failed is left alone: recapture is a person's act. It says where the run's evidence now stands.
+ * run already ready or failed is left alone unless `force` (a person's recapture, #313). It says where the run's evidence now stands.
  */
-export async function sealRun(deps: SealRunDeps, run: RunRecord): Promise<SettlementState | undefined> {
+export async function sealRun(
+  deps: SealRunDeps,
+  run: RunRecord,
+  options: { force?: boolean } = {},
+): Promise<SettlementState | undefined> {
   const { internal, review } = deps;
   const org = internal.org;
   if (!review || !org || !internal.seal || !internal.sealsFor || !internal.sealsSince) return undefined;
@@ -25,7 +29,9 @@ export async function sealRun(deps: SealRunDeps, run: RunRecord): Promise<Settle
   const prior = await internal.sealsFor(run.id);
   const latest = latestSeal(prior);
   const now = deps.now();
-  if (latest && latest.scopes[0]?.status !== "missing") return rollup(latest.scopes, { endedAt, now });
+  // `force` is a person's recapture: it skips the return for a run already ready or failed.
+  if (!options.force && latest && latest.scopes[0]?.status !== "missing")
+    return rollup(latest.scopes, { endedAt, now });
   const scope = await scopeFor(review, run, now);
   if (!scope) return undefined;
   const stored = await internal.seal(sealOf(org, run, scope, prior, now));

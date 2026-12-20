@@ -1,6 +1,7 @@
 import type { CardReview } from "@/backend/review-policy/card.ts";
 import type { Inputs, Projected } from "@/core/log/inputs.ts";
 import type { RunRecord } from "@/core/run.ts";
+import { type EvidenceView, evidenceLine } from "@/core/seal/view.ts";
 import { cursorOf } from "@/worker/cursor.ts";
 import type { DelegationStore } from "@/worker/delegations.ts";
 import type { EventLog } from "@/worker/event-log.ts";
@@ -32,6 +33,22 @@ const isRecord = (value: unknown): value is RunRecord => {
   );
 };
 
+/** withEvidence adds each card's evidence: the settlement of the task's latest run that is not a reviewer (#313). */
+function withEvidence(
+  data: Record<string, CardReview>,
+  store: RunStore,
+  evidenceFor: (run: RunRecord) => EvidenceView | undefined,
+): void {
+  for (const [task, card] of Object.entries(data)) {
+    const writer = store
+      .forTask(task)
+      .filter((run) => !run.review)
+      .sort((a, b) => b.startedAt - a.startedAt)[0];
+    const evidence = writer && evidenceFor(writer);
+    if (writer && evidence) card.evidence = { ...evidence, runId: writer.id, line: evidenceLine(evidence) };
+  }
+}
+
 /**
  * handleRuns answers `/internal/runs/` (and `/internal/sessions/`, its alias):
  *
@@ -50,6 +67,7 @@ export async function handleRuns(
   store: RunStore,
   log?: EventLog,
   delegations?: DelegationStore,
+  evidenceFor?: (run: RunRecord) => EvidenceView | undefined,
 ): Promise<Response> {
   const url = new URL(request.url);
   const prefix = url.pathname.startsWith(OLD_RUNS_PATH) ? OLD_RUNS_PATH : RUNS_PATH;
@@ -70,6 +88,7 @@ export async function handleRuns(
     if (acting) return json(200, store.unacted(acting));
     if (url.searchParams.has("reviews")) {
       const data = store.reviews();
+      if (evidenceFor) withEvidence(data, store, evidenceFor);
       const inputs: Inputs = { registry: { evaluatedAt: Date.now(), tasks: Object.keys(data).length } };
       const body: Projected<Record<string, CardReview>> = { cursor: cursorOf(log), inputs, data };
       return json(200, body);

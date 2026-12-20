@@ -33,7 +33,7 @@ import { DELEGATIONS_PATH, handleDelegations, openDelegations, sweepDelegations 
 import { delegationsRead } from "@/worker/delegations-api.ts";
 import { HostRuns } from "@/worker/host-runs.ts";
 import { handleHostRuns, HOST_RUNS_PATH, hostText } from "@/worker/host-runs-route.ts";
-import { handleSealsAt, SEALS_PATH } from "@/worker/seal-route.ts";
+import { handleSealsAt, SEALS_PATH, sealEvidence } from "@/worker/seal-route.ts";
 
 /**
  * PresenceObject is one org's presence server as a SQLite-backed Durable Object. Its WebSockets hibernate, so an idle
@@ -133,8 +133,16 @@ export class PresenceObject {
     if (path === START_GRANT_PATH)
       return handleStartGrant(request, this.delegations(), this.sessions(), this.env, this.org, this.ctx.storage.kv);
     if (path.startsWith(DELEGATIONS_PATH)) return handleDelegations(request, this.delegations(), this.events());
-    if (path.startsWith(SEALS_PATH)) return handleSealsAt(request, this.ctx.storage.sql, this.events());
-    if (isRunsPath(path)) return sessions(request, this.sessions(), this.events(), this.delegations());
+    if (path.startsWith(SEALS_PATH))
+      return handleSealsAt(request, this.ctx.storage.sql, this.events(), this.ctx.storage.kv);
+    if (isRunsPath(path))
+      return sessions(
+        request,
+        this.sessions(),
+        this.events(),
+        this.delegations(),
+        sealEvidence(this.ctx.storage.sql, this.events()),
+      );
     if (path.startsWith(HOST_RUNS_PATH))
       return handleHostRuns(request, { sockets: () => this.ctx.getWebSockets().map(hubSocket), runs: this.hostRuns() });
     if (path.startsWith(MESSAGES_PATH)) return handleMessages(request, this.messages());

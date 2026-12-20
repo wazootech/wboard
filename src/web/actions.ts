@@ -1,6 +1,7 @@
 import type { Confirmation } from "@/backend/payer.ts";
 import type { StartTermsView } from "@/core/delegation/start-terms.ts";
 import { type DelegationActions, handleDelegationApi } from "@/web/delegation-routes.ts";
+import { handleRunApi, type RunActions } from "@/web/run-routes.ts";
 import type { Payer } from "@/core/spend.ts";
 import { parseTaskId } from "@/core/task.ts";
 import { PresenceError } from "@/presence/client.ts";
@@ -63,6 +64,8 @@ export interface Actions {
   message(request: MessageRequest): Promise<void>;
   /** delegations reads and changes a hosted board's delegations (#192). */
   delegations?: DelegationActions;
+  /** runs asks for a failed run's evidence to be recaptured (#313). */
+  runs?: RunActions;
 }
 
 const json = (status: number, body: unknown) => Response.json(body, { status });
@@ -115,6 +118,8 @@ export async function handleAction(request: Request, actions: Actions | undefine
     return actions ? sendMessage(request, actions) : json(404, { error: "no presence server configured" });
   }
   if (path === "/api/start-terms") return showTerms(request, actions);
+  const runApi = await handleRunApi(request, actions?.runs, (r) => allowed(r, actions?.token ?? ""));
+  if (runApi) return runApi;
   const delegation = await handleDelegationApi(request, actions?.delegations, (r) => allowed(r, actions?.token ?? ""));
   if (delegation) return delegation;
   if (path !== "/api/start") return undefined;

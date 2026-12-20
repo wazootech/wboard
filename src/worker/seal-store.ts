@@ -30,7 +30,7 @@ function isFinal(scope: SealScope | undefined, late: boolean): boolean {
 export class SealStore {
   constructor(
     private readonly sql: SpendSql,
-    private readonly events: SealEvents,
+    readonly events: SealEvents,
     private readonly now: () => number = Date.now,
   ) {
     createRunTables(sql);
@@ -52,7 +52,8 @@ export class SealStore {
     return supersededBy(this.sql, id);
   }
 
-  private run(id: string): RunRecord | undefined {
+  /** run reads one run of the org, or undefined. */
+  run(id: string): RunRecord | undefined {
     return readRuns(this.sql, "id = ?", [id])[0];
   }
 
