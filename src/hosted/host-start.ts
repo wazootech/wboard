@@ -7,6 +7,7 @@ import { firstAttempt } from "@/core/attempt.ts";
 import { stateFromNative } from "@/core/lifecycle.ts";
 import type { DefinitionStamp } from "@/core/definition/types.ts";
 import type { RunRecord } from "@/core/run.ts";
+import type { RolePick, RoleResolver } from "@/hosted/factory-role.ts";
 import type { Session } from "@/hosted/session.ts";
 import { reserveRun, TermsChanged, withStamp } from "@/hosted/start-reserve.ts";
 import type { PresenceClient } from "@/presence/client.ts";
@@ -28,6 +29,8 @@ export interface HostStartDeps {
   now: () => number;
   /** stamp reads the definition identity a new delegation is granted under (#303). */
   stamp?: (task?: string) => Promise<DefinitionStamp | undefined>;
+  /** role resolves a factory role of the task's repository; absent while `WBOARD_FACTORY` is off. */
+  role?: RoleResolver;
 }
 
 const lease = (record: RunRecord, place: HostPlace): PresenceInput => ({
@@ -53,16 +56,20 @@ export async function hostStart(
   task: string,
   delegation?: string,
   supersedes?: string,
+  pick?: RolePick,
 ): Promise<void> {
   const { session, adapter, internal } = deps;
   if (session.userId === undefined) throw new Error("sign out and in again to start runs on your hosts");
   const pilot = { userId: session.userId, login: session.login };
-  const bare = newRecord({ pilot, task, model: HOST_MODEL, payer: "personal" }, adapter, deps.now());
+  // A role's model wins over the host default.
+  const model = pick?.model ?? HOST_MODEL;
+  const bare = newRecord({ pilot, task, model, payer: "personal" }, adapter, deps.now());
   // The attempt is built after the harness and place are known, so it names them from the start.
-  const placed = { ...bare, harness: place.harness, meta: hostMeta(place) };
+  const factoryRole = pick && { name: pick.name, sha: pick.sha, promptHash: pick.promptHash };
+  const placed = { ...bare, harness: place.harness, meta: hostMeta(place), ...(factoryRole && { factoryRole }) };
   const wanted = { ...placed, attempts: [firstAttempt(placed)] };
   const shown = await withStamp(supersedes ? { supersedes } : {}, deps.stamp, delegation, task, internal);
-  const reservation = await reserveRun(internal, wanted, [HOST_MODEL], delegation, shown);
+  const reservation = await reserveRun(internal, wanted, [model], delegation, shown);
   if (reservation.kind === "existing") return;
   if (reservation.kind === "refused") throw new Error(`not started: ${reservation.reason}`);
   if (reservation.kind === "conflict") throw new Error(`${task} already has a session (${reservation.holder.state})`);
@@ -72,7 +79,7 @@ export async function hostStart(
     const { budgetCents, intentKey: idempotencyKey } = record;
     // The host builds its own prompt from the role; the goal is here only because every adapter is given one.
     const goal = goalFor(task, branchFor(task), budgetCents);
-    const base = { task, goal, model: HOST_MODEL, budgetCents, idempotencyKey };
+    const base = { task, goal, model, budgetCents, idempotencyKey };
     const spec: StartSpec = { ...base, role: { kind: "writer" }, placedWith: hostMeta(place) };
     const started = await adapter.start(spec);
     const move = { state: stateFromNative(started.status) };
@@ -88,6 +95,12 @@ export async function hostStart(
   }
 }
 
+/** resolveRole names a role of the task's factory, or throws why it cannot start; with no factory source it refuses. */
+function resolveRole(deps: HostStartDeps, task: string, role: string): Promise<RolePick> {
+  if (!deps.role) throw new Error("factory roles are not turned on");
+  return deps.role(task, role);
+}
+
 /**
  * startOnHost sends a Start for one of the person's hosts into the review loop when that host can run the harness
  * headless, and otherwise hands it to `plain`, which opens the harness on the host as before.
@@ -98,12 +111,14 @@ export async function startOnHost(
   plain: (request: StartRequest) => Promise<void>,
 ): Promise<ChangedTerms | undefined> {
   const runner = (await deps.presence.runners()).find((info) => info.id === request.runner);
-  if (!runner?.runs?.includes(request.harness) || deps.session.userId === undefined) {
-    return plain(request).then(() => undefined);
-  }
+  const headless = runner?.runs?.includes(request.harness) && deps.session.userId !== undefined;
+  if (request.role && !headless) throw new Error("this host cannot run a role headless");
+  if (!runner || !headless) return plain(request).then(() => undefined);
   const place = { login: deps.session.login, machine: runner.machine, harness: request.harness };
   try {
-    await hostStart(deps, place, request.task, undefined, request.supersedes);
+    // The role is read at the default branch before anything is granted or reserved.
+    const pick = request.role ? await resolveRole(deps, request.task, request.role) : undefined;
+    await hostStart(deps, place, request.task, undefined, request.supersedes, pick);
     return undefined;
   } catch (error) {
     // The open delegation refused this host run: name the term, so the page can offer to start with new terms.

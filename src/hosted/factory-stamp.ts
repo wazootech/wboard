@@ -28,6 +28,8 @@ export class FactoryRefused extends Error {
     readonly sha: string,
     /** ignored: names of warned and ignored sections. */
     readonly ignored: string[],
+    /** total: how many sections were refused and how many names ignored in all, though both lists are cut. */
+    readonly total: { refused: number; ignored: number } = { refused: refusals.length, ignored: ignored.length },
   ) {
     super(`the repository's factory is refused: ${refusals.map((r) => `${r.section}: ${r.reason}`).join("; ")}`);
   }
@@ -53,7 +55,10 @@ export async function factoryPin(
   const found = await read(repo);
   if (!found.found) return undefined;
   const parsed = parseFactory(found.files, repo);
-  if (!parsed.ok) throw new FactoryRefused(parsed.refusals, repo, found.sha, parsed.ignored);
+  if (!parsed.ok) {
+    const total = { refused: parsed.refusedTotal, ignored: parsed.ignoredTotal };
+    throw new FactoryRefused(parsed.refusals, repo, found.sha, parsed.ignored, total);
+  }
   const { factory } = parsed;
   if (modelsAllow.length > 0) {
     const denied = factory.roles.filter((role) => !modelsAllow.includes(role.model));

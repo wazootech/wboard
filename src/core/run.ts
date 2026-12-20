@@ -8,6 +8,16 @@ import type { Payer } from "@/core/spend.ts";
 /** RunKind says who holds the run: wboard's cloud, a person's own host or machine, or a person by hand (#191). */
 export type RunKind = "cloud" | "local" | "human";
 
+/** FactoryRoleRef names the factory role a run was started as, at the commit it was read from. */
+export interface FactoryRoleRef {
+  /** name is the worker's directory name. */
+  name: string;
+  /** sha is the default branch commit the factory was read at. */
+  sha: string;
+  /** promptHash is the hash of the worker's instructions, LF-normalised. */
+  promptHash: string;
+}
+
 /**
  * RunRecord is one run in the org's registry (#89). Unlike a lease, it outlives its task: releasing the task,
  * failing, or being replaced leaves the record and its provenance in place. It holds names and counts, never text.
@@ -48,6 +58,8 @@ export interface RunRecord {
   delegation?: string;
   /** The delegation's definition and envelope hashes, copied at reserve (#304). Old rows have none: not stamped. */
   definition?: { hash: string; envelope: string; factory?: FactoryStamp };
+  /** The factory role the run was started as (#33); absent for a Start without one. Its model is the run's `model`. */
+  factoryRole?: FactoryRoleRef;
   /** True for a run that predates delegations (#265): never backfilled, shown as pre-delegation, spawns no reviewer or fixer. */
   legacy?: boolean;
   /** The pilot's profile ID, stored beside the account ID in `userId` (#192). */

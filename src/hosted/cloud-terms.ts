@@ -2,6 +2,7 @@ import { newRecord } from "@/backend/records.ts";
 import { type PayerChoice, resolvePayer } from "@/backend/payer.ts";
 import type { Payer } from "@/core/spend.ts";
 import { CLOUD_RUNNER, type CloudDeps, cloudStart } from "@/hosted/cloud-start.ts";
+import { CLOUD_ROLE_REFUSAL } from "@/hosted/factory-role.ts";
 import { CLOUD_PAYERS, payerChoice } from "@/hosted/paid-start.ts";
 import type { PersonBindings } from "@/hosted/person-bindings.ts";
 import { TermsChanged } from "@/hosted/start-reserve.ts";
@@ -27,6 +28,7 @@ export async function cloudTerms(
   request: TermsRequest,
 ): Promise<TermsReply> {
   if (request.runner !== CLOUD_RUNNER) return { fix: "Only a cloud Start shows terms." };
+  if (request.role) return { fix: CLOUD_ROLE_REFUSAL };
   if (deps.session.userId === undefined) return { fix: "Sign out and in again to start cloud sessions." };
   try {
     const { payer, reason } = pickPayer(await payerChoice(bindings, request.payer, CLOUD_PAYERS));
@@ -67,6 +69,7 @@ export async function cloudStartWithTerms(
   bindings: PersonBindings | undefined,
   request: StartRequest,
 ): Promise<ChangedTerms | undefined> {
+  if (request.role) throw new Error(CLOUD_ROLE_REFUSAL);
   const { payer, reason } = pickPayer(await payerChoice(bindings, request.payer, CLOUD_PAYERS));
   const shown = { termsHash: request.termsHash, payerReason: reason, supersedes: request.supersedes };
   try {

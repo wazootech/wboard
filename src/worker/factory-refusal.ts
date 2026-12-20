@@ -18,6 +18,8 @@ export interface FactoryRefusalRecord {
   ignored: string[];
   /** refusedTotal: how many sections were refused in all, when `refused` was cut short. */
   refusedTotal?: number;
+  /** ignoredTotal: how many names were ignored in all, when `ignored` was cut short. */
+  ignoredTotal?: number;
 }
 
 const SYSTEM: Actor = { kind: "system", profile_id: null, agent_profile_id: null };
@@ -78,7 +80,7 @@ export function recordRefusal(log: EventLog, record: FactoryRefusalRecord, at: n
       refused: joinNames(record.refused),
       refused_count: record.refusedTotal ?? record.refused.length,
       ignored: joinNames(record.ignored),
-      ignored_count: record.ignored.length,
+      ignored_count: record.ignoredTotal ?? record.ignored.length,
     },
     content_hashes: [],
     sensitive: null,
@@ -91,10 +93,10 @@ export async function handleFactoryRefusal(request: Request, log: EventLog): Pro
   const body = (await request.json().catch(() => ({}))) as Partial<FactoryRefusalRecord>;
   if (!valid(body)) return Response.json({ error: "a refusal names task, repo, commit and sections" }, { status: 400 });
   const total = Number.isInteger(body.refusedTotal) ? Math.max(body.refusedTotal ?? 0, body.refused.length) : undefined;
-  recordRefusal(
-    log,
-    { ...body, refused: body.refused.map(safeName), ignored: body.ignored.map(safeName), refusedTotal: total },
-    Date.now(),
-  );
+  const ignoredTotal = Number.isInteger(body.ignoredTotal)
+    ? Math.max(body.ignoredTotal ?? 0, body.ignored.length)
+    : undefined;
+  const clean = { refused: body.refused.map(safeName), ignored: body.ignored.map(safeName) };
+  recordRefusal(log, { ...body, ...clean, refusedTotal: total, ignoredTotal }, Date.now());
   return Response.json({ ok: true });
 }
