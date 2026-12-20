@@ -93,9 +93,8 @@ export class PresenceObject {
   }
 
   // The delegations of #192, signed under a key derived from SESSION_SECRET and logged in the same transaction.
-  private delegations(): DelegationStore {
-    return (this.delegationStore ??= openDelegations(this.ctx.storage.sql, this.events(), this.env.SESSION_SECRET));
-  }
+  private readonly delegations = (): DelegationStore =>
+    (this.delegationStore ??= openDelegations(this.ctx.storage.sql, this.events(), this.env.SESSION_SECRET));
 
   private spend(): SpendStore {
     return (this.spendStore ??= new SpendStore(this.ctx.storage.sql, Date.now, this.runLog()));
