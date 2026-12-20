@@ -26,6 +26,11 @@ export interface VerdictFacts extends PullFacts {
   definitionHash: string | null;
   live: LiveState;
   context: ValidationContext;
+  /**
+   * The seal the settlement was read from. It binds by patch identity, so a rebase that keeps the identity keeps the
+   * binding. The caller derives settlement.unsettled by identity too, not by endRef, or a rebase lists every scope.
+   */
+  seal?: { id: string; patchIdentity: string | null };
   waiver?: SealWaiver;
   now: number;
 }
@@ -70,6 +75,11 @@ function waived(facts: VerdictFacts, repos: string[]): boolean {
 function sealProblem(verdict: VerdictRecord, facts: VerdictFacts): VerdictGateResult | undefined {
   const unsettled = (reason: string) => human(`evidence_unsettled: ${reason}`, "evidence_unsettled");
   if (verdict.checkpointId === null) return unsettled("the verdict is provisional, with no checkpoint seal");
+  const { seal } = facts;
+  const mine = seal?.id === verdict.checkpointId && seal.patchIdentity !== null;
+  if (!seal || !mine || seal.patchIdentity !== verdict.patchIdentity) {
+    return unsettled("the settlement is not this verdict's seal at this patch");
+  }
   const s = facts.settlement;
   if (s?.state === "evidence_settled" && s.unsettled.length === 0) return undefined;
   if (s && s.state !== "not_applicable" && waived(facts, s.unsettled)) return undefined;
@@ -94,13 +104,15 @@ function verdictProblem(verdict: VerdictRecord, facts: VerdictFacts): VerdictGat
   const definition = definitionProblem(verdict, facts);
   if (definition) return definition;
   // The live state must describe the same patch the facts name, or its coverage was read from another one.
+  // The definition check has passed, so every refusal from here on shows its state.
+  const after = (r: VerdictGateResult | undefined) => (r ? { ...r, definition: definitionOf(verdict) } : r);
   const { live } = facts;
   if (live.identity !== facts.patchIdentity || !sameSet(live.paths, facts.paths)) {
-    return human("verdict_stale: the live state was read from a different patch");
+    return after(human("verdict_stale: the live state was read from a different patch"));
   }
   const stale = staleness(verdict, live);
-  if (stale.stale) return human(`${stale.reason}: ${STALE_TEXT[stale.reason]}`);
-  return sealProblem(verdict, facts);
+  if (stale.stale) return after(human(`${stale.reason}: ${STALE_TEXT[stale.reason]}`));
+  return after(sealProblem(verdict, facts));
 }
 
 /**
@@ -115,12 +127,7 @@ export function gateVerdict(verdict: VerdictRecord, facts: VerdictFacts, policy:
       return { ...human("a host verdict is advisory; a person merges"), sameFamily };
     }
     const problem = verdictProblem(verdict, facts);
-    if (problem) {
-      // The definition is known to match once the refusal comes from a later check.
-      const reached = !/^(invalid_verdict|verdict_stale|definition_stale)/.test(problem.reason);
-      const definition = reached ? { definition: definitionOf(verdict) } : {};
-      return { ...problem, ...definition, sameFamily };
-    }
+    if (problem) return { ...problem, sameFamily };
     // Only a waiver that covers every unsettled scope reaches here with scopes unsettled; gate() reads them settled.
     const settled: GateSettlement = { state: "evidence_settled", unsettled: [], bound: true };
     const result = gate(outcome.verdict, { ...facts, settlement: settled }, policy);

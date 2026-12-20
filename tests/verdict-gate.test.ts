@@ -29,6 +29,7 @@ const facts = (over: Partial<VerdictFacts> = {}): VerdictFacts => ({
   head: "a".repeat(40),
   truncated: false,
   settlement: { state: "evidence_settled", unsettled: [], bound: true },
+  seal: { id: "seal_1", patchIdentity: IDENTITY },
   patchIdentity: IDENTITY,
   definitionHash: null,
   live: { identity: IDENTITY, paths: ["src/core/board.ts"], files, baseTip: "b", baseChanges: undefined },
@@ -58,6 +59,7 @@ describe("gateVerdict, the verdict's own conditions", () => {
       ["no live identity", verdict(), facts({ patchIdentity: null }), "verdict_stale"],
       ["definition", verdict({ definitionHash: "d" }), facts(), "definition_stale"],
       ["live definition", verdict(), facts({ definitionHash: "d" }), "definition_stale"],
+      ["mismatched definition", verdict({ definitionHash: "d" }), facts({ definitionHash: "e" }), "definition_stale"],
       [
         "coverage",
         verdict(),
@@ -205,8 +207,32 @@ describe("gateVerdict, status", () => {
   });
 
   test("each stale reason has its own text", () => {
-    const unread = facts({ live: { ...facts().live, baseTip: "moved" } });
-    expect(gateVerdict(verdict(), unread, open).reason).toContain("could not be read");
+    const live = facts().live;
+    const reason = (l: Partial<typeof live>) => gateVerdict(verdict(), facts({ live: { ...live, ...l } }), open).reason;
+    expect(reason({ baseTip: "moved" })).toBe("base_unreadable: the base branch changes could not be read");
+    expect(reason({ baseTip: "moved", baseChanges: { paths: ["src/core/board.ts"], cut: false } })).toStartWith(
+      "base_touched: ",
+    );
+    const wide = facts({ paths: ["src/core/board.ts", "src/other.ts"] });
+    const extra = [...files, { path: "src/other.ts", sha: "s9" }];
+    const uncovered = { ...live, paths: wide.paths, files: extra };
+    expect(gateVerdict(verdict(), { ...wide, live: uncovered }, open).reason).toStartWith("uncovered_path: ");
+  });
+
+  test("the seal must be the verdict's, at the verdict's patch; a rebase that keeps the identity merges", () => {
+    const refused = "evidence_unsettled: the settlement is not this verdict's seal at this patch";
+    const run = (f: Partial<VerdictFacts>) => gateVerdict(verdict(), facts(f), open);
+    for (const seal of [undefined, { id: "seal_2", patchIdentity: IDENTITY }, { id: "seal_1", patchIdentity: "x" }]) {
+      expect(run({ seal })).toMatchObject({ outcome: "human", reason: refused, failureReason: "evidence_unsettled" });
+    }
+    expect(run({ seal: { id: "seal_1", patchIdentity: null } }).reason).toBe(refused);
+    const unbound = { state: "evidence_settled" as const, unsettled: [], bound: false };
+    expect(run({ settlement: unbound })).toMatchObject({ outcome: "merge" });
+  });
+
+  test("refusals after the definition check show the definition", () => {
+    const other = facts({ live: { ...facts().live, identity: "wbdiff-v1:sha256:other" } });
+    expect(gateVerdict(verdict(), other, open).definition).toBe("unstamped");
   });
 
   test("a waiver with an undefined reason or approver does not settle the seal", () => {
@@ -235,11 +261,22 @@ describe("gateVerdict, host verdicts and the existing gate", () => {
     expect(gateVerdict(host({ status: "fail" }), facts(), open).outcome).toBe("iterate");
   });
 
-  test("always-human paths, file modes and red CI still stop a pass", () => {
-    const agents = facts({ paths: ["AGENTS.md"], live: { ...facts().live, paths: ["AGENTS.md"] } });
-    expect(gateVerdict(verdict(), agents, open).outcome).toBe("human");
-    expect(gateVerdict(verdict(), facts({ modeProblem: "symlink" }), open).outcome).toBe("human");
-    expect(gateVerdict(verdict(), facts({ ciGreen: false }), open).outcome).toBe("human");
+  test("always-human paths, file modes and red CI still stop a pass, each for its own reason", () => {
+    const af = [{ path: "AGENTS.md", sha: "s1" }];
+    const covered = verdict({ coverage: { covers: ["AGENTS.md"], syncHash: syncHashOf(af), syncBase: "b" } });
+    const agents = facts({ paths: ["AGENTS.md"], live: { ...facts().live, paths: ["AGENTS.md"], files: af } });
+    expect(gateVerdict(covered, agents, open)).toMatchObject({
+      outcome: "human",
+      reason: "AGENTS.md always needs a person",
+    });
+    expect(gateVerdict(verdict(), facts({ modeProblem: "symlink" }), open)).toMatchObject({
+      outcome: "human",
+      reason: "symlink",
+    });
+    expect(gateVerdict(verdict(), facts({ ciGreen: false }), open)).toMatchObject({
+      outcome: "human",
+      reason: expect.stringContaining("CI is not green"),
+    });
   });
 
   test("a malformed record goes to a person instead of throwing", () => {
