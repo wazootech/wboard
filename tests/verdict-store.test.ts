@@ -11,7 +11,7 @@ import { VerdictEvents } from "@/worker/verdict-events.ts";
 import { handleVerdicts } from "@/worker/verdict-route.ts";
 import { VerdictStore } from "@/worker/verdict-store.ts";
 import { memorySql } from "./fixtures/memory-sql.ts";
-import { scope, seal } from "./seal-fixtures.ts";
+import { scope, seal } from "./fixtures/seal-fixtures.ts";
 import { CONTEXT, record } from "./verdict-fixture.ts";
 
 function world() {

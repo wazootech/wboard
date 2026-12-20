@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { CAPTURE_DEADLINE_MS } from "@/core/seal/rollup.ts";
 import { type EvidenceInput, evidenceLine, evidenceView } from "@/core/seal/view.ts";
-import { scope, seal } from "./seal-fixtures.ts";
+import { scope, seal } from "./fixtures/seal-fixtures.ts";
 
 const base = { endedAt: 1000, now: 2000, role: "write" } as const;
 const line = (input: Partial<EvidenceInput>) => evidenceLine(evidenceView({ seals: [], ...base, ...input }));

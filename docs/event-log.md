@@ -113,7 +113,7 @@ Worker's caller sees an error, not an HTTP 500), and a retried cron call finds n
   deletes it with the message, so a `message_sent` hash can be checked only while the body is kept (30 days). A body with
   a lone surrogate cannot be hashed, so the API answers 400 with the reason and writes nothing.
 - `RunStore.update`: `verdict_recorded` (verdict, round, head SHA; `verdict_id` null until #199) whenever
-  `review.verdict` changes; `gate_decided` (outcome; `merge_gate_blocked` when the outcome is `human`,
+  `review.verdict` changes; `gate_decided` (outcome; `merge_gate_blocked` when the outcome is `human` (not for an `evidence_unsettled` reason),
   `review_send_back` when it is `iterate`) when `act.stage` becomes `done`; `merge_recorded` (merge SHA) when
   `act.mergeSha` first appears. These are `system` events on the reviewer's run, stamped when the update happened, not
   when the reviewer ended. A repeated reading, or a deploy check settling, adds nothing.

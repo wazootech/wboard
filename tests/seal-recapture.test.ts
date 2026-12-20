@@ -16,7 +16,7 @@ import { NOW } from "./fixtures/event-draft.ts";
 import { memoryKv } from "./fixtures/memory-kv.ts";
 import { memorySql } from "./fixtures/memory-sql.ts";
 import { session } from "./fixtures/run-world.ts";
-import { scope } from "./seal-fixtures.ts";
+import { scope } from "./fixtures/seal-fixtures.ts";
 
 const P = "prof_00000000-0000-0000-0000-000000000001";
 const failed: Partial<SealScope> = {
