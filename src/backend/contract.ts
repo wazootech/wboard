@@ -85,6 +85,8 @@ export interface StartSpec {
   role?: RunRole;
   /** placedWith is the meta of the run this one follows, so a backend with many machines starts it on the same one. */
   placedWith?: AdapterMeta;
+  /** instructions names the factory role's worker file for a host to deliver ahead of its prompt (#33); absent without a role. */
+  instructions?: { role: string; commit: string; hash: string };
 }
 
 /** NativeState is where a session is, in terms every backend can report. Lifecycle states are derived from it. */

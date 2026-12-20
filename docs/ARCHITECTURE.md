@@ -778,6 +778,17 @@ never dropped. The writer's and the fixer's prompts put the text ahead of wboard
 word. A reviewer's prompt never has it: a role must not steer its own review. A message without `instructions` gives
 the prompt it always did.
 
+### Starting as a role (`src/hosted/factory-role.ts`, #33)
+
+`StartRequest` and `TermsRequest` take an optional `role`, a worker directory name; the page offers a select, listed
+from `GET /api/roles?task=`, when the task's repository has a factory. The role is read at the default branch as the
+starting person, before anything is granted or reserved. The role's model wins: the run's model is the role's
+effective model, never the page's. It is refused when it names the foreman, an undeclared worker, a repository
+with no factory, a refused factory, or a model outside `models.allow`. A cloud Start with a role is refused, saying
+roles run on a host, as is a role on a host that cannot run headless. The run records `factoryRole`
+`{name, sha, promptHash}`, and the host run message carries `instructions` (see above). `FactoryRefused` carries the
+refused and ignored totals as numbers, which the refusal event stores as `refused_count` and `ignored_count`.
+
 ## 12. Secrets
 
 Roles declare secret names and delegations grant a subset for the work item. Runs receive scoped
@@ -798,8 +809,8 @@ nullable fields, and enters when its trigger fires.
   upgrade under a pinned definition, or the second external org. Also deferred with it: prompts in the hash,
   re-checking reviewers and fixers, and `factory.yaml`, each when a pinned definition first depends on it.
   The always-human gate rule for `workers/*/worker.md` already ships (#379), and Start reads and hashes the
-  factory behind `WBOARD_FACTORY`, off by default (#380). A role on a cloud Start, an org-level default factory
-  and `extends` stay deferred.
+  factory behind `WBOARD_FACTORY`, off by default (#380), and a host Start can pick a role (#382). A role on a
+  cloud Start, an org-level default factory and `extends` stay deferred.
 - Context-transfer receipt (#201). Trigger: the first real harness switch, fork, or coordinator
   context pass in production. Version 1 reserves the event type and target run field, records no
   receipt bodies, and multi-repository sealing later binds verdicts per scope.

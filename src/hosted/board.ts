@@ -1,22 +1,15 @@
 import type { BackendAdapter } from "@/backend/contract.ts";
-import { hostAdapter } from "@/backend/host-adapter.ts";
 import { boardDelegations } from "@/hosted/delegation-actions.ts";
 import { runActions } from "@/hosted/run-actions.ts";
-import { CLOUD_RUNNER, type CloudDeps, cloudRunner } from "@/hosted/cloud-start.ts";
-import { cloudStartWithTerms, cloudTerms } from "@/hosted/cloud-terms.ts";
-import { type HostStartDeps, startOnHost } from "@/hosted/host-start.ts";
+import type { CloudDeps } from "@/hosted/cloud-start.ts";
 import type { ModelList } from "@/hosted/models.ts";
 import type { PersonBindings } from "@/hosted/person-bindings.ts";
-import type { PresenceClient } from "@/presence/client.ts";
-import type { Actions, StartRequest } from "@/web/actions.ts";
-import { hostLinkFor } from "@/worker/host-link.ts";
-import { internalFor } from "@/worker/internal.ts";
+import { cloudActions } from "@/hosted/start-actions.ts";
 import type { WebSocket as CfWebSocket } from "@cloudflare/workers-types";
 import type { Config } from "@/config/types.ts";
 import { viewerTeams } from "@/github/teams.ts";
 import { buildBoard } from "@/core/board.ts";
 import type { Fetch } from "@/github/client.ts";
-import { hostedRoles, hostedStamp } from "@/hosted/hosted-stamp.ts";
 import { boardConfig } from "@/hosted/board-config.ts";
 import type { Session } from "@/hosted/session.ts";
 import { provenance, readTaskEvidence, readTaskReviews, readTaskSpend } from "@/hosted/spend.ts";
@@ -53,50 +46,6 @@ export interface CloudBackend {
   models: (config: Config) => Promise<ModelList>;
   /** tools gives sessions the wboard MCP server, with a session-scoped token each (#131). */
   tools?: CloudDeps["tools"];
-}
-
-/**
- * cloudActions adds the cloud to Start's hosts, and sends a cloud Start to cloudStart instead of a host, once
- * paidStart has settled who pays (#93).
- */
-function cloudActions(
-  deps: BoardDeps,
-  presence: PresenceClient,
-): Pick<Actions, "runners" | "start" | "terms" | "roles"> {
-  const { cloud, session, org } = deps;
-  const plain = (request: StartRequest) => presence.start(request);
-  const internal = internalFor(org, deps.presence);
-  // A Start on a host that can run headless enters the review loop (#256); otherwise it opens the harness as before.
-  const stamp = hostedStamp(deps);
-  const found = hostedRoles(deps);
-  const hosts: HostStartDeps = {
-    session,
-    adapter: hostAdapter(hostLinkFor(org, deps.presence)),
-    internal,
-    presence,
-    now: Date.now,
-    stamp,
-    role: found?.role,
-  };
-  const local = {
-    runners: () => presence.runners(),
-    start: (request: StartRequest) => startOnHost(hosts, request, plain),
-    ...(found && { roles: found.roles }),
-  };
-  if (!cloud) return local;
-  const models = async () => cloud.models(await boardConfig(org, session.accessToken, deps.fetch));
-  const { adapter, tools } = cloud;
-  const cloudDeps: CloudDeps = { session, adapter, internal, presence, models, now: Date.now, tools, stamp };
-  return {
-    ...(found && { roles: found.roles }),
-    runners: async () => {
-      const [runners, own] = await Promise.all([local.runners(), cloudRunner(cloudDeps).catch(() => undefined)]);
-      return own && own.harnesses.length > 0 ? [own, ...runners] : runners;
-    },
-    start: async (request) =>
-      request.runner !== CLOUD_RUNNER ? local.start(request) : cloudStartWithTerms(cloudDeps, deps.bindings, request),
-    terms: (request) => cloudTerms(cloudDeps, deps.bindings, request),
-  };
 }
 
 /** toPresence sends a request to the org's PresenceObject as the signed-in person, so its own checks apply. */

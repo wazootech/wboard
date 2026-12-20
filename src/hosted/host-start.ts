@@ -80,7 +80,13 @@ export async function hostStart(
     // The host builds its own prompt from the role; the goal is here only because every adapter is given one.
     const goal = goalFor(task, branchFor(task), budgetCents);
     const base = { task, goal, model, budgetCents, idempotencyKey };
-    const spec: StartSpec = { ...base, role: { kind: "writer" }, placedWith: hostMeta(place) };
+    const instructions = pick && { role: pick.name, commit: pick.sha, hash: pick.promptHash };
+    const spec: StartSpec = {
+      ...base,
+      role: { kind: "writer" },
+      placedWith: hostMeta(place),
+      ...(instructions && { instructions }),
+    };
     const started = await adapter.start(spec);
     const move = { state: stateFromNative(started.status) };
     const updated = await internal.update(record.id, { nativeId: started.nativeId, meta: started.meta, move });
