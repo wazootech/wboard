@@ -111,6 +111,19 @@ async function driveSpend(mf: Miniflare): Promise<void> {
   if (tasks["acme/app#7"]?.cents !== 42) throw new Error("the recorded spend did not read back");
 }
 
+/** driveSeals reads the seals route on real Durable Object SQLite, so its table, triggers and json_each query run. */
+async function driveSeals(mf: Miniflare): Promise<void> {
+  const namespace = await mf.getDurableObjectNamespace("PRESENCE");
+  const stub = namespace.get(namespace.idFromName("acme"));
+  const base = "https://presence.internal/internal/seals/";
+  const rebuilt = await stub.fetch(`${base}?rebuild`);
+  if (rebuilt.status !== 200 || JSON.stringify(await rebuilt.json()) !== "{}") throw new Error("seal rebuild failed");
+  const run = await stub.fetch(`${base}?run=ws_none`);
+  if (run.status !== 200 || JSON.stringify(await run.json()) !== "[]") throw new Error("seal read failed");
+  const post = await stub.fetch(base, { method: "POST", body: "{}" });
+  if (post.status !== 409) throw new Error(`a bad seal got HTTP ${post.status}`);
+}
+
 const outdir = await mkdtemp(join(tmpdir(), "wboard-worker-"));
 let mf: Miniflare | undefined;
 try {
@@ -136,6 +149,7 @@ try {
   await driveHosted(url.origin, within);
   await driveMcp(url.origin);
   await driveSpend(mf);
+  await driveSeals(mf);
   await driveEvents(mf, HOSTED_BINDINGS.SESSION_SECRET);
   await driveWriteRuns(mf, HOSTED_BINDINGS.SESSION_SECRET);
   await driveOrphan(outdir);

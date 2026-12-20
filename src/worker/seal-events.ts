@@ -35,6 +35,11 @@ function sealDetail(seal: CheckpointSeal): EventDraft["detail"] {
 export class SealEvents {
   constructor(private readonly log: EventLog) {}
 
+  /** org is the log's org, which every seal it holds must name. */
+  org(): string {
+    return this.log.org();
+  }
+
   /** atomically runs a store's write and its appends together, so a failed append rolls the write back. */
   atomically<T>(work: () => T): T {
     return this.log.transactionSync(work);

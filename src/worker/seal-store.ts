@@ -16,7 +16,7 @@ const LATEST_MISSING = `EXISTS (SELECT 1 FROM seals x WHERE x.run_id = sessions.
   AND NOT EXISTS (SELECT 1 FROM seals y WHERE y.supersedes_seal_id = x.id)
   AND EXISTS (SELECT 1 FROM json_each(x.detail, '$.scopes') j WHERE json_extract(j.value, '$.status') = 'missing'))`;
 
-/** isFinal is true when a stored scope is final for the first time: ready, error, or missing past the deadline. */
+/** isFinal is true when a stored scope is final: ready, error, or missing past the deadline. */
 function isFinal(scope: SealScope | undefined, late: boolean): boolean {
   return scope !== undefined && (scope.status !== "missing" || late);
 }
@@ -66,6 +66,7 @@ export class SealStore {
     if (seal.contentHash !== contentHashOf(seal)) throw new Error("seal refused: its content hash does not match");
     const run = this.run(seal.runId);
     if (!run) throw new Error(`seal refused: no run ${seal.runId}`);
+    if (seal.org !== this.events.org()) throw new Error("seal refused: its org is not the log's");
     if (seal.delegationId !== run.delegation) throw new Error("seal refused: its delegation is not the run's");
     const prior = this.forRun(seal.runId);
     const latest = latestSeal(prior);

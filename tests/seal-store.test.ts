@@ -6,6 +6,9 @@ import type { CheckpointSeal, SealScope } from "@/core/seal/types.ts";
 import type { RunRecord } from "@/core/run.ts";
 import { EventLog } from "@/worker/event-log.ts";
 import { saveRun } from "@/worker/run-tables.ts";
+import type { ReadEvent } from "@/core/log/types.ts";
+import { rebuildSettlements } from "@/worker/seal-rebuild.ts";
+import { createSealTables } from "@/worker/seal-rows.ts";
 import { SealEvents } from "@/worker/seal-events.ts";
 import { SealStore } from "@/worker/seal-store.ts";
 import { NOW } from "./fixtures/event-draft.ts";
@@ -141,6 +144,39 @@ test("rebuild from events and the table equals the live read", () => {
       state === "failed" ? "settlement_failed" : state === "settled" ? "evidence_settled" : state,
     );
   }
+});
+
+test("rebuild recovers a partial run from a two-scope seal and a partial event", () => {
+  const two = seal([scope(), scope({ repository: "acme/lib", status: "missing", failure: "github_unavailable" })]);
+  const event = {
+    seq: 1,
+    kind: "checkpoint_settlement_recorded",
+    subject: { run_id: "ws_1", checkpoint_id: two.id },
+    detail: { state: "provider_completed", partial: true, ready_count: 1, scope_count: 2 },
+  } as unknown as ReadEvent;
+  const rebuilt = rebuildSettlements([event], [two])["ws_1"];
+  expect(rebuilt?.partial).toBe(true);
+  expect(rebuilt?.state).toBe("provider_completed");
+});
+
+test("a seal for another org is refused", () => {
+  const { store } = world();
+  expect(() => store.capture(seal([scope()], { org: "OTHER" }))).toThrow("org");
+});
+
+test("a run that ends after the registry opens settles on its first seal request", () => {
+  const sql = memorySql();
+  createSealTables(sql, NOW - 10_000);
+  const log = new EventLog(
+    sql,
+    () => "acme",
+    () => NOW,
+  );
+  const store = new SealStore(sql, new SealEvents(log), () => NOW + 50_000);
+  const run = session({ state: "completed", endedBy: "adapter", endedAt: NOW - 2_000 });
+  saveRun(sql, run, true);
+  store.capture(seal([scope()], { capturedAt: NOW - 1_000 }));
+  expect(store.settlement(run, NOW).state).toBe("evidence_settled");
 });
 
 test("unsettled lists ended write runs with no seal or a missing one", () => {
