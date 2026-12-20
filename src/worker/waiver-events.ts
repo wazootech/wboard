@@ -45,7 +45,8 @@ export class WaiverEvents {
         waived_by: waiver.waivedBy,
       },
       content_hashes: [],
-      sensitive: { why: waiver.why },
+      // The salt goes with the text, so redaction deletes both and the row's digest cannot be guessed back.
+      sensitive: { why: waiver.why ?? "", labels: { why_salt: waiver.whySalt ?? "" } },
     });
   }
 }

@@ -168,5 +168,10 @@ export async function actOnReview(deps: SyncDeps, reviewer: RunRecord): Promise<
   const result = await carryOut(deps, claimed, decision, fix).catch((error: unknown) =>
     human(`acting on the review failed: ${errorText(error)}`),
   );
-  await deps.internal.update(reviewer.id, { act: { ...action, stage: "done", ...result } });
+  // The waiver ID names the waiver a merge relied on: a refused merge ends as `human` and drops it.
+  const { waiverId: used, ...rest } = action;
+  const final = { ...rest, stage: "done" as const, ...result };
+  await deps.internal.update(reviewer.id, {
+    act: used && final.outcome === "merge" ? { ...final, waiverId: used } : final,
+  });
 }

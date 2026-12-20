@@ -6,7 +6,7 @@ import { FACTORY_REFUSAL_PATH, type FactoryRefusalRecord } from "@/worker/factor
 import type { VerdictRecord } from "@/core/verdict/record.ts";
 import type { ValidationContext } from "@/core/verdict/validate.ts";
 import { Refused } from "@/web/delegation-routes.ts";
-import { type WaiverAccess, waiverCalls } from "@/worker/internal-waivers.ts";
+import { type WaiverAccess, waiverCalls } from "@/worker/waiver-internal.ts";
 import { SEALS_PATH } from "@/worker/seal-route.ts";
 import { verdictCalls } from "@/worker/internal-verdicts.ts";
 import { DELEGATIONS_PATH } from "@/worker/delegations-route.ts";

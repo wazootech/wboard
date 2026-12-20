@@ -114,7 +114,8 @@ Worker's caller sees an error, not an HTTP 500), and a retried cron call finds n
   a lone surrogate cannot be hashed, so the API answers 400 with the reason and writes nothing.
 - `RunStore.update`: `verdict_recorded` (verdict, round, head SHA; `verdict_id` null until #199) whenever
   `review.verdict` changes; `gate_decided` (outcome; `merge_gate_blocked` when the outcome is `human` (not for an `evidence_unsettled` reason),
-  `review_send_back` when it is `iterate`) when `act.stage` becomes `done`; `merge_recorded` (merge SHA) when
+  `review_send_back` when it is `iterate`; `waiver_id` when a signed waiver let the merge through) when `act.stage`
+  becomes `done`; `merge_recorded` (merge SHA) when
   `act.mergeSha` first appears. These are `system` events on the reviewer's run, stamped when the update happened, not
   when the reviewer ended. A repeated reading, or a deploy check settling, adds nothing.
 
@@ -126,6 +127,15 @@ record that supersedes another also writes `verdict_superseded` (terminal code `
 `verdict_recorded` with no `verdict_id` is the pre-object record from `ReviewRecord.verdict`, which is never backfilled.
 Details hold enums, counts, hashes and refs, never finding text or a path. `rebuild` reads the `verdict_*` events and
 the table to give each work item's current verdict.
+
+## Waiver emission (#314)
+
+`WaiverStore.record` writes one `verdict_waiver_recorded` event beside a row of the insert-only `seal_waivers` table
+(triggers refuse an update, a delete and a replacing insert). Detail keys: `waiver_kind`, `waiver_id`, `patch_identity`,
+`scopes` (a count), `reason_category` (one of `capture_unavailable`, `verified_out_of_band`, `other`) and `waived_by`.
+The reason text (`why`) and its random salt are sensitive fields (`why`, `labels.why_salt`) of the event and nowhere
+else. The row keeps only `whyDigest`, a salted sha256, and the signature covers that digest. Redaction deletes the text
+and the salt, so every read gives placeholders, the digest cannot be guessed back, and the signature still verifies.
 
 ## Seal emission (#310)
 

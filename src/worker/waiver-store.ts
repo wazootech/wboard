@@ -2,7 +2,7 @@ import { type SettlementWaiver, verifiedWaiver, waiverKey, waiverProblem } from 
 import { createRunTables, readRuns } from "@/worker/run-tables.ts";
 import type { SpendSql } from "@/worker/spend.ts";
 import type { WaiverEvents } from "@/worker/waiver-events.ts";
-import { createWaiverTables, loadWaivers, saveWaiver } from "@/worker/waiver-rows.ts";
+import { createWaiverTables, isSettlementOf, loadWaivers, saveWaiver, sealOfRun } from "@/worker/waiver-rows.ts";
 
 /**
  * WaiverStore is the org's signed settlement waivers in its PresenceObject. The `seal_waivers` table is insert-only. A
@@ -42,6 +42,10 @@ export class WaiverStore {
     if (waiver.org !== this.events.org()) throw new Error("waiver refused: its org is not the log's");
     const run = readRuns(this.sql, "id = ?", [waiver.runId])[0];
     if (!run) throw new Error(`waiver refused: no run ${waiver.runId}`);
+    if (waiver.supersedes > 0 && !isSettlementOf(this.sql, waiver.supersedes, waiver.runId))
+      throw new Error("waiver refused: it supersedes no settlement of this run");
+    if (waiver.sealId !== null && !sealOfRun(this.sql, waiver.sealId, waiver.runId))
+      throw new Error("waiver refused: its seal is not this run's");
     return this.events.atomically(() => {
       saveWaiver(this.sql, waiver);
       this.events.recorded(waiver, run.task, run.delegation ?? null);

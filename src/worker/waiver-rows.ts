@@ -1,4 +1,4 @@
-import type { SettlementWaiver } from "@/core/seal/waiver.ts";
+import { type SettlementWaiver, withoutWhy } from "@/core/seal/waiver.ts";
 import type { SpendSql } from "@/worker/spend.ts";
 
 /** createWaiverTables makes the seal_waivers table, which is insert-only: triggers refuse an update or a delete. */
@@ -9,17 +9,35 @@ export function createWaiverTables(sql: SpendSql): void {
   for (const op of ["UPDATE", "DELETE"])
     sql.exec(`CREATE TRIGGER IF NOT EXISTS seal_waivers_no_${op.toLowerCase()} BEFORE ${op} ON seal_waivers
       BEGIN SELECT RAISE(ABORT, 'append-only'); END`);
+  // INSERT OR REPLACE skips a DELETE trigger, so a replacing insert is refused as well.
+  sql.exec(`CREATE TRIGGER IF NOT EXISTS seal_waivers_no_replace BEFORE INSERT ON seal_waivers
+    WHEN EXISTS (SELECT 1 FROM seal_waivers WHERE id = NEW.id)
+    BEGIN SELECT RAISE(ABORT, 'append-only'); END`);
 }
 
-/** saveWaiver inserts a waiver. There is no update: a later waiver is a new row. */
+/** saveWaiver inserts a waiver without its reason text, which only the event's sensitive fields keep. */
 export function saveWaiver(sql: SpendSql, waiver: SettlementWaiver): void {
   sql.exec(
     "INSERT INTO seal_waivers (id, run_id, signed_at, detail) VALUES (?, ?, ?, ?)",
     waiver.id,
     waiver.runId,
     waiver.signedAt,
-    JSON.stringify(waiver),
+    JSON.stringify(withoutWhy(waiver)),
   );
+}
+
+/** isSettlementOf is true when event `seq` is a `checkpoint_settlement_recorded` of this run. */
+export function isSettlementOf(sql: SpendSql, seq: number, runId: string): boolean {
+  const kind = "checkpoint_settlement_recorded";
+  const rows = sql.exec("SELECT 1 FROM events WHERE seq = ? AND kind = ? AND run_id = ?", seq, kind, runId);
+  return rows.toArray().length > 0;
+}
+
+/** sealOfRun is true when seal `sealId` was captured for this run. A store with no seals table has none. */
+export function sealOfRun(sql: SpendSql, sealId: string, runId: string): boolean {
+  const table = sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'seals'").toArray();
+  if (table.length === 0) return false;
+  return sql.exec("SELECT 1 FROM seals WHERE id = ? AND run_id = ?", sealId, runId).toArray().length > 0;
 }
 
 /** loadWaivers reads a run's waivers, oldest first. */
