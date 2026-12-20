@@ -7,7 +7,7 @@ import type { RecaptureKv } from "@/worker/seal-recapture.ts";
 import { handleSeals, SEALS_PATH } from "@/worker/seal-route.ts";
 import { SealEvents } from "@/worker/seal-events.ts";
 import { SealStore } from "@/worker/seal-store.ts";
-import { NOW } from "./fixtures/event-draft.ts";
+import { draft, NOW } from "./fixtures/event-draft.ts";
 import { memoryKv } from "./fixtures/memory-kv.ts";
 import { memorySql } from "./fixtures/memory-sql.ts";
 import { session } from "./fixtures/run-world.ts";
@@ -58,7 +58,7 @@ function world() {
   const call = (path: string, init?: RequestInit) =>
     handleSeals(new Request(`https://x${SEALS_PATH}${path}`, init), store, log, kv);
   const post = (path: string, body: unknown) => call(path, { method: "POST", body: JSON.stringify(body) });
-  return { store, kv, run, make, call, post };
+  return { store, log, kv, run, make, call, post };
 }
 
 test("POST stores a seal, and GET ?run lists the run's seals", async () => {
@@ -121,6 +121,23 @@ test("recapture: a failed run's request with a name is recorded, without one is 
   expect(waiting.map((r) => r.id)).toEqual([run.id]);
   // A stored replacement spends the request.
   await post("", make("s2", [scope()]));
+  expect([...kv.list({ prefix: "recapture:" })]).toEqual([]);
+});
+
+test("rebuild ignores events that are not checkpoint events (#417)", async () => {
+  const { log, run, call } = world();
+  log.append(draft({}, run.id));
+  expect(await (await call("?rebuild")).json()).toEqual({});
+});
+
+test("a capture that stores nothing new keeps the recapture request; a new seal clears it (#417)", async () => {
+  const { run, make, kv, post } = world();
+  await post("", make("s1", [scope(failed)]));
+  await post(`${run.id}/recapture`, { by: P });
+  const same = await post("", make("s2", [scope(failed)]));
+  expect(((await same.json()) as CheckpointSeal).id).toBe("s1");
+  expect([...kv.list({ prefix: "recapture:" })]).toHaveLength(1);
+  await post("", make("s3", [scope()]));
   expect([...kv.list({ prefix: "recapture:" })]).toEqual([]);
 });
 
