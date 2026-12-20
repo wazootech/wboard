@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { gate, type PullFacts } from "@/backend/review-policy/gate.ts";
 import { DEFAULT_REVIEW_POLICY } from "@/backend/review-policy/policy.ts";
-import { settlementFor } from "@/core/seal/gate-input.ts";
+import { type GateSettlement, settlementFor } from "@/core/seal/gate-input.ts";
 import { settlementOf } from "@/core/seal/rollup.ts";
 import { evidenceView } from "@/core/seal/view.ts";
 import type { CheckpointSeal } from "@/core/seal/types.ts";
@@ -23,16 +23,16 @@ const base: PullFacts = {
 };
 
 describe("each condition of the settlement alone stops a merge (#417)", () => {
-  const settled = { state: "evidence_settled", unsettled: [], bound: true } as const;
+  const settled: GateSettlement = { state: "evidence_settled", unsettled: [], bound: true };
   test("the all-clear merges", () => {
     expect(gate("merge", { ...base, settlement: settled }, open).outcome).toBe("merge");
   });
   test("not settled, not bound, or something unsettled each refuse", () => {
-    const cases = [
+    const cases: GateSettlement[] = [
       { ...settled, state: "provider_completed" },
       { ...settled, bound: false },
       { ...settled, unsettled: ["o/r"] },
-    ] as const;
+    ];
     for (const settlement of cases) {
       const result = gate("merge", { ...base, settlement }, open);
       expect(result.outcome).toBe("human");
