@@ -34,7 +34,9 @@ const strsAt = (o: Record<string, unknown>, keys: string[]): boolean => keys.eve
 function requirementMalformed(q: Record<string, unknown>): boolean {
   const cov = q.coverage;
   const covOk = cov === "every_changed_path" || (isObj(cov) && strList(cov.paths));
-  return !isNum(q.minGrade) || !covOk || !strList(q.negativeControlFor);
+  const grade = q.minGrade;
+  const gradeOk = typeof grade === "number" && Number.isInteger(grade) && grade >= 1 && grade <= 5;
+  return !gradeOk || !covOk || !strList(q.negativeControlFor);
 }
 
 /** evidenceMalformed is true when an evidence entry lacks a field the hash reads. */
