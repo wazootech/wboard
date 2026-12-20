@@ -96,8 +96,9 @@ export async function readMaterialFrom(
   try {
     const base = view.pin.base.id;
     const id = await identify({ pull, base, head: material.headSha, baseRef: view.target, count, diff: patch.text });
-    const covered = material.diffCut ? coveredBy(diff) : undefined;
-    const whole = !material.issueCut && (!material.diffCut || (covered !== undefined && covered.length <= MAX_PATHS));
+    const listed = material.diffCut ? coveredBy(diff) : undefined;
+    const covered = listed && listed.length <= MAX_PATHS ? listed : undefined;
+    const whole = !material.issueCut && (!material.diffCut || covered !== undefined);
     const { patchIdentity, ...rest } = id;
     return { ...material, ...rest, ...(whole && patchIdentity && { patchIdentity }), ...(covered && { covered }) };
   } catch (error) {
@@ -111,11 +112,17 @@ export function readMaterial(task: string, pull: number, read: GitHubRead): Prom
   const ref = parseTask(task);
   const identify: Identify = async ({ pull: n, base, head, baseRef, count, diff }) => {
     if (!ref) return {};
-    const { paths, files } = await readFiles(read, ref, n, count);
-    const syncBase = await githubGet(read, ref, `/branches/${encodeURIComponent(baseRef)}`, JSON_TYPE)
+    const branch = githubGet(read, ref, `/branches/${encodeURIComponent(baseRef)}`, JSON_TYPE)
       .then(async (r) => ((await r.json()) as { commit?: { sha?: unknown } }).commit?.sha)
-      .catch(() => undefined);
-    const modes = await headModes(read, ref, head, diff);
+      .catch((error) => {
+        console.warn("wboard identity:", `${ref.owner}/${ref.repo}`, n, error instanceof Error ? error.name : "failed");
+        return undefined;
+      });
+    const [{ paths, files }, syncBase, modes] = await Promise.all([
+      readFiles(read, ref, n, count),
+      branch,
+      headModes(read, ref, head, diff),
+    ]);
     const input = { diff, changedFiles: count, maxFiles: MAX_PATHS, binaryShas: binaryShasOf(files), modes };
     return {
       paths,

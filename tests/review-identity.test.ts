@@ -110,8 +110,42 @@ describe("patch identity on reviews (shadow)", () => {
     expect(old.covered).toBeUndefined();
   });
 
+  test("a cut diff with more than 100 renames stores no covered list", async () => {
+    const n = 290;
+    const names = Array.from({ length: n }, (_, i) => `src/f${String(i).padStart(3, "0")}.ts`);
+    const diff = names
+      .map(
+        (name) =>
+          `diff --git a/old/${name} b/${name}\nsimilarity index 100%\nrename from old/${name}\nrename to ${name}\n` +
+          `diff --git a/z${name} b/z${name}\nindex 1111111..2222222 100644\n--- a/z${name}\n+++ b/z${name}\n@@ -0,0 +1 @@\n+${"y".repeat(300)}\n`,
+      )
+      .join("");
+    const files = names.map((filename) => ({ filename, previous_filename: `old/${filename}`, status: "renamed" }));
+    const { fetcher } = fakeGitHub({ files, diff });
+    const material = await readMaterial(TASK, 9, { fetch: fetcher });
+    expect(material.diffCut).toBe(true);
+    expect(material.covered).toBeUndefined();
+    expect(material.patchIdentity).toBeUndefined();
+  });
+
+  test("the review start adds one tree read for a rename", async () => {
+    const diff = "diff --git a/a.ts b/b.ts\nsimilarity index 100%\nrename from a.ts\nrename to b.ts\n";
+    const files = [{ filename: "b.ts", previous_filename: "a.ts", status: "renamed" }];
+    const { fetcher, calls } = fakeGitHub({ files, diff, tree: [{ path: "b.ts", mode: "100644" }] });
+    await readMaterial(TASK, 9, { fetch: fetcher });
+    expect(calls.filter((c) => c.url.includes("/git/trees/"))).toHaveLength(1);
+  });
+
   test("no stored field or log line holds the diff text", async () => {
     const warn = spyOn(console, "warn").mockImplementation(() => {});
+    const failing = fakeGitHub(worldOf(2, SENTINEL));
+    const broken: Fetch = (url, init) =>
+      new URL(url).pathname.endsWith("/files")
+        ? Promise.resolve(new Response("no", { status: 500 }))
+        : failing.fetcher(url, init);
+    await readMaterial(TASK, 9, { fetch: broken });
+    expect(warn).toHaveBeenCalled();
+    expect(JSON.stringify(warn.mock.calls)).not.toContain(SENTINEL);
     const { fetcher } = fakeGitHub(worldOf(2, SENTINEL));
     const material = await readMaterial(TASK, 9, { fetch: fetcher });
     expect(material.diff).toContain(SENTINEL);
