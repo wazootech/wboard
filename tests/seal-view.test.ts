@@ -35,7 +35,7 @@ test("a partial fixture with two scopes says partial", () => {
   const two = seal({ scopes: [scope(), scope({ ...failed, repository: "o/lib" })] });
   const view = evidenceView({ seals: [two], ...base });
   expect(view?.partial).toBe(true);
-  expect(evidenceLine(view)).toBe("evidence failed: github_unavailable (o/lib) (partial)");
+  expect(evidenceLine(view)).toBe("evidence failed: github_unavailable (o/lib); ready: o/r (partial)");
 });
 
 test("nothing pushed is its own known result", () => {

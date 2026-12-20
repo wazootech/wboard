@@ -1,5 +1,5 @@
 import type { RunRecord } from "@/core/run.ts";
-import { type EvidenceView, evidenceView } from "@/core/seal/view.ts";
+import { type CardEvidence, type EvidenceView, evidenceView } from "@/core/seal/view.ts";
 import { latestSeal } from "@/worker/seal-run.ts";
 import type { SealStore } from "@/worker/seal-store.ts";
 
@@ -65,6 +65,14 @@ export async function handleRecapture(
   if (request.method === "GET" && new URL(request.url).searchParams.has("recaptures"))
     return Response.json(recaptureIds(kv).flatMap((runId) => store.run(runId) ?? []));
   return undefined;
+}
+
+/** evidenceForCard is a run's evidence with its id and sealed end commit, which the board checks against the live head. */
+export function evidenceForCard(store: SealStore, run: RunRecord, now: number): CardEvidence | undefined {
+  const view = evidenceOfRun(store, run, now);
+  if (!view) return undefined;
+  const endRef = latestSeal(store.forRun(run.id))?.scopes.find((s) => s.endRef !== null)?.endRef;
+  return { ...view, runId: run.id, ...(endRef && { endRef }) };
 }
 
 /** evidenceOfRun is a run's evidence as the card and run lines show it: a reviewer shows none, a legacy or old run says so. */

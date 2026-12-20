@@ -685,7 +685,7 @@
         "needs-you": "needs you",
         updated: "updated since",
       };
-      // The task's latest writer's evidence: the Worker words the line; a failed seal offers a recapture to the pilot or an org owner.
+      // The task's latest writer's evidence: the Worker words the line; a failed seal shows the button to every viewer; only the pilot or an org owner may use it, and others learn so from a 403.
       async function recapture(runId, button, line) {
         button.disabled = true;
         const response = await fetch(`api/runs/${encodeURIComponent(runId)}/recapture`, {
@@ -758,7 +758,7 @@
           sessions(task),
           spend(rest),
           reviewLine(rest.review),
-          evidenceControl(rest.review && rest.review.evidence),
+          evidenceControl(rest.evidence),
           legacyLine(rest),
           column === "todo" && !holder ? startControl(task) : undefined,
           holder && !holder.stale ? messageControl(task) : undefined,

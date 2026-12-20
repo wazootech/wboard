@@ -1,7 +1,7 @@
 import type { ReadEvent } from "@/core/log/types.ts";
 import type { RunRecord } from "@/core/run.ts";
-import type { EvidenceView } from "@/core/seal/view.ts";
-import { clearRecapture, evidenceOfRun, handleRecapture, type RecaptureKv } from "@/worker/seal-recapture.ts";
+import type { CardEvidence } from "@/core/seal/view.ts";
+import { clearRecapture, evidenceForCard, handleRecapture, type RecaptureKv } from "@/worker/seal-recapture.ts";
 import type { CheckpointSeal } from "@/core/seal/types.ts";
 import type { DelegationStore } from "@/worker/delegations.ts";
 import type { EventLog } from "@/worker/event-log.ts";
@@ -51,8 +51,8 @@ function storeAt(sql: SpendSql, log: EventLog): SealStore {
 }
 
 /** sealEvidence reads a run's evidence from the org's seals, for the cards and run lines. */
-export function sealEvidence(sql: SpendSql, log: EventLog): (run: RunRecord) => EvidenceView | undefined {
-  return (run) => evidenceOfRun(storeAt(sql, log), run, Date.now());
+export function sealEvidence(sql: SpendSql, log: EventLog): (run: RunRecord) => CardEvidence | undefined {
+  return (run) => evidenceForCard(storeAt(sql, log), run, Date.now());
 }
 
 const json = (status: number, body: unknown) => Response.json(body, { status });

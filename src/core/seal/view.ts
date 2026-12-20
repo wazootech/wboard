@@ -9,6 +9,8 @@ export interface EvidenceView {
   state: SettlementView;
   /** unsettled names each repository not ready, as "<failure or status> (<owner/repo>)". */
   unsettled: string[];
+  /** ready names each repository whose scope is ready, so a multi-repository failure shows them all. */
+  ready?: string[];
   partial: boolean;
   /** nothingPushed is a known result: the run pushed nothing, so there is nothing to settle against. */
   nothingPushed: boolean;
@@ -52,10 +54,32 @@ export function evidenceView(input: EvidenceInput): EvidenceView | undefined {
     unsettled: projection.scopes
       .filter((s) => s.state !== "ready")
       .map((s) => `${s.failure ?? s.state} (${s.repository})`),
+    ready: projection.scopes.filter((s) => s.state === "ready").map((s) => s.repository),
     partial: projection.partial,
     nothingPushed,
     head: moved ? "stale" : read ? "current" : "unchecked",
   };
+}
+
+/** CardEvidence is a task's latest write run's evidence as the Worker sends it: the view, the run, and the end commit it sealed. */
+export interface CardEvidence extends EvidenceView {
+  runId: string;
+  /** endRef is the commit the seal recorded; the board compares it with the pull request's live head. Absent when nothing was pushed or sealed. */
+  endRef?: string;
+}
+
+/** evidenceOnCard words a card's evidence line, judging "stale" by the sealed end commit against the pull request's live head. */
+export function evidenceOnCard(evidence: CardEvidence, liveHead?: string): CardEvidence & { line?: string } {
+  const head: HeadCheck =
+    evidence.endRef === undefined
+      ? evidence.head
+      : liveHead === undefined
+        ? "unchecked"
+        : liveHead === evidence.endRef
+          ? "current"
+          : "stale";
+  const view = { ...evidence, head };
+  return { ...view, line: evidenceLine(view) };
 }
 
 /** evidenceLine is the one line a card shows for a run's evidence, or undefined when it shows nothing. */
@@ -63,7 +87,8 @@ export function evidenceLine(view: EvidenceView | undefined): string | undefined
   if (!view) return undefined;
   if (view.state === "not_applicable") return view.predates ? "no seal (predates seals)" : undefined;
   const partial = view.partial ? " (partial)" : "";
-  if (view.state === "settlement_failed") return `evidence failed: ${view.unsettled.join(", ")}${partial}`;
+  const ready = view.ready?.length ? `; ready: ${view.ready.join(", ")}` : "";
+  if (view.state === "settlement_failed") return `evidence failed: ${view.unsettled.join(", ")}${ready}${partial}`;
   if (view.state !== "evidence_settled") return `evidence pending${partial}`;
   if (view.nothingPushed) return "nothing pushed";
   if (view.head === "stale") return "evidence stale";

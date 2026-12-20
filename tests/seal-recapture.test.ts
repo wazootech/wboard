@@ -36,7 +36,7 @@ function world() {
     list: <T>({ prefix }: { prefix: string }) =>
       [...memory.map].filter(([key]) => key.startsWith(prefix)) as Iterable<[string, T]>,
   };
-  const capture = (scopes: SealScope[]): CheckpointSeal => {
+  const capture = (scopes: SealScope[], force = false): CheckpointSeal => {
     const base: CheckpointSeal = {
       id: `seal_${store.forRun(run.id).length + 1}`,
       org: "acme",
@@ -52,7 +52,7 @@ function world() {
       capturedAt: NOW + 1000,
       contentHash: "",
     };
-    return store.capture({ ...base, contentHash: contentHashOf(base) });
+    return store.capture({ ...base, contentHash: contentHashOf(base) }, force);
   };
   return { store, kv, run, capture, log };
 }
@@ -75,6 +75,18 @@ test("a failed run records the request and logs the person, with no body", () =>
   expect(event?.subject.checkpoint_id).toBe(seal.id);
   expect(event?.detail).toEqual({ decision: "recapture_requested" });
   expect(event?.sensitive).toBeNull();
+});
+
+test("a forced capture of the same failure writes a superseding seal and logs the settlement again", () => {
+  const { capture, log } = world();
+  const first = capture([scope(failed)]);
+  const settled = () => log.range(0, 100).filter((e) => e.kind === "checkpoint_settlement_recorded").length;
+  const before = settled();
+  expect(capture([scope(failed)]).id).toBe(first.id);
+  expect(settled()).toBe(before);
+  const again = capture([scope(failed)], true);
+  expect(again.supersedesSealId).toBe(first.id);
+  expect(settled()).toBe(before + 1);
 });
 
 test("a new seal supersedes the failed one and the request is cleared", () => {

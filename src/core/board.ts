@@ -1,4 +1,5 @@
 import { type CardReview, current } from "@/backend/review-policy/card.ts";
+import { type CardEvidence, evidenceOnCard } from "@/core/seal/view.ts";
 import type { TaskSpend } from "@/core/spend.ts";
 import type { Activity } from "@/core/activity.ts";
 import { boardColumn, COLUMNS, type ColumnName } from "@/core/column.ts";
@@ -33,6 +34,8 @@ export interface Card {
   spend?: TaskSpend;
   /** The task's latest review or fix (#158): where it stands, and why a person must decide when one must. */
   review?: CardReview;
+  /** The task's latest writer's evidence (#313), with its line worded against the pull request's live head. */
+  evidence?: CardEvidence & { line?: string };
 }
 
 /** Column is the cards in one board column. */
@@ -57,17 +60,20 @@ export function buildBoard(
   holders: ReadonlyMap<string, Holder> = new Map(),
   spend: ReadonlyMap<string, TaskSpend> = new Map(),
   reviews: ReadonlyMap<string, CardReview> = new Map(),
+  evidence: ReadonlyMap<string, CardEvidence> = new Map(),
 ): Column[] {
   const cards = tasks.toSorted(byPriority).map((task): Card => {
     const holder = holders.get(task.id);
     const found = reviews.get(task.id);
     const review = found && current(found, task.pull?.head);
+    const sealed = evidence.get(task.id);
     return {
       task,
       column: boardColumn(task, holder?.activity),
       holder,
       spend: spend.get(task.id),
       ...(review && { review }),
+      ...(sealed && { evidence: evidenceOnCard(sealed, task.pull?.head) }),
     };
   });
   return COLUMNS.map((name) => ({ name, cards: cards.filter((card) => card.column === name) }));
