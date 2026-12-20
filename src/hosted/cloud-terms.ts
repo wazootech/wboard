@@ -39,7 +39,7 @@ export async function cloudTerms(
       payerReason: reason,
       preview: true,
       supersedes: request.supersedes,
-      definition: await deps.stamp?.(),
+      definition: await deps.stamp?.(request.task),
     });
     if (result.kind === "changed") {
       const { terms, termsHash, labels, continues, changed, reason: refused } = result;

@@ -6,6 +6,7 @@ import { definitionOf, envelopeOf } from "@/core/definition/build.ts";
 import { stampOf } from "@/core/definition/hash.ts";
 import type { DefinitionStamp } from "@/core/definition/types.ts";
 import type { ConfigRead } from "@/hosted/board-config.ts";
+import { type FactoryReader, factoryPin } from "@/hosted/factory-stamp.ts";
 
 /** StampSources is where a stamp's inputs come from. */
 export interface StampSources {
@@ -13,23 +14,31 @@ export interface StampSources {
   read: () => Promise<ConfigRead>;
   /** payer gives the org's payer policy. */
   payer: () => Promise<OrgPolicy>;
+  /** factory reads a repository's factory; unset while `WBOARD_FACTORY` is off, so nothing new is called. */
+  factory?: FactoryReader;
 }
 
 /** boardStamp is the stamp source a hosted board's Start uses: the org's config read and its payer policy. */
-export const boardStamp = (read: StampSources["read"], bindings?: PersonBindings) => () =>
-  currentStamp({
-    read,
-    payer: async () => (bindings ? policyOf(await bindings.orgBindings()) : IMPLICIT_POLICY),
-  });
+export const boardStamp =
+  (read: StampSources["read"], bindings?: PersonBindings, factory?: FactoryReader) => (task?: string) =>
+    currentStamp(
+      { read, payer: async () => (bindings ? policyOf(await bindings.orgBindings()) : IMPLICIT_POLICY), factory },
+      task,
+    );
 
 /**
  * currentStamp is the definition identity a grant made now would carry: the config's `models.default` and the review
  * policy, the org's payer policy and configured model allowlist, and the hash of `wboard.yml`. It never reads the
  * paying key's model list or a request's cap.
  */
-export async function currentStamp(sources: StampSources): Promise<DefinitionStamp> {
+export async function currentStamp(sources: StampSources, task?: string): Promise<DefinitionStamp> {
   const [{ config, sourceHash }, payer] = await Promise.all([sources.read(), sources.payer()]);
-  const definition = definitionOf({ modelsDefault: config.models?.default ?? "", review: orgReviewPolicy() });
-  const envelope = envelopeOf({ modelsAllow: config.models?.allow ?? [], payer });
-  return stampOf({ definition, envelope }, [sourceHash]);
+  const base = definitionOf({ modelsDefault: config.models?.default ?? "", review: orgReviewPolicy() });
+  const allow = config.models?.allow ?? [];
+  const envelope = envelopeOf({ modelsAllow: allow, payer });
+  // Only the work item's own repository governs; with the switch off, or no factory, the stamp is as before.
+  const pin = sources.factory && task ? await factoryPin(sources.factory, task, allow) : undefined;
+  if (!pin) return stampOf({ definition: base, envelope }, [sourceHash]);
+  const definition = { ...base, factory: pin.input };
+  return stampOf({ definition, envelope, factory: pin.stamp }, [sourceHash, pin.source]);
 }

@@ -18,6 +18,9 @@ export type FactoryRead =
 
 const API = "https://api.github.com";
 
+/** TIMEOUT_MS is the limit on each request, as for the other GitHub readers, so a slow GitHub cannot hold up a Start. */
+const TIMEOUT_MS = 10_000;
+
 function failure(what: string, status: number): GitHubError {
   return new GitHubError(`could not read the factory: ${what} returned HTTP ${status}`);
 }
@@ -40,6 +43,7 @@ interface Api {
 function api(token: string, fetcher: Fetch): Api {
   const get = (url: string, raw: boolean) =>
     fetcher(url, {
+      signal: AbortSignal.timeout(TIMEOUT_MS),
       headers: {
         authorization: `bearer ${token}`,
         accept: raw ? "application/vnd.github.raw+json" : "application/vnd.github+json",
@@ -103,9 +107,12 @@ export async function readFactory(repo: string, token: string, fetcher: Fetch): 
       throw new GitHubError(`could not read the factory: ${path} is not valid UTF-8`);
     }
   };
-  const factory = await read("factory.yaml");
+  const [factory, ...texts] = await Promise.all([
+    read("factory.yaml"),
+    ...found.workers.map((worker) => read(`workers/${worker}/worker.md`)),
+  ]);
   const workers = Object.create(null) as Record<string, string>;
-  for (const worker of found.workers) workers[worker] = await read(`workers/${worker}/worker.md`);
+  found.workers.forEach((worker, i) => (workers[worker] = texts[i] as string));
   sources.sort((a, b) => (a[0] < b[0] ? -1 : 1));
   const files: FactoryFiles = {
     factory,

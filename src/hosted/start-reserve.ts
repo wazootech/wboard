@@ -22,10 +22,11 @@ export interface ShownTerms {
  */
 export async function withStamp(
   shown: ShownTerms,
-  stamp?: () => Promise<DefinitionStamp | undefined>,
+  stamp?: (task?: string) => Promise<DefinitionStamp | undefined>,
   delegation?: string,
+  task?: string,
 ): Promise<ShownTerms> {
-  const definition = delegation ? undefined : await stamp?.();
+  const definition = delegation ? undefined : await stamp?.(task);
   return definition ? { ...shown, definition } : shown;
 }
 
