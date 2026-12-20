@@ -3,7 +3,7 @@ import type { ReviewPolicy } from "@/backend/review-policy/policy.ts";
 import type { GateSettlement } from "@/core/seal/gate-input.ts";
 import type { FailureReason } from "@/core/log/enums.ts";
 import type { VerdictRecord } from "@/core/verdict/record.ts";
-import { type LiveState, staleness } from "@/core/verdict/staleness.ts";
+import { type LiveState, type StaleReason, staleness } from "@/core/verdict/staleness.ts";
 import { statusOutcome } from "@/core/verdict/status-outcome.ts";
 import { type ValidationContext, validateVerdict } from "@/core/verdict/validate.ts";
 
@@ -43,9 +43,25 @@ const human = (reason: string, failureReason?: FailureReason): VerdictGateResult
   ...(failureReason ? { failureReason } : {}),
 });
 
+const STALE_TEXT: Record<StaleReason, string> = {
+  coverage_stale: "the covered files changed since the review",
+  base_touched: "the base branch changed a covered file since the review",
+  base_unreadable: "the base branch changes could not be read",
+  uncovered_path: "the pull request changes a path the review did not cover",
+  no_identity: "the live patch has no identity",
+};
+
+const definitionOf = (verdict: VerdictRecord): "matched" | "unstamped" =>
+  verdict.definitionHash === null ? "unstamped" : "matched";
+
+const sameSet = (a: readonly string[], b: readonly string[]): boolean =>
+  a.length === b.length && a.every((p) => b.includes(p)) && b.every((p) => a.includes(p));
+
+const filled = (s: unknown): boolean => typeof s === "string" && s !== "";
+
 function waived(facts: VerdictFacts, repos: string[]): boolean {
   const w = facts.waiver;
-  if (!w || w.reason === "" || w.approver === "" || !(w.expiresAt > facts.now)) return false;
+  if (!w || !filled(w.reason) || !filled(w.approver) || !(w.expiresAt > facts.now)) return false;
   if (w.patchIdentity !== facts.patchIdentity) return false;
   return repos.length > 0 && repos.every((repo) => w.repositories.includes(repo));
 }
@@ -77,8 +93,13 @@ function verdictProblem(verdict: VerdictRecord, facts: VerdictFacts): VerdictGat
   }
   const definition = definitionProblem(verdict, facts);
   if (definition) return definition;
-  const stale = staleness(verdict, facts.live);
-  if (stale.stale) return human(`${stale.reason}: the covered files changed since the review`);
+  // The live state must describe the same patch the facts name, or its coverage was read from another one.
+  const { live } = facts;
+  if (live.identity !== facts.patchIdentity || !sameSet(live.paths, facts.paths)) {
+    return human("verdict_stale: the live state was read from a different patch");
+  }
+  const stale = staleness(verdict, live);
+  if (stale.stale) return human(`${stale.reason}: ${STALE_TEXT[stale.reason]}`);
   return sealProblem(verdict, facts);
 }
 
@@ -89,11 +110,17 @@ function verdictProblem(verdict: VerdictRecord, facts: VerdictFacts): VerdictGat
 export function gateVerdict(verdict: VerdictRecord, facts: VerdictFacts, policy: ReviewPolicy): VerdictGateResult {
   try {
     const outcome = statusOutcome(verdict);
+    const sameFamily = verdict.sameFamily;
     if (verdict.verifier?.placement === "local" && outcome.verdict === "merge") {
-      return human("a host verdict is advisory; a person merges");
+      return { ...human("a host verdict is advisory; a person merges"), sameFamily };
     }
     const problem = verdictProblem(verdict, facts);
-    if (problem) return problem;
+    if (problem) {
+      // The definition is known to match once the refusal comes from a later check.
+      const reached = !/^(invalid_verdict|verdict_stale|definition_stale)/.test(problem.reason);
+      const definition = reached ? { definition: definitionOf(verdict) } : {};
+      return { ...problem, ...definition, sameFamily };
+    }
     // Only a waiver that covers every unsettled scope reaches here with scopes unsettled; gate() reads them settled.
     const settled: GateSettlement = { state: "evidence_settled", unsettled: [], bound: true };
     const result = gate(outcome.verdict, { ...facts, settlement: settled }, policy);
@@ -101,8 +128,8 @@ export function gateVerdict(verdict: VerdictRecord, facts: VerdictFacts, policy:
     return {
       ...result,
       ...notes,
-      definition: verdict.definitionHash === null ? "unstamped" : "matched",
-      sameFamily: verdict.sameFamily,
+      definition: definitionOf(verdict),
+      sameFamily,
     };
   } catch {
     return human("the gate could not read the verdict");

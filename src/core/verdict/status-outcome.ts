@@ -1,5 +1,6 @@
 import type { Verdict } from "@/backend/review-policy/verdict.ts";
 import type { VerdictRecord } from "@/core/verdict/record.ts";
+import { NOTES_UNKNOWN } from "@/core/verdict/reviewer-status.ts";
 
 /** StatusOutcome is what a verdict's status asks of gate(), and whether a merge carries notes. */
 export interface StatusOutcome {
@@ -18,6 +19,8 @@ export function statusOutcome(record: VerdictRecord): StatusOutcome {
   if (status === "pass") return { verdict: "merge", withNotes: false };
   if (status === "fail") return { verdict: "iterate", withNotes: false };
   if (status === "pass_with_notes") {
+    // The adapter writes zero totals when the reviewer reported none, and marks the gap with this check.
+    if (record.checks?.some((c) => c.name === NOTES_UNKNOWN)) return { verdict: "iterate", withNotes: false };
     const nitsOnly = t && count(t.blocking) && count(t.minor) && t.blocking === 0 && t.minor === 0;
     return nitsOnly ? { verdict: "merge", withNotes: true } : { verdict: "iterate", withNotes: false };
   }

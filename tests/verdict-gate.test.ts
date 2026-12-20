@@ -3,6 +3,7 @@ import { DEFAULT_REVIEW_POLICY, type ReviewPolicy } from "@/backend/review-polic
 import { gateVerdict, type VerdictFacts } from "@/core/verdict/gate.ts";
 import type { AgentProfileId, RunId } from "@/core/verdict/ids.ts";
 import type { VerdictRecord } from "@/core/verdict/record.ts";
+import { NOTES_UNKNOWN } from "@/core/verdict/reviewer-status.ts";
 import { syncHashOf } from "@/core/verdict/sync-hash.ts";
 import { CONTEXT, producer, record } from "./verdict-fixture.ts";
 
@@ -175,9 +176,46 @@ describe("gateVerdict, status", () => {
     expect(gateVerdict(inconclusive, facts(), open).outcome).toBe("human");
   });
 
-  test("unknown totals never merge", () => {
+  test("notes unknown iterate, as the adapter encodes them: zero totals and a notes_unknown check", () => {
+    const unknown = verdict({
+      status: "pass_with_notes",
+      findingTotals: { blocking: 0, minor: 0, nit: 0 },
+      checks: [...verdict().checks, { name: NOTES_UNKNOWN, status: "not_checked" }],
+    });
+    expect(gateVerdict(unknown, facts(), open)).toMatchObject({ outcome: "iterate" });
+  });
+
+  test("totals missing altogether are a malformed record and go to a person", () => {
     const odd = verdict({ status: "pass_with_notes", findingTotals: undefined as never });
     expect(gateVerdict(odd, facts(), open).outcome).toBe("human");
+  });
+
+  test("a refusal still shows sameFamily, and definition once its check passed", () => {
+    const seal = gateVerdict(verdict(), facts({ settlement: undefined }), open);
+    expect(seal).toMatchObject({ outcome: "human", sameFamily: verdict().sameFamily, definition: "unstamped" });
+    const stale = gateVerdict(verdict({ definitionHash: "d" }), facts(), open);
+    expect(stale.definition).toBeUndefined();
+  });
+
+  test("a live state read from another patch goes to a person", () => {
+    const other = facts({ live: { ...facts().live, identity: "wbdiff-v1:sha256:other" } });
+    expect(gateVerdict(verdict(), other, open)).toMatchObject(human("verdict_stale"));
+    const paths = facts({ live: { ...facts().live, paths: ["src/other.ts"] } });
+    expect(gateVerdict(verdict(), paths, open)).toMatchObject(human("verdict_stale"));
+  });
+
+  test("each stale reason has its own text", () => {
+    const unread = facts({ live: { ...facts().live, baseTip: "moved" } });
+    expect(gateVerdict(verdict(), unread, open).reason).toContain("could not be read");
+  });
+
+  test("a waiver with an undefined reason or approver does not settle the seal", () => {
+    const w = { repositories: ["a/b"], patchIdentity: IDENTITY, reason: "r", approver: "p", expiresAt: 200 };
+    const settlement = { state: "evidence_settled" as const, unsettled: ["a/b"], bound: true };
+    for (const bad of [{ reason: undefined }, { approver: undefined }]) {
+      const waiver = { ...w, ...bad } as never;
+      expect(gateVerdict(verdict(), facts({ settlement, waiver }), open).outcome).toBe("human");
+    }
   });
 });
 
@@ -198,7 +236,8 @@ describe("gateVerdict, host verdicts and the existing gate", () => {
   });
 
   test("always-human paths, file modes and red CI still stop a pass", () => {
-    expect(gateVerdict(verdict(), facts({ paths: ["AGENTS.md"] }), open).outcome).toBe("human");
+    const agents = facts({ paths: ["AGENTS.md"], live: { ...facts().live, paths: ["AGENTS.md"] } });
+    expect(gateVerdict(verdict(), agents, open).outcome).toBe("human");
     expect(gateVerdict(verdict(), facts({ modeProblem: "symlink" }), open).outcome).toBe("human");
     expect(gateVerdict(verdict(), facts({ ciGreen: false }), open).outcome).toBe("human");
   });
@@ -208,6 +247,11 @@ describe("gateVerdict, host verdicts and the existing gate", () => {
     const noVerifier = gateVerdict({ ...verdict(), verifier: undefined } as never, facts(), open);
     expect(noVerifier.outcome).toBe("human");
     expect(gateVerdict(undefined as never, facts(), open).reason).toBe("the gate could not read the verdict");
+  });
+
+  test("a verdict is required by type", () => {
+    // @ts-expect-error a verdict is required
+    gateVerdict(undefined, facts(), open);
   });
 
   test("with notes marks only a merge", () => {
