@@ -103,6 +103,85 @@ describe("the stored checkpoint (#323)", () => {
   });
 });
 
+describe("what the record keeps of the review (#323)", () => {
+  const ITEM = { severity: "minor" as const, path: "src/a.ts", line: 3 };
+
+  test("finding counts, the output hash and the patch identity are the reviewer's own", async () => {
+    const w = await world();
+    const outputHash = "c".repeat(64);
+    const patchIdentity = `wbdiff-v1:sha256:${"d".repeat(64)}`;
+    const findings = { blocking: 0, minor: 1, nit: 2, items: [ITEM] };
+    const v = await later(w, "ws_found", { findings, outputHash, patchIdentity });
+    expect(v?.findingTotals).toEqual({ blocking: 0, minor: 1, nit: 2 });
+    expect(v?.findings).toEqual([ITEM]);
+    expect(v?.verifier.outputHash).toBe(outputHash);
+    expect(v?.patchIdentity).toBe(patchIdentity);
+    expect(v?.checks.map((c) => c.name)).toEqual(["required_checks"]);
+    const none = await later(w, "ws_none", { patchIdentity: undefined });
+    expect(none?.patchIdentity).toBeNull();
+  });
+
+  test("a clean merge with no findings is a pass, not notes unknown", async () => {
+    const w = await world();
+    const findings = { blocking: 0, minor: 0, nit: 0, items: [] };
+    expect((await later(w, "ws_clean", { findings }))?.status).toBe("pass");
+  });
+
+  test("green checks hold, the writer's delegation is kept, and the card labels follow the record", async () => {
+    const w = await world();
+    const get = w.r.deps.internal.get;
+    Object.assign(w.r.deps.internal, {
+      get: async (id: string) => ({ ...(await get(id))!, delegation: "dlg_one" }),
+    });
+    const clean = (await later(w, "ws_pass", { findings: { blocking: 0, minor: 0, nit: 0, items: [] } }))!;
+    expect(clean.checks).toEqual([{ name: "required_checks", status: "holds" }]);
+    expect(clean.delegationId).toBe("dlg_one");
+    const card = cardRecord(clean, true);
+    expect([card.notesUnknown, card.notes]).toEqual([false, undefined]);
+    const unknown = cardRecord((await later(w, "ws_unknown", { findings: undefined }))!, true);
+    expect([unknown.notesUnknown, unknown.notes]).toEqual([true, "run"]);
+  });
+
+  test("a review missing an input it needs records nothing", async () => {
+    for (const missing of ["head", "baseSha", "syncHash", "syncBase"] as const) {
+      const w = await world();
+      const before = w.stored.length;
+      await expect(later(w, "ws_gap", { [missing]: undefined })).rejects.toThrow("no inputs for ws_gap");
+      expect(w.stored).toHaveLength(before);
+    }
+  });
+
+  test("a writer with no profile records nothing", async () => {
+    const w = await world();
+    const get = w.r.deps.internal.get;
+    Object.assign(w.r.deps.internal, {
+      get: async (id: string) => ({ ...(await get(id))!, profile: undefined }),
+    });
+    await expect(later(w, "ws_anon")).rejects.toThrow("no inputs for ws_anon");
+    expect(w.stored).toHaveLength(1);
+  });
+
+  test("a verdict on one pull request never supersedes another's on the same issue", async () => {
+    const w = await world();
+    const first = w.stored[0]!;
+    const other = await later(w, "ws_other", { pullRequest: "https://github.com/acme/app/pull/99" });
+    expect(other?.pullRequest).toBe("acme/app#99");
+    expect(other?.supersedes).toBeUndefined();
+    const again = await later(w, "ws_again", { round: 2 });
+    expect(again?.supersedes).toBe(first.id);
+    // A third round follows the second, not the first that was already superseded.
+    expect((await later(w, "ws_third", { round: 3 }))?.supersedes).toBe(again!.id);
+  });
+
+  test("the record names the org the store belongs to, which refuses any other", async () => {
+    const w = await world(true);
+    Object.assign(w.r.deps.internal, { org: "acme" });
+    expect((await later(w, "ws_org", { round: 2 }))?.org).toBe("acme");
+    Object.assign(w.r.deps.internal, { org: "other" });
+    await expect(later(w, "ws_elsewhere", { round: 3 })).rejects.toThrow("its org is not the log's");
+  });
+});
+
 describe("rounds through the real store and the card", () => {
   /** board reads the review route with the record join over the real verdict store. */
   async function board(run: Awaited<ReturnType<typeof world>>["r"], store: VerdictStore, runs?: RunStore) {

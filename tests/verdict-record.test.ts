@@ -92,6 +92,8 @@ describe("recording the verdict object (#323)", () => {
     expect(sealAt([old, now], HEAD_SHA)).toBe("seal_now");
     const newer = at(HEAD_SHA, { id: "seal_newer", supersedesSealId: "seal_now" });
     expect(sealAt([old, now, newer], HEAD_SHA)).toBe("seal_newer");
+    // Order does not decide: the seal a later one replaced is never picked.
+    expect(sealAt([newer, now], HEAD_SHA)).toBe("seal_newer");
   });
 
   test("a second round supersedes the first round's verdict", async () => {

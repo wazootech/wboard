@@ -96,7 +96,9 @@ export async function recordVerdict(deps: SyncDeps, reviewer: RunRecord, facts?:
   });
   if (!made.ok) throw new Error(`verdict refused: ${made.refusal}`);
   const before = current(all, pullRequest);
-  const record = before ? { ...made.record, supersedes: before.id } : made.record;
+  // The org is the one this access reaches, as a seal's is: the store refuses a record that names another.
+  const org = internal.org ?? made.record.org;
+  const record = { ...made.record, org, ...(before && { supersedes: before.id }) };
   const id = `vrd_${verdictContentHash(record)}` as VerdictId;
   const context = { definitionHash: record.definitionHash, sourceHashes: [], envelopeHashes: [] };
   await internal.appendVerdict({ ...record, id }, context);
