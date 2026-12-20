@@ -30,7 +30,7 @@ function isFinal(scope: SealScope | undefined, late: boolean): boolean {
 export class SealStore {
   constructor(
     private readonly sql: SpendSql,
-    private readonly events: SealEvents,
+    readonly events: SealEvents,
     private readonly now: () => number = Date.now,
   ) {
     createRunTables(sql);
@@ -52,7 +52,8 @@ export class SealStore {
     return supersededBy(this.sql, id);
   }
 
-  private run(id: string): RunRecord | undefined {
+  /** run reads one run of the org, or undefined. */
+  run(id: string): RunRecord | undefined {
     return readRuns(this.sql, "id = ?", [id])[0];
   }
 
@@ -60,7 +61,7 @@ export class SealStore {
    * capture stores a seal and logs it. It writes nothing when the run's latest seal has equal scopes, so a retry that
    * learns nothing adds no row and no event; the existing seal is returned. Otherwise the new row supersedes the latest.
    */
-  capture(seal: CheckpointSeal): CheckpointSeal {
+  capture(seal: CheckpointSeal, force = false): CheckpointSeal {
     const problem = sealProblem(seal);
     if (problem) throw new Error(`seal refused: ${problem}`);
     if (seal.scopes.length > 1) throw new Error("seal refused: v1 writes one scope per seal");
@@ -71,9 +72,13 @@ export class SealStore {
     if (seal.delegationId !== run.delegation) throw new Error("seal refused: its delegation is not the run's");
     const prior = this.forRun(seal.runId);
     const latest = latestSeal(prior);
-    if (latest && sameScopes(latest, seal)) return latest;
+    // A `force` (a person's recapture, #313) writes a superseding seal even for equal scopes, and logs the settlement again.
+    if (latest && !force && sameScopes(latest, seal)) return latest;
     // A slow failing read from an overlapping tick never replaces a settled seal.
-    if (latest && latest.scopes[0]?.status !== "missing" && seal.scopes[0]?.status === "missing") return latest;
+    // A forced recapture over a seal that is not ready still stores its result, so a repeat failure is recorded.
+    const replaceable = force && latest?.scopes[0]?.status !== "ready";
+    if (latest && !replaceable && latest.scopes[0]?.status !== "missing" && seal.scopes[0]?.status === "missing")
+      return latest;
     const linked = {
       ...seal,
       providerEnd: providerEndOf(run),
@@ -91,7 +96,7 @@ export class SealStore {
       saveSeal(this.sql, next);
       if (!latest) this.events.created(next, run.task);
       if (isFinal(next.scopes[0], clock.now - clock.endedAt > CAPTURE_DEADLINE_MS)) this.events.sealed(next, run.task);
-      if (before !== after) {
+      if (before !== after || force) {
         const readyCount = next.scopes.filter((s) => s.status === "ready").length;
         this.events.settled(next, run.task, { state: after, partial: isPartial(next.scopes), readyCount });
       }

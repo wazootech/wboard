@@ -10,7 +10,8 @@ const runLine = (run: LiveRun) => {
   const reach = run.delivery ? ` [${run.delivery}: ${DELIVERY_LATENCY[run.delivery]}]` : "";
   const { delegation: d } = run;
   const under = d ? ` ${underLine(d.id, d.status, d.spentCents, d.ceilingCents)}` : run.legacy ? " pre-delegation" : "";
-  return `run:${run.id} ${run.login} ${who}${kind}${run.task ? ` on ${run.task}` : ""}${reach}${under}`;
+  const evidence = run.evidence ? ` evidence ${run.evidence}` : "";
+  return `run:${run.id} ${run.login} ${who}${kind}${run.task ? ` on ${run.task}` : ""}${reach}${under}${evidence}`;
 };
 
 // The local MCP server writes to stderr; the hosted Worker passes console.warn as `note` instead.

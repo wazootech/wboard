@@ -1,6 +1,14 @@
 import type { ReadEvent } from "@/core/log/types.ts";
+import type { RunRecord } from "@/core/run.ts";
+import type { CardEvidence } from "@/core/seal/view.ts";
+import { clearRecapture, evidenceForCard, handleRecapture, type RecaptureKv } from "@/worker/seal-recapture.ts";
 import type { CheckpointSeal } from "@/core/seal/types.ts";
+import type { DelegationStore } from "@/worker/delegations.ts";
+import type { Registry } from "@/worker/mailbox.ts";
 import type { EventLog } from "@/worker/event-log.ts";
+import { handleRuns } from "@/worker/runs-route.ts";
+import type { RunStore } from "@/worker/runs.ts";
+import { latestSeal } from "@/worker/seal-run.ts";
 import { SealEvents } from "@/worker/seal-events.ts";
 import { SealStore } from "@/worker/seal-store.ts";
 import type { SpendSql } from "@/worker/spend.ts";
@@ -16,10 +24,52 @@ export function openSeals(sql: SpendSql, log: EventLog): SealStore {
 const opened = new WeakMap<object, SealStore>();
 
 /** handleSealsAt opens the org's seal store once per SQL storage, then answers the request. */
-export function handleSealsAt(request: Request, sql: SpendSql, log: EventLog): Promise<Response> {
+export function handleSealsAt(request: Request, storage: SealStorage, log: EventLog): Promise<Response> {
+  return handleSeals(request, storeAt(storage.sql, log), log, storage.kv);
+}
+
+/** SealStorage is the part of the org's Durable Object storage the seals use: its SQL and its key-value store. */
+export interface SealStorage {
+  sql: SpendSql;
+  kv: RecaptureKv;
+}
+
+/** runsAt answers `/internal/runs/`, with each card's evidence read from the org's seals (#313). */
+export function runsAt(
+  request: Request,
+  store: RunStore,
+  log: EventLog,
+  delegations: DelegationStore,
+  storage: SealStorage,
+): Promise<Response> {
+  return handleRuns(request, store, log, delegations, sealEvidence(storage.sql, log));
+}
+
+function storeAt(sql: SpendSql, log: EventLog): SealStore {
   const store = opened.get(sql) ?? openSeals(sql, log);
   opened.set(sql, store);
-  return handleSeals(request, store, log);
+  return store;
+}
+
+/** sealEvidence reads a run's evidence from the org's seals, for the cards and run lines. */
+export function sealEvidence(sql: SpendSql, log: EventLog): (run: RunRecord) => CardEvidence | undefined {
+  return (run) => evidenceForCard(storeAt(sql, log), run, Date.now());
+}
+
+/** registryOf is what identifying a caller reads, with each run's evidence read from the org's seals. */
+export function registryOf(
+  hub: { held(): Registry["held"] },
+  runs: RunStore,
+  delegations: { run: Registry["delegation"] },
+  storage: SealStorage,
+  log: EventLog,
+): Registry {
+  return {
+    held: hub.held(),
+    live: runs.live(),
+    delegation: delegations.run,
+    evidence: sealEvidence(storage.sql, log),
+  };
 }
 
 const json = (status: number, body: unknown) => Response.json(body, { status });
@@ -45,10 +95,17 @@ function sealEvents(log: EventLog): ReadEvent[] {
  *
  * A refusal is a 409 with its reason.
  */
-export async function handleSeals(request: Request, store: SealStore, log: EventLog): Promise<Response> {
+export async function handleSeals(
+  request: Request,
+  store: SealStore,
+  log: EventLog,
+  kv?: RecaptureKv,
+): Promise<Response> {
   const url = new URL(request.url);
   try {
     const id = decodeURIComponent(url.pathname.slice(SEALS_PATH.length));
+    const recapture = kv && (await handleRecapture(request, store, kv, id));
+    if (recapture) return recapture;
     if (request.method === "GET" && id === "") {
       const run = url.searchParams.get("run");
       if (run) return json(200, store.forRun(run));
@@ -59,8 +116,14 @@ export async function handleSeals(request: Request, store: SealStore, log: Event
       return json(400, { error: "name a run or ask for rebuild" });
     }
     if (request.method === "GET") return json(200, store.supersededBy(id) ?? null);
-    if (request.method === "POST" && id === "")
-      return json(200, store.capture((await request.json()) as CheckpointSeal));
+    if (request.method === "POST" && id === "") {
+      const seal = (await request.json()) as CheckpointSeal;
+      const before = latestSeal(store.forRun(seal.runId))?.id;
+      const stored = store.capture(seal, url.searchParams.has("force"));
+      // The request is spent only once a new seal is stored; otherwise it waits for a later sweep.
+      if (kv && stored.id !== before) clearRecapture(kv, seal.runId);
+      return json(200, stored);
+    }
     return json(405, { error: "method not allowed" });
   } catch (error) {
     return json(409, { error: error instanceof Error ? error.message : String(error) });

@@ -1,5 +1,6 @@
 import type { CardReview } from "@/backend/review-policy/card.ts";
 import type { Inputs, Projected } from "@/core/log/inputs.ts";
+import type { CardEvidence } from "@/core/seal/view.ts";
 import type { TaskSpend } from "@/core/spend.ts";
 import { ORG_HEADER, type PresenceStub } from "@/worker/route.ts";
 import { RUNS_PATH } from "@/worker/runs-route.ts";
@@ -67,6 +68,11 @@ export function provenance(
  */
 export function readTaskSpend(org: string, presence: PresenceStub): Promise<CardRead<TaskSpend>> {
   return read(org, presence, SESSIONS, "spend");
+}
+
+/** readTaskEvidence reads each task's latest writer's evidence from the org's PresenceObject (#313). A failure shows none. */
+export function readTaskEvidence(org: string, presence: PresenceStub): Promise<CardRead<CardEvidence>> {
+  return read(org, presence, `https://presence.internal${RUNS_PATH}?evidence`, "evidence");
 }
 
 /**
