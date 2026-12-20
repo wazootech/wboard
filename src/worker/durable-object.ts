@@ -33,7 +33,7 @@ import { DELEGATIONS_PATH, handleDelegations, openDelegations, sweepDelegations 
 import { delegationsRead } from "@/worker/delegations-api.ts";
 import { HostRuns } from "@/worker/host-runs.ts";
 import { handleHostRuns, HOST_RUNS_PATH, hostText } from "@/worker/host-runs-route.ts";
-import { handleSealsAt, runsAt, SEALS_PATH, sealEvidence } from "@/worker/seal-route.ts";
+import { handleSealsAt, runsAt, SEALS_PATH, registryOf } from "@/worker/seal-route.ts";
 
 /**
  * PresenceObject is one org's presence server as a SQLite-backed Durable Object. Its WebSockets hibernate, so an idle
@@ -139,13 +139,7 @@ export class PresenceObject {
       return handleHostRuns(request, { sockets: () => this.ctx.getWebSockets().map(hubSocket), runs: this.hostRuns() });
     if (path.startsWith(MESSAGES_PATH)) return handleMessages(request, this.messages());
     const delegations = delegationsRead(this.delegations.bind(this), this.sessions.bind(this));
-    const evidence = sealEvidence(this.ctx.storage.sql, this.events());
-    const registry = () => ({
-      held: this.hub.held(),
-      live: this.sessions().live(),
-      delegation: delegations.run,
-      evidence,
-    });
+    const registry = () => registryOf(this.hub, this.sessions(), delegations, this.ctx.storage, this.events());
     const store = this.messages.bind(this);
     const profiles = kvProfiles(this.ctx.storage.kv);
     const api = (identify: Identify) => ({ identify, registry, store, profiles, delegations });

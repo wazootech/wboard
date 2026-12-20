@@ -4,6 +4,7 @@ import type { CardEvidence } from "@/core/seal/view.ts";
 import { clearRecapture, evidenceForCard, handleRecapture, type RecaptureKv } from "@/worker/seal-recapture.ts";
 import type { CheckpointSeal } from "@/core/seal/types.ts";
 import type { DelegationStore } from "@/worker/delegations.ts";
+import type { Registry } from "@/worker/mailbox.ts";
 import type { EventLog } from "@/worker/event-log.ts";
 import { handleRuns } from "@/worker/runs-route.ts";
 import type { RunStore } from "@/worker/runs.ts";
@@ -53,6 +54,22 @@ function storeAt(sql: SpendSql, log: EventLog): SealStore {
 /** sealEvidence reads a run's evidence from the org's seals, for the cards and run lines. */
 export function sealEvidence(sql: SpendSql, log: EventLog): (run: RunRecord) => CardEvidence | undefined {
   return (run) => evidenceForCard(storeAt(sql, log), run, Date.now());
+}
+
+/** registryOf is what identifying a caller reads, with each run's evidence read from the org's seals. */
+export function registryOf(
+  hub: { held(): Registry["held"] },
+  runs: RunStore,
+  delegations: { run: Registry["delegation"] },
+  storage: SealStorage,
+  log: EventLog,
+): Registry {
+  return {
+    held: hub.held(),
+    live: runs.live(),
+    delegation: delegations.run,
+    evidence: sealEvidence(storage.sql, log),
+  };
 }
 
 const json = (status: number, body: unknown) => Response.json(body, { status });
