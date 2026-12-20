@@ -12,8 +12,8 @@ import { exportDeps } from "@/worker/export-deps.ts";
 import { handleExport, isExportApi } from "@/worker/export-route.ts";
 import { kvProfiles } from "@/worker/profiles.ts";
 import { handleLeases, LEASES_PATH } from "@/worker/leases.ts";
-import { MessageEvents } from "@/worker/message-events.ts";
-import { MessageStore } from "@/worker/messages.ts";
+import type { MessageStore } from "@/worker/messages.ts";
+import { openMessages } from "@/worker/messages-open.ts";
 import { handleMessagesApi, isMessagesApi } from "@/worker/messages-api.ts";
 import { handleMessages, MESSAGES_PATH } from "@/worker/messages-route.ts";
 import { AS_SESSION_PATH, handleSessionAccess } from "@/worker/session-access.ts";
@@ -102,16 +102,7 @@ export class PresenceObject {
   }
 
   private messages(): MessageStore {
-    return (this.messageStore ??= new MessageStore(
-      this.ctx.storage.sql,
-      Date.now,
-      undefined,
-      new MessageEvents(
-        this.events(),
-        (id) => this.sessions().get(id),
-        (userId, login) => profileFor(this.ctx.storage.kv, { login, userId }, Date.now, { refreshLogin: false }).id,
-      ),
-    ));
+    return (this.messageStore ??= openMessages(this.ctx.storage, this.events(), (id) => this.sessions().get(id)));
   }
 
   private readonly hostRuns = (): HostRuns => (this.hostRunStore ??= new HostRuns(this.ctx.storage.kv));
