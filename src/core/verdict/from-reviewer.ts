@@ -65,7 +65,7 @@ function producerOf(input: ReviewerInput, profile: AgentProfileId, family: strin
 
 /**
  * fromReviewer turns what a reviewer reported into a verdict record and validates it. It records metadata only: no
- * finding text. Nothing calls it yet; the recording slice does.
+ * finding text. `recordVerdict` calls it.
  */
 export function fromReviewer(input: ReviewerInput): FromReviewer {
   const { report, review, writer, reviewer } = input;

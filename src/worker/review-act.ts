@@ -11,6 +11,7 @@ import type { Verdict } from "@/backend/review-policy/verdict.ts";
 import type { RunRecord } from "@/core/run.ts";
 import { settlementFor } from "@/core/seal/gate-input.ts";
 import type { SyncDeps } from "@/worker/cloud-sync.ts";
+import { recordVerdict } from "@/worker/verdict-record.ts";
 
 /**
  * Acting on a reviewer's verdict (#158). wboard reads the pull request's facts fresh from GitHub, asks the gate, and
@@ -155,6 +156,10 @@ export async function actOnReview(deps: SyncDeps, reviewer: RunRecord): Promise<
   const reading = await withSeals(deps, reviewer, await readFor(settings, reviewer));
   const young = deps.now() - (reviewer.endedAt ?? reviewer.startedAt) < CI_WAIT_MS;
   if (young && mustWait(review.verdict, reading)) return;
+  // The verdict object is recorded in shadow (#323); a failure is logged and never stops the action.
+  await recordVerdict(deps, reviewer, "facts" in reading ? reading.facts : undefined).catch((error: unknown) =>
+    console.error("wboard verdict:", errorText(error)),
+  );
   const decision =
     "error" in reading
       ? human(`wboard could not read the pull request: ${errorText(reading.error)}`)
