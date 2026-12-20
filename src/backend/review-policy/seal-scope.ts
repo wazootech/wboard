@@ -33,7 +33,7 @@ export async function scopeFor(review: ReviewSettings, run: RunRecord, now: numb
   if (!ref) return undefined;
   const repository = `${ref.owner}/${ref.repo}`;
   // A failure to get a token is transient, like any GitHub outage.
-  const source = await readerFor(review, repository).then(
+  const source = await readerFor(review, ref.repo).then(
     (read) => githubSource(read, ref),
     () => unreadable(),
   );

@@ -42,9 +42,13 @@ export function sealWorld(over: { review?: boolean } = {}) {
   );
   const store = new SealStore(sql, new SealEvents(log), () => NOW);
   const fail = { seal: false };
+  /** calls records the order of effects, and tokens the repository each token was asked for. */
+  const calls: string[] = [];
+  const tokens: string[] = [];
   const internal = {
     org: "acme",
     seal: async (seal) => {
+      calls.push("seal");
       if (fail.seal) throw new Error("storage down");
       return store.capture(seal);
     },
@@ -52,7 +56,11 @@ export function sealWorld(over: { review?: boolean } = {}) {
     sealsSince: async () => store.since(),
     unsettled: async (adapter, from) => store.unsettled(adapter, from),
   } as Internal;
-  const review = { fetch, readToken: async () => "t" } as unknown as ReviewSettings;
+  const readToken = async (repo: string) => {
+    tokens.push(repo);
+    return "t";
+  };
+  const review = { fetch, readToken } as unknown as ReviewSettings;
   const deps: SyncDeps = {
     adapter: new FakeAdapter(),
     internal,
@@ -73,5 +81,5 @@ export function sealWorld(over: { review?: boolean } = {}) {
     saveRun(sql, record, true);
     return record;
   };
-  return { sql, store, deps, put, clock, fail, log };
+  return { sql, store, deps, put, clock, fail, log, calls, tokens };
 }

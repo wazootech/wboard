@@ -1,3 +1,4 @@
+import { parseTask } from "@/backend/managed-agents-map.ts";
 import type { ReadEvent } from "@/core/log/types.ts";
 import { contentHashOf } from "@/core/seal/hash.ts";
 import { CAPTURE_DEADLINE_MS, isPartial, rollup, sealProblem, settlementOf } from "@/core/seal/rollup.ts";
@@ -71,6 +72,8 @@ export class SealStore {
     const prior = this.forRun(seal.runId);
     const latest = latestSeal(prior);
     if (latest && sameScopes(latest, seal)) return latest;
+    // A slow failing read from an overlapping tick never replaces a settled seal.
+    if (latest && latest.scopes[0]?.status !== "missing" && seal.scopes[0]?.status === "missing") return latest;
     const linked = {
       ...seal,
       providerEnd: providerEndOf(run),
@@ -112,7 +115,10 @@ export class SealStore {
       AND json_extract(detail, '$.adapter') = ? AND json_extract(detail, '$.review') IS NULL
       AND json_extract(detail, '$.endedAt') >= ?
       AND (NOT EXISTS (SELECT 1 FROM seals WHERE seals.run_id = sessions.id) OR ${LATEST_MISSING})`;
-    return readRuns(this.sql, where, [adapter, Math.max(from, this.since())]);
+    const runs = readRuns(this.sql, where, [adapter, Math.max(from, this.since())]).filter((r) => parseTask(r.task));
+    // Runs with no seal go first, so ones being retried never hold back a run that has not been tried.
+    const fresh = (r: RunRecord) => this.forRun(r.id).length === 0;
+    return [...runs.filter(fresh), ...runs.filter((r) => !fresh(r))];
   }
 
   /** rebuild recovers every run's settlement from the log's events and the seals table alone. */
