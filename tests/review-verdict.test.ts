@@ -199,6 +199,7 @@ describe("reviewGoalFor", () => {
       `with ${BLOCKING_MARKER}`,
       "first BLOCKERS: <n>, the number",
       "not even to say there are none",
+      "A MERGE may carry only `nit:` findings; use ITERATE for a `minor:` one.",
     ])
       expect(goal).toContain(phrase);
   });
@@ -215,7 +216,7 @@ describe("reviewGoalFor", () => {
     expect(lines[0]).toBe(
       "Review pull request o/r#143, which claims to resolve GitHub issue wazootech/wboard#140. This is round 1 of 2.",
     );
-    expect(lines.flatMap((line, i) => (line === "" ? [i] : []))).toEqual([1, 6, 12]);
-    expect(lines).toHaveLength(20);
+    expect(lines.flatMap((line, i) => (line === "" ? [i] : []))).toEqual([1, 6, 13]);
+    expect(lines).toHaveLength(21);
   });
 });

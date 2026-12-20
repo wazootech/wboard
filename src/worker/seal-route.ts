@@ -39,6 +39,7 @@ function sealEvents(log: EventLog): ReadEvent[] {
  * handleSeals answers `/internal/seals/`:
  *
  * - `GET ?run=<id>` lists a run's seals, oldest first; `GET <id>?superseded-by` reads the seal that replaced one.
+ * - `GET ?since` reads when seals began; `GET ?unsettled=<adapter>&from=<ms>` lists ended write runs still to seal.
  * - `GET ?rebuild` returns every run's settlement rebuilt from the log and the table alone.
  * - `POST` with a seal stores it (a repeat that learns nothing returns the latest seal).
  *
@@ -51,6 +52,9 @@ export async function handleSeals(request: Request, store: SealStore, log: Event
     if (request.method === "GET" && id === "") {
       const run = url.searchParams.get("run");
       if (run) return json(200, store.forRun(run));
+      if (url.searchParams.has("since")) return json(200, { since: store.since() });
+      const adapter = url.searchParams.get("unsettled");
+      if (adapter) return json(200, store.unsettled(adapter, Number(url.searchParams.get("from") ?? 0)));
       if (url.searchParams.has("rebuild")) return json(200, store.rebuild(sealEvents(log)));
       return json(400, { error: "name a run or ask for rebuild" });
     }

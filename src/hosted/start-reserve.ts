@@ -41,7 +41,9 @@ export async function withStamp(
 /** recordRefusal leaves the refused Start's `decision_recorded` event; a failure to write it never hides the refusal. */
 async function recordRefusal(internal: Internal | undefined, task: string, error: FactoryRefused): Promise<void> {
   const sections = error.refusals.map((r) => r.section);
-  const record = { task, repo: error.repo, sha: error.sha, refused: sections, ignored: error.ignored };
+  const more = error.refusals.find((r) => r.section === "refusals")?.reason.match(/^(\d+) more/);
+  const refusedTotal = more ? sections.length - 1 + Number(more[1]) : sections.length;
+  const record = { task, repo: error.repo, sha: error.sha, refused: sections, ignored: error.ignored, refusedTotal };
   await internal?.factoryRefused?.(record).catch((failed: unknown) => {
     console.warn(`factory refusal for ${task} not recorded: ${failed instanceof Error ? failed.message : "failed"}`);
   });

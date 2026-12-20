@@ -10,11 +10,15 @@ export interface FindingMeta {
   line?: number;
 }
 
-/** FindingsReport is every finding's count by severity, and the first MAX_FINDINGS of them. */
-export interface FindingsReport {
+/** FindingTotals counts every finding, because a record lists only the first MAX_FINDINGS. */
+export interface FindingTotals {
   blocking: number;
   minor: number;
   nit: number;
+}
+
+/** FindingsReport is every finding's count by severity, and the first MAX_FINDINGS of them. */
+export interface FindingsReport extends FindingTotals {
   items: FindingMeta[];
 }
 
@@ -31,6 +35,10 @@ const TEXT_MAX = 200_000;
 const FENCE = /^[ \t]*(```|~~~)/;
 const SEGMENT = /^@?[A-Za-z0-9_.+[\]()-]+$/;
 const BARE_FILE = /^[A-Za-z0-9_+-][A-Za-z0-9_.+-]*\.[A-Za-z][A-Za-z0-9]*$/;
+/** ROOT_NAME is a bare root dotfile such as `.gitignore`, or one of `LICENSE`, `Dockerfile` and `Makefile`. */
+const ROOT_NAME = /^(?:\.[A-Za-z0-9_][A-Za-z0-9_.-]*|LICENSE|Dockerfile|Makefile)$/;
+/** TOKEN_RUN is 32 or more hex or base64 characters in a row: a digest or a secret, not a file name. */
+const TOKEN_RUN = /[A-Za-z0-9+]{32,}/;
 
 function balanced(path: string): boolean {
   const open: string[] = [];
@@ -44,13 +52,14 @@ function balanced(path: string): boolean {
 
 /**
  * safePath says whether a path is a plain repository path: relative, no `..`, every segment made of path characters
- * (`@` only first), balanced brackets, and a bare file name in the form `name.ext`. When in doubt it says no.
+ * (`@` only first) and holding no run of 32 or more hex or base64 characters, balanced brackets, and a bare file
+ * name in the form `name.ext`. When in doubt it says no.
  */
 export function safePath(path: string): boolean {
   if (path.length === 0 || path.length > PATH_MAX || !balanced(path)) return false;
   const segments = path.split("/");
-  if (segments.some((s) => s === ".." || !SEGMENT.test(s))) return false;
-  return segments.length > 1 || BARE_FILE.test(path);
+  if (segments.some((s) => s === ".." || !SEGMENT.test(s) || TOKEN_RUN.test(s))) return false;
+  return segments.length > 1 || BARE_FILE.test(path) || ROOT_NAME.test(path);
 }
 
 function locate(rest: string): Pick<FindingMeta, "path" | "line"> {

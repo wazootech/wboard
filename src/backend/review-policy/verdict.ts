@@ -98,6 +98,7 @@ export function reviewGoalFor(input: ReviewInput): string {
     "List each finding on its own line with the file and line, the problem, and a concrete fix:",
     `- Start a finding that must be fixed before it merges with ${BLOCKING_MARKER}`,
     "- Start any other finding with `minor:` or `nit:`.",
+    "- A MERGE may carry only `nit:` findings; use ITERATE for a `minor:` one.",
     "- Never write the words blocker, blocking, critical, severe, severity, major, `must fix` or `do not merge`",
     `  except in a ${BLOCKING_MARKER} finding, not even to say there are none.`,
     "",

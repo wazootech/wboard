@@ -102,6 +102,32 @@ test("the route refuses a record that is not names and a commit", async () => {
     );
   const good = { task: TASK, repo: "acme/app", sha: "a".repeat(40), refused: ["hooks"], ignored: [] };
   expect((await post(good)).status).toBe(200);
-  expect((await post({ ...good, refused: [`a value ${SECRET}`] })).status).toBe(400);
+  expect((await post({ ...good, refused: "hooks" })).status).toBe(400);
   expect((await post({ ...good, sha: "main" })).status).toBe(400);
+});
+
+test("an unsafe or empty name is made safe and the event is still written", async () => {
+  const events = log();
+  const long = `${"w".repeat(64)}: undeclared`;
+  const record = {
+    task: TASK,
+    repo: "acme/app",
+    sha: "a".repeat(40),
+    refused: ["", `a b ${SECRET}`, long],
+    ignored: [""],
+  };
+  const request = new Request(`https://x${FACTORY_REFUSAL_PATH}`, { method: "POST", body: JSON.stringify(record) });
+  expect((await handleFactoryRefusal(request, events)).status).toBe(200);
+  const [only] = events.range(0, 100);
+  const names = String(only?.detail.refused).split(",");
+  expect(names[0]).toBe("?");
+  expect(names.every((n) => n.length <= 80 && /^[A-Za-z0-9_.:/?-]+$/.test(n))).toBe(true);
+  expect(only?.detail.ignored).toBe("?");
+});
+
+test("refused_count carries the real total when the list was cut", async () => {
+  const events = log();
+  const keys = Array.from({ length: 30 }, (_, i) => `k${i}: 1`).join("\n");
+  await start(`${BASE}${keys}\n`, events);
+  expect(events.range(0, 100)[0]?.detail.refused_count).toBe(30);
 });

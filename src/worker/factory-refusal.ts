@@ -16,11 +16,14 @@ export interface FactoryRefusalRecord {
   refused: string[];
   /** ignored: the warned and ignored names. */
   ignored: string[];
+  /** refusedTotal: how many sections were refused in all, when `refused` was cut short. */
+  refusedTotal?: number;
 }
 
 const SYSTEM: Actor = { kind: "system", profile_id: null, agent_profile_id: null };
 const MAX = 200;
-const SAFE = /^[A-Za-z0-9_.:/?-]{1,80}$/;
+const UNSAFE = /[^A-Za-z0-9_.:/?-]/g;
+const NAME_CHARS = 80;
 
 /** joinNames joins names with commas, stopping before the log's text cap; the event's count says how many there were. */
 export function joinNames(names: readonly string[]): string {
@@ -33,8 +36,11 @@ export function joinNames(names: readonly string[]): string {
   return out;
 }
 
+/** safeName makes a name safe to store: odd characters become `_`, it is cut to the limit, and empty becomes `?`. */
+const safeName = (name: string): string => name.replace(UNSAFE, "_").slice(0, NAME_CHARS) || "?";
+
 const isNames = (list: unknown): list is string[] =>
-  Array.isArray(list) && list.every((name) => typeof name === "string" && SAFE.test(name));
+  Array.isArray(list) && list.every((name) => typeof name === "string");
 
 const valid = (r: Partial<FactoryRefusalRecord>): r is FactoryRefusalRecord =>
   typeof r.task === "string" &&
@@ -70,7 +76,7 @@ export function recordRefusal(log: EventLog, record: FactoryRefusalRecord, at: n
       repository: record.repo,
       commit: record.sha,
       refused: joinNames(record.refused),
-      refused_count: record.refused.length,
+      refused_count: record.refusedTotal ?? record.refused.length,
       ignored: joinNames(record.ignored),
       ignored_count: record.ignored.length,
     },
@@ -84,6 +90,11 @@ export async function handleFactoryRefusal(request: Request, log: EventLog): Pro
   if (request.method !== "POST") return Response.json({ error: "method not allowed" }, { status: 405 });
   const body = (await request.json().catch(() => ({}))) as Partial<FactoryRefusalRecord>;
   if (!valid(body)) return Response.json({ error: "a refusal names task, repo, commit and sections" }, { status: 400 });
-  recordRefusal(log, body, Date.now());
+  const total = Number.isInteger(body.refusedTotal) ? Math.max(body.refusedTotal ?? 0, body.refused.length) : undefined;
+  recordRefusal(
+    log,
+    { ...body, refused: body.refused.map(safeName), ignored: body.ignored.map(safeName), refusedTotal: total },
+    Date.now(),
+  );
   return Response.json({ ok: true });
 }
