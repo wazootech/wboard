@@ -4,7 +4,6 @@ import { readerFor } from "@/backend/review-policy/app-access.ts";
 import { readFacts, type ReviewFacts } from "@/backend/review-policy/facts.ts";
 import { startFixer } from "@/backend/review-policy/fixer.ts";
 import { gate, type GateResult } from "@/backend/review-policy/gate.ts";
-import { mergePull } from "@/backend/review-policy/merge.ts";
 import { isTransient, pullIn } from "@/backend/review-policy/pull.ts";
 import type { ReviewAction } from "@/backend/review-policy/record.ts";
 import type { ReviewSettings } from "@/backend/review-policy/reviewer.ts";
@@ -37,13 +36,26 @@ const errorText = (error: unknown) => (error instanceof Error ? error.message : 
 const human = (reason: string): GateResult => ({ outcome: "human", reason: reason.slice(0, 200) });
 
 async function merge(settings: ReviewSettings, reviewer: RunRecord, decision: GateResult): Promise<ActResult> {
-  const access = await settings.merge?.access(reviewer.task);
-  if (!access) return human("the policy allows the merge, but wboard has no merge credential for this org");
   const { pullRequest, head } = reviewer.review ?? {};
   const pull = pullRequest === undefined ? undefined : pullIn(reviewer.task, pullRequest);
+  const repo = await repoOf(settings, reviewer.task);
+  if (!repo) return human("the policy allows the merge, but wboard has no merge credential for this org");
   if (pull === undefined || !head) return human("the reviewed pull request or head is unknown");
-  const mergeSha = await mergePull(settings.fetch, access, { task: reviewer.task, pull, sha: head });
-  return { ...decision, mergeSha, deploy: "pending" };
+  const result = await settings.provider.write.merge({
+    change: { repo, id: String(pull) },
+    expect: { repo, id: head },
+  });
+  if (result.ok) return { ...decision, mergeSha: result.value.id, deploy: "pending" };
+  if (result.refusal === "not_granted") {
+    return human("the policy allows the merge, but wboard has no merge credential for this org");
+  }
+  throw new Error(result.detail);
+}
+
+/** repoOf is the task's repository as the provider names it, or undefined for a task that is no repository issue. */
+function repoOf(settings: ReviewSettings, task: string) {
+  const ref = parseTask(task);
+  return ref ? settings.directory.resolve(`${ref.owner}/${ref.repo}`) : Promise.resolve(undefined);
 }
 
 /** iterate starts a fixer with the findings read again from the reviewer's last message, never from storage. */
@@ -89,13 +101,20 @@ function mustWait(verdict: Verdict, reading: Reading): boolean {
 }
 
 /** fixAccess gets the org's fix credential for a task, or why it could not. */
-const fixAccess = (settings: ReviewSettings, task: string): Promise<FixAccess> =>
-  Promise.resolve()
-    .then(() => settings.fix?.access(task))
-    .then(
-      (access) => (access ? { access } : {}),
-      (error: unknown) => ({ error }),
-    );
+async function fixAccess(settings: ReviewSettings, task: string): Promise<FixAccess> {
+  try {
+    const repo = await repoOf(settings, task);
+    const result = repo && (await settings.provider.write.access(repo, ["push_branch", "open_change"]));
+    if (!result) return {};
+    if (result.ok)
+      return {
+        access: { token: result.value.token, ...(result.value.expiresAt && { expiresAt: result.value.expiresAt }) },
+      };
+    return result.refusal === "unavailable" ? { error: new Error(result.detail) } : {};
+  } catch (error) {
+    return { error };
+  }
+}
 
 /**
  * readFor reads the facts with a read-only App token when the App is set (#183), else with the org's merge credential
@@ -104,9 +123,8 @@ const fixAccess = (settings: ReviewSettings, task: string): Promise<FixAccess> =
 async function readFor(settings: ReviewSettings, reviewer: RunRecord): Promise<Reading> {
   const review = reviewer.review;
   if (!review) return { error: new Error("not a review") };
-  const merge = settings.readToken ? undefined : (await settings.merge?.access(reviewer.task))?.token;
-  const repo = parseTask(reviewer.task)?.repo ?? "";
-  return readerFor(settings, repo, merge)
+  const ref = parseTask(reviewer.task);
+  return readerFor(settings, ref?.repo ?? "", ref?.owner)
     .then((read) => readFacts(read, reviewer.task, review))
     .then(
       (facts) => ({ facts }),

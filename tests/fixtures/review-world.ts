@@ -1,7 +1,7 @@
 import type { NativeStatus } from "@/backend/contract.ts";
-import { DEFAULT_REVIEW_POLICY } from "@/backend/review-policy/policy.ts";
 import type { DelegationId } from "@/core/delegation/types.ts";
 import type { ReviewSettings } from "@/backend/review-policy/reviewer.ts";
+import { type TestSettings, testSettings } from "./review-settings.ts";
 import { newRecord } from "@/backend/records.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { SessionSpend } from "@/core/spend.ts";
@@ -28,11 +28,7 @@ export const TASK = "acme/app#7";
 /** PR is the pull request the writer reports done. */
 export const PR = "https://github.com/acme/app/pull/9";
 /** world is a registry with one writer session on TASK, a fake backend, and review on with the default policy. */
-export function world(
-  writer: Partial<RunRecord> = {},
-  settings: Partial<ReviewSettings> = {},
-  limits?: { maxWriteRuns: number },
-) {
+export function world(writer: Partial<RunRecord> = {}, settings: TestSettings = {}, limits?: { maxWriteRuns: number }) {
   const now = { at: 1_000_000 };
   const sql = memorySql();
   const store = new RunStore(sql, () => now.at);
@@ -71,13 +67,7 @@ export function world(
     sealsFor: async (runId) => seals[runId] ?? [seal({ runId, scopes: [scope({ endRef: HEAD_SHA })] })],
   };
   const github = fakeGitHub();
-  const review: ReviewSettings = {
-    policy: DEFAULT_REVIEW_POLICY,
-    payer: "org",
-    fetch: github.fetcher,
-    allowedModels: async () => [],
-    ...settings,
-  };
+  const review: ReviewSettings = testSettings(github.fetcher, settings);
   const deps: SyncDeps = { adapter, internal, now: () => now.at, review };
   const pilot = { userId: 42, login: "ada" };
   const base = newRecord(

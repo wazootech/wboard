@@ -1,6 +1,6 @@
 import { hostAdapter } from "@/backend/host-adapter.ts";
-import { orgScoped } from "@/backend/review-policy/credentials.ts";
 import type { ReviewSettings } from "@/backend/review-policy/reviewer.ts";
+import type { SourceWriter } from "@/core/scm/provider.ts";
 import { type SyncDeps, syncOrg } from "@/worker/cloud-sync.ts";
 import { hostLinkFor } from "@/worker/host-link.ts";
 import type { Internal } from "@/worker/internal.ts";
@@ -16,9 +16,29 @@ export function hostReview(settings: ReviewSettings | undefined, org: string): R
   if (!settings) return undefined;
   // A host reviewer runs on the author's own machine, so its verdict is advisory: it never merges with the org's
   // credential, and a MERGE goes to a person.
-  const { merge: _merge, ...rest } = settings;
   const policy = { ...settings.policy, autoMerge: false };
-  return { ...rest, policy, payer: "personal", fix: orgScoped(org, async () => ({ token: "" })) };
+  const merge: SourceWriter["merge"] = async () => ({
+    ok: false,
+    refusal: "not_granted",
+    detail: "a host run never merges with the org's credential",
+  });
+  const access: SourceWriter["access"] = async (repo) => {
+    const locator = settings.directory.locatorOf(repo);
+    if (locator?.split("/")[0] !== org.toLowerCase())
+      return { ok: false, refusal: "not_granted", detail: "not the org's" };
+    const value = {
+      token: "",
+      expiresAt: null,
+      capabilities: ["push_branch", "open_change", "update_change", "comment"] as const,
+    };
+    return {
+      ok: true,
+      value: { ...value, capabilities: [...value.capabilities] },
+      as: { account: "", handle: "host" },
+    };
+  };
+  const write = { ...settings.provider.write, merge, access };
+  return { ...settings, policy, payer: "personal", provider: { ...settings.provider, write } };
 }
 
 /** syncHosts runs the review loop for one org's runs on people's hosts, on the same cron as the cloud's. */

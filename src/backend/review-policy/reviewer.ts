@@ -1,11 +1,10 @@
 import type { BackendAdapter, RunRole, StartSpec } from "@/backend/contract.ts";
 import { parseTask } from "@/backend/managed-agents-map.ts";
 import { newRecord } from "@/backend/records.ts";
-import { orgAllowlist } from "@/backend/review-policy/allowlist.ts";
-import { type AppEnv, appAllowlist, appFrom, appReadToken } from "@/backend/review-policy/app-access.ts";
+import type { AppEnv } from "@/backend/review-policy/app-access.ts";
 import { bindMaterial } from "@/backend/review-policy/bind.ts";
 import { materialText, readMaterial } from "@/backend/review-policy/material.ts";
-import { credentialsFor, type ReviewCredentials } from "@/backend/review-policy/credentials.ts";
+import type { GitHubRead } from "@/backend/review-policy/pull.ts";
 import { allowlistRefusal, reviewRead } from "@/backend/review-policy/retry.ts";
 import { delegationLeft } from "@/backend/review-policy/remaining.ts";
 import { reviewerFor } from "@/backend/review-policy/pairing.ts";
@@ -13,7 +12,7 @@ import { recordOpened } from "@/backend/review-policy/retract.ts";
 import { evidenceStart } from "@/backend/review-policy/reviewer-evidence.ts";
 import { stopSession } from "@/backend/review-policy/stop.ts";
 import { MIN_REVIEW_CENTS, refusal } from "@/backend/review-policy/refusal.ts";
-import { orgReviewPolicy, type ReviewPolicy } from "@/backend/review-policy/policy.ts";
+import type { ReviewPolicy } from "@/backend/review-policy/policy.ts";
 import { againKey, pullIn, reviewKey } from "@/backend/review-policy/pull.ts";
 import { placedAfter } from "@/backend/review-policy/placement.ts";
 import { type ReviewRecord, roundAfter } from "@/backend/review-policy/record.ts";
@@ -21,22 +20,27 @@ import { reviewGoalFor } from "@/backend/review-policy/verdict.ts";
 import { stateFromNative } from "@/core/lifecycle.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { Payer } from "@/core/spend.ts";
-import type { Fetch } from "@/github/client.ts";
+import type { RepoDirectory } from "@/core/scm/directory.ts";
+import type { SourceProvider } from "@/core/scm/provider.ts";
 import type { Internal } from "@/worker/internal.ts";
 
+/** ReviewProvider is the part of a SourceProvider the review loop uses: its profile, and its merge and credential writes. */
+export type ReviewProvider = Pick<SourceProvider, "profile" | "write">;
+
 /**
- * ReviewSettings is how a Worker reviews its orgs' cloud pull requests (#140). Without it, review is off. Its `merge`
- * credential merges what the gate passes and `fix` is what a fixer pushes with (#158); without them, a person does.
+ * ReviewSettings is how a Worker reviews its orgs' cloud pull requests (#140). Without it, review is off. Its provider
+ * merges what the gate passes and mints what a fixer pushes with (#158); without a credential it answers `not_granted`,
+ * and a person merges or fixes.
  */
-export interface ReviewSettings extends ReviewCredentials {
+export interface ReviewSettings {
   policy: ReviewPolicy;
   /** payer is who the adapter's key bills. A writer billed to anyone else gets no reviewer from that adapter. */
   payer: Payer;
-  fetch: Fetch;
-  /** token reads GitHub, and should be read-only. Without one, wboard reads public repositories anonymously. */
-  token?: string;
-  /** readToken mints a read-only App token for one of the org's repositories (#183); with it, `token` is unused. */
-  readToken?: (repo: string) => Promise<string>;
+  provider: ReviewProvider;
+  /** directory names the org's repositories for the provider's writes. */
+  directory: RepoDirectory;
+  /** reader is how a review reads one of the org's repositories; `mergeOwner` lets the merge credential read for its org. */
+  reader: (repo: string, mergeOwner?: string) => Promise<GitHubRead>;
   /** allowedModels lists the models the org allows; empty allows any. A reviewer on any other model fails (#150). */
   allowedModels: () => Promise<readonly string[]>;
 }
@@ -51,7 +55,7 @@ export interface ReviewDeps {
 
 /**
  * ReviewEnv is the Worker's review switch, `WBOARD_REVIEW=off`, its GitHub App, and its optional read-only GitHub
- * token, used only without the App. The per-org merge secrets are read by name; see credentials.ts.
+ * token, used only without the App. The per-org merge secrets are read by name; see github/access.ts.
  */
 export interface ReviewEnv extends AppEnv {
   WBOARD_REVIEW?: string;
@@ -59,23 +63,6 @@ export interface ReviewEnv extends AppEnv {
 }
 
 export { MIN_REVIEW_CENTS };
-
-/**
- * reviewSettingsFor reads the Worker's review settings for one org: review is on, with the default policy, the org's
- * model allowlist, and the org's merge and fix credentials when they are set, unless switched off. With the App set,
- * it reads and fixes with App tokens; without it, it reads with `GITHUB_REVIEW_TOKEN` or anonymously.
- */
-export function reviewSettingsFor(env: ReviewEnv, fetcher: Fetch, org: string): ReviewSettings | undefined {
-  if (env.WBOARD_REVIEW?.trim().toLowerCase() === "off") return undefined;
-  const app = appFrom(env, fetcher);
-  const token = app ? undefined : env.GITHUB_REVIEW_TOKEN?.trim() || undefined;
-  const allowedModels = app
-    ? () => appAllowlist(app, org, fetcher)
-    : () => orgAllowlist(org, { fetch: fetcher, token });
-  const credentials = credentialsFor(env as unknown as Readonly<Record<string, unknown>>, org, app);
-  const base = { policy: orgReviewPolicy(), payer: "org" as const, fetch: fetcher, allowedModels };
-  return { ...base, ...(token && { token }), ...(app && { readToken: appReadToken(app, org) }), ...credentials };
-}
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
