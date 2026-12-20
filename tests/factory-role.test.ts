@@ -8,7 +8,14 @@ import { carriedRole } from "@/backend/review-policy/role-carry.ts";
 import type { RunRecord } from "@/core/run.ts";
 import { hostStart, startOnHost } from "@/hosted/host-start.ts";
 import { handleAction } from "@/web/actions.ts";
+import { CLOUD_RUNNER } from "@/hosted/cloud-start.ts";
+import { cloudStartWithTerms, cloudTerms } from "@/hosted/cloud-terms.ts";
+import { syncOrg } from "@/worker/cloud-sync.ts";
 import { hostWorld } from "./fixtures/host-world.ts";
+import { reviewed } from "./fixtures/review-acting.ts";
+import { startWorld } from "./fixtures/start-world.ts";
+
+const MODEL = "claude-sonnet-5-5";
 
 const PLACE = { login: "ada", machine: "box", harness: "claude-code" };
 
@@ -96,8 +103,48 @@ test("the API refuses a role that is not a worker name, and passes a good one on
   expect(await listed?.json()).toEqual(["coder"]);
 });
 
-test("the cloud's refusal says roles run on a host", () => {
-  expect(CLOUD_ROLE_REFUSAL).toContain("host");
+test("a cloud Start with a role is refused, and reserves nothing", async () => {
+  const w = startWorld();
+  const terms = await cloudTerms(w.deps, undefined, {
+    runner: CLOUD_RUNNER,
+    task: TASK,
+    harness: MODEL,
+    role: "coder",
+  });
+  expect(terms).toEqual({ fix: CLOUD_ROLE_REFUSAL });
+  const request = { runner: CLOUD_RUNNER, task: TASK, harness: MODEL, role: "coder" };
+  await expect(cloudStartWithTerms(w.deps, undefined, request)).rejects.toThrow("host");
+  expect(w.delegations.forTask(TASK)).toEqual([]);
+});
+
+test("a role Start needs a host that announces role support, on a claude harness", async () => {
+  const w = hostWorld(() => "x");
+  const runner = { id: "m1", machine: "box", runs: ["claude-code", "codex"] };
+  const withHost = (info: object) =>
+    ({
+      ...w.starts,
+      presence: { ...w.starts.presence, runners: async () => [{ ...runner, ...info }] },
+      role: roleResolver(async () => found(), allow),
+    }) as unknown as typeof w.starts;
+  const ask = (harness: string, info: object) =>
+    startOnHost(withHost(info), { runner: "m1", task: TASK, harness, role: "coder" }, async () => {});
+  await expect(ask("claude-code", {})).rejects.toThrow("too old");
+  await expect(ask("codex", { roles: true })).rejects.toThrow("claude harness");
+  expect(w.records()).toHaveLength(0);
+});
+
+test("two roles on one model in one minute are two intents", async () => {
+  const w = hostWorld(() => "x");
+  const coder = await roleResolver(async () => found(), allow)(TASK, "coder");
+  await hostStart(w.starts, PLACE, TASK, undefined, undefined, coder);
+  await w.settle();
+  // The first run failed fast, as a missing factory commit on the host does.
+  w.store.update(w.records()[0]!.id, { move: { state: "failed", endedBy: "adapter", reason: "no commit" } });
+  // Only the reservation matters here: the fake host link refuses this second run's message.
+  const other = { ...coder, name: "other", promptHash: "z" };
+  await hostStart(w.starts, PLACE, TASK, undefined, undefined, other).catch(() => {});
+  await w.settle();
+  expect(new Set(w.records().map((record) => record.intentKey)).size).toBe(2);
 });
 
 test("a host Start as a role runs on the role's model and records the role and its instructions", async () => {
@@ -123,7 +170,7 @@ test("a refused factory with a role is recorded once and starts no run", async (
   const internal = { ...w.starts.internal, factoryRefused: async (r: unknown) => void events.push(r) };
   const presence = {
     ...w.starts.presence,
-    runners: async () => [{ id: "m1", machine: "box", runs: ["claude-code"] }],
+    runners: async () => [{ id: "m1", machine: "box", runs: ["claude-code"], roles: true }],
   } as unknown as typeof w.starts.presence;
   const role = roleResolver(async () => found(`${BASE}hooks: []\n`), allow);
   const deps = { ...w.starts, internal, presence, role } as typeof w.starts;
@@ -133,12 +180,18 @@ test("a refused factory with a role is recorded once and starts no run", async (
   expect(w.records()).toHaveLength(0);
 });
 
-test("a role's fixer inherits its role and instructions", () => {
+test("a role's fixer carries the role and instructions, and the reviewer neither", async () => {
   const ref = { name: "coder", sha: SHA, promptHash: "h" };
-  expect(carriedRole({ factoryRole: ref } as RunRecord)).toEqual({
-    record: { factoryRole: ref },
-    spec: { instructions: { role: "coder", commit: SHA, hash: "h" } },
-  });
+  const r = await reviewed({}, undefined, undefined, { factoryRole: ref });
+  r.say("fake_2", "iterate", "x must be 2");
+  await Promise.all([syncOrg(r.deps), syncOrg(r.deps)]);
+  await syncOrg(r.deps);
+  const [fixer] = r.fixers();
+  expect(fixer).toMatchObject({ factoryRole: ref });
+  expect(r.adapter.sessions.get(fixer!.nativeId)!.spec.instructions).toEqual({ role: "coder", commit: SHA, hash: "h" });
+  const [reviewer] = r.reviewers();
+  expect(reviewer!.factoryRole).toBeUndefined();
+  expect(r.adapter.sessions.get(reviewer!.nativeId)!.spec.instructions).toBeUndefined();
   expect(carriedRole({} as RunRecord)).toEqual({ record: {}, spec: {} });
 });
 

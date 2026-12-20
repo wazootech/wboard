@@ -602,6 +602,28 @@
         return el("div", { className: "compose" }, input, button);
       }
 
+      // startPicksStart
+      // What the person picked at Start for each task (host choice and role), kept across renders like `drafts`.
+      const startPicks = new Map();
+      function pickFor(picks, task) {
+        if (!picks.has(task)) picks.set(task, { choice: "", role: "" });
+        return picks.get(task);
+      }
+      // startPicksEnd
+      // The role list per repository for 60 seconds; the pending promise is shared, so many cards read once.
+      const roleLists = new Map();
+      function rolesFor(task) {
+        const repo = task.split("#")[0];
+        const held = roleLists.get(repo);
+        if (held && Date.now() - held.at < 60_000) return held.names;
+        const names = fetch(`api/roles?task=${encodeURIComponent(task)}`)
+          .then((r) => r.json())
+          .then((list) => (Array.isArray(list) ? list : []))
+          .catch(() => []);
+        roleLists.set(repo, { at: Date.now(), names });
+        return names;
+      }
+
       function startControl(task) {
         const { options, selected } = startOptions(runners, plan);
         if (options.length === 0) return undefined;
@@ -612,6 +634,9 @@
           ...options.map((option) => el("option", { value: option.value }, option.text)),
         );
         if (selected) select.value = selected;
+        // The pick survives a re-render, which rebuilds every card: restore the host choice and the role.
+        const pick = pickFor(startPicks, task.id);
+        if (pick.choice && options.some((option) => option.value === pick.choice)) select.value = pick.choice;
         const button = el("button", { type: "button" }, "Start");
         const line = el("div", { className: "start-terms" });
         // Show the terms before the click; a presence-only choice says what it is instead.
@@ -634,7 +659,10 @@
           line.textContent = termsLine(shown);
           line.title = termsTitle(shown);
         };
-        select.addEventListener("change", paint);
+        select.addEventListener("change", () => {
+          pick.choice = select.value;
+          paint();
+        });
         paint();
         // A factory role to start as, offered only when the task's repository has one; its model wins.
         const role = el(
@@ -642,14 +670,20 @@
           { title: "Factory role (runs on a host)", hidden: true },
           el("option", { value: "" }, "No role"),
         );
-        fetch(`api/roles?task=${encodeURIComponent(task.id)}`)
-          .then((r) => r.json())
-          .then((names) => {
-            if (!Array.isArray(names) || names.length === 0) return;
-            for (const name of names) role.append(el("option", { value: name }, `role: ${name}`));
-            role.hidden = false;
-          })
-          .catch(() => {});
+        // A picked role shows at once, before the list has loaded.
+        const addRole = (name) => role.append(el("option", { value: name }, `role: ${name}`));
+        if (pick.role) {
+          addRole(pick.role);
+          role.value = pick.role;
+          role.hidden = false;
+        }
+        role.addEventListener("change", () => (pick.role = role.value));
+        rolesFor(task.id).then((names) => {
+          if (names.length === 0) return;
+          for (const name of names) if (name !== pick.role) addRole(name);
+          role.value = pick.role;
+          role.hidden = false;
+        });
         button.addEventListener("click", () => start(task.id, select.value, button, line, role.value));
         return el("div", { className: "start-block" }, el("div", { className: "start" }, select, role, button), line);
       }

@@ -64,7 +64,9 @@ export async function hostStart(
   const pilot = { userId: session.userId, login: session.login };
   // A role's model wins over the host default.
   const model = pick?.model ?? HOST_MODEL;
-  const bare = newRecord({ pilot, task, model, payer: "personal" }, adapter, deps.now());
+  const fresh = newRecord({ pilot, task, model, payer: "personal" }, adapter, deps.now());
+  // A role is part of the intent: another role on the same model in the same minute is not a double click.
+  const bare = pick ? { ...fresh, intentKey: `${fresh.intentKey}|${pick.name}|${pick.promptHash}` } : fresh;
   // The attempt is built after the harness and place are known, so it names them from the start.
   const factoryRole = pick && { name: pick.name, sha: pick.sha, promptHash: pick.promptHash };
   const placed = { ...bare, harness: place.harness, meta: hostMeta(place), ...(factoryRole && { factoryRole }) };
@@ -128,6 +130,9 @@ export async function startOnHost(
   const runner = (await deps.presence.runners()).find((info) => info.id === request.runner);
   const headless = runner?.runs?.includes(request.harness) && deps.session.userId !== undefined;
   if (request.role && !headless) throw new Error("this host cannot run a role headless");
+  if (request.role && !request.harness.startsWith("claude")) throw new Error("a role runs on a claude harness only");
+  if (request.role && !runner?.roles)
+    throw new Error("this host is too old to deliver a role's instructions: update wboard");
   if (!runner || !headless) return plain(request).then(() => undefined);
   const place = { login: deps.session.login, machine: runner.machine, harness: request.harness };
   try {
