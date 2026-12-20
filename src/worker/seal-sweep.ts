@@ -18,6 +18,9 @@ export async function sweepSeals(deps: SyncDeps): Promise<void> {
       console.error("wboard recapture:", run.id, errorText(error)),
     );
   const from = await internal.sealsSince();
-  for (const run of (await internal.unsettled(deps.adapter.id, from)).slice(0, Math.max(0, SEAL_SWEEP_MAX - requested.length)))
+  for (const run of (await internal.unsettled(deps.adapter.id, from)).slice(
+    0,
+    Math.max(0, SEAL_SWEEP_MAX - requested.length),
+  ))
     await sealRun(deps, run).catch((error) => console.error("wboard seal:", run.id, errorText(error)));
 }
