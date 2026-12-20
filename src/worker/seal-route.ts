@@ -3,7 +3,10 @@ import type { RunRecord } from "@/core/run.ts";
 import type { EvidenceView } from "@/core/seal/view.ts";
 import { clearRecapture, evidenceOfRun, handleRecapture, type RecaptureKv } from "@/worker/seal-recapture.ts";
 import type { CheckpointSeal } from "@/core/seal/types.ts";
+import type { DelegationStore } from "@/worker/delegations.ts";
 import type { EventLog } from "@/worker/event-log.ts";
+import { handleRuns } from "@/worker/runs-route.ts";
+import type { RunStore } from "@/worker/runs.ts";
 import { SealEvents } from "@/worker/seal-events.ts";
 import { SealStore } from "@/worker/seal-store.ts";
 import type { SpendSql } from "@/worker/spend.ts";
@@ -19,8 +22,25 @@ export function openSeals(sql: SpendSql, log: EventLog): SealStore {
 const opened = new WeakMap<object, SealStore>();
 
 /** handleSealsAt opens the org's seal store once per SQL storage, then answers the request. */
-export function handleSealsAt(request: Request, sql: SpendSql, log: EventLog, kv?: RecaptureKv): Promise<Response> {
-  return handleSeals(request, storeAt(sql, log), log, kv);
+export function handleSealsAt(request: Request, storage: SealStorage, log: EventLog): Promise<Response> {
+  return handleSeals(request, storeAt(storage.sql, log), log, storage.kv);
+}
+
+/** SealStorage is the part of the org's Durable Object storage the seals use: its SQL and its key-value store. */
+export interface SealStorage {
+  sql: SpendSql;
+  kv: RecaptureKv;
+}
+
+/** runsAt answers `/internal/runs/`, with each card's evidence read from the org's seals (#313). */
+export function runsAt(
+  request: Request,
+  store: RunStore,
+  log: EventLog,
+  delegations: DelegationStore,
+  storage: SealStorage,
+): Promise<Response> {
+  return handleRuns(request, store, log, delegations, sealEvidence(storage.sql, log));
 }
 
 function storeAt(sql: SpendSql, log: EventLog): SealStore {

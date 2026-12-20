@@ -166,8 +166,7 @@ export function hostedBoard(deps: BoardDeps): WebDeps {
     actions: {
       token: session.csrf,
       ...cloudActions(deps, presence),
-      delegations: boardDelegations(deps),
-      runs: runActions(deps),
+      ...{ delegations: boardDelegations(deps), runs: runActions(deps) },
       message: humanMessage(createMessageClient(INTERNAL, session.accessToken, "", toPresence(deps))),
     },
     signOut: "/auth/logout",
