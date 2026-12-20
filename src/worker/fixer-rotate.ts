@@ -1,3 +1,4 @@
+import { parseTask } from "@/backend/managed-agents-map.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { SyncDeps } from "@/worker/cloud-sync.ts";
 
@@ -18,9 +19,13 @@ export async function rotateFixer(deps: SyncDeps, record: RunRecord): Promise<bo
   const expires = record.githubExpiresAt;
   if (!record.fixes || expires === undefined || expires - deps.now() > ROTATE_BEFORE_MS) return false;
   if (!deps.adapter.rotateGitHub || !record.nativeId) return false;
-  const access = await deps.review?.fix?.access(record.task);
-  if (!access?.expiresAt) return false;
-  await deps.adapter.rotateGitHub(record.nativeId, access);
-  await deps.internal.update(record.id, { githubExpiresAt: access.expiresAt });
+  const ref = parseTask(record.task);
+  const repo = ref && (await deps.review?.directory.resolve(`${ref.owner}/${ref.repo}`));
+  const result = repo && (await deps.review?.provider.write.access(repo, ["push_branch", "open_change"]));
+  if (result && !result.ok && result.refusal === "unavailable") throw new Error(result.detail);
+  if (!result?.ok || !result.value.expiresAt) return false;
+  const { token, expiresAt } = result.value;
+  await deps.adapter.rotateGitHub(record.nativeId, { token, expiresAt });
+  await deps.internal.update(record.id, { githubExpiresAt: expiresAt });
   return true;
 }

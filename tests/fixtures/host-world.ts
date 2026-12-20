@@ -1,7 +1,7 @@
 import { HOST_ADAPTER, hostAdapter } from "@/backend/host-adapter.ts";
 import type { DelegationId } from "@/core/delegation/types.ts";
 import type { ReviewSettings } from "@/backend/review-policy/reviewer.ts";
-import { DEFAULT_REVIEW_POLICY } from "@/backend/review-policy/policy.ts";
+import { type TestSettings, testSettings } from "./review-settings.ts";
 import { parseConfig } from "@/config/parse.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { SessionSpend } from "@/core/spend.ts";
@@ -77,7 +77,7 @@ function fakeSocket(login: string, machine: string, onSend: (text: string) => vo
  */
 export function hostWorld(
   reply: (run: RunMessage) => string,
-  settings: Partial<ReviewSettings> = {},
+  settings: TestSettings = {},
   runs: Record<string, string[]> = RUNS,
   extra: (run: RunMessage) => Partial<RunDeps> = () => ({}),
 ) {
@@ -161,13 +161,7 @@ export function hostWorld(
     sealsSince: async () => 0,
     sealsFor: async (runId) => seals[runId] ?? [seal({ runId, scopes: [scope({ endRef: HEAD_SHA })] })],
   };
-  const org: ReviewSettings = {
-    policy: DEFAULT_REVIEW_POLICY,
-    payer: "org",
-    fetch: gh.fetcher,
-    allowedModels: async () => [],
-    ...settings,
-  };
+  const org: ReviewSettings = testSettings(gh.fetcher, settings);
   const deps: SyncDeps = { adapter, internal, now: () => now.at, review: hostReview(org, "acme") };
   const leases: PresenceInput[] = [];
   const presence = {

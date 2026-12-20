@@ -56,11 +56,11 @@ export function sealWorld(over: { review?: boolean } = {}) {
     sealsSince: async () => store.since(),
     unsettled: async (adapter, from) => store.unsettled(adapter, from),
   } as Internal;
-  const readToken = async (repo: string) => {
+  const reader = async (repo: string) => {
     tokens.push(repo);
-    return "t";
+    return { fetch, token: "t" };
   };
-  const review = { fetch, readToken } as unknown as ReviewSettings;
+  const review = { reader } as unknown as ReviewSettings;
   const deps: SyncDeps = {
     adapter: new FakeAdapter(),
     internal,

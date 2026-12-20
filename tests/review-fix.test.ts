@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { type CardReview, current } from "@/backend/review-policy/card.ts";
-import { credentialsFor, orgScoped } from "@/backend/review-policy/credentials.ts";
 import { buildBoard } from "@/core/board.ts";
 import type { Task } from "@/core/task.ts";
 import { syncOrg } from "@/worker/cloud-sync.ts";
@@ -154,8 +153,7 @@ describe("credentials stay apart, per org (#158)", () => {
   });
 
   test("a task outside the credentials' org gets no merge and no fix", async () => {
-    const otherFix = orgScoped("other", async () => ({ token: "f" }));
-    const other = { ...credentialsFor({ GITHUB_MERGE_TOKEN_OTHER: "m" }, "other"), fix: otherFix };
+    const other = { org: "other", mergeToken: "m", mint: async () => ({ token: "f" }) };
     const merge = await reviewed({}, { policy: MERGING, ...other });
     merge.say("fake_2", "merge");
     await syncOrg(merge.deps);

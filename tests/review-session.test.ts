@@ -3,17 +3,14 @@ import type { NativeStatus } from "@/backend/contract.ts";
 import { DIFF_MAX } from "@/backend/review-policy/material.ts";
 import { pullIn } from "@/backend/review-policy/pull.ts";
 import { DEFAULT_REVIEW_POLICY } from "@/backend/review-policy/policy.ts";
-import {
-  MIN_REVIEW_CENTS,
-  type ReviewSettings,
-  reviewSettingsFor,
-  startReview,
-} from "@/backend/review-policy/reviewer.ts";
+import { MIN_REVIEW_CENTS, startReview } from "@/backend/review-policy/reviewer.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { Fetch } from "@/github/client.ts";
+import { reviewSettingsFor } from "@/github/review-settings.ts";
 import { syncOrg } from "@/worker/cloud-sync.ts";
 import { type HubHost, PresenceHub } from "@/worker/hub.ts";
 import { DIFF, fakeGitHub, HEAD_SHA } from "./fixtures/fake-github.ts";
+import type { TestSettings } from "./fixtures/review-settings.ts";
 import { PR, TASK, world } from "./fixtures/review-world.ts";
 
 describe("starting a reviewer", () => {
@@ -108,7 +105,7 @@ describe("starting a reviewer", () => {
   });
 
   test("too little budget, a pull request elsewhere, or a GitHub error leaves the review failed", async () => {
-    const cases: [Partial<RunRecord>, Partial<ReviewSettings>, string, string][] = [
+    const cases: [Partial<RunRecord>, TestSettings, string, string][] = [
       [{ budgetCents: 120 + MIN_REVIEW_CENTS - 1 }, {}, PR, "too little budget is left to review"],
       [{}, {}, "https://github.com/evil/app/pull/9", "the pull request is not in the task's repository"],
       [{}, { fetch: fakeGitHub({ status: 404 }).fetcher }, PR, "the review did not start: GitHub returned HTTP 404"],
@@ -223,11 +220,11 @@ describe("review switched off", () => {
     }
   });
 
-  test("WBOARD_REVIEW=off switches review off; otherwise it is on with the default policy", () => {
+  test("WBOARD_REVIEW=off switches review off; otherwise it is on with the default policy", async () => {
     const fetcher: Fetch = async () => new Response();
     expect(reviewSettingsFor({ WBOARD_REVIEW: "Off" }, fetcher, "acme")).toBeUndefined();
     expect(reviewSettingsFor({}, fetcher, "acme")).toMatchObject({ policy: DEFAULT_REVIEW_POLICY, payer: "org" });
-    expect(reviewSettingsFor({ GITHUB_REVIEW_TOKEN: " t " }, fetcher, "acme")?.token).toBe("t");
+    expect((await reviewSettingsFor({ GITHUB_REVIEW_TOKEN: " t " }, fetcher, "acme")?.reader("app"))?.token).toBe("t");
   });
 
   test("a blocked report starts no reviewer", async () => {

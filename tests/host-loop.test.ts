@@ -6,6 +6,7 @@ import { syncOrg } from "@/worker/cloud-sync.ts";
 import { hostReview } from "@/worker/host-sync.ts";
 import { HEAD_SHA } from "./fixtures/fake-github.ts";
 import { CREDENTIALS, MERGING } from "./fixtures/review-acting.ts";
+import { testSettings } from "./fixtures/review-settings.ts";
 import { HOST_FINDINGS, hostWorld, isHost, PR, RUNS, TASK } from "./fixtures/host-world.ts";
 
 const PLACE = { login: "ada", machine: "box", harness: "claude-code" };
@@ -137,14 +138,18 @@ describe("a host verdict is advisory (#256)", () => {
     expect(w.gh.calls.filter((call) => call.method === "PUT")).toEqual([]);
   });
 
-  test("hostReview drops the merge credential and turns auto-merge off", () => {
-    const settings = hostReview(
-      { policy: MERGING, payer: "org", fetch: fetch, allowedModels: async () => [], ...CREDENTIALS },
-      "acme",
-    );
-    expect(settings?.merge).toBeUndefined();
+  test("hostReview drops the merge credential and turns auto-merge off", async () => {
+    const settings = hostReview(testSettings(fetch, { policy: MERGING, ...CREDENTIALS }), "acme");
+    const repo = (await settings?.directory.resolve("acme/app"))!;
+    const merged = await settings?.provider.write.merge({ change: { repo, id: "9" }, expect: { repo, id: "abc" } });
+    expect(merged).toMatchObject({ ok: false, refusal: "not_granted" });
     expect(settings?.policy.autoMerge).toBe(false);
     expect(settings?.payer).toBe("personal");
+  });
+
+  test("a host review reads with the read-only token, never the org's merge secret", async () => {
+    const settings = hostReview(testSettings(fetch, { policy: MERGING, ...CREDENTIALS, token: "read-token" }), "acme");
+    expect(await settings?.reader("app", "acme")).toMatchObject({ token: "read-token" });
   });
 });
 
