@@ -6,6 +6,8 @@ import type { CheckpointSeal } from "@/core/seal/types.ts";
 import type { DelegationStore } from "@/worker/delegations.ts";
 import type { Registry } from "@/worker/mailbox.ts";
 import type { EventLog } from "@/worker/event-log.ts";
+import { cardRecord } from "@/core/verdict/card-record.ts";
+import { verdictsAt } from "@/worker/verdict-route.ts";
 import { handleRuns } from "@/worker/runs-route.ts";
 import type { RunStore } from "@/worker/runs.ts";
 import { latestSeal } from "@/worker/seal-run.ts";
@@ -42,7 +44,12 @@ export function runsAt(
   delegations: DelegationStore,
   storage: SealStorage,
 ): Promise<Response> {
-  return handleRuns(request, store, log, delegations, sealEvidence(storage.sql, log));
+  const verdicts = verdictsAt(storage.sql, log);
+  const recordFor = (task: string, pullRequest: string, runExists: boolean) => {
+    const record = verdicts.latest(task, pullRequest);
+    return record && cardRecord(record, verdicts.provisional(record), runExists);
+  };
+  return handleRuns(request, store, log, delegations, sealEvidence(storage.sql, log), recordFor);
 }
 
 function storeAt(sql: SpendSql, log: EventLog): SealStore {

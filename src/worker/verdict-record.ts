@@ -1,0 +1,105 @@
+import type { CheckState } from "@/backend/review-policy/ci.ts";
+import type { ReviewFacts } from "@/backend/review-policy/facts.ts";
+import type { RunRecord } from "@/core/run.ts";
+import type { ProfileId } from "@/core/profile.ts";
+import type { CheckpointSeal } from "@/core/seal/types.ts";
+import { verdictPull } from "@/core/verdict/card-record.ts";
+import { fromReviewer } from "@/core/verdict/from-reviewer.ts";
+import { verdictContentHash } from "@/core/verdict/hash.ts";
+import type { RunId, VerdictId } from "@/core/verdict/ids.ts";
+import type { VerdictRecord } from "@/core/verdict/record.ts";
+import type { SyncDeps } from "@/worker/cloud-sync.ts";
+
+/**
+ * Recording a reviewer's verdict object (#323). It runs in shadow beside the legacy verdict: the gate does not read the
+ * record. It keeps metadata only, never finding text.
+ */
+
+/** sealAt is the ID of the writer's seal that nothing supersedes and whose scope ends at the reviewed head, or null. */
+export function sealAt(seals: readonly CheckpointSeal[], head: string): string | null {
+  const replaced = new Set(seals.map((s) => s.supersedesSealId));
+  const live = seals.filter((s) => !replaced.has(s.id) && s.scopes.some((scope) => scope.endRef === head));
+  return live.at(-1)?.id ?? null;
+}
+
+/** current is the verdict of a work item and pull request that no other supersedes. */
+function current(all: readonly VerdictRecord[], pullRequest: string): VerdictRecord | undefined {
+  const replaced = new Set(all.map((v) => v.supersedes));
+  return all.find((v) => v.pullRequest === pullRequest && !replaced.has(v.id));
+}
+
+/** ciOf is the checks as read, and unavailable, never green, when the pull request could not be read. */
+function ciOf(facts: ReviewFacts | undefined): CheckState {
+  return facts?.ci ?? "unavailable";
+}
+
+/**
+ * recordVerdict records the verdict object for a completed review, once: it returns without a write when a record of
+ * this reviewer run exists, and a later round supersedes the pull request's current record. It throws on a failure; the
+ * caller logs it and goes on.
+ */
+export async function recordVerdict(deps: SyncDeps, reviewer: RunRecord, facts?: ReviewFacts): Promise<void> {
+  const { internal } = deps;
+  const review = reviewer.review;
+  if (!internal.verdicts || !internal.appendVerdict || !review?.verdict || !review.writer) return;
+  const task = reviewer.task;
+  const pullRequest = verdictPull(task, review.pullRequest);
+  if (pullRequest === undefined) return;
+  const all = await internal.verdicts(task);
+  if (all.some((v) => v.verifier.runId === reviewer.id)) return;
+  const writer = await internal.get(review.writer);
+  const { head, baseSha, syncHash, syncBase } = review;
+  if (!writer?.profile || !head || !baseSha || !syncHash || !syncBase) throw new Error(`no inputs for ${reviewer.id}`);
+  const covered = review.covered;
+  const seals = (await internal.sealsFor?.(writer.id)) ?? [];
+  const made = fromReviewer({
+    report: {
+      verdict: review.verdict,
+      summary: review.summary ?? "",
+      ...(review.findings && { findings: review.findings }),
+      ...(review.outputHash && { outputHash: review.outputHash }),
+    },
+    review: {
+      pullRequest,
+      round: review.round,
+      head,
+      baseSha,
+      patchIdentity: review.patchIdentity ?? null,
+      syncHash,
+      syncBase,
+      truncated: review.truncated === true,
+    },
+    cover: {
+      changedPaths: facts?.paths ?? covered ?? [],
+      coveredPaths: covered ?? [],
+      diffCut: review.diffCut ?? review.truncated === true,
+      issueCut: review.issueCut ?? review.truncated === true,
+    },
+    ci: ciOf(facts),
+    workItem: task,
+    writer: {
+      runId: writer.id as RunId,
+      model: writer.model,
+      harness: writer.harness,
+      personProfile: writer.profile as ProfileId,
+    },
+    reviewer: {
+      runId: reviewer.id as RunId,
+      model: reviewer.model,
+      harness: reviewer.harness,
+      placement: reviewer.kind,
+    },
+    delegationId: writer.delegation ?? null,
+    definitionHash: writer.definition?.hash ?? null,
+    checkpointId: sealAt(seals, head),
+    now: deps.now(),
+  });
+  if (!made.ok) throw new Error(`verdict refused: ${made.refusal}`);
+  const before = current(all, pullRequest);
+  // The org is the one this access reaches, as a seal's is: the store refuses a record that names another.
+  const org = internal.org ?? made.record.org;
+  const record = { ...made.record, org, ...(before && { supersedes: before.id }) };
+  const id = `vrd_${verdictContentHash(record)}` as VerdictId;
+  const context = { definitionHash: record.definitionHash, sourceHashes: [], envelopeHashes: [] };
+  await internal.appendVerdict({ ...record, id }, context);
+}

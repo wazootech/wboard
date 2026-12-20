@@ -2,6 +2,7 @@ import type { NativeStatus } from "@/backend/contract.ts";
 import type { GateOutcome } from "@/backend/review-policy/gate.ts";
 import type { Verdict } from "@/backend/review-policy/verdict.ts";
 import { pullKey } from "@/backend/review-policy/pull.ts";
+import type { FindingsReport } from "@/core/verdict/finding-meta.ts";
 import { causeOf, isFinal, type Transition, transitionFor } from "@/core/lifecycle.ts";
 import type { RunRecord } from "@/core/run.ts";
 
@@ -84,8 +85,15 @@ export interface ReviewRecord {
   covered?: string[];
   /** verdict is what the reviewer's last line decided. It is absent until then, and when the reviewer gave none. */
   verdict?: Verdict;
+  /** diffCut and issueCut say which part the reviewer saw cut; absent on an older run, which has only `truncated`. */
+  diffCut?: boolean;
+  issueCut?: boolean;
   /** summary is the verdict line's one-line summary of the findings. */
   summary?: string;
+  /** findings counts the findings by severity, with locations and no text (#318); absent on a run from an older host. */
+  findings?: FindingsReport;
+  /** outputHash is the SHA-256 of the reviewer's last message as read; absent on an older run. */
+  outputHash?: string;
   /** action is what wboard did with the verdict (#158), once a sync claimed it. */
   action?: ReviewAction;
 }
@@ -169,6 +177,12 @@ export function readReviewer(review: ReviewRecord, status: NativeStatus): Review
   const reason = verdict.summary ? `${verdict.verdict}: ${verdict.summary}` : verdict.verdict;
   return {
     move: { state: "completed", endedBy: "adapter", reason },
-    review: { ...review, verdict: verdict.verdict, summary: verdict.summary },
+    review: {
+      ...review,
+      verdict: verdict.verdict,
+      summary: verdict.summary,
+      ...(verdict.findings && { findings: verdict.findings }),
+      ...(verdict.outputHash && { outputHash: verdict.outputHash }),
+    },
   };
 }

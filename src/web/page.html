@@ -788,7 +788,21 @@
         const label = `review round ${review.round}: ${REVIEW_TEXT[review.status] || review.status}${deploy}`;
         const why = review.status === "needs-you" ? review.reason : review.summary;
         const title = [review.reason, review.summary].filter(Boolean).join("\n");
-        return el("div", { className: "meta review", title }, label, why ? ` — ${why}` : "");
+        // The verdict record's labels (#323): metadata only, never finding text.
+        const rec = review.record;
+        const marks = rec
+          ? [
+              `${rec.status.replace(/_/g, " ")}, grade ${rec.grade}, by ${rec.producer}`,
+              rec.sameFamily === true && "same family, weaker",
+              rec.provisional && "evidence pending",
+              rec.advisory && "advisory: a person merges",
+              rec.notesUnknown && "notes unknown",
+              rec.notes === "run" && `notes in run ${rec.reviewerRunId}`,
+              rec.notes === "unavailable" && "notes unavailable",
+            ].filter(Boolean)
+          : [];
+        const recordText = marks.length ? ` · ${marks.join(" · ")}` : "";
+        return el("div", { className: "meta review", title }, label, recordText, why ? ` — ${why}` : "");
       }
 
       const out = (href, text) => el("a", { href, target: "_blank", rel: "noopener" }, text);

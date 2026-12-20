@@ -85,16 +85,37 @@ function shapeRefusal(r: VerdictRecord): VerdictRefusal | undefined {
   return refsRefusal(r);
 }
 
-/** refsRefusal refuses a SHA, patch identity or carry ref with whitespace, and a requirement that is prose. */
+/** refsRefusal refuses an ID, hash or ref that is not pointer-shaped, and a requirement that is prose. */
 function refsRefusal(r: VerdictRecord): VerdictRefusal | undefined {
   const c = r.carry;
-  const refs = [r.headSha, r.baseSha, r.patchIdentity, c?.oldHead, c?.newHead, c?.oldBase, c?.newBase];
+  const v = r.verifier;
+  const refs = [
+    r.headSha,
+    r.baseSha,
+    r.patchIdentity,
+    c?.oldHead,
+    c?.newHead,
+    c?.oldBase,
+    c?.newBase,
+    r.checkpointId,
+    r.delegationId,
+    r.gitPatchId,
+    r.authorRunId,
+    r.authorPersonProfile,
+    r.countersignerProfile,
+    r.coverage.syncHash,
+    r.coverage.syncBase,
+    v.runId,
+    v.personProfile,
+    v.outputHash,
+    ...r.evidence.flatMap((e) => Object.entries(e.formal ?? {}).flat()),
+  ];
   if (!refs.every((s) => s === undefined || s === null || pointerShape(s))) return "field_not_metadata";
+  if (r.pullRequest !== undefined && !workItemShape(r.pullRequest)) return "field_not_metadata";
   const q = r.requirement;
   const paths = q.coverage === "every_changed_path" ? [] : q.coverage.paths;
   if (paths.length > MAX_LIST || q.negativeControlFor.length > MAX_LIST) return "field_not_metadata";
-  const ok =
-    paths.every((p) => coveredPath(p) && !/\s/.test(p)) && q.negativeControlFor.every((n) => CHECK_NAME.test(n));
+  const ok = paths.every(coveredPath) && q.negativeControlFor.every((n) => CHECK_NAME.test(n));
   return ok ? undefined : "field_not_metadata";
 }
 

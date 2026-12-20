@@ -427,6 +427,9 @@ run's reason now; the blocker axis is deferred to section 13 (#193, #195, #90).
 
 ## 9. Verdict and merge gate
 
+The verdict object is recorded in shadow until the gate cutover: `recordVerdict` writes it when a review ends, the card
+shows it, and the gate does not read it.
+
 Reviewer and fixer runs sit under the writer's parent delegation in one accountability envelope and
 budget. Runs are scoped by the internal signed record and runtime-minted per-write-class
 credentials, never by a capability a run presents. The reviewer is read-only with no GitHub

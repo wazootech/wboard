@@ -71,7 +71,7 @@ describe("patch identity on reviews (shadow)", () => {
     const material = await readMaterial(TASK, 9, { fetch: broken });
     const bound = bindMaterial(review, material);
     expect(material.headSha).toBe(HEAD_SHA);
-    expect(bound).toEqual({ ...review, head: HEAD_SHA, truncated: false });
+    expect(bound).toEqual({ ...review, head: HEAD_SHA, truncated: false, diffCut: false, issueCut: false });
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
   });
