@@ -2,7 +2,7 @@ import type { Actor } from "@/core/log/types.ts";
 import type { EventLog } from "@/worker/event-log.ts";
 
 /** FACTORY_REFUSAL_PATH is where the Worker records a refused factory Start. It is never routed from outside. */
-export const FACTORY_REFUSAL_PATH = "/internal/factory-refusals/";
+export const FACTORY_REFUSAL_PATH = "/internal/events/factory-refusals";
 
 /** FactoryRefusalRecord is what a refused Start leaves: where and at which commit, and section names only. */
 export interface FactoryRefusalRecord {
@@ -79,7 +79,7 @@ export function recordRefusal(log: EventLog, record: FactoryRefusalRecord, at: n
   });
 }
 
-/** handleFactoryRefusal answers `POST /internal/factory-refusals/` by recording the refusal. */
+/** handleFactoryRefusal answers `POST /internal/events/factory-refusals` by recording the refusal. */
 export async function handleFactoryRefusal(request: Request, log: EventLog): Promise<Response> {
   if (request.method !== "POST") return Response.json({ error: "method not allowed" }, { status: 405 });
   const body = (await request.json().catch(() => ({}))) as Partial<FactoryRefusalRecord>;

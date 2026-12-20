@@ -653,7 +653,7 @@ version, so the log never stores it. A factory read is reused for 60 seconds, ke
 the repository, so it is never shared between people; only settled reads are kept, and a failure is not.
 
 Each refused Start, new or continuing, cloud or host, leaves one `decision_recorded` event (#383): the Start path
-catches `FactoryRefused` and posts it to `/internal/factory-refusals/`, which appends the event with decision
+catches `FactoryRefused` and posts it to `/internal/events/factory-refusals`, which appends the event with decision
 `factory_refused`, the repository, the commit, and the refused and ignored names with their counts (names joined to 200
 characters). It holds no file value and no reason. A preview, an accepted Start, and a run under a delegation write
 none. If the write fails the person still sees the refusal.
