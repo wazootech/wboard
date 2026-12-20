@@ -1,3 +1,6 @@
+import { rollup } from "@/core/seal/rollup.ts";
+import type { CheckpointSeal } from "@/core/seal/types.ts";
+import { cleanVerdict } from "@/core/verdict/clean.ts";
 import type { VerdictRecord } from "@/core/verdict/record.ts";
 import type { SpendSql } from "@/worker/spend.ts";
 
@@ -11,6 +14,10 @@ export function createVerdictTables(sql: SpendSql): void {
     supersedes_id TEXT, recorded_at INTEGER NOT NULL, detail TEXT NOT NULL)`);
   sql.exec("CREATE INDEX IF NOT EXISTS verdicts_work_item ON verdicts (work_item, pull_request)");
   sql.exec("CREATE INDEX IF NOT EXISTS verdicts_supersedes ON verdicts (supersedes_id)");
+  // INSERT OR REPLACE rewrites a row without firing the delete trigger, so a taken id or hash aborts the insert.
+  sql.exec(`CREATE TRIGGER IF NOT EXISTS verdicts_no_replace BEFORE INSERT ON verdicts
+    WHEN EXISTS (SELECT 1 FROM verdicts WHERE id = NEW.id OR content_hash = NEW.content_hash)
+    BEGIN SELECT RAISE(ABORT, 'append-only'); END`);
   for (const op of ["UPDATE", "DELETE"])
     sql.exec(`CREATE TRIGGER IF NOT EXISTS verdicts_no_${op.toLowerCase()} BEFORE ${op} ON verdicts
       BEGIN SELECT RAISE(ABORT, 'append-only'); END`);
@@ -27,7 +34,7 @@ export function saveVerdict(sql: SpendSql, record: VerdictRecord, contentHash: s
     record.pullRequest ?? "",
     record.supersedes ?? null,
     record.recordedAt,
-    JSON.stringify(record),
+    JSON.stringify(cleanVerdict(record)),
   );
 }
 
@@ -69,21 +76,15 @@ export function loadLatest(sql: SpendSql, workItem: string, pullRequest: string)
   )[0];
 }
 
-/** sealSettled is true when the latest settlement event of the run that owns this seal says evidence_settled. */
+/** sealSettled is true when the named seal, by its own scopes, is evidence_settled. A missing seal is not settled. */
 export function sealSettled(sql: SpendSql, checkpointId: string): boolean {
-  try {
-    const rows = sql
-      .exec(
-        `SELECT json_extract(envelope, '$.detail.state') AS state FROM events
-         WHERE kind = 'checkpoint_settlement_recorded' AND run_id = (SELECT run_id FROM seals WHERE id = ?)
-         ORDER BY seq DESC LIMIT 1`,
-        checkpointId,
-      )
-      .toArray();
-    return rows[0]?.state === "evidence_settled";
-  } catch {
-    return false;
-  }
+  const table = sql.exec("SELECT 1 AS found FROM sqlite_master WHERE type = 'table' AND name = 'seals'").toArray();
+  if (table.length === 0) return false;
+  const row = sql.exec("SELECT detail FROM seals WHERE id = ?", checkpointId).toArray()[0];
+  if (!row) return false;
+  const seal = JSON.parse(String(row.detail)) as CheckpointSeal;
+  // evidence_settled needs every scope ready, which does not depend on the clock.
+  return rollup(seal.scopes, { endedAt: 0, now: 0 }) === "evidence_settled";
 }
 
 /** recordedSeq is the sequence of a verdict's `verdict_recorded` event, or null when it has none. */

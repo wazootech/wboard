@@ -35,6 +35,7 @@ export class VerdictStore {
     return loadForWorkItem(this.sql, workItem);
   }
 
+  /** get reads one verdict by ID. */
   get(id: string): VerdictRecord | undefined {
     return loadVerdict(this.sql, id);
   }
@@ -68,7 +69,14 @@ export class VerdictStore {
     const refusal = validateVerdict(record, context);
     if (refusal) throw new Error(`verdict refused: ${refusal}`);
     if (record.org !== this.events.org()) throw new Error("verdict refused: its org is not the log's");
+    const hash = verdictContentHash(record);
+    if (record.id !== `vrd_${hash}`) throw new Error("verdict refused: its id is not vrd_ and its content hash");
     if (this.get(record.id)) throw new Error("verdict refused: its id is taken");
+    const current = this.latest(record.workItem, record.pullRequest);
+    if (current && record.supersedes !== current.id)
+      throw new Error("verdict refused: the work item and pull request already have a verdict; supersede it");
+    if (record.carry && record.carry.fromVerdict !== record.supersedes)
+      throw new Error("verdict refused: a carry must come from the verdict it supersedes");
     const old = record.supersedes ? this.get(record.supersedes) : undefined;
     if (record.supersedes) {
       if (!old) throw new Error("verdict refused: it supersedes an unknown verdict");
@@ -76,7 +84,6 @@ export class VerdictStore {
       if (old.workItem !== record.workItem || old.pullRequest !== record.pullRequest)
         throw new Error("verdict refused: it supersedes a verdict of another pull request");
     }
-    const hash = verdictContentHash(record);
     return this.events.atomically(() => {
       saveVerdict(this.sql, record, hash);
       this.events.recorded(record, hash);

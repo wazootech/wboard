@@ -72,6 +72,7 @@ export class VerdictEvents {
     });
   }
 
+  /** recorded logs a new verdict, with hashes, counts and enums only. */
   recorded(r: VerdictRecord, contentHash: string): void {
     const subject = { run_id: r.verifier.runId, checkpoint_id: r.checkpointId, delegation_id: r.delegationId };
     this.emit("verdict_recorded", r, { detail: recordedDetail(r, contentHash) }, subject);

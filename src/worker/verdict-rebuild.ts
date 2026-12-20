@@ -5,7 +5,7 @@ import type { VerdictRecord } from "@/core/verdict/record.ts";
  * rebuildVerdicts recovers the current verdict of each work item from the log's `verdict_*` events plus the table, with
  * no other input. An event with no `verdict_id` is the legacy record and is skipped. The current verdict is the last
  * one recorded that no `verdict_superseded` event names; the record itself comes from the table, since events hold no
- * findings or paths.
+ * findings or paths. It is keyed by work item alone, so a work item with two pull requests keeps the last recorded.
  */
 export function rebuildVerdicts(
   events: readonly ReadEvent[],

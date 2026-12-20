@@ -1,12 +1,17 @@
 import { Glob } from "bun";
 import { expect, test } from "bun:test";
 import type { ReadEvent } from "@/core/log/types.ts";
+import { verdictContentHash } from "@/core/verdict/hash.ts";
 import type { VerdictId } from "@/core/verdict/ids.ts";
+import type { VerdictRecord } from "@/core/verdict/record.ts";
 import { validateVerdict } from "@/core/verdict/validate.ts";
 import { EventLog } from "@/worker/event-log.ts";
+import { createSealTables, saveSeal } from "@/worker/seal-rows.ts";
 import { VerdictEvents } from "@/worker/verdict-events.ts";
+import { handleVerdicts } from "@/worker/verdict-route.ts";
 import { VerdictStore } from "@/worker/verdict-store.ts";
 import { memorySql } from "./fixtures/memory-sql.ts";
+import { scope, seal } from "./seal-fixtures.ts";
 import { CONTEXT, record } from "./verdict-fixture.ts";
 
 function world() {
@@ -22,17 +27,23 @@ function world() {
   return { sql, log, store, events, kinds };
 }
 
-const rec = (n: number, over = {}) => record({ id: `vrd_${n}` as VerdictId, recordedAt: n, ...over });
-const chain = (over = {}) => ({ pullRequest: "wazootech/wboard#9", ...over });
+/** rec builds a record whose id is `vrd_` and its content hash; `n` only varies recordedAt. */
+const rec = (n: number, over: Partial<VerdictRecord> = {}): VerdictRecord => {
+  const r = record({ recordedAt: n, ...over });
+  return { ...r, id: `vrd_${verdictContentHash(r)}` as VerdictId };
+};
+const PR = "wazootech/wboard#9";
+const WI = "wazootech/wboard#1";
+const chain = (over: Partial<VerdictRecord> = {}) => ({ pullRequest: PR, ...over });
 
 test("append writes a row and its event, and reads back", () => {
   const { store, events } = world();
-  store.append(rec(1), CONTEXT);
-  expect(store.get("vrd_1")?.status).toBe("pass");
-  expect(store.forWorkItem("wazootech/wboard#1")).toHaveLength(1);
+  const a = store.append(rec(1), CONTEXT);
+  expect(store.get(a.id)?.status).toBe("pass");
+  expect(store.forWorkItem(WI)).toHaveLength(1);
   const [event] = events();
   expect(event.kind).toBe("verdict_recorded");
-  expect(event.subject.verdict_id).toBe("vrd_1");
+  expect(event.subject.verdict_id).toBe(a.id);
   expect(event.detail.status).toBe("pass");
   expect(event.detail.grade).toBe(2);
   expect(event.actor).toEqual({ kind: "system", profile_id: null, agent_profile_id: null });
@@ -40,38 +51,47 @@ test("append writes a row and its event, and reads back", () => {
 
 test("a carry supersedes the old verdict, and the chain reads both ways", () => {
   const { store, events, kinds } = world();
-  store.append(rec(1, chain()), CONTEXT);
-  const carry = { fromVerdict: "vrd_1" as VerdictId, oldHead: "h", newHead: "h2", oldBase: "b", newBase: "b2" };
-  store.append(rec(2, chain({ supersedes: "vrd_1", carry, headSha: "h2" })), CONTEXT);
+  const a = store.append(rec(1, chain()), CONTEXT);
+  const carry = { fromVerdict: a.id, oldHead: "h", newHead: "h2", oldBase: "b", newBase: "b2" };
+  const b = store.append(rec(2, chain({ supersedes: a.id, carry, headSha: "h2" })), CONTEXT);
   expect(kinds()).toEqual(["verdict_recorded", "verdict_recorded", "verdict_superseded"]);
   const [first, second, superseded] = events();
   expect(second.detail.new_head).toBe("h2");
-  expect(superseded.subject.verdict_id).toBe("vrd_1");
+  expect(superseded.subject.verdict_id).toBe(a.id);
   expect(superseded.subject.supersedes_seq).toBe(first.seq);
   expect(superseded.terminal_code).toBe("superseded");
-  expect(superseded.detail.superseded_by).toBe("vrd_2");
-  expect(store.supersededBy("vrd_1")?.id).toBe("vrd_2");
-  expect(store.supersededBy("vrd_2")).toBeUndefined();
-  expect(store.latest("wazootech/wboard#1", "wazootech/wboard#9")?.id).toBe("vrd_2");
+  expect(superseded.detail.superseded_by).toBe(b.id);
+  expect(store.supersededBy(a.id)?.id).toBe(b.id);
+  expect(store.supersededBy(b.id)).toBeUndefined();
+  expect(store.latest(WI, PR)?.id).toBe(b.id);
 });
 
-test("a second verdict superseding an already superseded one is refused, and so is an unknown one", () => {
+test("a carry must come from the verdict it supersedes", () => {
+  const { store } = world();
+  const a = store.append(rec(1, chain()), CONTEXT);
+  const carry = { fromVerdict: a.id, oldHead: "h", newHead: "h2", oldBase: "b", newBase: "b2" };
+  const wrong = { ...carry, fromVerdict: "vrd_x" as VerdictId };
+  expect(() => store.append(rec(2, chain({ supersedes: a.id, carry: wrong })), CONTEXT)).toThrow("carry");
+  expect(() => store.append(rec(3, chain({ carry })), CONTEXT)).toThrow();
+});
+
+test("refusals: superseded twice, unknown, another pull request, a second root, a wrong id", () => {
   const { store, kinds } = world();
-  store.append(rec(1), CONTEXT);
-  store.append(rec(2, { supersedes: "vrd_1" }), CONTEXT);
+  const a = store.append(rec(1, chain()), CONTEXT);
+  store.append(rec(2, chain({ supersedes: a.id })), CONTEXT);
   const before = kinds().length;
-  expect(() => store.append(rec(3, { supersedes: "vrd_1" }), CONTEXT)).toThrow("already superseded");
-  expect(() => store.append(rec(4, { supersedes: "vrd_99" }), CONTEXT)).toThrow("unknown");
-  expect(() => store.append(rec(5, { supersedes: "vrd_2", pullRequest: "x/y#1" }), CONTEXT)).toThrow("another pull");
-  expect(store.get("vrd_3")).toBeUndefined();
+  expect(() => store.append(rec(3, chain({ supersedes: a.id })), CONTEXT)).toThrow("supersede it");
+  expect(() => store.append(rec(4, chain({ supersedes: "vrd_99" as VerdictId })), CONTEXT)).toThrow("supersede it");
+  expect(() => store.append(rec(5, chain()), CONTEXT)).toThrow("already have a verdict");
+  expect(() => store.append(rec(6, chain({ supersedes: a.id, pullRequest: "x/y#1" })), CONTEXT)).toThrow();
+  expect(() => store.append({ ...rec(7), id: "vrd_prose" as VerdictId }, CONTEXT)).toThrow("content hash");
   expect(kinds()).toHaveLength(before);
 });
 
 test("a validation refusal writes nothing", () => {
   const { store, kinds } = world();
-  const bad = rec(1, { status: "inconclusive" });
-  expect(() => store.append(bad, CONTEXT)).toThrow("inconclusive_without_reason");
-  expect(store.forWorkItem("wazootech/wboard#1")).toEqual([]);
+  expect(() => store.append(rec(1, { status: "inconclusive" }), CONTEXT)).toThrow("inconclusive_without_reason");
+  expect(store.forWorkItem(WI)).toEqual([]);
   expect(kinds()).toEqual([]);
 });
 
@@ -83,60 +103,100 @@ test("a failed event append rolls the row back", () => {
     }
   }
   const store = new VerdictStore(sql, new Failing(log));
-  expect(() => store.append(rec(1), CONTEXT)).toThrow("append failed");
-  expect(store.get("vrd_1")).toBeUndefined();
+  const r = rec(1);
+  expect(() => store.append(r, CONTEXT)).toThrow("append failed");
+  expect(store.get(r.id)).toBeUndefined();
   expect(() => store.append({ ...rec(2), org: "other" }, CONTEXT)).toThrow("org");
 });
 
 test("a minGrade that is not a whole number from 1 to 5 is refused", () => {
   for (const minGrade of [0, 6, 2.5, Number.NaN]) {
-    const r = rec(1, { requirement: { ...rec(1).requirement, minGrade } });
+    const r = record({ requirement: { ...record().requirement, minGrade } as VerdictRecord["requirement"] });
     expect(validateVerdict(r, CONTEXT)).toBe("malformed");
   }
 });
 
-test("the table refuses an update or a delete, and no source does either", async () => {
+test("the table refuses update, delete and replace, and no source does either", async () => {
   const { store, sql } = world();
-  store.append(rec(1), CONTEXT);
+  const a = store.append(rec(1), CONTEXT);
   expect(() => sql.exec("UPDATE verdicts SET work_item = 'x'")).toThrow("append-only");
   expect(() => sql.exec("DELETE FROM verdicts")).toThrow("append-only");
+  const replace = `INSERT OR REPLACE INTO verdicts (id, content_hash, work_item, pull_request, recorded_at, detail)
+    VALUES (?, 'h', 'w', '', 1, '{}')`;
+  expect(() => sql.exec(replace, a.id)).toThrow("append-only");
   for await (const path of new Glob("src/**/*.ts").scan(".")) {
     const text = await Bun.file(path).text();
     expect(text).not.toMatch(/UPDATE verdicts|DELETE FROM verdicts|REPLACE INTO verdicts/i);
   }
 });
 
-test("holds counts only holds, and provisional needs a settled seal", () => {
+test("holds counts only holds", () => {
   const { store } = world();
   const checks = [
     { name: "ci", status: "holds" as const },
     { name: "live", status: "not_checked" as const },
   ];
   expect(store.holds(rec(1, { checks }))).toBe(1);
+});
+
+test("provisional follows the named seal's own scopes", () => {
+  const { store, sql } = world();
+  expect(store.provisional(rec(1, { checkpointId: "seal_a" }))).toBe(true);
+  createSealTables(sql, 1);
+  const bad = scope({ status: "error", failure: "diff_incomplete" });
+  saveSeal(sql, seal({ id: "seal_a", contentHash: "a", scopes: [bad] }));
+  saveSeal(sql, seal({ id: "seal_b", contentHash: "b", supersedesSealId: "seal_a" }));
   expect(store.provisional(rec(1))).toBe(true);
   expect(store.provisional(rec(1, { checkpointId: "seal_missing" }))).toBe(true);
+  expect(store.provisional(rec(1, { checkpointId: "seal_a" }))).toBe(true);
+  expect(store.provisional(rec(1, { checkpointId: "seal_b" }))).toBe(false);
 });
 
 test("rebuild equals the live current verdict for one, a carried, and an iterate-then-pass chain", () => {
   const { store, events } = world();
-  store.append(rec(1, { workItem: "wazootech/wboard#1" }), CONTEXT);
-  store.append(rec(2, { workItem: "wazootech/wboard#2" }), CONTEXT);
-  store.append(rec(3, { workItem: "wazootech/wboard#2", supersedes: "vrd_2", headSha: "h2" }), CONTEXT);
+  const item = (n: number) => `wazootech/wboard#${n}`;
+  store.append(rec(1, { workItem: item(1) }), CONTEXT);
+  const two = store.append(rec(2, { workItem: item(2) }), CONTEXT);
+  const carried = store.append(rec(3, { workItem: item(2), supersedes: two.id, headSha: "h2" }), CONTEXT);
   const failing = { status: "fail" as const, findingTotals: { blocking: 1, minor: 0, nit: 0 } };
-  store.append(rec(4, { workItem: "wazootech/wboard#3", ...failing }), CONTEXT);
-  store.append(rec(5, { workItem: "wazootech/wboard#3", supersedes: "vrd_4" }), CONTEXT);
+  const four = store.append(rec(4, { workItem: item(3), ...failing }), CONTEXT);
+  const five = store.append(rec(5, { workItem: item(3), supersedes: four.id }), CONTEXT);
   const rebuilt = store.rebuild(events());
-  for (const item of ["wazootech/wboard#1", "wazootech/wboard#2", "wazootech/wboard#3"])
-    expect(String(rebuilt[item]?.id)).toBe(String(store.latest(item)?.id));
-  expect(rebuilt["wazootech/wboard#2"]?.id).toBe("vrd_3");
-  expect(rebuilt["wazootech/wboard#3"]?.id).toBe("vrd_5");
+  for (const n of [1, 2, 3]) expect(String(rebuilt[item(n)]?.id)).toBe(String(store.latest(item(n))?.id));
+  expect(rebuilt[item(2)]?.id).toBe(carried.id);
+  expect(rebuilt[item(3)]?.id).toBe(five.id);
 });
 
-test("no event holds finding text, a path, or a body", () => {
+test("rebuild keeps the last recorded verdict of a work item with two pull requests", () => {
   const { store, events } = world();
-  const findings = [{ severity: "minor" as const, path: "src/secret-path.ts", line: 3 }];
-  store.append(rec(1, { findings, findingTotals: { blocking: 0, minor: 1, nit: 0 } }), CONTEXT);
-  const text = JSON.stringify(events());
-  expect(text).not.toContain("secret-path");
-  expect(text).not.toContain("a.ts");
+  store.append(rec(1, chain()), CONTEXT);
+  const b = store.append(rec(2, { pullRequest: "wazootech/wboard#10" }), CONTEXT);
+  expect(store.rebuild(events())[WI]?.id).toBe(b.id);
+});
+
+test("no event or row holds finding text, a path, or a body, even in stray fields", () => {
+  const { store, events, sql } = world();
+  const SENTINEL = "SENTINEL-finding-text";
+  const findings = [{ severity: "minor" as const, path: "src/ok.ts", line: 3, text: SENTINEL }];
+  const r = rec(1, { findings, findingTotals: { blocking: 0, minor: 1, nit: 0 }, summary: SENTINEL } as never);
+  store.append(r, CONTEXT);
+  const rows = JSON.stringify(sql.exec("SELECT detail FROM verdicts").toArray());
+  expect(rows).not.toContain(SENTINEL);
+  expect(JSON.stringify(events())).not.toContain(SENTINEL);
+  expect(JSON.stringify(events())).not.toContain("src/ok.ts");
+});
+
+test("the route appends, reads, and answers a refusal with 409", async () => {
+  const { store, log } = world();
+  const call = (path: string, init?: RequestInit) =>
+    handleVerdicts(new Request(`https://x/internal/verdicts/${path}`, init), store, log);
+  const post = (r: VerdictRecord) =>
+    call("", { method: "POST", body: JSON.stringify({ record: r, context: CONTEXT }) });
+  const a = rec(1, chain());
+  expect((await post(a)).status).toBe(200);
+  expect((await post(rec(2, chain()))).status).toBe(409);
+  expect(((await (await call(`?work=${encodeURIComponent(WI)}`)).json()) as unknown[]).length).toBe(1);
+  expect(((await (await call(a.id)).json()) as VerdictRecord).id).toBe(a.id);
+  expect(Object.keys((await (await call("?rebuild")).json()) as object)).toEqual([WI]);
+  expect((await call("", { method: "PUT" })).status).toBe(405);
 });
