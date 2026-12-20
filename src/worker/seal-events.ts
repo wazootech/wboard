@@ -81,9 +81,10 @@ export class SealEvents {
   }
 
   /** recaptureRequested logs a person's request to recapture a failed seal. It names the person, never a body. */
-  recaptureRequested(seal: CheckpointSeal, task: string, profileId: string): void {
+  recaptureRequested(seal: CheckpointSeal, task: string, profileId: string, now: number): void {
     this.emit("decision_recorded", seal, task, {
       actor: { kind: "human", profile_id: profileId, agent_profile_id: null },
+      observed_at: now,
       detail: { decision: "recapture_requested" },
     });
   }

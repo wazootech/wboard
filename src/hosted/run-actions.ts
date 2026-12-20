@@ -31,11 +31,7 @@ export function runActions(deps: RunActionDeps): RunActions {
       const profile = await deps.presence.fetch(request);
       if (!profile.ok) throw new Refused(403, "no profile for you on this board yet");
       const { id } = (await profile.json()) as { id: string };
-      try {
-        await internal.requestRecapture?.(runId, id);
-      } catch (error) {
-        throw new Refused(409, error instanceof Error ? error.message : String(error));
-      }
+      await internal.requestRecapture?.(runId, id);
     },
   };
 }

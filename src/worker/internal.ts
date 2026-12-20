@@ -2,6 +2,7 @@ import type { DelegationSpend } from "@/core/delegation/types.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { SessionSpend } from "@/core/spend.ts";
 import type { CheckpointSeal } from "@/core/seal/types.ts";
+import { Refused } from "@/web/delegation-routes.ts";
 import { SEALS_PATH } from "@/worker/seal-route.ts";
 import { DELEGATIONS_PATH } from "@/worker/delegations-route.ts";
 import { LEASES_PATH, type LeaseRequest } from "@/worker/leases.ts";
@@ -40,7 +41,7 @@ export interface Internal {
   lease(action: "renew" | "release", request: LeaseRequest): Promise<boolean>;
   recordSpend(spend: SessionSpend): Promise<void>;
   /** seal stores a checkpoint seal (#310); a repeat that learns nothing returns the latest. */
-  seal?(seal: CheckpointSeal): Promise<CheckpointSeal>;
+  seal?(seal: CheckpointSeal, options?: { force?: boolean }): Promise<CheckpointSeal>;
   /** org is the org this access reaches, which a seal names. */
   org?: string;
   /** sealsSince is when the org's seals table was created; a run that ended before it gets no seal. */
@@ -112,8 +113,8 @@ export function internalFor(org: string, presence: PresenceStub): Internal {
     async recordSpend(spend) {
       await call("PUT", `${SPEND_PATH}sessions`, spend);
     },
-    async seal(seal) {
-      const response = await call("POST", SEALS_PATH, seal);
+    async seal(seal, options) {
+      const response = await call("POST", options?.force ? `${SEALS_PATH}?force` : SEALS_PATH, seal);
       const body = (await response.json()) as CheckpointSeal & { error?: string };
       if (body.error) throw new Error(`seal refused: ${body.error}`);
       return body;
@@ -135,8 +136,9 @@ export function internalFor(org: string, presence: PresenceStub): Internal {
     },
     async requestRecapture(runId, by) {
       const response = await call("POST", `${SEALS_PATH}${encodeURIComponent(runId)}/recapture`, { by });
-      if (!response.ok)
-        throw new Error(((await response.json()) as { error?: string }).error ?? `HTTP ${response.status}`);
+      if (response.status === 409)
+        throw new Refused(409, ((await response.json()) as { error?: string }).error ?? "refused");
+      if (!response.ok) throw new Error(`recapture failed: HTTP ${response.status}`);
     },
     async sealsFor(runId) {
       const response = await call("GET", `${SEALS_PATH}?run=${encodeURIComponent(runId)}`);

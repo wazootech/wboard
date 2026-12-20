@@ -42,7 +42,7 @@ export function requestRecapture(store: SealStore, kv: RecaptureKv, runId: strin
   if (!failed) throw new Error("the run has no seal to recapture");
   store.events.atomically(() => {
     kv.put<RecaptureRequest>(`${PREFIX}${runId}`, { by, at: now });
-    store.events.recaptureRequested(failed, run.task, by);
+    store.events.recaptureRequested(failed, run.task, by, now);
   });
 }
 

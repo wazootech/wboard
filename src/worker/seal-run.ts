@@ -34,7 +34,7 @@ export async function sealRun(
     return rollup(latest.scopes, { endedAt, now });
   const scope = await scopeFor(review, run, now);
   if (!scope) return undefined;
-  const stored = await internal.seal(sealOf(org, run, scope, prior, now));
+  const stored = await internal.seal(sealOf(org, run, scope, prior, now), { force: options.force });
   return rollup(stored.scopes, { endedAt, now });
 }
 

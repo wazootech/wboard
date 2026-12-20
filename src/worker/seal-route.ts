@@ -7,6 +7,7 @@ import type { DelegationStore } from "@/worker/delegations.ts";
 import type { EventLog } from "@/worker/event-log.ts";
 import { handleRuns } from "@/worker/runs-route.ts";
 import type { RunStore } from "@/worker/runs.ts";
+import { latestSeal } from "@/worker/seal-run.ts";
 import { SealEvents } from "@/worker/seal-events.ts";
 import { SealStore } from "@/worker/seal-store.ts";
 import type { SpendSql } from "@/worker/spend.ts";
@@ -100,12 +101,11 @@ export async function handleSeals(
     if (request.method === "GET") return json(200, store.supersededBy(id) ?? null);
     if (request.method === "POST" && id === "") {
       const seal = (await request.json()) as CheckpointSeal;
-      try {
-        return json(200, store.capture(seal));
-      } finally {
-        // The request is spent once a new seal is stored, whatever its result.
-        if (kv) clearRecapture(kv, seal.runId);
-      }
+      const before = latestSeal(store.forRun(seal.runId))?.id;
+      const stored = store.capture(seal, url.searchParams.has("force"));
+      // The request is spent only once a new seal is stored; otherwise it waits for a later sweep.
+      if (kv && stored.id !== before) clearRecapture(kv, seal.runId);
+      return json(200, stored);
     }
     return json(405, { error: "method not allowed" });
   } catch (error) {
