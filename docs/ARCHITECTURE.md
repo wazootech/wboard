@@ -13,9 +13,11 @@ checks and merges. wboard is the source of truth for execution facts: profiles, 
 verdicts, spend, leases and gate decisions, which is execution provenance: who authorized work,
 under what budget and policy, who or what ran it, what evidence settled, and who decided the merge
 (#197, #195). GitHub is the reference implementation and the only provider in v1 (#245). The
-reference types, provider contract, and provider move define the provider boundary (#247, #248, #249;
-see `docs/scm-provider-contract.md`). Records use the new references when that move lands; until
-then they use `owner/repo#123` and the GitHub account ID (#250).
+reference types, the provider contract and GitHub behind that contract define the provider boundary
+(#247, #248, #249; see `docs/scm-provider-contract.md`). Durable records key work items,
+repositories, changes, revisions and linked identities by the canonical references, never by a bare
+`owner/repo#123` string or Git SHA, and records written under the older keys stay readable and are
+never rewritten (#250).
 
 ## 1. The v1 proof loop
 
@@ -62,7 +64,7 @@ with, not blocking, unless explicitly listed as blocking (#197).
   one session.
 - **Verdict.** A first-class review object bound to exact patch identity, which is the diff hash.
   Separation compares distinct runs and distinct agent profiles, and the countersigner is a distinct
-  person (#199).
+  person (after v1, section 9; #199).
 - **Checkpoint seal.** The record separating provider-completed from evidence-settled, scoped per
   repository with authored paths and capture status. It differs from the pause and resume
   checkpoint, and records name the two distinctly (#200, #191).
@@ -241,7 +243,8 @@ in-flight run is fenced from writes the narrowed terms no longer authorize. Wide
 including raising budget, extending expiry, adding a bit, expanding scope, raising the maximum or
 round cap, adding a model or family, loosening the exit predicate, or moving to a payer outside the
 approved terms, always requires a superseding delegation linking the one it replaces, with the #199
-countersign rule where the widening loosens a gate (after v1; #192, #193).
+countersign rule where the widening loosens a gate (after v1; trigger: a
+second reviewer profile; #192, #193, #199).
 
 Retraction is the emergency stop across the tree. It revokes write and merge authority at once,
 invalidates minted credentials for future writes, refuses new runs and reservations, and signals
@@ -427,8 +430,8 @@ run's reason now; the blocker axis is deferred to section 13 (#193, #195, #90).
 
 ## 9. Verdict and merge gate
 
-The verdict object is recorded in shadow until the gate cutover: `recordVerdict` writes it when a review ends, the card
-shows it, and the gate does not read it.
+`recordVerdict` writes the verdict object when a review ends, the card shows it, and the merge gate decides from it
+(#199, #326).
 
 Reviewer and fixer runs sit under the writer's parent delegation in one accountability envelope and
 budget. Runs are scoped by the internal signed record and runtime-minted per-write-class
@@ -436,8 +439,8 @@ credentials, never by a capability a run presents. The reviewer is read-only wit
 credential, and the fixer is write-bounded to the branch and scope under the exclusive lease.
 Writer, reviewer, and merger are distinct runs with distinct agent profiles, and no run merges work
 it wrote or on a verdict it produced. One accountable person may stand behind all three in the
-normal Start loop, recorded rather than treated as a separation failure. After v1, the countersigner must be a
-person distinct from the author accountable person and from the owner asking for loosening, and #199
+normal Start loop, recorded rather than treated as a separation failure. After v1 (trigger: a second reviewer profile), the
+countersigner must be a person distinct from the author accountable person and from the owner asking for loosening, and #199
 owns that record (#140,
 #199, #192).
 
@@ -484,16 +487,19 @@ verdict exists (#140, #199).
 
 Sufficiency defaults fit the ordinary reviewer path: grade 2 evidence, meaning the claim is pointed
 at the line, coverage of every changed path named in the covers list, and no negative control.
-Green checks alone cannot produce a pass (#199). Opt-in review requirements stricter than the
-defaults, and waivers for those requirements, are after v1; trigger: a delegation that needs a
-coverage requirement above the default (#199). A provisional verdict may exist, but merge stays
+Green checks alone cannot produce a pass (#199). After v1 (trigger: a
+delegation that needs a coverage requirement above the default), a delegation may opt into
+requirements stricter than the defaults. Grade, coverage, and negative-control caps apply only under
+that opt-in, capping a miss at inconclusive or unproven unless a recorded waiver with reason, expiry,
+and approver covers it, and no standing waiver is needed at the defaults (#199). A provisional
+verdict may exist, but merge stays
 blocked until the seal settles for every touched repository scope, with partial state explicit per
 repository, and a verdict with no seal yet authorizes no merge. Waiving settlement requires a signed
 superseding record naming who and why, visible wherever the verdict is consumed. Same-family review
 is recorded and marked weaker, unknown verifier family records as unknown, and carry across a rebase
 requires unchanged patch identity with a receipt linking old and new base (#199, #200).
-Countersigning and gate loosening by countersign are after v1; trigger: a second reviewer profile
-(#199).
+Countersigning and gate loosening by countersign are after v1; trigger: a second reviewer
+profile (#199).
 
 A settlement waiver lasts at most 7 days, binds to one patch identity and one seal, or to no seal
 where the run has none, and is signed by a person profile. It stores a salted digest of `why`, so
@@ -531,9 +537,10 @@ bit, since merge requires that bit plus a passing verdict. Fifth, the verdict co
 run and agent profile from the writer. Missing any precondition sends the pull request to a person
 by design (#157, #170, #140).
 
-A MERGE also needs the writer's evidence seal settled: the gate reads the seal by head (its end ref
-equals the reviewed head) and binds it by patch identity, and refuses with
-`evidence_unsettled` otherwise (#199, #312).
+A MERGE also needs the writer's evidence seal settled. The gate binds the seal by patch identity: it
+reads the seal the verdict names and requires that seal's patch identity to equal the verdict's. It
+refuses with `evidence_unsettled` unless that seal is settled or a settlement waiver above covers it
+(#199, #312, #314).
 
 ## 10. Event log, projections, and message privacy
 
@@ -623,7 +630,7 @@ overrides, and then the envelope constrains the grant. A member override may nar
 and it may not widen past the envelope. The resolved-definition hash covers the shared base at its
 resolved identity plus member overrides, so a receipt proves which base version and which overrides
 produced the work, and changing the base creates a new resolved hash while in-flight delegations
-finish under the version pinned at grant. Extends resolution is deferred past the v1 thin import,
+finish under the version pinned at grant. Extends resolution is after v1,
 with the first real second repository wanting the same factory as its trigger, and #33 carries the
 acceptance fixtures the implementation checks against, including distinct resolved hashes per
 member, envelope-widening and unreachable-target failures closing, base changes leaving pinned
@@ -645,9 +652,12 @@ Stamps pin at grant. Later source, default, or envelope changes alter no existin
 work finishes under its granted stamps, and adopting a change requires a superseding delegation
 stamping new values beside old ones. A changed definition hash requires supersession even when
 stricter, because it is evidence identity, not a narrowing term (#194, #192). v1 records definition
-identity only. The validity stamp (validated model and harness scopes, revalidation triggers, and
-derived needs-revalidation state) is after v1; trigger: a second model or harness version in use
-(#194, #346).
+identity only. Definition validity is after v1; trigger: a second model or harness version in use.
+The validity stamp records the validated model and harness scopes and the revalidation triggers, and
+shows the derived needs-revalidation state at grant, on the board, and on verdicts produced under
+lapsed validity. The stamp comes first: grants proceed with the lapsed state visible, never
+substitute the latest definition version, and no surface calls the stamp a grant gate. Grant-time
+enforcement follows the stamp (section 13) (#194, #346).
 
 The merge gate treats `workers/*/worker.md` as always-human beside `factory.yaml`: a pull request touching a
 worker's instructions needs a person even with auto-merge on, while other files under `workers/` do not. The
@@ -664,7 +674,8 @@ role model outside `models.allow` throws `FactoryRefused`, and a failed read thr
 repository, the commit, each refused section (at most 20, then one line counting the rest) and each ignored section
 name (also when the factory fails to parse). Only `section` is free of file values; `reason` may quote the found schema
 version, so the log never stores it. A factory read is reused for 60 seconds, keyed by a hash of the person's token and
-the repository, so it is never shared between people; only settled reads are kept, and a failure is not.
+the repository, so it is never shared between people; only settled reads are kept, and a failure is not. An
+org-wide default factory in `wazootech/workspace` is after v1; trigger: a second repository adopting a factory (#33).
 
 Each refused Start, new or continuing, cloud or host, leaves one `decision_recorded` event (#383): the Start path
 catches `FactoryRefused` and posts it to `/internal/events/factory-refusals`, which appends the event with decision
@@ -795,7 +806,8 @@ from `GET /api/roles?task=`, when the task's repository has a factory. The role 
 starting person, before anything is granted or reserved. The role's model wins: the run's model is the role's
 effective model, never the page's. It is refused when it names the foreman, an undeclared worker, a repository
 with no factory, a refused factory, or a model outside `models.allow`. A cloud Start with a role is refused, saying
-roles run on a host, as is a role on a host that cannot run headless. The run records `factoryRole`
+roles run on a host, as is a role on a host that cannot run headless. Roles on a cloud Start are after v1; trigger: a
+person wants to run one in the cloud (#33). The run records `factoryRole`
 `{name, sha, promptHash}`, and the host run message carries `instructions` (see above). `FactoryRefused` carries the
 refused and ignored totals as numbers, which the refusal event stores as `refused_count` and `ignored_count`.
 
@@ -815,12 +827,13 @@ credential from external writes when its grant is revoked. Placement changes inj
 Deferred does not mean undesigned. Each item reserves its shape now in IDs, event types, and
 nullable fields, and enters when its trigger fires.
 
-- Definition validity (model and harness scopes, revalidation, grant gate). Trigger: the first model or harness
-  upgrade under a pinned definition, or the second external org. Also deferred with it: prompts in the hash,
-  re-checking reviewers and fixers, and `factory.yaml`, each when a pinned definition first depends on it.
-  The always-human gate rule for `workers/*/worker.md` already ships (#379), and Start reads and hashes the
-  factory behind `WBOARD_FACTORY`, off by default (#380), and a host Start can pick a role (#382). A role on a
-  cloud Start, an org-level default factory and `extends` stay deferred.
+- Definition validity (#194, #346): the stamp of model and harness scopes, revalidation, and grant-time
+  enforcement. After v1; trigger: a second model or harness version in use. v1 records definition
+  identity only. The stamp lands first (section 11); grant refusal, recorded stale-validity
+  acceptance, expiry caps, and revalidation records follow it.
+- Role prompts in the definition hash (#346). Trigger: a prompt an org can edit.
+- Checking reviewers and fixers against the definition pin (#346). Trigger: the first saved org
+  review policy.
 - Context-transfer receipt (#201). Trigger: the first real harness switch, fork, or coordinator
   context pass in production. Version 1 reserves the event type and target run field, records no
   receipt bodies, and multi-repository sealing later binds verdicts per scope.
@@ -837,18 +850,12 @@ nullable fields, and enters when its trigger fires.
   budget or scope. Reserved disjointness and serialization shapes do not authorize them in v1.
 - Triggers and automations (#33), with Start manual in v1. Trigger: the first standing unattended
   automation, arriving with trigger receipts and template caps.
-- Factory import beyond the parse (#33). The parser, the GitHub reader and the hash and stamp types and builders exist
-  (section 11), and Start wiring and the `WBOARD_FACTORY` flag exist (#380). The host's checked delivery of worker
-  instructions and the server's role fields exist (section 11). The 60-second per-person read cache
-  and the `decision_recorded` event for a refusal exist. A role on a cloud Start is after v1; trigger: a person wants to run one in the cloud.
-  The org-wide default factory in `wazootech/workspace` is after v1; trigger: a second repository adopting a factory (#33).
-  v1 reads the factory from the work item's own repository.
-- Extends resolution for home factories (#33). Trigger: the first real second repository
+- Roles on a cloud Start (#33). After v1; trigger: a person wants to run one in the cloud.
+- An org-wide default factory in `wazootech/workspace` (#33). After v1; trigger: a second repository
+  adopting a factory. v1 reads the factory from the work item's own repository.
+- Extends resolution for home factories (#33). After v1; trigger: the first real second repository
   wanting the same factory. The target shape and its acceptance fixtures are recorded in #33
   now, so the v1 thin import does not paint the pattern into a corner.
-- Definition validity enforcement (#194, #346). After v1; trigger: a second model or harness version in use.
-  v1 records definition identity only. Grant refusal, recorded stale-validity
-  acceptance, expiry caps, and revalidation arrive together then.
 - A second harness as executor, with capability declarations and weak-harness ceilings. Trigger:
   admitting Codex as an executor rather than a presence label.
 - Zo presence and dispatch (#36), shelved for the Claude-only MVP. Trigger: completion of the
@@ -857,8 +864,8 @@ nullable fields, and enters when its trigger fires.
 - Run records for presence claims (hook, attach, CLI, web human claim), with the attach-time
   provenance gap. Trigger: the first work that needs a run on a local claim, such as the checkpoint
   seal or write fencing.
-- Fencing for the fixer and reviewer. They take no lease today (`src/worker/runs.ts`,
-  `endForTask`). Trigger: per-write-class credentials.
+- Lease fencing for the fixer and reviewer runs, which take no lease until then. Trigger:
+  per-write-class credentials.
 - Imported or adopted session history. Trigger: onboarding a user with sessions they refuse to
   abandon, with prospective accountability only.
 - Formal checking as a grant gate. Trigger: the first definition too complex to eyeball for orphan
