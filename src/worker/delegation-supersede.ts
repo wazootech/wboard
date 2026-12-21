@@ -1,5 +1,6 @@
 import { OPEN } from "@/core/delegation/transitions.ts";
 import type { Delegation } from "@/core/delegation/types.ts";
+import type { ProfileId } from "@/core/profile.ts";
 import type { DelegationEvents } from "@/worker/delegation-events.ts";
 import { saveDelegation } from "@/worker/delegation-rows.ts";
 import type { SpendSql } from "@/worker/spend.ts";
@@ -30,4 +31,15 @@ export function supersedeOpen(deps: SupersedeDeps, next: Delegation, by: string,
     saveDelegation(deps.sql, done);
     deps.events.superseded(done, next.id, at, by);
   }
+}
+
+/** NOT_YOURS_TO_SUPERSEDE is the refusal when a person may not replace a work item's open delegation (#335). */
+export const NOT_YOURS_TO_SUPERSEDE = "only the delegator or an org owner may supersede a delegation";
+
+/**
+ * maySupersede says whether `profile` may replace a work item's delegations: an org owner may, and anyone else only
+ * when every open one, which a superseding grant closes, is their own.
+ */
+export function maySupersede(all: Delegation[], profile: ProfileId, owner: boolean): boolean {
+  return owner || all.every((d) => !OPEN.includes(d.status) || d.delegator === profile);
 }
