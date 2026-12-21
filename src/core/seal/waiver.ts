@@ -140,6 +140,8 @@ export function waiverProblem(waiver: SettlementWaiver, now: number): string | u
     return "a waiver's times are whole milliseconds";
   if (waiver.signedAt > now + CLOCK_SKEW_MS) return "a waiver cannot be signed in the future";
   if (!PROFILE.test(waiver.waivedBy)) return "a waiver is signed by a person profile";
+  if (!Number.isSafeInteger(waiver.supersedes) || waiver.supersedes < 0)
+    return "a waiver supersedes a whole event sequence, or 0";
   if (!waiver.patchIdentity.startsWith("wbdiff-v1:sha256:")) return "a waiver binds to a live patch identity";
   if (waiver.scopes.length === 0) return "a waiver names the scopes it waives";
   if (typeof waiver.whySalt !== "string" || waiver.whySalt.length < 16) return "a waiver carries a salt for its why";

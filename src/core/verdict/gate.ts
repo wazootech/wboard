@@ -68,12 +68,18 @@ function waived(facts: VerdictFacts, repos: string[]): boolean {
   const w = facts.waiver;
   if (!w || !filled(w.reason) || !filled(w.approver) || !(w.expiresAt > facts.now)) return false;
   if (w.patchIdentity !== facts.patchIdentity) return false;
-  return repos.length > 0 && repos.every((repo) => w.repositories.includes(repo));
+  return w.repositories.length > 0 && repos.every((repo) => w.repositories.includes(repo));
+}
+
+/** unsealed is true for a run with no seal at all, which the merge gate also lets a waiver pass (#314). */
+function unsealed(verdict: VerdictRecord, facts: VerdictFacts): boolean {
+  return verdict.checkpointId === null && !facts.seal && facts.settlement?.state === "not_applicable";
 }
 
 /** sealProblem says why the seal does not settle the verdict, or undefined; a covering waiver settles it. */
 function sealProblem(verdict: VerdictRecord, facts: VerdictFacts): VerdictGateResult | undefined {
   const unsettled = (reason: string) => human(`evidence_unsettled: ${reason}`, "evidence_unsettled");
+  if (unsealed(verdict, facts) && waived(facts, facts.settlement?.unsettled ?? [])) return undefined;
   if (verdict.checkpointId === null) return unsettled("the verdict is provisional, with no checkpoint seal");
   const { seal } = facts;
   const mine = seal?.id === verdict.checkpointId && seal.patchIdentity !== null;
@@ -82,7 +88,8 @@ function sealProblem(verdict: VerdictRecord, facts: VerdictFacts): VerdictGateRe
   }
   const s = facts.settlement;
   if (s?.state === "evidence_settled" && s.unsettled.length === 0) return undefined;
-  if (s && s.state !== "not_applicable" && waived(facts, s.unsettled)) return undefined;
+  // A sealed verdict's waiver must excuse a named scope; a not_applicable settlement beside a seal is inconsistent.
+  if (s && s.state !== "not_applicable" && s.unsettled.length > 0 && waived(facts, s.unsettled)) return undefined;
   const repos = s && s.unsettled.length > 0 ? ` (${s.unsettled.join(", ")})` : "";
   return unsettled(`the seal is not settled${repos}`);
 }
