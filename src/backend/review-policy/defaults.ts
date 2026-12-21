@@ -3,6 +3,8 @@
  * always-human globs are a floor: an org can add to them but never remove one.
  */
 
+import { WBOARD_ALWAYS_HUMAN } from "@/backend/review-policy/wboard-paths.ts";
+
 /**
  * DEFAULT_PAIRING has a different family review each writer. Opus reviews Sonnet, the default writer, which costs less
  * than a Fable review and leaves more room in a subscription's usage window; Fable reviews Opus and Haiku, and Opus
@@ -99,38 +101,6 @@ export const DEFAULT_ALWAYS_HUMAN: readonly string[] = Object.freeze([
   "**/SECURITY.md",
   "**/LICENSE*",
   "**/cloud-start.*",
-  // wboard's own code. It belongs in wboard's org policy, but no org stores a review policy yet (#150), so it stays
-  // here until one can. Whole folders, so a new or moved file is covered from the start (#427).
-  "src/backend/**",
-  "src/factory/**",
-  "src/github/**",
-  "src/host/**",
-  "src/hosted/**",
-  "src/worker/**",
-  // Definitions, delegations, the event log, provider facts, evidence, verdicts and how the host starts processes.
-  "src/core/definition/**",
-  "src/core/delegation/**",
-  "src/core/log/**",
-  "src/core/proc/**",
-  "src/core/scm/**",
-  "src/core/seal/**",
-  "src/core/verdict/**",
-  // The run record, its state and its events, and the claim behind a run.
-  "src/core/run*.ts",
-  "src/core/lifecycle.ts",
-  "src/core/hold.ts",
-  // The instructions a host is sent.
-  "src/presence/run-wire*",
-  // The factory files and the design contract are merge policy, never auto-merge eligible (ARCHITECTURE.md section 9),
-  // as are the tests of the gate, the evidence, the provider boundary and the GitHub client.
-  "**/factory.yaml",
-  "**/factory.yml",
-  "docs/ARCHITECTURE.md",
-  "tests/verdict-*",
-  "tests/seal-*",
-  "tests/scm-*",
-  "tests/github-*",
-  "**/cloud-sync.*",
-  "**/managed-agents*",
+  ...WBOARD_ALWAYS_HUMAN,
   ...SENSITIVE_WORDS.map((word) => `**/*${word}*`),
 ]);

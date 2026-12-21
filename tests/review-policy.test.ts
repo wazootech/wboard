@@ -84,12 +84,26 @@ describe("DEFAULT_ALWAYS_HUMAN", () => {
     ["src/core/run*.ts", "src/core/run-read.ts"],
     ["src/core/lifecycle.ts", "src/core/lifecycle.ts"],
     ["src/core/hold.ts", "src/core/hold.ts"],
-    ["src/presence/run-wire*", "src/presence/run-wire-instructions.ts"],
+    ["src/mcp/**", "src/mcp/protocol.ts"],
+    ["src/presence/**", "src/presence/router.ts"],
+    ["src/web/**", "src/web/view.ts"],
+    ["src/commands/**", "src/commands/host.ts"],
+    ["src/config/**", "src/config/parse.ts"],
+    ["src/core/attempt.ts", "src/core/attempt.ts"],
+    ["src/core/task.ts", "src/core/task.ts"],
+    ["src/core/http/**", "src/core/http/limits.ts"],
+    ["src/core/message*.ts", "src/core/message-text.ts"],
     ["docs/ARCHITECTURE.md", "docs/ARCHITECTURE.md"],
     ["tests/verdict-*", "tests/verdict-gate.test.ts"],
     ["tests/seal-*", "tests/seal-rollup.test.ts"],
     ["tests/scm-*", "tests/scm-fact.test.ts"],
-    ["tests/github-*", "tests/github-boundary.test.ts"],
+    ["tests/github*", "tests/github.test.ts"],
+    ["tests/fixtures/**", "tests/fixtures/fake-github.ts"],
+    ["tests/app-review.test.ts", "tests/app-review.test.ts"],
+    ["tests/card-evidence.test.ts", "tests/card-evidence.test.ts"],
+    ["tests/finding-meta.test.ts", "tests/finding-meta.test.ts"],
+    ["tests/retraction*", "tests/retraction-late.test.ts"],
+    ["tests/teams.test.ts", "tests/teams.test.ts"],
     ["**/cloud-sync.*", "lib/cloud-sync.ts"],
     ["**/managed-agents*", "lib/managed-agents.ts"],
     ["**/*auth*", "lib/OAuth.ts"],
@@ -120,7 +134,7 @@ describe("DEFAULT_ALWAYS_HUMAN", () => {
     const real = [".github/CODEOWNERS", "src/presence/auth.ts", "src/worker/session-token.ts", "src/core/spend.ts"];
     for (const path of [...missed, ...more, ...real, "src/hosted/cookies.ts", "src/backend/org-policy.ts"])
       expect(human(path)).toBe(true);
-    for (const path of ["src/core/board.ts", "docs/guide.md", "src/web/view.ts"]) expect(human(path)).toBe(false);
+    for (const path of ["src/core/board.ts", "docs/guide.md", "src/output/text.ts"]) expect(human(path)).toBe(false);
   });
 
   test("covers the files round 2 and 3 found missed (#145)", () => {
