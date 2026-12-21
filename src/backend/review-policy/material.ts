@@ -65,7 +65,7 @@ export async function readMaterialFrom(
   identify?: Identify,
 ): Promise<Material> {
   const ref = parseTask(task);
-  if (!ref) throw new Error(`not a task: ${task}`);
+  if (!ref) throw new Error(`not a work item: ${task}`);
   const repo = await source.directory.resolve(`${ref.owner}/${ref.repo}`);
   if (!repo) throw new Error(`the repository ${ref.owner}/${ref.repo} is not visible`);
   const view = await source.reader.readChange({ repo, id: String(pull) });

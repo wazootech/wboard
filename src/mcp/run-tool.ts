@@ -24,7 +24,7 @@ export function runTools(messages: () => MessageClient, note: (line: string) => 
     {
       name: "wboard_runs",
       description:
-        "List the live runs in the org: who runs them, the task each holds, and how soon a message reaches each " +
+        "List the live runs in the org: who runs them, the work item each holds, and how soon a message reaches each " +
         "(push, hook, or poll).",
       inputSchema: { type: "object", properties: {} },
       run: list,

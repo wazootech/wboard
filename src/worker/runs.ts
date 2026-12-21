@@ -177,7 +177,7 @@ export class RunStore {
    */
   endForTask(task: string, endedBy: Extract<EndedBy, "release" | "lease-expiry">): RunRecord[] {
     const state = endedBy === "release" ? "completed" : "lost";
-    const reason = endedBy === "release" ? "the task was released" : "its lease lapsed without a heartbeat";
+    const reason = endedBy === "release" ? "the work item was released" : "its lease lapsed without a heartbeat";
     // A reviewer holds no lease, so a lease ending is not its end: cloud sync ends it with its verdict and stops it.
     // A fixer holds none either (#158): sync ends it when its turn ends and stops its session, so its credential goes.
     const holders = this.rows(`task = ? AND ${LIVE}`, task).filter((record) => !record.review && !record.fixes);

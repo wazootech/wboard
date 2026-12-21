@@ -182,7 +182,7 @@
         <table>
           <tr>
             <td>Read</td>
-            <td>issues, pull requests, project boards, and your org membership, to show tasks</td>
+            <td>issues, pull requests, project boards, and your org membership, to show work items</td>
           </tr>
           <tr>
             <td>Write</td>
@@ -363,7 +363,7 @@
       const connectLine = document.getElementById("connect-line");
       const connectCopy = document.getElementById("connect-copy");
       const connectNote = document.getElementById("connect-note");
-      // Connected once any run of the person's has checked in. Until then, re-check while the page is visible.
+      // Connected once any session of the person's has checked in. Until then, re-check while the page is visible.
       const CONNECT_POLL_MS = 10_000;
       let connectTimer;
       let connectDone = false;
@@ -374,8 +374,8 @@
         connectLine.value = line;
         connectCopy.disabled = false;
         connectNote.textContent = connected
-          ? "Connected ✓ A run of yours has checked in."
-          : "Not connected yet. Run the line, start a Claude Code run and claim a work item: this turns to Connected.";
+          ? "Connected ✓ A session of yours has checked in."
+          : "Not connected yet. Run the line, start a Claude Code session and claim a work item: this turns to Connected ✓.";
         connectDone = connected;
         if (!connected && !document.hidden) connectTimer = setTimeout(recheckConnect, CONNECT_POLL_MS);
       }

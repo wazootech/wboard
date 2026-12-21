@@ -52,7 +52,7 @@ else to be added to.
    wboard release <org>/<repo>#<number>
    ```
 
-5. Connect Claude Code, so your runs hold their work items themselves:
+5. Connect Claude Code, so your sessions hold their work items themselves:
 
    ```sh
    claude mcp add --scope user wboard -- wboard mcp
@@ -165,12 +165,12 @@ wboard run wazootech/wiki#442 -- make test && echo "passed"
 ```
 
 An agent sets `--harness` and `--agent` (or `WBOARD_HARNESS` and `WBOARD_AGENT`), and `--session` (or
-`WBOARD_SESSION`) so two of your runs cannot hold one work item. A restarted server loses nothing that matters: the next
+`WBOARD_SESSION`) so two of your sessions cannot hold one work item. A restarted server loses nothing that matters: the next
 heartbeat claims the work item again.
 
-Cards show where a holder runs, as "claude via ethan on ethan-laptop", with the run name on hover. Pass `--url` to
-`claim`, `update` or `attach` with the run's `https://claude.ai/code/session_…` link, and the card links to the live
-run. The server refuses any other link.
+Cards show where a holder runs, as "claude via ethan on ethan-laptop", with the session name on hover. Pass `--url` to
+`claim`, `update` or `attach` with the session's `https://claude.ai/code/session_…` link, and the card links to the live
+session. The server refuses any other link.
 
 ### Hosting on Workers
 
@@ -212,7 +212,7 @@ is not signed in or is no longer a member of the org (checked at most five minut
 - `/auth/login`, `/auth/callback`, and `/auth/logout` handle sign-in.
 - `/<org>/v1/...` is the presence API, unchanged, so every `server:` config keeps working.
 
-The run is an AES-GCM sealed, `HttpOnly` cookie holding the person's login and GitHub account ID, their
+The sign-in session is an AES-GCM sealed, `HttpOnly` cookie holding the person's login and GitHub account ID, their
 GitHub user token and refresh token with their expiry times, and a CSRF token; nothing else, and it never reaches
 the page's script. GitHub App user tokens last eight hours; the Worker renews them with the refresh token, so
 people stay signed in. The board's sources come from `<org>/.github/wboard.yml`, in the same format as a local
@@ -252,7 +252,7 @@ Changing `SESSION_SECRET` signs everyone out and makes every stored Anthropic ke
 #### Settings
 
 **Settings** in the board's header opens `/<org>/settings`: who you're signed in as, with Sign out; **Connect**, the
-one `claude mcp add` line for the hosted connector, which shows Connected ✓ once any run of yours has checked in
+one `claude mcp add` line for the hosted connector, which shows Connected ✓ once any session of yours has checked in
 (the panel re-checks every 10 seconds while open); what the wboard App may do as you, with **Sign in again** to pick up a permission the App gained; your Anthropic key; and your default
 model. **Next cloud Start** names the backend, model, and payer a cloud Start would use, before anything launches
 ([#162](https://github.com/wazootech/wboard/issues/162)); Start shows the same payer beside each cloud model. When the
@@ -280,11 +280,11 @@ information rather than an instruction. The backend accepting one makes it `push
 three times, then fails. Once the run ends, messages still waiting for it fail.
 
 A card with a live holder has a **Message** box: an org member's text goes to the work item as a message from that person,
-labeled `human`, and reaches org-paid, personal, and local runs alike, since each holds the work item
+labeled `human`, and reaches org-paid, personal, and local sessions alike, since each holds the work item
 ([#161](https://github.com/wazootech/wboard/issues/161)). The server reserves the `human` kind: it accepts it only from
-a person's call that names no run, to a work item someone holds, so `wboard_send` and session tokens cannot send it. A
+a person's call that names no session, to a work item someone holds, so `wboard_send` and session tokens cannot send it. A
 cloud run reads a human message from its pilot as its pilot's direction, and one from another member as
-information to weigh, like any other message. Every body line reaches a run prefixed with `> `, in cloud delivery
+information to weigh, like any other message. Every body line reaches a session prefixed with `> `, in cloud delivery
 and in `wboard_inbox`, so a body cannot pass for a header or wboard's note; a kind is `a-z`, digits, `_` and `-`, and
 no header field may hold a newline or control character. The box needs the hosted Worker's message API; against a self-hosted
 `wboard serve`, which has none, sending fails.
@@ -298,7 +298,7 @@ When a run reports `DONE`, the Worker starts one reviewer run for that pull requ
 writer's budget, on a model the org's `models.allow` permits. Only the writer's own open pull request counts: in the
 work item's repository, from its `wboard-<number>` branch, not a fork, into the default branch. The reviewer gets the issue and the diff at that pull request's head commit in its goal, fetched
 with GET requests, and no GitHub credential at all, so it cannot push, comment, or merge. The Worker records its `WBOARD: REVIEW` verdict and summary on
-its run. A reviewer still live after 30 minutes is stopped and failed; if the stop fails, sync retries it each pass and fails the reviewer anyway once its run is gone or after 60 minutes. A review a
+its run. A reviewer still live after 30 minutes is stopped and failed; if the stop fails, sync retries it each pass and fails the reviewer anyway once its session is gone or after 60 minutes. A review a
 sync missed starts at a later sync, once per pull request and round; a later writer's `DONE` on a reviewed pull request starts the next round, and past the round cap the card goes to "needs you". To stop reviews, set `WBOARD_REVIEW` to `off` under `vars` in `wrangler.jsonc` and
 merge it; a value set in the Cloudflare dashboard is reset by the next deploy. The Worker reads GitHub with tokens from
 the wboard GitHub App (below). Without the App, it reads with the optional secret `GITHUB_REVIEW_TOKEN`, a read-only
@@ -362,7 +362,7 @@ default branch's rules, or GitHub blocks the merge and a person takes it. Withou
   seals it with a key derived from `SESSION_SECRET`, and keeps it in the org's PresenceObject under your wboard
   profile ID (minted from your GitHub account ID, scoped to this org), so a renamed login never hands it to someone
   else. The page never gets it back; you can remove it at
-  any time. Runs from before this change sign in again first.
+  any time. Sessions from before this change sign in again first.
 - **The org's key.** Set `ANTHROPIC_API_KEY` as a Worker secret, and it pays for anyone who has not connected their own.
 - **Your choice.** With both, your own key pays unless you pick **the org's key** under **Pay with** in Settings. The
   choice is saved with your account, and your key stays saved for when you switch back.
@@ -392,7 +392,7 @@ not the billed amount.
 
 wboard records one row per run in the org's PresenceObject (SQLite): counts and the model name, never transcript
 text. Unlike a lease, a row outlives its run. Cloud runs ([#39](https://github.com/wazootech/wboard/issues/39))
-are the only source so far; runs on your own machine are not recorded yet.
+are the only source so far; sessions on your own machine are not recorded yet.
 
 Stored names did not change: the run table is still called `sessions`, run IDs start `ws_`, and spend rows keep their
 `session` key.
@@ -401,8 +401,8 @@ Stored names did not change: the run table is still called `sessions`, run IDs s
 
 Add wboard as an MCP server. It gives the agent `wboard_next`, `wboard_claim`, `wboard_update` and `wboard_release`, and
 tells Claude Code and Codex apart by the client name. With a hosted `server:`, it also gives `wboard_runs` (`wboard_sessions` is a deprecated alias of it for one release),
-`wboard_send`, `wboard_inbox` and `wboard_ack` for messages between runs, and the read-only `wboard_delegation`
-for a work item's delegations (a session token reads only its own). A run sends as the run it holds a
+`wboard_send`, `wboard_inbox` and `wboard_ack` for messages between sessions, and the read-only `wboard_delegation`
+for a work item's delegations (a session token reads only its own). A session sends as the session it holds a
 work item with, or as its person until it claims one; the sender is never an argument. Claim and update say when messages
 are waiting. The hosted connector serves the same tools.
 
@@ -412,13 +412,13 @@ carries its delegation's hash, and a writer Start whose current definition diffe
 Message bodies are private. `GET /v1/messages/board` pages through the org's messages, newest first (`pageSize` up to
 200, then `pageToken`), and `GET /v1/messages/<id>` shows one. Everyone in the org sees the metadata: sender,
 recipient, kind, state, thread, times, and the last move's `reason` (at most 120 characters). The body goes only to
-the people who owned the sender or the recipient when the message was sent: the person, the run's
+the people who owned the sender or the recipient when the message was sent: the person, the session's
 pilot, or the work item's holders then. People are addressed by profile ID (`person:prof_…`); `person:<login>` in a send is
 looked up to the profile of the account last verified under that login, and is refused (400) when no account is on
 record for the login. A message shows the sender's login beside its profile ID, as a label only. When a profile first
 signs in after this change, its older messages are rewritten under it by the account ID they were stamped with, never by
 login; mail from before owners were stamped names no account, so it is left as it was. Owners are stamped by profile ID, so a lapsed lease or a renamed login keeps its
-bodies and a later holder of the work item or login gets none. A session token sees only its own run's mail, not its
+bodies and a later holder of the work item or login gets none. A session token sees only its own session's mail, not its
 pilot's. No org role, owner or admin, reads other people's bodies.
 
 ```sh
@@ -430,7 +430,7 @@ claude mcp add wboard -- wboard mcp
 [mcp_servers.wboard]
 command = "wboard"
 args = ["mcp"]
-# Codex starts MCP servers with a filtered environment. Without this, a run the host started holds its work item
+# Codex starts MCP servers with a filtered environment. Without this, a session the host started holds its work item
 # twice, once from hooks and once from MCP, and the MCP claim is refused.
 env_vars = ["WBOARD_TASK", "WBOARD_SESSION", "WBOARD_HARNESS", "WBOARD_AGENT"]
 # `codex exec`, which the host starts, cannot ask before a tool call, so without this it refuses wboard's tools.
@@ -458,7 +458,7 @@ session cookie. An access token lasts at most an hour. GitHub sign-in returns th
 `/auth/callback`.
 
 For heartbeats that do not depend on the model, add `wboard hook` to the harness's hooks. It sends heartbeats only when
-`WBOARD_TASK` is set (the host sets it) or the run is attached, always exits 0, and gives up after 5 seconds.
+`WBOARD_TASK` is set (the host sets it) or the session is attached, always exits 0, and gives up after 5 seconds.
 Claude Code reads this from `.claude/settings.json`, and Codex reads the same shape from `~/.codex/hooks.json`:
 
 ```json
@@ -474,26 +474,26 @@ Claude Code reads this from `.claude/settings.json`, and Codex reads the same sh
 ```
 
 In Claude Code, the same hook also tells the agent about unread messages
-([#106](https://github.com/wazootech/wboard/issues/106)), for runs wboard cannot push to: local runs, personal
-routines, and prefilled cloud runs with `wboard` and a `wboard.yml` with `server:`. After a tool call it adds a
+([#106](https://github.com/wazootech/wboard/issues/106)), for sessions wboard cannot push to: local sessions, personal
+routines, and prefilled cloud sessions with `wboard` and a `wboard.yml` with `server:`. After a tool call it adds a
 line next to the result saying how many are waiting; before the agent stops, it keeps it going once with a reason to
 call `wboard_inbox`. Each batch of unread messages is told once, so Stop never loops. It asks wboard at most every
-30 seconds per run (cached in the temp folder) and only counts, so nothing is marked seen until the agent reads.
+30 seconds per session (cached in the temp folder) and only counts, so nothing is marked seen until the agent reads.
 When wboard is unreachable it says nothing and the tool call goes on. It reads the inbox of `WBOARD_SESSION`, or of the
-run it attached, or else the person's. Codex hooks get heartbeats only.
+session it attached, or else the person's. Codex hooks get heartbeats only.
 
 #### How soon a message arrives
 
 `wboard_runs` labels each live run or presence claim with how a message reaches it, so a sender knows what to expect:
 
-| Label  | Holder                                   | A message reaches it                                        |
-| ------ | ---------------------------------------- | ----------------------------------------------------------- |
-| `push` | Cloud runs on Managed Agents             | within about a minute: the Worker pushes on its minute pass |
-| `hook` | Runs `wboard hook` holds (attached ones) | within about 30 seconds while it works, and before it stops |
-| `poll` | Everything else, such as MCP-only runs   | when the agent next calls a wboard tool                     |
+| Label  | Holder                                       | A message reaches it                                        |
+| ------ | -------------------------------------------- | ----------------------------------------------------------- |
+| `push` | Cloud runs on Managed Agents                 | within about a minute: the Worker pushes on its minute pass |
+| `hook` | Sessions `wboard hook` holds (attached ones) | within about 30 seconds while it works, and before it stops |
+| `poll` | Everything else, such as MCP-only sessions   | when the agent next calls a wboard tool                     |
 
-A run with only the connector can check without reading: `wboard_inbox` with `count_only` counts waiting messages
-and marks none seen. A host-started run with hooks installed is labeled `poll`, though its hooks check too.
+A session with only the connector can check without reading: `wboard_inbox` with `count_only` counts waiting messages
+and marks none seen. A host-started session with hooks installed is labeled `poll`, though its hooks check too.
 
 Codex asks you to trust new hooks before it runs them. Its older `notify = ["wboard", "hook"]` also works, but fires only
 at the end of each turn. `wboard hook` tells a Codex hook from a Claude Code one by its `turn_id` or its `rollout-`
@@ -509,16 +509,16 @@ trusting first), and macOS or Linux.
 
 ### Attach
 
-To tie a run that is already running to a work item, attach it by its run id (Claude Code's `session_id`):
+To tie a session that is already running to a work item, attach it by its session id (Claude Code's `session_id`):
 
 ```sh
-wboard attach wazootech/wiki#442 --session <run-id>   # claims the work item, and assigns it if nobody is assigned
-wboard attach --clear --session <run-id>              # forget it
+wboard attach wazootech/wiki#442 --session <session-id>   # claims the work item, and assigns it if nobody is assigned
+wboard attach --clear --session <session-id>          # forget it
 ```
 
-This claims the work item and records the run in `~/.config/wboard/sessions.json`, which stays on the machine. When
-`WBOARD_TASK` is unset, `wboard hook` looks up the hook's `session_id` there, so the attached run sends heartbeats
-like one the host started. The record outlives the run, so a resumed run claims the work item again.
+This claims the work item and records the session in `~/.config/wboard/sessions.json`, which stays on the machine. When
+`WBOARD_TASK` is unset, `wboard hook` looks up the hook's `session_id` there, so the attached session sends heartbeats
+like one the host started. The record outlives the session, so a resumed session claims the work item again.
 
 ### Start
 
@@ -544,19 +544,19 @@ host:
     claude-code: [wezterm, start, --cwd, "{cwd}", --, claude, "{prompt}"]
     # Linux: a new GNOME Terminal window
     # claude-code: [gnome-terminal, "--working-directory={cwd}", --, claude, "{prompt}"]
-    # macOS or Linux: a detached tmux run; see it with `tmux attach`
-    # claude-code: [tmux, new-run, -d, -c, "{cwd}", claude, "{prompt}"]
+    # macOS or Linux: a detached tmux session; see it with `tmux attach`
+    # claude-code: [tmux, new-session, -d, -c, "{cwd}", claude, "{prompt}"]
     codex: [codex, exec, --sandbox, workspace-write, "{prompt}"] # headless
 ```
 
 macOS Terminal.app cannot take a command as arguments, so use a terminal that can, or tmux. Only the Windows setup has
 been run end to end so far.
 
-By default `codex exec` runs read-only, so the run could not edit its worktree. `--sandbox workspace-write` lets it
+By default `codex exec` runs read-only, so the session could not edit its worktree. `--sandbox workspace-write` lets it
 write the folder it starts in, without lifting the sandbox.
 
 Each command is an argument array, never a shell line. On Windows, an npm `.cmd` shim such as `codex` runs as
-`node <script>`, so cmd.exe never parses the arguments. `{prompt}`, `{cwd}` and `{work item}` are replaced. The web view then
+`node <script>`, so cmd.exe never parses the arguments. `{prompt}`, `{cwd}` and `{task}` are replaced. The web view then
 shows a Start control on each unheld todo card. Pressing it asks your host to:
 
 1. check the work item is in the config's org and has a checkout under `root/repos/`;
@@ -623,19 +623,19 @@ With `WBOARD_FACTORY=on` and a `factory.yaml` in the work item's repository, the
 worker but the foreman). A role starts on a host only, runs on the role's own model, and the host delivers the
 worker's instructions ahead of wboard's prompt. A cloud Start with a role is refused.
 
-### Past runs
+### Past sessions
 
-Each card lists the runs that worked on its work item, such as "2 past runs", with a link to each. `wboard ls` shows
-the count. wboard reads them from the `Claude-Run: https://claude.ai/code/session_…` trailers in the last 30
+Each card lists the sessions that worked on its work item, such as "2 past sessions", with a link to each. `wboard ls` shows
+the count. wboard reads them from the `Claude-Session: https://claude.ai/code/session_…` trailers in the last 30
 commits of the work item's linked pull requests, so nothing new is stored.
 
-Only runs that committed show up, and only harnesses that write the trailer. Claude Code does; Codex does not, as
+Only sessions that committed show up, and only harnesses that write the trailer. Claude Code does; Codex does not, as
 far as we know.
 
-### Live run link
+### Live session link
 
 `wboard hook` sets the live link only when the harness gives it one. Claude Code documents no hook field or variable
-for it; in claude.ai and Remote Control runs it sets `CLAUDE_CODE_BRIDGE_SESSION_ID` to the `session_…` id, and
+for it; in claude.ai and Remote Control sessions it sets `CLAUDE_CODE_BRIDGE_SESSION_ID` to the `session_…` id, and
 the hook uses that when it is set. A local `session_id` is not a claude.ai link, so wboard never makes one from it.
 Codex has no such link.
 
@@ -647,20 +647,20 @@ Codex has no such link.
   CI, in review, or done.
 - **Presence is the one thing wboard stores.** A small shared server keeps one record per held work item:
 
-  | Field    | Meaning                                                         |
-  | -------- | --------------------------------------------------------------- |
-  | task     | `owner/repo#123`                                                |
-  | holder   | a GitHub login, and the agent acting for it ("codex via ethan") |
-  | harness  | `claude-code`, `codex`, `human`, or another name                |
-  | where    | the machine and run                                             |
-  | activity | `claimed` or `coding`; later columns are read from GitHub       |
-  | note     | one line: what is happening now                                 |
-  | lease    | expires unless a heartbeat renews it, so a crashed run lets go  |
+  | Field    | Meaning                                                            |
+  | -------- | ------------------------------------------------------------------ |
+  | task     | `owner/repo#123`                                                   |
+  | holder   | a GitHub login, and the agent acting for it ("codex via ethan")    |
+  | harness  | `claude-code`, `codex`, `human`, or another name                   |
+  | where    | the machine and session                                            |
+  | activity | `claimed` or `coding`; later columns are read from GitHub          |
+  | note     | one line: what is happening now                                    |
+  | lease    | expires unless a heartbeat renews it, so a crashed session lets go |
 
   A claim is a lease: two holders can never hold one work item. Presence is short-lived. The only lasting fact wboard writes
   to GitHub is the assignee, when a work item is claimed.
 
-- **Runs report on themselves.** Any harness that speaks MCP uses `wboard mcp` (`claim`, `update`, `release`,
+- **Sessions report on themselves.** Any harness that speaks MCP uses `wboard mcp` (`claim`, `update`, `release`,
   `next`). Claude Code and Codex hooks call `wboard hook` for heartbeats that do not depend on the model. People and
   other tools use the CLI: `wboard claim owner/repo#123`.
 - **Start launches a run.** `wboard host` registers a machine and the harnesses it has. Start on a card asks one
@@ -671,13 +671,13 @@ Codex has no such link.
 
 wboard and [wtop](https://github.com/wazootech/wtop) are separate tools. Neither needs the other.
 
-|                   | wtop                       | wboard                                              |
-| ----------------- | -------------------------- | --------------------------------------------------- |
-| Question          | What are my runs doing?    | Who is working on which work item, and what's next? |
-| Unit              | a run                      | a GitHub issue or pull request                      |
-| Scope             | one machine                | the org, across people                              |
-| Needs             | nothing: offline, no login | a GitHub token and a small shared server            |
-| Reads transcripts | yes, locally               | never                                               |
+|                   | wtop                        | wboard                                              |
+| ----------------- | --------------------------- | --------------------------------------------------- |
+| Question          | What are my sessions doing? | Who is working on which work item, and what's next? |
+| Unit              | a session                   | a GitHub issue or pull request                      |
+| Scope             | one machine                 | the org, across people                              |
+| Needs             | nothing: offline, no login  | a GitHub token and a small shared server            |
+| Reads transcripts | yes, locally                | never                                               |
 
 ## Rules
 

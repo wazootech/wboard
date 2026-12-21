@@ -55,7 +55,7 @@ export class ManagedAgentsAdapter implements BackendAdapter {
 
   async start(spec: StartSpec): Promise<StartedSession> {
     const ref = parseTask(spec.task);
-    if (!ref) throw new Error(`not a task: ${spec.task}`);
+    if (!ref) throw new Error(`not a work item: ${spec.task}`);
     const beta = this.client.beta;
     const vault = { id: await createSessionVault(beta, spec) };
     let session: Awaited<ReturnType<typeof beta.sessions.create>>;

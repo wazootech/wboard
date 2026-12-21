@@ -19,7 +19,7 @@ export function refusal(
   if (round > last) return `round ${round} is past the last round, ${last}, so a person reviews`;
   if (writer.payer !== settings.payer) return `reviews cannot bill ${PAYER_LABEL[writer.payer]} yet`;
   if (!model) return `no reviewer model pairs with ${writer.model}`;
-  if (pull === undefined) return "the pull request is not in the task's repository";
+  if (pull === undefined) return "the pull request is not in the work item's repository";
   // Without the writer's cost, what is left of the budget is unknown, so nothing is paid for.
   if (writer.usage?.cents === undefined) return "writer cost unknown";
   if ((left ?? 0) < MIN_REVIEW_CENTS) return "too little budget is left to review";

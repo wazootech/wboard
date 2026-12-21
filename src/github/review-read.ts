@@ -96,7 +96,7 @@ function viewOf(change: ChangeRef, deps: ReviewReadDeps, raw: unknown): ChangeVi
   const pull = (raw ?? {}) as PullJson;
   const locator = deps.directory.locatorOf(change.repo) ?? "";
   if (lower(pull.base?.repo?.full_name) !== locator)
-    throw new Error("the pull request does not target the task's repo");
+    throw new Error("the pull request does not target the work item's repository");
   const [baseSha, headSha] = [pull.base?.sha, pull.head?.sha];
   if (typeof baseSha !== "string" || typeof headSha !== "string") throw new Error("the pull request has no commits");
   const defaultBranch = pull.base?.repo?.default_branch;

@@ -52,7 +52,7 @@ const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 function notSetUp(orgKey: string | undefined): string {
   const missing = orgKey ? "MANAGED_AGENT_ID or MANAGED_ENVIRONMENT_ID" : "ANTHROPIC_API_KEY";
-  return `Cloud sessions are not set up on this Worker: ${missing} is not set. Whoever runs this Worker sets it.`;
+  return `Cloud runs are not set up on this Worker: ${missing} is not set. Whoever runs this Worker sets it.`;
 }
 
 /** readStartPlan names the backend, model, and payer of the next cloud Start, or what to fix. It never launches anything. */
@@ -68,7 +68,7 @@ export async function readStartPlan(deps: StartPlanDeps): Promise<StartPlan> {
   };
   if (!deps.cloud || !deps.orgKey) return { ...plan, fix: notSetUp(deps.orgKey) };
   // Cloud Start needs the account ID that bindings are keyed by, so an older session must sign in again.
-  if (!deps.bindings) return { ...plan, fix: "Sign out and in again to start cloud sessions." };
+  if (!deps.bindings) return { ...plan, fix: "Sign out and in again to start cloud runs." };
 
   const resolved = resolvePayer(await payerChoice(deps.bindings, undefined, CLOUD_PAYERS));
   let fix: string | undefined;

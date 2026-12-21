@@ -76,7 +76,7 @@ function refusal(
   left: number | undefined,
   writer?: RunRecord,
 ): string | undefined {
-  if (!writer) return "the writer's session is not on record";
+  if (!writer) return "the writer's run is not on record";
   if (writer.payer !== deps.review?.payer) return `fixes cannot bill ${PAYER_LABEL[writer.payer]} yet`;
   if (left === undefined) return "the reviewer's cost is unknown";
   if (left < MIN_FIX_CENTS)
@@ -127,7 +127,7 @@ export async function startFixer(
   });
   if (reservation.kind === "existing") return reservation.session;
   if (reservation.kind === "refused") return reservation.reason;
-  if (reservation.kind === "conflict") return "another session is live on the task";
+  if (reservation.kind === "conflict") return "another run is live on the work item";
   const record = reservation.session;
   let nativeId: string | undefined;
   try {

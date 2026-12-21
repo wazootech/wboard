@@ -119,7 +119,8 @@ export async function readPull(read: GitHubRead, ref: TaskRef, task: string, pul
   const json = (await (await githubGet(read, ref, `/pulls/${pull}`, "application/vnd.github+json")).json()) as PullJson;
   const repo = `${ref.owner}/${ref.repo}`;
   if (json.state !== "open") throw new Error("the pull request is not open");
-  if (lower(json.base?.repo?.full_name) !== repo) throw new Error("the pull request does not target the task's repo");
+  if (lower(json.base?.repo?.full_name) !== repo)
+    throw new Error("the pull request does not target the work item's repository");
   const defaultBranch = json.base?.repo?.default_branch;
   if (typeof defaultBranch !== "string" || defaultBranch === "" || json.base?.ref !== defaultBranch)
     throw new Error("the pull request does not target the default branch");

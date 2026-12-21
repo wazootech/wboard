@@ -41,7 +41,7 @@ export interface PresenceClient {
 
 function taskPath(task: string): string {
   const parsed = parseTaskId(task);
-  if (!parsed) throw new PresenceError(`not a task id: ${task} (expected owner/repo#123)`);
+  if (!parsed) throw new PresenceError(`not a work item ID: ${task} (expected owner/repo#123)`);
   return `/v1/presence/${parsed.owner}/${parsed.repo}/${parsed.number}`;
 }
 

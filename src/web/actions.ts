@@ -87,7 +87,8 @@ export function allowed(request: Request, token: string): boolean {
 function parseMessage(body: Partial<MessageRequest> | null): MessageRequest | string {
   const { task, key } = body ?? {};
   const text = typeof body?.body === "string" ? body.body.trim() : "";
-  if (typeof task !== "string" || typeof key !== "string" || !key || !text) return "send task, key, and a message body";
+  if (typeof task !== "string" || typeof key !== "string" || !key || !text)
+    return "send work item, key, and a message body";
   if (text.length > BODY_MAX) return `a message is at most ${BODY_MAX} characters`;
   if (!parseTaskId(task)) return "name a work item as owner/repo#123";
   return { task, body: text, key };

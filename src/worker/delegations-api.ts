@@ -45,5 +45,5 @@ export function answerDelegations(request: Request, read: DelegationsRead): Resp
     return one ? Response.json([one]) : Response.json({ error: "no such delegation" }, { status: 404 });
   }
   if (task) return Response.json(read.chain(task.toLowerCase()));
-  return Response.json({ error: "name a task or an id" }, { status: 400 });
+  return Response.json({ error: "name a work item or an ID" }, { status: 400 });
 }

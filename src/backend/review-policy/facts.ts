@@ -57,7 +57,7 @@ export const VERSION_FILES: readonly string[] = [
 export async function readFacts(read: GitHubRead, task: string, review: ReviewRecord): Promise<ReviewFacts> {
   const ref = parseTask(task);
   const pull = pullIn(task, review.pullRequest);
-  if (!ref || pull === undefined) throw new Error("the pull request is not in the task's repository");
+  if (!ref || pull === undefined) throw new Error("the pull request is not in the work item's repository");
   const directory = fixedDirectory(`${ref.owner}/${ref.repo}`);
   const change = { repo: directory.ref, id: String(pull) };
   const deps = { ...read, directory };

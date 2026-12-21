@@ -49,7 +49,7 @@ export function createMessageTools(deps: MessageDeps): Tool[] {
     delegationTool(deps.messages),
     {
       name: "wboard_send",
-      description: "Send a message to a session, a task's holders, or a person. You send as this session.",
+      description: "Send a message to a run, a work item's holders, or a person. You send as this session.",
       inputSchema: {
         type: "object",
         properties: {
@@ -89,7 +89,7 @@ export function createMessageTools(deps: MessageDeps): Tool[] {
     {
       name: "wboard_inbox",
       description:
-        "Read the messages waiting for this session and its task. Reading marks them seen; count_only counts them " +
+        "Read the messages waiting for this session and its work item. Reading marks them seen; count_only counts them " +
         "without reading or marking anything.",
       inputSchema: {
         type: "object",

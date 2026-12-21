@@ -20,7 +20,7 @@ export class PlanError extends Error {}
 /** startPrompt is the fixed prompt a session starts with. It is built here, never taken from the server. */
 export function startPrompt(task: string): string {
   return [
-    `Work on the GitHub task ${task}. wboard has claimed it for you.`,
+    `Work on the GitHub work item ${task}. wboard has claimed it for you.`,
     "Read the issue, make the change in this worktree, and open a pull request that closes it.",
     "Call wboard_update with a one-line note at each milestone, and wboard_release when you stop.",
   ].join(" ");
@@ -44,7 +44,7 @@ export function placeTask(
   exists: (path: string) => boolean,
 ): Place {
   const parsed = parseTaskId(task);
-  if (!parsed) throw new PlanError(`not a task id: ${task}`);
+  if (!parsed) throw new PlanError(`not a work item ID: ${task}`);
   if (parsed.owner !== config.org.toLowerCase()) throw new PlanError(`${parsed.id} is outside ${config.org}`);
   const repoDir = join(config.host.root, "repos", parsed.repo);
   if (!exists(join(repoDir, ".git"))) throw new PlanError(`no checkout of ${parsed.repo} at ${repoDir}`);

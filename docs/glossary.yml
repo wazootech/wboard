@@ -1,73 +1,386 @@
-﻿# glossary.yml is the canonical source of wboard terms. The vocabulary test reads it.
-- term: run
-  definition: One execution of work on a work item, started by a person or by the system.
+# The canonical source of wboard terms. docs/ARCHITECTURE.md section 2 points here, and tests/vocabulary.test.ts reads it.
+#
+# Each term has a definition of one or two sentences, the words to avoid, and the allowed uses of those words.
+# `note` adds design detail, `outside` maps an outside project's term to this one, and `source` names what decided it.
+#
+# An avoided word fails CI in src/, docs/ and README.md unless an allowed `pattern` covers it. `removal` is the issue
+# that removes a stored or wire name, or `none` for a different meaning that stays. A pattern is a case-insensitive
+# regular expression, a space in it matches any run of white space, and `files` limits it to those files.
+# In src/, `session` and `task` are checked in string literals and page text, which a person or an agent reads.
+# The other words, and `session registry`, are checked in comments too.
+
+- term: Profile
+  definition: The accountable person, keyed by an internal wboard-minted ID, with external identities starting with GitHub linked to it and never keying it.
+  note: Vault entries, message-owner keys, person inboxes, lease holders, delegator, grantor, payer owner, and countersigner fields all key on the person profile ID.
+  avoid: []
+  allowed: []
+  source: "#192, #185"
+
+- term: Agent profile
+  definition: A descriptor of the executing agent, not a person key, recording the role acted in, such as writer, reviewer, fixer, merger, classifier, or webhook, plus structured model identity where a model executes.
+  note: Records name the accountable person profile, the run, and the agent profile as three separate facts.
+  avoid: []
+  allowed: []
+  source: "#192, #199"
+
+- term: Delegation
+  definition: The primitive of accountability. One delegation covers one work item in one repository write scope and records who authorized the work, under which budget, payer, permission ceiling, definition hash, and expiry.
+  avoid: []
+  allowed: []
+  source: "#192, #197"
+
+- term: Run
+  definition: The primitive of evidence, one leased, attributed, budgeted execution under a delegation, including thin self-delegations granted at manual Start. There are no orphan runs.
   avoid:
     - session
+    - session registry
   allowed:
-    - name: "session (stored field name in reservation/run compat)"
+    - name: the harness's own session, or a person's sign-in session (see Session)
+      removal: none
+      pattern: '\b(harness|harness''s|sign-in|Claude Code|claude\.ai|Remote Control|tmux|native|MCP) sessions?\b'
+    - name: a link to a claude.ai or Console session
+      removal: none
+      pattern: '\b(live session|session link|past sessions?)\b|session_…|claude\.ai\\?/code\\?/session_|agents/sessions/|tmux, new-session'
+    - name: "`session_id`, and the `Claude-Session` commit trailer"
+      removal: none
+      pattern: '\bsession_id\b|Claude-Session|<session-id>|\$\{(\w+\.)*session\}'
+    - name: session token and session cookie
+      removal: none
+      pattern: '\b(wboard )?session[- ](tokens?|cookie)\b'
+    - name: harness sessions in the README
+      removal: none
+      files: [README.md]
+      pattern: >-
+        your sessions hold their work|two of your sessions|with the session (name|is)|the session's (`https|pilot)|to the
+        live session\.|any session of yours|local sessions|names no session|reaches a session|once its session is
+        gone|Sessions from before this change|sessions on your own machine|messages between sessions|A session sends as
+        the session|its own session's mail|a session the host started|the session is attached|for sessions wboard
+        cannot|cloud sessions with `wboard`|per session \(cached|session it attached|Sessions `wboard hook`|MCP-only
+        sessions|A session with only|host-started session|a session that is already|by its session id|--session
+        session-id|the session in `~|the attached session|outlives the session|resumed session|so the session
+        could|sessions that (worked|committed)|"2 past sessions"|machine and session|crashed session|Sessions report on
+        themselves|are my sessions|\| a session \|
+    - name: harness sessions in the CLI, the hosted board, and agent prompts
+      removal: none
+      files:
+        [
+          src/cli/help.ts,
+          src/commands/attach.ts,
+          src/commands/hook.ts,
+          src/commands/hook-inbox.ts,
+          src/web/settings.html,
+          src/web/page.html,
+          src/mcp/message-tools.ts,
+          src/mcp/delegation-tool.ts,
+          src/backend/goal.ts,
+          src/backend/review-policy/material.ts,
+          src/backend/review-policy/retract.ts,
+          src/hosted/cloud-start.ts,
+          src/hosted/paid-start.ts,
+          src/worker/cloud-sync.ts,
+          src/worker/cloud-delivery.ts,
+          src/worker/review-sweep.ts,
+          src/worker/human-kind.ts,
+          src/worker/messages-api.ts,
+          src/core/log/values.ts,
+          docs/event-log.md,
+        ]
+      pattern: >-
+        running session|attached session|names this session|forget the session|the harness's session|session started|other
+        sessions and people|A session of yours|`session \$\{|send as this session|for this session|A session reads|the
+        session is stopped|the session asked|This session has no|stop a session that|session did not start|session never
+        started|session ended before|session was lost|no session holds|that session belongs|session ID|backend reported
+        the session
+    - name: stored `sessions` table, its indexes, and the `spend.session` column
+      removal: "#250"
+      pattern: '\b(FROM|INTO|UPDATE|TABLE|ON|EXISTS) sessions\b|\bsessions_\w+|`sessions`|`session` key|\(session,|\(session TEXT|session TEXT|WHERE session =|\bsessions\.(id|delegation)\b|sessions table'
+    - name: wire names `/v1/sessions`, `/internal/sessions/`, and `session:<id>` as an address alias
       removal: "#329"
-    - name: "session_id / sessionId (external harness id)"
+      pattern: '/v1/sessions|/internal/sessions/?|`session:`|session:<id>|presence\.internal/sessions|presence\.internal sessions|PUT sessions|meta sessions|/sessions/|table_info\(sessions\)'
+    - name: "`--session`, `WBOARD_SESSION`, `sessions.json`, and the `session` request field"
       removal: "#196"
-    - name: "WBOARD_SESSION (env var name)"
-      removal: "#196"
-    - name: "--session (CLI flag name)"
-      removal: "#196"
-    - name: "/v1/sessions (wire alias path)"
-      removal: "#196"
-    - name: "/internal/sessions/ (wire alias path)"
-      removal: "#196"
-    - name: "sessions (stored table name / spend path segment)"
-      removal: "#196"
-    - name: "session token / SessionToken / SessionApiDeps / openSessionToken / sessionKey (session-token wire/auth names)"
-      removal: "#196"
-    - name: "session cookie (auth cookie name)"
-      removal: "#196"
-    - name: "sessions.json (local state file name)"
-      removal: "#196"
-    - name: "Claude session URL (external https://claude.ai/code/session_...)"
-      removal: "#196"
-  source: "ARCHITECTURE.md; #196"
+      pattern: '--session\b|WBOARD_SESSION|sessions\.json|--clear --session|session and harness are required|send work item and session'
+  source: "#191, #192"
 
-- term: work item
-  definition: A GitHub issue or pull request that wboard tracks.
-  avoid:
-    - task
-  allowed:
-    - name: "task (stored/wire field name: task id, task path, task query, TaskId)"
-      removal: "#196"
-    - name: "WBOARD_TASK (env var name)"
-      removal: "#196"
-  source: "ARCHITECTURE.md; #196"
+- term: Attempt
+  definition: A sub-record inside a run for provider recovery, steering restart, or native-turn reissue before evidence settles, carrying at most one native harness session. Attempt cost and evidence roll up to the run.
+  avoid: []
+  allowed: []
+  source: "#191"
 
-- term: activity
-  definition: What a holder reports doing now, such as claimed or coding.
-  avoid:
-    - phase
-  allowed:
-    - name: "phase (old wire name kept for one release)"
-      removal: "#189"
-    - name: "--phase (old CLI flag kept for one release)"
-      removal: "#189"
-  source: "ARCHITECTURE.md; #189"
+- term: Session
+  definition: The harness's own execution and its native ID, such as a Managed Agents `sesn_…` session, or a person's signed-in browser session. It is never a wboard record.
+  note: A run contains attempts, and each attempt carries at most one harness session.
+  avoid: []
+  allowed: []
+  source: ARCHITECTURE.md section 2 as of 2026-12-20
 
-- term: column
-  definition: A board projection bucket derived from GitHub facts.
+- term: Verdict
+  definition: A first-class review object bound to exact patch identity, which is the diff hash.
+  note: Separation compares distinct runs and distinct agent profiles, and the countersigner is a distinct person.
+  avoid: []
+  allowed: []
+  source: "#199"
+
+- term: Checkpoint seal
+  definition: The record separating provider-completed from evidence-settled, scoped per repository with authored paths and capture status.
+  note: It differs from the pause and resume checkpoint, and records name the two distinctly.
+  avoid: []
+  allowed: []
+  source: "#200, #191"
+
+- term: Event log
+  definition: The per-org append-only record of metadata and content hashes and the source of truth for execution provenance. Views projected from it name their non-log inputs.
+  avoid: []
+  allowed: []
+  source: "#195"
+
+- term: Write class
+  definition: A class of external write with its own holder and credential. Branch and pull request writes are one class, not two.
+  avoid: []
+  allowed: []
+  source: "#192"
+
+- term: Column
+  definition: Where a work item stands on the board, computed from source-control state and presence.
+  note: It replaces stage, which is reserved for a declared workflow node.
   avoid:
     - stage
   allowed:
-    - name: "stage (Open Factory Spec meaning only)"
-      removal: "#189"
-  source: "ARCHITECTURE.md; #189"
+    - name: stage as a declared workflow node (Open Factory Spec)
+      removal: none
+      pattern: "Open Factory Spec stages?|stages/<name>|declared workflow node"
+    - name: stored `ReviewAction.stage`
+      removal: "#196"
+      files: [src/backend/review-policy/record.ts, docs/event-log.md]
+      pattern: 'stage is `acting`|`act\.stage`'
+    - name: statements of the rename
+      removal: none
+      pattern: "replacing stage|replaces stage"
+  source: "#189"
 
-- term: host
-  definition: The daemon on a machine that runs work for the board.
+- term: Activity
+  definition: What a holder reports doing, such as claimed, coding, or blocked. It is not a lifecycle state.
+  note: It replaces phase.
+  avoid:
+    - phase
+  allowed:
+    - name: "`phase`, `--phase`, and the MCP `phase` argument, old names kept for one release"
+      removal: "#189"
+      pattern: '--phase\b|`phase`|phase is now activity|phase still works'
+    - name: statements of the rename
+      removal: none
+      pattern: "replacing phase|replaces phase|never phase"
+  source: "#189, #90"
+
+- term: Host
+  definition: The daemon on a person's machine that registers harnesses and launches local runs.
+  note: It replaces runner for that daemon.
   avoid:
     - runner
   allowed:
-    - name: "runner (Open Factory Spec sandbox definition meaning)"
+    - name: "`wboard runner`, `runner:`, `/v1/runner`, `/v1/runners`, `/api/runners`, and the `runner` field"
       removal: "#220"
-    - name: "wboard runner / runner: config key (old names kept for one release)"
-      removal: "#220"
-    - name: "/v1/runners (wire path)"
-      removal: "#220"
-  source: "ARCHITECTURE.md; #190; #220"
+      pattern: '(/v1|/api)/runners?\b|`wboard runner`|`runner:?`|wboard runner\b|\brunner:|\bsend runner\b|old runner|alias `runner`|called the runner|"runner" is reserved|\brunners lists your own|wire name: runners'
+    - name: statements of the rename
+      removal: none
+      pattern: "replacing runner|replaces runner"
+    - name: a runner in the Open Factory Spec sense (see Runner)
+      removal: none
+      files: [docs/ARCHITECTURE.md]
+      pattern: "runners/|automations, runners, scorers|names another runner"
+  source: "#190, #220"
+
+- term: Runner
+  definition: Reserved for a sandbox or execution environment definition in the Open Factory Spec sense. It never names the local daemon.
+  avoid: []
+  allowed: []
+  outside:
+    - term: Runner
+      source: "Open Factory Spec: `runners/<name>`"
+    - term: Environment
+      source: "Open Factory Spec: sandbox or runner"
+  source: "#190, #33"
+
+- term: Role
+  definition: "A named kind of worker: prompt, model and harness selection, declared secret names, and defaults."
+  note: It replaces the imported word worker.
+  avoid: []
+  allowed: []
+  outside:
+    - term: Worker
+      source: "Open Factory Spec: `workers/<name>`"
+  source: "#33, #196"
+
+- term: Workflow
+  definition: A declared graph of stages, transitions, and human gates. Executing workflows is deferred (ARCHITECTURE.md section 13).
+  note: It replaces the imported word blueprint. Stage is used only for a declared workflow node.
+  avoid: []
+  allowed: []
+  outside:
+    - term: Stage
+      source: "Open Factory Spec: `stages/<name>.md`"
+  source: "#33, #196"
+
+- term: Trigger
+  definition: A declared event, schedule, or webhook that starts work. Triggers are deferred (ARCHITECTURE.md section 13).
+  note: It replaces the imported word automation.
+  avoid: []
+  allowed: []
+  outside:
+    - term: Automation
+      source: "Open Factory Spec: `automations/`"
+  source: "#33, #196"
+
+- term: Evaluator
+  definition: A measurement definition that scores runs. Evaluators are deferred, and measurement is never a merge gate.
+  note: It replaces the imported word scorer.
+  avoid: []
+  allowed: []
+  outside:
+    - term: Scorer
+      source: "Open Factory Spec: `scorers/`"
+  source: "#33, #196, #199"
+
+- term: Harness
+  definition: The program a run executes in, such as Claude Code. The design is harness-agnostic and the v1 implementation is Claude only.
+  avoid: []
+  allowed: []
+  source: "#33"
+
+- term: Work item
+  definition: An issue-like or change-like item in a repository, named by a `WorkItemRef`. On GitHub, an issue or a pull request.
+  note: The bare word task is avoided in new records.
+  avoid:
+    - task
+  allowed:
+    - name: "stored and wire `task` fields, the `task:<id>` address, and the `{task}` prompt placeholder"
+      removal: "#250"
+      pattern: 'task:(owner/repo#123|<|\$)|`task:`|\{task\}|\?task\b|[?&]task=|\btask = \?|\btask=|\btask TEXT|\btask, (user_id|repo)|\(task, state\)|\(session, task,|\btask must look like|send work item, key|names task, repo|\| task \|'
+    - name: "`WBOARD_TASK`"
+      removal: "#196"
+      pattern: '\bWBOARD_TASK\b'
+    - name: Vercel Board's own noun in its document link
+      removal: none
+      pattern: '11-tasks\.md|a claim on a task'
+  source: "#196, #247"
+
+- term: Source-control provider
+  definition: The system that holds repositories and their work items, changes, reviews, checks and merges. GitHub is the first and only v1 provider.
+  note: The provider contract is in docs/scm-provider-contract.md.
+  avoid: []
+  allowed: []
+  source: "#245, #248"
+
+- term: Repository
+  definition: A wboard-minted ID, `repo_<uuid>`, with one or more provider bindings. Locators and URLs are for display and are never keys.
+  avoid: []
+  allowed: []
+  source: "#245, #247"
+
+- term: Change
+  definition: A change under evaluation in a repository. A GitHub pull request is one.
+  avoid: []
+  allowed: []
+  source: "#245, #247"
+
+- term: Revision
+  definition: An opaque ID for a state of a change's code. A Git SHA is one, and the ID is opaque.
+  avoid: []
+  allowed: []
+  source: "#245, #247"
+
+- term: Channel
+  definition: Derived from scope, never chosen by the sender.
+  note: The system stamps channel from work item, delegation, or run, and labels carry sender intent.
+  avoid: []
+  allowed: []
+  outside:
+    - term: Channel
+      source: "Vercel Board: a path messages post to"
+      url: https://github.com/vercel/board/blob/30ec6de38d5bf17ce2b7999d0e2ed4347e784c7b/packages/board/docs/01-board/04-messages.md#L13-L18
+  source: "#198"
+
+- term: Thread
+  definition: A message and its replies. Visibility is set per thread (ARCHITECTURE.md section 10).
+  avoid: []
+  allowed: []
+  outside:
+    - term: Thread
+      source: "Vercel Board: replies to a message, one level deep"
+      url: https://github.com/vercel/board/blob/30ec6de38d5bf17ce2b7999d0e2ed4347e784c7b/packages/board/docs/01-board/04-messages.md#L62
+  source: "#370"
+
+- term: Message
+  definition: A record with a private body, sent to a run, a work item, or a person (ARCHITECTURE.md section 10).
+  avoid: []
+  allowed: []
+  outside:
+    - term: Message
+      source: Vercel Board
+  source: "#370"
+
+- term: Label
+  definition: Sender intent on a message.
+  avoid: []
+  allowed: []
+  outside:
+    - term: Label
+      source: "Vercel Board: key-value pair on a message"
+  source: "#198, #370"
+
+- term: Lease
+  definition: A claim with a time limit, held by a run (ARCHITECTURE.md section 7).
+  avoid: []
+  allowed: []
+  outside:
+    - term: Lease
+      source: "Vercel Board: a claim on a task, with a time limit"
+      url: https://github.com/vercel/board/blob/30ec6de38d5bf17ce2b7999d0e2ed4347e784c7b/packages/board/docs/01-board/11-tasks.md#L68
+  source: "#370"
+
+- term: Factory definition
+  definition: The files that declare roles and defaults for a repository (ARCHITECTURE.md section 11).
+  avoid: []
+  allowed: []
+  outside:
+    - term: Factory
+      source: "Open Factory Spec: the `factory.yaml` tree"
+      url: https://github.com/warpdotdev/open-factory-spec/blob/b1eb020dfc8de1c475c6bfdc8d2a9b6274370785/SPEC.md#L20-L31
+  source: "#33"
+
+- term: Foreman
+  definition: Not used. There is no foreman primitive.
+  avoid: []
+  allowed: []
+  outside:
+    - term: Foreman
+      source: "Open Factory Spec: `workerRole`"
+  source: "#33, #370"
+
+- term: Board
+  definition: The org surface and command. The CLI shorthand `wb` is installed beside `wboard`, the full name.
+  avoid: []
+  allowed: []
+  source: "#196"
+
+- term: Inbox
+  definition: A person's or work item's mailbox of messages, open by default, keyed by address (`<kind>:<id>`). It holds what others sent, and nothing else.
+  note: See `src/core/message.ts` and `src/worker/mailbox.ts`.
+  avoid: []
+  allowed: []
+  source: "#370"
+
+- term: Needs you
+  definition: "A derived signal, never a mailbox: a review status, and the board's count of work waiting on a person. It is not the inbox, and a message never sets it."
+  note: The count covers a hold that failed CI, changes requested, a stale hold, or a review handed to them (`src/backend/review-policy/card.ts`, `src/web/page.html`).
+  avoid: []
+  allowed: []
+  source: "#370"
+
+- term: Execution adapter
+  definition: "The code behind `BackendAdapter` in `src/backend/`: it starts, steers, reads and stops one kind of harness session, such as Managed Agents."
+  note: Backend is the loose word for the same thing, so use execution adapter in new text.
+  avoid: []
+  allowed: []
+  source: "#196"

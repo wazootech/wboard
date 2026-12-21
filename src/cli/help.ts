@@ -13,7 +13,7 @@ Usage:
   wboard claim <work-item>... | -   hold work items (and assign each on GitHub if nobody is); - reads work items from
                                     stdin, one per line (the first field that is a work item), so ls and next pipe in
   wboard attach <owner/repo#N> --session ID
-                                    claim a task for a running session, so \`wboard hook\` sends its heartbeats
+                                    claim a work item for a running session, so \`wboard hook\` sends its heartbeats
   wboard attach --clear --session ID  forget an attached session
   wboard update <work-item>... | -  renew your holds with --activity or --note
   wboard release <work-item>... | - let go of work items
@@ -27,7 +27,7 @@ Usage:
   wboard host                       let the board start runs on this machine (see host: in wboard.yml)
                                     (wboard runner still works as an alias for one release)
   wboard mcp                        run as an MCP server on stdio (tools: next, claim, update, release)
-  wboard hook                       for Claude Code hooks and Codex notify: heartbeats for $WBOARD_TASK or an attached run
+  wboard hook                       for Claude Code hooks and Codex notify: heartbeats for $WBOARD_TASK or an attached session
 
 Options:
   --config PATH     the config file (default: $WBOARD_CONFIG, then ./wboard.yml, then ~/.config/wboard/wboard.yml)
@@ -35,10 +35,10 @@ Options:
   --activity A      claimed or coding (--phase is the old name, kept for one release)
   --harness NAME    claude-code, codex, human (default: $WBOARD_HARNESS or human)
   --agent NAME      the agent acting for you, such as claude (default: $WBOARD_AGENT)
-  --session ID      names this run (default: $WBOARD_SESSION or machine:harness);
+  --session ID      names this session (default: $WBOARD_SESSION or machine:harness);
                     for attach, the harness's session ID (Claude Code's session_id)
   --url LINK        for claim, update, attach: the live session's https://claude.ai/code/session_… link
-  --clear           for attach: forget the run instead of attaching it
+  --clear           for attach: forget the session instead of attaching it
   --no-assign       claim or attach without assigning on GitHub
   --org NAME        for serve: the org whose members may use it (default: the config's org)
   --watch           for ls: keep redrawing (not with --json)

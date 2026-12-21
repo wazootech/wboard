@@ -51,7 +51,7 @@ test("a Start that hits a reservation conflict leaves no orphan delegation", asy
   const { deps, store, delegations, now } = startWorld();
   await cloudStart(deps, TASK, "claude-sonnet-5-5");
   now.at += 120_000; // a new intent window, so this is a second Start, not a repeat
-  await expect(cloudStart(deps, TASK, "claude-sonnet-5-5")).rejects.toThrow("already has a cloud session");
+  await expect(cloudStart(deps, TASK, "claude-sonnet-5-5")).rejects.toThrow("already has a cloud run");
   expect(store.forTask(TASK)).toHaveLength(1);
   expect(delegations.forTask(TASK)).toHaveLength(1);
 });

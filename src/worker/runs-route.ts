@@ -126,7 +126,9 @@ export async function handleRuns(
       const body: Projected<Record<string, CardEvidence>> = { cursor: cursorOf(log), inputs, data };
       return json(200, body);
     }
-    return url.searchParams.has("live") ? json(200, store.live()) : json(400, { error: "name a task or ask for live" });
+    return url.searchParams.has("live")
+      ? json(200, store.live())
+      : json(400, { error: "name a work item or ask for live" });
   }
   if (request.method === "GET") {
     const record = store.get(id);

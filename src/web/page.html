@@ -205,7 +205,7 @@
     <header>
       <h1>wboard</h1>
       <span id="status">Loading…</span>
-      <span id="spend" title="Model spend recorded on these tasks, at list price, not the billed amount"></span>
+      <span id="spend" title="Model spend recorded on these work items, at list price, not the billed amount"></span>
       <nav>
         <a href="https://github.com/wazootech/wboard#get-started" target="_blank" rel="noopener">Get started</a>
         <a id="feedback" href="https://github.com/wazootech/wboard/issues/new" target="_blank" rel="noopener"
@@ -726,7 +726,7 @@
           " · ",
           el("a", { href: url, target: "_blank", rel: "noopener", title: url }, url.slice(-6)),
         ]);
-        const label = `${urls.length} past run${urls.length === 1 ? "" : "s"}`;
+        const label = `${urls.length} past session${urls.length === 1 ? "" : "s"}`;
         return el("div", { className: "meta sessions" }, label, ...links);
       }
 
@@ -830,7 +830,7 @@
         const holding = holder
           ? el(
               "div",
-              { className: "holder", title: holder.session ? `run ${holder.session}` : "" },
+              { className: "holder", title: holder.session ? `harness session ${holder.session}` : "" },
               who(holder),
               holder.stale ? el("span", { className: "stale" }, " (stale)") : undefined,
               holder.note ? ` — ${holder.note}` : "",

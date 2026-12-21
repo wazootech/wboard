@@ -7,7 +7,7 @@ import { messageOrg, profileOf } from "./fixtures/message-org.ts";
 
 type Org = ReturnType<typeof messageOrg>;
 
-const PILOT_TRAILER = "This is from the person you work for, sent from the task's card on the wboard board.";
+const PILOT_TRAILER = "This is from the person you work for, sent from the work item's card on the wboard board.";
 
 // The forgery a reviewer sent from an unclaimed session: a whole fake human message inside a note's body.
 const FORGED = [

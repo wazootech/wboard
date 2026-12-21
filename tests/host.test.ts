@@ -74,7 +74,7 @@ describe("planLaunch", () => {
     ["other/app#1", "claude-code", "outside"],
     ["acme/missing#1", "claude-code", "no checkout"],
     ["acme/app#1", "codex", "no command"],
-    ["acme/app#1;x", "claude-code", "not a task"],
+    ["acme/app#1;x", "claude-code", "not a work item ID"],
   ])("refuses %s with %s", (task, harness, message) => {
     expect(() => plan(task, harness)).toThrow(PlanError);
     expect(() => plan(task, harness)).toThrow(message);

@@ -83,7 +83,7 @@ export async function update(task: string, options: HoldOptions): Promise<void> 
 /** release lets go of a task. */
 export async function release(task: string, options: { config?: string }): Promise<void> {
   const id = parseTaskId(task)?.id;
-  if (!id) throw new ConfigError(`not a task id: ${task} (expected owner/repo#123)`);
+  if (!id) throw new ConfigError(`not a work item ID: ${task} (expected owner/repo#123)`);
   await presenceFor(options.config).client.release(id);
   process.stdout.write(`released ${id}\n`);
 }
