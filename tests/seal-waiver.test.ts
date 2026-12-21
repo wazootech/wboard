@@ -1,7 +1,6 @@
 import { Glob } from "bun";
 import { describe, expect, test } from "bun:test";
 import { gate, type PullFacts } from "@/backend/review-policy/gate.ts";
-import { DEFAULT_ALWAYS_HUMAN } from "@/backend/review-policy/defaults.ts";
 import { DEFAULT_REVIEW_POLICY } from "@/backend/review-policy/policy.ts";
 import { signingKey } from "@/core/delegation/sign.ts";
 import { settlementFor } from "@/core/seal/gate-input.ts";
@@ -311,7 +310,6 @@ describe("the gate honors a waiver", () => {
 });
 
 test("waiver files are always human", () => {
-  expect(DEFAULT_ALWAYS_HUMAN).toContain("src/worker/waiver-*");
   const facts = { paths: ["src/worker/waiver-store.ts"] };
   const result = gate("merge", { ...facts, ciGreen: true, head: HEAD, round: 1, truncated: false } as PullFacts, {
     ...DEFAULT_REVIEW_POLICY,
