@@ -91,6 +91,10 @@
         session is stopped|the session asked|This session has no|stop a session that|session did not start|session never
         started|session ended before|session was lost|no session holds|that session belongs|session ID|backend reported
         the session
+    - name: harness sessions in the design
+      removal: none
+      files: [docs/ARCHITECTURE.md]
+      pattern: "hosted session holds|to the session on its machine|session data stays with the session|adopted session history|user with sessions they refuse|Attempt boundary and sessions"
     - name: stored `sessions` table, its indexes, and the `spend.session` column
       removal: "#250"
       pattern: '\b(FROM|INTO|UPDATE|TABLE|ON|EXISTS) sessions\b|\bsessions_\w+|`sessions`|`session` key|\(session,|\(session TEXT|session TEXT|WHERE session =|\bsessions\.(id|delegation)\b|sessions table'
@@ -257,6 +261,10 @@
     - name: "stored and wire `task` fields, the `task:<id>` address, and the `{task}` prompt placeholder"
       removal: "#250"
       pattern: 'task:(owner/repo#123|<|\$)|`task:`|\{task\}|\?task\b|[?&]task=|\btask = \?|\btask=|\btask TEXT|\btask, (user_id|repo)|\(task, state\)|\(session, task,|\btask must look like|send work item, key|names task, repo|\| task \|'
+    - name: the `stamp(task)` call in the design
+      removal: "#250"
+      files: [docs/ARCHITECTURE.md]
+      pattern: 'stamp\(task\)'
     - name: "`WBOARD_TASK`"
       removal: "#196"
       pattern: '\bWBOARD_TASK\b'

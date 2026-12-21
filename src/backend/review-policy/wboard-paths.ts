@@ -33,11 +33,12 @@ export const WBOARD_ALWAYS_HUMAN: readonly string[] = Object.freeze([
   "src/core/task.ts",
   "src/core/http/**",
   "src/core/message*.ts",
-  // The factory files and the design contract are merge policy, never auto-merge eligible (ARCHITECTURE.md section 9),
+  // The factory files, the design contract and its glossary are merge policy, never auto-merge eligible (ARCHITECTURE.md section 9),
   // as are the tests of the gate, the evidence, the provider boundary and the GitHub client, and the test fixtures.
   "**/factory.yaml",
   "**/factory.yml",
   "docs/ARCHITECTURE.md",
+  "docs/glossary.yml",
   "tests/verdict-*",
   "tests/seal-*",
   "tests/scm-*",

@@ -94,6 +94,7 @@ describe("DEFAULT_ALWAYS_HUMAN", () => {
     ["src/core/http/**", "src/core/http/limits.ts"],
     ["src/core/message*.ts", "src/core/message-text.ts"],
     ["docs/ARCHITECTURE.md", "docs/ARCHITECTURE.md"],
+    ["docs/glossary.yml", "docs/glossary.yml"],
     ["tests/verdict-*", "tests/verdict-gate.test.ts"],
     ["tests/seal-*", "tests/seal-rollup.test.ts"],
     ["tests/scm-*", "tests/scm-fact.test.ts"],

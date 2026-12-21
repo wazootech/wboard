@@ -355,10 +355,10 @@ owns that record (#140,
 #199, #192).
 
 A role runs where the writer ran unless the delegation names another runner (#256). Placement is a backend adapter,
-not a second loop: the same sync, reviewer start, gate, and fixer start drive cloud sessions through the Managed Agents
+not a second loop: the same sync, reviewer start, gate, and fixer start drive cloud runs through the Managed Agents
 adapter and host runs through the host adapter, on the same cron. A host writer's done report gets a reviewer on the
 same machine, ITERATE gets a fixer there, and the next round follows, recorded under the host the record names. The
-server sends a host only structured fields: task, role, model, budget, and pilot. The host builds every prompt with the
+server sends a host only structured fields: work item, role, model, budget, and pilot. The host builds every prompt with the
 functions the cloud uses, runs the role headless, reads the last line itself, and reports only that reading and token
 counts; transcripts never leave the machine. A host announces
 `roles` in its hello when it delivers a factory role's instructions, and the server refuses a role on a host that does
@@ -374,7 +374,7 @@ connected; with no status 3 minutes after that, it ends failed because the host 
 stop it. The host reports `starting` as soon as it takes a run, ignores a run ID it already took (kept in
 `~/.config/wboard/seen-runs.json` across restarts), and pings every 30 seconds, reconnecting when a ping goes
 unanswered (#259). A reviewer that ends failed with no status from its host is restarted once, after that host says hello
-again (an open socket is no proof, as a sleeping computer's stays half-open), unless a later run of the task exists. The
+again (an open socket is no proof, as a sleeping computer's stays half-open), unless a later run of the work item exists. The
 host reports a reviewer live before it reads its material and waits a moment for a stop, and the server stops any live
 status for a run it has ended or forgotten (#374).
 
@@ -714,7 +714,7 @@ the prompt it always did.
 ### Starting as a role (`src/hosted/factory-role.ts`, #33)
 
 `StartRequest` and `TermsRequest` take an optional `role`, a worker directory name; the page offers a select, listed
-from `GET /api/roles?task=`, when the task's repository has a factory. The role is read at the default branch as the
+from `GET /api/roles?task=`, when the work item's repository has a factory. The role is read at the default branch as the
 starting person, before anything is granted or reserved. The role's model wins: the run's model is the role's
 effective model, never the page's. It is refused when it names the foreman, an undeclared worker, a repository
 with no factory, a refused factory, or a model outside `models.allow`. A cloud Start with a role is refused, saying

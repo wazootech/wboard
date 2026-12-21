@@ -31,8 +31,6 @@ const ALLOWED = GLOSSARY.flatMap((entry) => entry.allowed);
 const AVOIDED = GLOSSARY.flatMap((entry) => entry.avoid);
 // These two are checked only in text a person or an agent reads, not in comments.
 const TEXT_ONLY = ["session", "task"];
-// #443 rewrites this file's prose. Remove the exception when it merges (#441).
-const PENDING = ["docs/ARCHITECTURE.md"];
 
 const sources = async (): Promise<SourceFile[]> => {
   const paths = ["README.md"];
@@ -46,7 +44,6 @@ const blank = (text: string): string => text.replace(/[^\n]/g, " ");
 
 /** uses returns the places in one file where an avoided word is not covered by an allowed pattern. */
 const uses = (word: string, { path, text }: SourceFile): string[] => {
-  if (TEXT_ONLY.includes(word) && PENDING.includes(path)) return [];
   let prose = scanned(path, text, { comments: !TEXT_ONLY.includes(word) });
   for (const { pattern, files } of ALLOWED) {
     if (files && !files.includes(path)) continue;
