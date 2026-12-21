@@ -8,7 +8,7 @@ import { RunnerRegistry } from "@/presence/runners.ts";
 import type { HubSocket, SocketTag } from "@/worker/hub.ts";
 import { HOST_SILENT_MS, HostRuns } from "@/worker/host-runs.ts";
 import { handleHostRuns, HOST_RUNS_PATH, hostSocketMessage } from "@/worker/host-runs-route.ts";
-import { claudeJson, RUNS } from "./fixtures/host-world.ts";
+import { claudeJson, hostWorld, RUNS } from "./fixtures/host-world.ts";
 import { memoryKv } from "./fixtures/memory-kv.ts";
 
 const socketOf = (login: string, machine: string, sent: string[] = []): HubSocket => {
@@ -176,6 +176,30 @@ describe("handleRun refuses what it cannot run", () => {
       reason: expect.stringContaining("ada"),
     });
   });
+});
+
+test("a failed host run logs its last stderr lines locally and sends none to the server", async () => {
+  const secret = "local-only-secret-line-433";
+  const logs: string[] = [];
+  const world = hostWorld(
+    () => "",
+    {},
+    RUNS,
+    () => ({
+      process: () => ({
+        done: Promise.resolve({ code: 143, stdout: "", stderr: secret, signal: "SIGTERM" }),
+        kill: () => {},
+      }),
+      log: (line: string) => void logs.push(line),
+    }),
+  );
+  world.runs.sent(run, "box");
+  world.deliver(run);
+  await world.settle();
+  expect(logs.join("\n")).toContain(secret);
+  expect(logs.join("\n")).toContain("exit code 143, signal SIGTERM");
+  expect(world.toServer.join("\n")).not.toContain(secret);
+  expect(world.toServer.join("\n")).toContain("exit code 143");
 });
 
 test("a host run that ended blocked reads as failed, so its record ends", async () => {

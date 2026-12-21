@@ -134,7 +134,7 @@ export function hostWorld(
     report,
     process: (argv, cwd, env, input) => {
       launched.push({ run, argv, cwd, env, ...(input !== undefined && { input }) });
-      return { done: Promise.resolve({ code: 0, stdout: claudeJson(reply(run)) }), kill: () => {} };
+      return { done: Promise.resolve({ code: 0, stdout: claudeJson(reply(run)), stderr: "" }), kill: () => {} };
     },
     ...extra(run),
   });
