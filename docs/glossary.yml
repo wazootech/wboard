@@ -117,7 +117,7 @@
 
 - term: Verdict
   definition: A first-class review object bound to exact patch identity, which is the diff hash.
-  note: Separation compares distinct runs and distinct agent profiles, and the countersigner is a distinct person.
+  note: Separation compares distinct runs and distinct agent profiles, and the countersigner is a distinct person (after v1, ARCHITECTURE.md section 9; #199).
   avoid: []
   allowed: []
   source: "#199"

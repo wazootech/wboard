@@ -830,7 +830,7 @@
         const holding = holder
           ? el(
               "div",
-              { className: "holder", title: holder.session ? `harness session ${holder.session}` : "" },
+              { className: "holder", title: holder.session ?? "" },
               who(holder),
               holder.stale ? el("span", { className: "stale" }, " (stale)") : undefined,
               holder.note ? ` — ${holder.note}` : "",
