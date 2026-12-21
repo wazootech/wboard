@@ -1,16 +1,36 @@
 import type { Usage } from "@/backend/contract.ts";
 import { childEnv } from "@/host/launch.ts";
-import { exitCode, runSync, start } from "@/core/proc/spawn.ts";
+import { exitStatus, runSync, start } from "@/core/proc/spawn.ts";
 
-/** Running is one headless run in progress: its exit code and output once it ends, and a way to end it early. */
+/** STDERR_MAX is how many characters of a failed run's stderr the host keeps. */
+export const STDERR_MAX = 4096;
+
+/** STDERR_LINES is how many final stderr lines the host keeps. */
+export const STDERR_LINES = 20;
+
+/** stderrTail keeps the final lines of stderr, bounded by both line count and size. */
+export function stderrTail(text: string): string {
+  return text.split(/\r?\n/).slice(-STDERR_LINES).join("\n").slice(-STDERR_MAX);
+}
+
+/** RunResult is what a headless run left: its exit status, stdout, and bounded stderr. */
+export interface RunResult {
+  code: number;
+  stdout: string;
+  stderr: string;
+  signal?: string;
+}
+
+/** Running is one headless run in progress: its exit status and output once it ends, and a way to end it early. */
 export interface Running {
-  done: Promise<{ code: number; stdout: string }>;
+  done: Promise<RunResult>;
   kill(): void;
 }
 
 /**
- * RunProcess starts a program with an argument array, in a folder, with extra environment, and captures stdout. With
- * `input`, it writes it to the program's stdin and closes it, as a prompt too long for a command line goes.
+ * RunProcess starts a program with an argument array, in a folder, with extra environment, and captures stdout and
+ * the last lines of stderr. With `input`, it writes it to the program's stdin and closes it, as a prompt too long for
+ * a command line goes.
  */
 export type RunProcess = (argv: string[], cwd: string, env: Record<string, string>, input?: string) => Running;
 
@@ -25,13 +45,15 @@ export const runProcess: RunProcess = (argv, cwd, env, input) => {
   const child = start(argv, {
     cwd,
     env: childEnv(process.env, env),
-    stdio: [input === undefined ? "ignore" : "pipe", "pipe", "ignore"],
+    stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
   });
   let stdout = "";
+  let stderr = "";
   child.stdout?.setEncoding("utf8").on("data", (chunk: string) => (stdout += chunk));
+  child.stderr?.setEncoding("utf8").on("data", (chunk: string) => (stderr = stderrTail(stderr + chunk)));
   child.stdin?.on("error", () => {}); // EPIPE: the program ended before reading its input.
   child.stdin?.end(input);
-  const done = exitCode(child).then((code) => ({ code, stdout }));
+  const done = exitStatus(child).then(({ code, signal }) => ({ code, stdout, stderr, ...(signal && { signal }) }));
   return { done, kill: () => killTree(child.pid, () => void child.kill()) };
 };
 

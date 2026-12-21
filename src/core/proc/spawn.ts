@@ -33,18 +33,32 @@ export function start(argv: string[], options: StartOptions = {}): ChildProcess 
   return spawn(path as string, rest, { windowsHide: true, ...options, shell: false });
 }
 
-/** exitCode resolves with a child's exit code: 128 plus the signal number after a signal, NOT_FOUND if it failed to start. */
-export function exitCode(child: ChildProcess): Promise<number> {
+/** ExitStatus is a child's exit code, with its signal when one ended it. */
+export interface ExitStatus {
+  code: number;
+  signal?: string;
+}
+
+/** exitStatus resolves with a child's exit code and signal: the code is 128 plus the signal number after a signal. */
+export function exitStatus(child: ChildProcess): Promise<ExitStatus> {
   return new Promise((resolve) => {
     // An 'error' after a successful start (a failed kill, say) is not a failed start; wait for 'close' then.
     child.once("error", () => {
-      if (child.pid === undefined) resolve(NOT_FOUND);
+      if (child.pid === undefined) resolve({ code: NOT_FOUND });
     });
     child.once("close", (code, signal) => {
       const number = signal ? constants.signals[signal as keyof typeof constants.signals] : 0;
-      resolve(code ?? 128 + (number ?? 0));
+      resolve({
+        code: code ?? 128 + (number ?? 0),
+        ...(signal && { signal: String(signal) }),
+      });
     });
   });
+}
+
+/** exitCode resolves with a child's exit code: 128 plus the signal number after a signal, NOT_FOUND if it failed to start. */
+export function exitCode(child: ChildProcess): Promise<number> {
+  return exitStatus(child).then((status) => status.code);
 }
 
 /** Ran is what a finished program left: its exit code and stderr. */

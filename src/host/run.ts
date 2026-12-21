@@ -39,7 +39,15 @@ const ended = (id: string, reason: string, extra: Extra = {}): HostStatus => ({
 });
 
 /** finish reads what a run printed: a reviewer's verdict, whose findings it keeps here, or a writer's report. */
-function finish(message: RunMessage, place: Place, code: number, stdout: string, deps: RunDeps): HostStatus {
+function finish(
+  message: RunMessage,
+  place: Place,
+  code: number,
+  stdout: string,
+  stderr: string,
+  signal: string | undefined,
+  deps: RunDeps,
+): HostStatus {
   const { id, harness, role } = message;
   const out = readOutput(stdout);
   if (out.listCents !== undefined)
@@ -55,6 +63,8 @@ function finish(message: RunMessage, place: Place, code: number, stdout: string,
     if (report) return ended(id, "end_turn", { report, ...usage });
   }
   if (code === 0 && !out.failed) return ended(id, "end_turn", usage);
+  const exit = signal ? `exit code ${code}, signal ${signal}` : `exit code ${code}`;
+  deps.log(`${id} on ${place.task} failed (${exit}); stderr: ${stderr.trim() || "none"}`);
   return ended(id, `${harness} ended in an error (exit code ${code})`, { failed: true, ...usage });
 }
 
@@ -103,10 +113,12 @@ export async function handleRun(message: RunMessage, deps: RunDeps): Promise<Hos
     deps.running.set(id, running);
     alive();
     const heartbeat = setInterval(alive, HEARTBEAT_MS);
-    const { code, stdout } = await running.done.finally(() => clearInterval(heartbeat));
+    const { code, stdout, stderr, signal } = await running.done.finally(() => clearInterval(heartbeat));
     const stopped = deps.running.get(id) !== running;
     deps.running.delete(id);
-    return stopped ? ended(id, "stopped", { failed: true }) : finish(message, place, code, stdout, deps);
+    return stopped
+      ? ended(id, "stopped", { failed: true })
+      : finish(message, place, code, stdout, stderr, signal, deps);
   } catch (error) {
     deps.stopped?.delete(id);
     return ended(id, error instanceof Error ? error.message : String(error), { failed: true });
