@@ -64,7 +64,7 @@ export interface Actions {
   /** terms shows the terms a cloud Start would grant. Only a hosted board has them; a cloud Start there needs their hash. */
   terms?(request: TermsRequest): Promise<TermsReply>;
   /** roles lists the factory roles a Start on this task can take; only a hosted board with a factory has any. */
-  roles?(task: string): Promise<string[]>;
+  roles?(task: string): Promise<{ roles: string[]; reason?: string }>;
   /** message sends the signed-in person's message to the task, labeled human, as that person and never as a session. */
   message(request: MessageRequest): Promise<void>;
   /** delegations reads and changes a hosted board's delegations (#192). */

@@ -30,10 +30,12 @@ export async function showTerms(request: Request, actions: Actions | undefined):
   }
 }
 
-/** showRoles answers `GET /api/roles?task=`: the factory roles a Start on the task can take, empty when none, or a 502 when unknown. */
+/** showRoles answers `GET /api/roles?task=`: the factory roles a Start on the task can take, or a reason when unknown. */
 export async function showRoles(request: Request, actions: Actions | undefined): Promise<Response> {
   const task = new URL(request.url).searchParams.get("task") ?? "";
-  if (!actions?.roles || !parseTaskId(task)) return Response.json([]);
-  const names = await actions.roles(task).catch(() => undefined);
-  return names ? Response.json(names) : Response.json({ error: "could not read the factory's roles" }, { status: 502 });
+  if (!actions?.roles || !parseTaskId(task)) return Response.json({ roles: [] });
+  const list = await actions
+    .roles(task)
+    .catch(() => ({ roles: [] as string[], reason: "Could not read this factory's roles." }));
+  return list.reason ? Response.json({ error: list.reason, roles: list.roles }, { status: 502 }) : Response.json(list);
 }

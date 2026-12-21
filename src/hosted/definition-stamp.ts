@@ -36,7 +36,8 @@ export async function currentStamp(sources: StampSources, task?: string): Promis
   const base = definitionOf({ modelsDefault: config.models?.default ?? "", review: orgReviewPolicy() });
   const allow = config.models?.allow ?? [];
   const envelope = envelopeOf({ modelsAllow: allow, payer });
-  // Only the work item's own repository governs; with the switch off, or no factory, the stamp is as before.
+  // Only the work item's own repository governs; with the switch off, the stamp is as before.
+  if (sources.factory && !task) throw new Error("a factory stamp needs a work item");
   const pin = sources.factory && task ? await factoryPin(sources.factory, task, allow) : undefined;
   if (!pin) return stampOf({ definition: base, envelope }, [sourceHash]);
   const definition = { ...base, factory: pin.input };

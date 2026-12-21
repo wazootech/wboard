@@ -72,11 +72,17 @@ test("a foreman, an undeclared role, no factory and a model outside the allowlis
   );
 });
 
-test("the list leaves out the foreman, is empty without a factory, and throws when the factory is unknown", async () => {
-  expect(await roleLister(async () => found())(TASK)).toEqual(["coder"]);
-  expect(await roleLister(async () => ({ found: false }))(TASK)).toEqual([]);
-  await expect(roleLister(async () => Promise.reject(new Error("503")))(TASK)).rejects.toThrow("503");
-  await expect(roleLister(async () => found("name: Acme"))(TASK)).rejects.toThrow("refused");
+test("the list leaves out the foreman, is empty without a factory, and reports a reason when the factory is unknown", async () => {
+  expect(await roleLister(async () => found())(TASK)).toEqual({ roles: ["coder"] });
+  expect(await roleLister(async () => ({ found: false }))(TASK)).toEqual({ roles: [] });
+  expect(await roleLister(async () => Promise.reject(new Error("503")))(TASK)).toEqual({
+    roles: [],
+    reason: "Could not read this factory's roles.",
+  });
+  expect(await roleLister(async () => found("name: Acme"))(TASK)).toEqual({
+    roles: [],
+    reason: "Could not read this factory's roles.",
+  });
 });
 
 test("the API refuses a role that is not a worker name, and passes a good one on", async () => {
@@ -86,7 +92,7 @@ test("the API refuses a role that is not a worker name, and passes a good one on
     runners: async () => [],
     start: async (request: unknown) => void seen.push(request),
     message: async () => {},
-    roles: async () => ["coder"],
+    roles: async () => ({ roles: ["coder"] }),
   };
   const post = (role: unknown) =>
     handleAction(
@@ -101,12 +107,12 @@ test("the API refuses a role that is not a worker name, and passes a good one on
   expect((await post("coder"))?.status).toBe(202);
   expect(seen).toMatchObject([{ role: "coder" }]);
   const listed = await handleAction(new Request(`http://x/api/roles?task=${encodeURIComponent(TASK)}`), actions);
-  expect(await listed?.json()).toEqual(["coder"]);
+  expect(await listed?.json()).toEqual({ roles: ["coder"] });
   // A failed read is not an empty list: the page would drop a picked role that still exists.
   const failing = { ...actions, roles: async () => Promise.reject(new Error("503")) };
   const failed = await handleAction(new Request(`http://x/api/roles?task=${encodeURIComponent(TASK)}`), failing);
   expect(failed?.status).toBe(502);
-  expect(Array.isArray(await failed?.json())).toBe(false);
+  expect(await failed?.json()).toEqual({ error: "Could not read this factory's roles.", roles: [] });
 });
 
 test("a cloud Start with a role is refused, and reserves nothing", async () => {
@@ -135,7 +141,7 @@ test("a role Start needs a host that announces role support, on a claude harness
   const ask = (harness: string, info: object) =>
     startOnHost(withHost(info), { runner: "m1", task: TASK, harness, role: "coder" }, async () => {});
   await expect(ask("claude-code", {})).rejects.toThrow("too old");
-  await expect(ask("codex", { roles: true })).rejects.toThrow("claude harness");
+  await expect(ask("codex", { roles: true })).rejects.toThrow("claude-code harness");
   expect(w.records()).toHaveLength(0);
 });
 

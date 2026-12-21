@@ -618,16 +618,28 @@
       }
       // startPicksEnd
       // The role list per repository for 60 seconds; the pending promise is shared, so many cards read once.
+      // A failed read is not remembered, so the next render tries again.
       const roleLists = new Map();
       function rolesFor(task) {
         const repo = task.split("#")[0];
         const held = roleLists.get(repo);
         if (held && Date.now() - held.at < 60_000) return held.names;
         const names = fetch(`api/roles?task=${encodeURIComponent(task)}`)
-          .then((r) => r.json())
-          .then((list) => (Array.isArray(list) ? list : undefined))
+          .then((r) => r.json().then((body) => ({ ok: r.ok, body })))
+          .then(({ ok, body }) => {
+            if (Array.isArray(body)) return { roles: body };
+            if (body && Array.isArray(body.roles))
+              return {
+                roles: body.roles,
+                reason: ok ? undefined : body.error || "Could not read this factory's roles.",
+              };
+            return undefined;
+          })
           .catch(() => undefined);
         roleLists.set(repo, { at: Date.now(), names });
+        names.then((list) => {
+          if (list === undefined) roleLists.delete(repo);
+        });
         return names;
       }
 
@@ -693,8 +705,19 @@
           pick.gone = undefined;
           showGone();
         });
-        rolesFor(task.id).then((names) => {
+        rolesFor(task.id).then((list) => {
+          const names = list ? list.roles : undefined;
           settleRole(pick, names);
+          // A list that is empty now means no roles to pick, not "pick another".
+          if (Array.isArray(names) && names.length === 0) {
+            pick.gone = undefined;
+            pick.role = "";
+          }
+          if (list && list.reason) {
+            goneLine.textContent = list.reason;
+            role.hidden = true;
+            return;
+          }
           showGone();
           if (!names) return;
           role.replaceChildren(role.options[0]);

@@ -12,8 +12,15 @@ export interface RolePick extends FactoryRoleRef {
 /** RoleResolver names a role of the task's repository factory, or throws why it cannot be started. */
 export type RoleResolver = (task: string, role: string) => Promise<RolePick>;
 
-/** RoleLister lists the startable roles of the task's repository factory; empty when it has none. A failed read throws. */
-export type RoleLister = (task: string) => Promise<string[]>;
+/** RoleList is the factory roles a Start can take, or a reason they could not be read. */
+export interface RoleList {
+  roles: string[];
+  /** reason explains why roles could not be read; absent when the read succeeded. */
+  reason?: string;
+}
+
+/** RoleLister lists the startable roles of the task's repository factory. */
+export type RoleLister = (task: string) => Promise<RoleList>;
 
 /** CLOUD_ROLE_REFUSAL is why a cloud Start with a role is refused in v1. */
 export const CLOUD_ROLE_REFUSAL = "Roles run on a host; start this role on one of your hosts.";
@@ -46,14 +53,21 @@ export function roleResolver(read: FactoryReader, modelsAllow: () => Promise<rea
   };
 }
 
-/** roleLister lists every worker except the foreman. An unreadable or refused factory throws, so it never reads as empty. */
+/** roleLister lists every worker except the foreman. An unreadable or refused factory reports a reason, never an empty list. */
 export function roleLister(read: FactoryReader): RoleLister {
   return async (task) => {
     const repo = repoOf(task);
-    const found = await read(repo);
-    if (!found.found) return [];
+    let found;
+    try {
+      found = await read(repo);
+    } catch {
+      return { roles: [], reason: "Could not read this factory's roles." };
+    }
+    if (!found.found) return { roles: [] };
     const parsed = parseFactory(found.files, repo);
-    if (!parsed.ok) throw new Error("the factory was refused, so its roles are unknown");
-    return parsed.factory.roles.filter((r) => r.name !== parsed.factory.coordinator).map((r) => r.name);
+    if (!parsed.ok) return { roles: [], reason: "Could not read this factory's roles." };
+    return {
+      roles: parsed.factory.roles.filter((r) => r.name !== parsed.factory.coordinator).map((r) => r.name),
+    };
   };
 }

@@ -70,7 +70,14 @@ export class RunEvents implements RunLog {
       {
         actor,
         definition_hash,
-        detail: { adapter: run.adapter, kind: run.kind, ...(run.retryOf ? { retry_of: run.retryOf } : {}) },
+        detail: {
+          adapter: run.adapter,
+          kind: run.kind,
+          ...(run.retryOf ? { retry_of: run.retryOf } : {}),
+          ...(run.factoryRole
+            ? { role: run.factoryRole.name, role_commit: run.factoryRole.sha, role_hash: run.factoryRole.promptHash }
+            : {}),
+        },
       },
       run.delegation,
     );

@@ -130,7 +130,7 @@ export async function startOnHost(
   const runner = (await deps.presence.runners()).find((info) => info.id === request.runner);
   const headless = runner?.runs?.includes(request.harness) && deps.session.userId !== undefined;
   if (request.role && !headless) throw new Error("this host cannot run a role headless");
-  if (request.role && !request.harness.startsWith("claude")) throw new Error("a role runs on a claude harness only");
+  if (request.role && request.harness !== "claude-code") throw new Error("a role runs on a claude-code harness only");
   if (request.role && !runner?.roles)
     throw new Error("this host is too old to deliver a role's instructions: update wboard");
   if (!runner || !headless) return plain(request).then(() => undefined);
