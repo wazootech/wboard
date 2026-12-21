@@ -71,7 +71,11 @@ function waived(facts: VerdictFacts, repos: string[]): boolean {
   return w.repositories.length > 0 && repos.every((repo) => w.repositories.includes(repo));
 }
 
-/** unsealed is true for a run with no seal at all, which the merge gate also lets a waiver pass (#314). */
+/**
+ * unsealed is true for a run with no seal at all, which the merge gate also lets a waiver pass (#314). The caller
+ * passes only a verified waiver whose sealId is null and whose run is this verdict's writer run, as waiverCovers
+ * enforces on the merge gate.
+ */
 function unsealed(verdict: VerdictRecord, facts: VerdictFacts): boolean {
   return verdict.checkpointId === null && !facts.seal && facts.settlement?.state === "not_applicable";
 }

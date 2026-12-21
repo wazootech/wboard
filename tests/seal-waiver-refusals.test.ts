@@ -110,6 +110,11 @@ describe("a run with no seal", () => {
     expect(both(NOW, { ciGreen: false })).toEqual(["human", "human"]);
   });
 
+  test("a waiver does not pass through the unsealed branch when a seal is present", () => {
+    const over = { waiver: toSealWaiver(signed()), seal: { id: "seal_1", patchIdentity: IDENTITY } };
+    expect(gateVerdict(unsealed, facts(over), open).outcome).toBe("human");
+  });
+
   test("the verdict gate still refuses no waiver, another patch, no scopes, or an unknown settlement", () => {
     const waiver = toSealWaiver(signed());
     for (const over of [

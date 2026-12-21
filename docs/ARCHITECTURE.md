@@ -497,8 +497,9 @@ unchanged patch identity with a receipt linking old and new base (#199, #200).
 A settlement waiver lasts at most 7 days, binds to one patch identity and one seal, or to no seal
 where the run has none, and is signed by a person profile. It stores a salted digest of `why`, so
 redaction removes the text. It never covers a blocking finding, a failing check, or missing
-migration proof. Expiry is the only withdrawal until #315 adds a revoking record. A waiver does not
-release the reviewer-start hold (`evidenceStart`) (#314).
+migration proof. A waiver is withdrawn by a signed revoking record that supersedes it (#315);
+otherwise it lapses at expiry. A waiver does not release the reviewer-start hold (`evidenceStart`)
+(#314).
 
 Classifier, command, and webhook verdicts carry a registered producer agent profile with no person,
 recording producer kind, null person profile, null run ID, and a pointer or hash of producer output.
