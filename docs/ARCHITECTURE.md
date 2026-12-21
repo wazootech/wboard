@@ -13,9 +13,9 @@ checks and merges. wboard is the source of truth for execution facts: profiles, 
 verdicts, spend, leases and gate decisions, which is execution provenance: who authorized work,
 under what budget and policy, who or what ran it, what evidence settled, and who decided the merge
 (#197, #195). GitHub is the reference implementation and the only provider in v1 (#245). The
-reference types exist (#247), and nothing uses them yet: the provider contract is #248, moving
-GitHub access behind it is #249, and moving records to the new references is #250. Today's records
-still use `owner/repo#123` and the GitHub account ID.
+reference types, provider contract, and provider move define the provider boundary (#247, #248, #249;
+see `docs/scm-provider-contract.md`). Records use the new references when that move lands; until
+then they use `owner/repo#123` and the GitHub account ID (#250).
 
 ## 1. The v1 proof loop
 
@@ -241,7 +241,7 @@ in-flight run is fenced from writes the narrowed terms no longer authorize. Wide
 including raising budget, extending expiry, adding a bit, expanding scope, raising the maximum or
 round cap, adding a model or family, loosening the exit predicate, or moving to a payer outside the
 approved terms, always requires a superseding delegation linking the one it replaces, with the #199
-countersign rule where the widening loosens a gate (#192, #193).
+countersign rule where the widening loosens a gate (after v1; #192, #193).
 
 Retraction is the emergency stop across the tree. It revokes write and merge authority at once,
 invalidates minted credentials for future writes, refuses new runs and reservations, and signals
@@ -394,7 +394,7 @@ Hold fences writes for the held run and descendants at once, preserves resumable
 its reason and return state. Release is recorded with who released it and restores authority only
 where the lease never moved, because hold never resurrects a stale token. Waiting expects an
 external event, paused is suspended at a checkpoint, and hold fences write authority (#191, #90).
-Host runs have run records; presence claims do not yet. A hook, attach, CLI or web claim stays
+Host runs have run records. A hook, attach, CLI or web claim is
 presence-only and exempt in v1: it has no run record and no delegation, authorizes no external write
 and records no spend, so it needs no draft, since it creates no run (section 13). Every other claim
 path, including connector, Zo, and steering claims, drafts a delegation, and a run is created only after
@@ -436,7 +436,7 @@ credentials, never by a capability a run presents. The reviewer is read-only wit
 credential, and the fixer is write-bounded to the branch and scope under the exclusive lease.
 Writer, reviewer, and merger are distinct runs with distinct agent profiles, and no run merges work
 it wrote or on a verdict it produced. One accountable person may stand behind all three in the
-normal Start loop, recorded rather than treated as a separation failure. The countersigner must be a
+normal Start loop, recorded rather than treated as a separation failure. After v1, the countersigner must be a
 person distinct from the author accountable person and from the owner asking for loosening, and #199
 owns that record (#140,
 #199, #192).
@@ -471,8 +471,8 @@ hash.
 Git patch-id is an auxiliary diagnostic no validity rule compares. The verdict binds to patch
 identity, to definition_hash holding the resolved definition hash, and to its checkpoint seal, and
 records coverage, sync hash, derived staleness, negative control where one applies, evidence grade,
-and three-valued status. Formal-verification evidence is a recorded kind, not a v1 requirement
-(#199, #200, #194).
+and three-valued status. Formal evidence kinds are after v1; trigger: the first non-review evidence
+producer (#199, #200, #194).
 
 The gate authorizes merge only when current patch identity equals the verdict patch identity,
 definition_hash equals the pinned resolved hash, the verdict is non-stale under coverage and sync
@@ -484,15 +484,16 @@ verdict exists (#140, #199).
 
 Sufficiency defaults fit the ordinary reviewer path: grade 2 evidence, meaning the claim is pointed
 at the line, coverage of every changed path named in the covers list, and no negative control.
-Grade, coverage, and negative-control caps apply only under a delegation opt-in stricter than the
-defaults, capping a miss at inconclusive or unproven unless a recorded waiver with reason, expiry,
-and approver covers it. No standing waiver is needed at the defaults, and green checks alone cannot
-produce a pass (#199). A provisional verdict may exist, but merge stays blocked until the seal
-settles for every touched repository scope, with partial state explicit per repository, and a
-verdict with no seal yet authorizes no merge. Waiving settlement requires a signed superseding
-record naming who and why, visible wherever the verdict is consumed. Same-family review is recorded
-and marked weaker, unknown verifier family records as unknown, and carry across a rebase requires
-unchanged patch identity with a receipt linking old and new base (#199, #200).
+Green checks alone cannot produce a pass (#199). Opt-in review requirements stricter than the
+defaults, and waivers for those requirements, are after v1; trigger: a delegation that needs a
+coverage requirement above the default (#199). A provisional verdict may exist, but merge stays
+blocked until the seal settles for every touched repository scope, with partial state explicit per
+repository, and a verdict with no seal yet authorizes no merge. Waiving settlement requires a signed
+superseding record naming who and why, visible wherever the verdict is consumed. Same-family review
+is recorded and marked weaker, unknown verifier family records as unknown, and carry across a rebase
+requires unchanged patch identity with a receipt linking old and new base (#199, #200).
+Countersigning and gate loosening by countersign are after v1; trigger: a second reviewer profile
+(#199).
 
 A settlement waiver lasts at most 7 days, binds to one patch identity and one seal, or to no seal
 where the run has none, and is signed by a person profile. It stores a salted digest of `why`, so
@@ -531,8 +532,8 @@ run and agent profile from the writer. Missing any precondition sends the pull r
 by design (#157, #170, #140).
 
 A MERGE also needs the writer's evidence seal settled: the gate reads the seal by head (its end ref
-equals the reviewed head) until #199 binds it by patch identity, and refuses with
-`evidence_unsettled` otherwise (#312).
+equals the reviewed head) and binds it by patch identity, and refuses with
+`evidence_unsettled` otherwise (#199, #312).
 
 ## 10. Event log, projections, and message privacy
 
@@ -643,11 +644,10 @@ models, and budgets (#194, #192).
 Stamps pin at grant. Later source, default, or envelope changes alter no existing stamps, in-flight
 work finishes under its granted stamps, and adopting a change requires a superseding delegation
 stamping new values beside old ones. A changed definition hash requires supersession even when
-stricter, because it is evidence identity, not a narrowing term (#194, #192). Validity is stamped,
-not enforced, in v1: validated model and harness scopes, revalidation triggers, and derived
-needs-revalidation state show at grant, on the board, and on verdicts under lapsed validity. Grants
-proceed with lapsed state visible and never substitute the latest version, enforcement is deferred
-(section 13), and no surface calls the stamp a grant gate (#194).
+stricter, because it is evidence identity, not a narrowing term (#194, #192). v1 records definition
+identity only. The validity stamp (validated model and harness scopes, revalidation triggers, and
+derived needs-revalidation state) is after v1; trigger: a second model or harness version in use
+(#194, #346).
 
 The merge gate treats `workers/*/worker.md` as always-human beside `factory.yaml`: a pull request touching a
 worker's instructions needs a person even with auto-merge on, while other files under `workers/` do not. The
@@ -744,9 +744,9 @@ governed; the view derives "org config only" and nothing is stored for it. A run
 
 ### Parsing factory.yaml (`src/factory/`, #33)
 
-The first slice is a pure parse of a repository's `factory.yaml` and `workers/<name>/worker.md`. It reads nothing
-from GitHub, stamps nothing and executes nothing; later slices read the files at the default branch's head and
-hash the result. Input is untrusted:
+The parser reads a repository's `factory.yaml` and `workers/<name>/worker.md`. It is pure: it reads nothing
+from GitHub, stamps nothing, and executes nothing. The factory files are read at the default branch's head and
+hashed as input. Input is untrusted:
 
 - Limits: `factory.yaml` 32 KiB, each `worker.md` 64 KiB, 32 workers, 512 KiB in all, YAML nested at most 8 deep, no
   aliases, no duplicate keys, worker names `^[a-z0-9][a-z0-9_-]{0,63}$`, factory name at most 80 printable
@@ -839,13 +839,15 @@ nullable fields, and enters when its trigger fires.
   automation, arriving with trigger receipts and template caps.
 - Factory import beyond the parse (#33). The parser, the GitHub reader and the hash and stamp types and builders exist
   (section 11), and Start wiring and the `WBOARD_FACTORY` flag exist (#380). The host's checked delivery of worker
-  instructions exists (section 11); the server does not yet send the role fields. The 60-second per-person read cache
-  and the `decision_recorded` event for a refusal exist. Remaining: turning the flag on. Trigger: each slice merging. A role on a cloud Start waits until a person wants to run one in the cloud.
+  instructions and the server's role fields exist (section 11). The 60-second per-person read cache
+  and the `decision_recorded` event for a refusal exist. A role on a cloud Start is after v1; trigger: a person wants to run one in the cloud.
+  The org-wide default factory in `wazootech/workspace` is after v1; trigger: a second repository adopting a factory (#33).
+  v1 reads the factory from the work item's own repository.
 - Extends resolution for home factories (#33). Trigger: the first real second repository
   wanting the same factory. The target shape and its acceptance fixtures are recorded in #33
   now, so the v1 thin import does not paint the pattern into a corner.
-- Definition validity enforcement (#194). Trigger: the first model or harness upgrade under a pinned
-  definition in real use, or the second external org. Grant refusal, recorded stale-validity
+- Definition validity enforcement (#194, #346). After v1; trigger: a second model or harness version in use.
+  v1 records definition identity only. Grant refusal, recorded stale-validity
   acceptance, expiry caps, and revalidation arrive together then.
 - A second harness as executor, with capability declarations and weak-harness ceilings. Trigger:
   admitting Codex as an executor rather than a presence label.
@@ -853,7 +855,7 @@ nullable fields, and enters when its trigger fires.
   Claude-only MVP proof, then redesign against delegation, run, and log records, with Zo claims
   under the section 7 claim rule.
 - Run records for presence claims (hook, attach, CLI, web human claim), with the attach-time
-  provenance gap. Trigger: the first slice that needs a run on a local claim, such as the checkpoint
+  provenance gap. Trigger: the first work that needs a run on a local claim, such as the checkpoint
   seal or write fencing.
 - Fencing for the fixer and reviewer. They take no lease today (`src/worker/runs.ts`,
   `endForTask`). Trigger: per-write-class credentials.
@@ -865,6 +867,10 @@ nullable fields, and enters when its trigger fires.
   Vercel Board out of rapid churn.
 - Policy rule records, measurement evidence, shared-resource leases, and file-access evidence.
   Trigger: the first real user pain in each area.
+- Opt-in review requirements stricter than the defaults, and waivers for those requirements. After v1;
+  trigger: a delegation that needs a coverage requirement above the default (#199).
+- Countersigning and gate loosening by countersign. After v1; trigger: a second reviewer profile (#199).
+- Formal evidence kinds. After v1; trigger: the first non-review evidence producer (#199).
 - Host pinning as a delegation term (#190), with host origin recorded as evidence in v1. Trigger:
   the first run that must execute on a named host.
 - Parked runs waiting on predicates. Trigger: the first run waiting on an external condition rather
@@ -918,7 +924,7 @@ nullable fields, and enters when its trigger fires.
 | Roles run where the writer ran, placement as an adapter, host runs at zero cents to the person    | #256                         |
 | Node support in v1, portable core on Node APIs and web standards, Bun supported, Deno where free  | #84                          |
 | Cloudflare free plan as assumption, terminology sweep                                             | #196, #177, #189, #190       |
-| Source-control provider boundary and canonical references                                         | #245, #247                   |
+| Source-control provider boundary, provider contract, and provider move                            | #245, #247, #248, #249       |
 
 ## 15. Maintenance rule
 
