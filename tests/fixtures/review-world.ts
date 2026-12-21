@@ -86,5 +86,5 @@ export function world(writer: Partial<RunRecord> = {}, settings: TestSettings = 
   const finish = (status: NativeStatus = { state: "idle", reason: "end_turn", report: { kind: "done", detail: PR } }) =>
     void (adapter.sessions.get("w_1")!.status = status);
   const reviewers = () => store.forTask(TASK).filter((session) => session.review);
-  return { store, adapter, spend, ceiling, seals, deps, github, finish, reviewers, writer: record, now };
+  return { sql, log, store, adapter, spend, ceiling, seals, deps, github, finish, reviewers, writer: record, now };
 }

@@ -103,6 +103,7 @@ export const DEFAULT_ALWAYS_HUMAN: readonly string[] = Object.freeze([
   // `*session*` files before the rename (#290), so each is named to stay under the floor.
   "src/core/run.ts",
   "src/worker/runs.ts",
+  "src/worker/waiver-*",
   "src/worker/runs-route.ts",
   "src/worker/run-tables.ts",
   "src/worker/run-update.ts",

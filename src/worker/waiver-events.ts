@@ -1,0 +1,52 @@
+import type { SettlementWaiver } from "@/core/seal/waiver.ts";
+import type { EventLog } from "@/worker/event-log.ts";
+
+/** WaiverEvents appends `verdict_waiver_recorded` in the transaction of the row it records. */
+export class WaiverEvents {
+  constructor(private readonly log: EventLog) {}
+
+  /** org is the log's org, which every waiver it holds must name. */
+  org(): string {
+    return this.log.org();
+  }
+
+  /** atomically runs a store's write and its append together, so a refused append rolls the write back. */
+  atomically<T>(work: () => T): T {
+    return this.log.transactionSync(work);
+  }
+
+  /** recorded logs a waiver: refs, a hash, and counts. Its `why` is only sensitive metadata; no path list is kept. */
+  recorded(waiver: SettlementWaiver, task: string, delegationId: string | null): void {
+    this.log.append({
+      kind: "verdict_waiver_recorded",
+      actor: { kind: "human", profile_id: waiver.waivedBy, agent_profile_id: null },
+      subject: {
+        work_item: task,
+        run_id: waiver.runId,
+        attempt_id: null,
+        delegation_id: delegationId,
+        message_id: null,
+        verdict_id: null,
+        checkpoint_id: waiver.sealId,
+        target_run_id: null,
+        supersedes_seq: waiver.supersedes > 0 ? waiver.supersedes : null,
+      },
+      terminal_code: null,
+      failure_reason: null,
+      activity: null,
+      definition_hash: null,
+      observed_at: waiver.signedAt,
+      detail: {
+        waiver_kind: "settlement",
+        waiver_id: waiver.id,
+        patch_identity: waiver.patchIdentity,
+        scopes: waiver.scopes.length,
+        reason_category: waiver.reasonCategory,
+        waived_by: waiver.waivedBy,
+      },
+      content_hashes: [],
+      // The salt goes with the text, so redaction deletes both and the row's digest cannot be guessed back.
+      sensitive: { why: waiver.why ?? "", labels: { why_salt: waiver.whySalt ?? "" } },
+    });
+  }
+}
