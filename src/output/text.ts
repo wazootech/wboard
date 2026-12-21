@@ -32,5 +32,5 @@ export function formatBoard(columns: Column[], options: { done?: boolean } = {})
     if (column.cards.length === 0 || (column.name === "done" && !options.done)) continue;
     out.push(`${column.name} (${column.cards.length})`, ...column.cards.map(line), "");
   }
-  return out.length > 0 ? out.join("\n") : "No tasks.\n";
+  return out.length > 0 ? out.join("\n") : "No work items.\n";
 }

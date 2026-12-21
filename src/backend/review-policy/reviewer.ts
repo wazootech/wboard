@@ -128,7 +128,7 @@ export async function startReview(
   });
   if (reservation.kind === "existing") return reservation.session;
   if (reservation.kind === "refused") return void console.warn("wboard review:", writer.task, reservation.reason);
-  if (reservation.kind === "conflict") return void console.warn("wboard review:", writer.task, "has a live session");
+  if (reservation.kind === "conflict") return void console.warn("wboard review:", writer.task, "has a live run");
   const record = reservation.session;
   const fail = (reason: string) => {
     // The card does not show the reason yet, so log it where the Worker's logs keep it.

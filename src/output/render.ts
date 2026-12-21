@@ -17,10 +17,10 @@ export interface RenderOptions {
 }
 
 /** NO_TASKS is what `ls` says on stderr when it has no cards to show. */
-export const NO_TASKS = "No tasks.\n";
+export const NO_TASKS = "No work items.\n";
 
 /** NOTHING_NEXT is what `next` says on stderr when it has nothing to suggest. */
-export const NOTHING_NEXT = "Nothing to suggest: every open task is held, assigned, or in a pull request.\n";
+export const NOTHING_NEXT = "Nothing to suggest: every open work item is held, assigned, or in a pull request.\n";
 
 /** CLEAR clears a terminal screen and moves the cursor home. */
 export const CLEAR = "\x1b[2J\x1b[H";

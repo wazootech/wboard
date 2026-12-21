@@ -214,7 +214,7 @@ test("a parked delegation previews as needing a superseding one", async () => {
 test("a preview during a live run says the run holds the task", async () => {
   const w = startWorld();
   await cloudStart(w.deps, TASK, MODEL);
-  expect(() => startGrant(w.grants, { ...wanted(w), preview: true })).toThrow("already has a session");
+  expect(() => startGrant(w.grants, { ...wanted(w), preview: true })).toThrow("already has a run");
 });
 
 test("starting with new terms right after a failed Start is its own intent, not the old one", async () => {

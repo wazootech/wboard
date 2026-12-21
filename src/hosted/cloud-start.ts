@@ -68,8 +68,8 @@ export async function cloudStart(
   shown?: ShownTerms,
 ): Promise<void> {
   const { session, adapter, internal } = deps;
-  if (session.userId === undefined) throw new Error("sign out and in again to start cloud sessions");
-  if (!parseTask(task)) throw new Error(`not a task: ${task}`);
+  if (session.userId === undefined) throw new Error("sign out and in again to start cloud runs");
+  if (!parseTask(task)) throw new Error(`not a work item: ${task}`);
   const { models } = await deps.models();
   if (!models.some((choice) => choice.id === model)) throw new Error(`${model} is not allowed`);
   const pilot = { userId: session.userId, login: session.login };
@@ -79,8 +79,7 @@ export async function cloudStart(
   const reservation = await reserveRun(internal, bare, allowed, delegation, stamped);
   if (reservation.kind === "existing") return;
   if (reservation.kind === "refused") throw new Error(`not started: ${reservation.reason}`);
-  if (reservation.kind === "conflict")
-    throw new Error(`${task} already has a cloud session (${reservation.holder.state})`);
+  if (reservation.kind === "conflict") throw new Error(`${task} already has a cloud run (${reservation.holder.state})`);
   const record = reservation.session;
   const fail = async (reason: string) => {
     await internal.update(record.id, { move: { state: "failed", endedBy: "adapter", reason } });

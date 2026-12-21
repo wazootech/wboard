@@ -20,7 +20,7 @@ export async function handleLeases(request: Request, hub: PresenceHub): Promise<
   }
   const body = (await request.json().catch(() => null)) as Partial<LeaseRequest> | null;
   if (typeof body?.task !== "string" || typeof body.session !== "string") {
-    return Response.json({ error: "send task and session" }, { status: 400 });
+    return Response.json({ error: "send work item and session" }, { status: 400 });
   }
   const held = action === "renew" ? hub.renewHeld(body.task, body.session) : hub.releaseHeld(body.task, body.session);
   return Response.json({ held });

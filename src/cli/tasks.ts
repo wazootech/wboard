@@ -3,18 +3,18 @@ import { ConfigError } from "@/config/parse.ts";
 import { parseTaskId } from "@/core/task.ts";
 import { PresenceError } from "@/presence/client.ts";
 
-// A line with no task ID passes through whole, so the command names it in its error.
+// A line with no work item ID passes through whole, so the command names it in its error.
 const taskField = (line: string): string => line.split("\t").find((field) => parseTaskId(field.trim())) ?? line.trim();
 
 /**
- * taskArgs turns a command's arguments into task IDs, in order and without repeats. `-` reads stdin, one task per line,
- * taking each line's first tab-separated field that is a task ID, so `wboard ls` and `wboard next` output pipes in.
+ * taskArgs turns a command's arguments into work item IDs, in order and without repeats. `-` reads stdin, one work item per line,
+ * taking each line's first tab-separated field that is a work item ID, so `wboard ls` and `wboard next` output pipes in.
  */
 export async function taskArgs(
   args: string[],
   readStdin: () => Promise<string> = () => text(process.stdin),
 ): Promise<string[]> {
-  if (args.length === 0) throw new ConfigError("name a task: owner/repo#123, or - to read tasks from stdin");
+  if (args.length === 0) throw new ConfigError("name a work item: owner/repo#123, or - to read work items from stdin");
   const tasks: string[] = [];
   for (const arg of args) {
     if (arg !== "-") tasks.push(arg);
@@ -24,8 +24,8 @@ export async function taskArgs(
 }
 
 /**
- * eachTask runs `act` on every task in turn and returns the exit code. A presence refusal, such as a task someone else
- * holds, is reported and the rest still run, ending in exit 1; any other error stops at once, as for a single task.
+ * eachTask runs `act` on every work item in turn and returns the exit code. A presence refusal, such as a work item someone else
+ * holds, is reported and the rest still run, ending in exit 1; any other error stops at once, as for a single work item.
  */
 export async function eachTask(
   tasks: string[],
@@ -33,7 +33,7 @@ export async function eachTask(
   warn: (line: string) => void = (line) => void process.stderr.write(`wboard: ${line}\n`),
 ): Promise<number> {
   if (tasks.length === 0) {
-    warn("no tasks on stdin");
+    warn("no work items on stdin");
     return 1;
   }
   if (tasks.length === 1) return act(tasks[0]!).then(() => 0);

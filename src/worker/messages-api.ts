@@ -80,7 +80,8 @@ async function send(
   const invalid = fieldError(out);
   if (invalid) return json(400, { error: invalid });
   const to = normalize(out.to, profiles);
-  if (!to) return json(400, { error: "name a task as owner/repo#123, or a person who has signed in to this board" });
+  if (!to)
+    return json(400, { error: "name a work item as owner/repo#123, or a person who has signed in to this board" });
   // A retry returns what its key already sent, even if the send would be refused now, as after the holder left.
   const earlier = store.sent(sender.caller.from, out.idempotencyKey);
   if (earlier) return json(200, earlier);

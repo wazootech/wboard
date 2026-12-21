@@ -59,7 +59,7 @@ export function resolvePayer(choice: PayerChoice, why?: string): Resolution {
   const pick = wanted(choice);
   if (!pick) return { kind: "refuse", reason: "the org offers no way to pay" };
   if (usable.includes(pick.payer)) return { kind: "pay", ...pick };
-  const reason = why ?? `${PAYER_LABEL[pick.payer]} cannot pay for cloud sessions yet`;
+  const reason = why ?? `${PAYER_LABEL[pick.payer]} cannot pay for cloud runs yet`;
   const instead = policy.offers.find((payer) => payer !== pick.payer && usable.includes(payer));
   if (!instead) return { kind: "refuse", reason };
   return {

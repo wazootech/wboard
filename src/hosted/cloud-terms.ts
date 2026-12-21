@@ -29,7 +29,7 @@ export async function cloudTerms(
 ): Promise<TermsReply> {
   if (request.runner !== CLOUD_RUNNER) return { fix: "Only a cloud Start shows terms." };
   if (request.role) return { fix: CLOUD_ROLE_REFUSAL };
-  if (deps.session.userId === undefined) return { fix: "Sign out and in again to start cloud sessions." };
+  if (deps.session.userId === undefined) return { fix: "Sign out and in again to start cloud runs." };
   try {
     const { payer, reason } = pickPayer(await payerChoice(bindings, request.payer, CLOUD_PAYERS));
     const pilot = { userId: deps.session.userId, login: deps.session.login };

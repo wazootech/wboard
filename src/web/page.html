@@ -205,7 +205,7 @@
     <header>
       <h1>wboard</h1>
       <span id="status">Loading…</span>
-      <span id="spend" title="Model spend recorded on these tasks, at list price, not the billed amount"></span>
+      <span id="spend" title="Model spend recorded on these work items, at list price, not the billed amount"></span>
       <nav>
         <a href="https://github.com/wazootech/wboard#get-started" target="_blank" rel="noopener">Get started</a>
         <a id="feedback" href="https://github.com/wazootech/wboard/issues/new" target="_blank" rel="noopener"
@@ -591,7 +591,7 @@
       }
 
       function messageControl(task) {
-        const label = "Message this task's holder";
+        const label = "Message this work item's holder";
         const input = el("input", { type: "text", placeholder: "Message as human", maxLength: 4000, title: label });
         input.setAttribute("aria-label", label);
         input.dataset.messageTask = task.id;
@@ -772,7 +772,7 @@
       function spend(card) {
         if (!card.spend) return undefined;
         const count = card.spend.sessions.length;
-        const label = `${dollars(card.spend.cents)} · ${count} session${count === 1 ? "" : "s"}`;
+        const label = `${dollars(card.spend.cents)} · ${count} run${count === 1 ? "" : "s"}`;
         const title = `List price, not the billed amount.\n${card.spend.sessions.map(spendLine).join("\n")}`;
         return el("div", { className: "meta spend", title }, label);
       }
@@ -858,7 +858,7 @@
         const holding = holder
           ? el(
               "div",
-              { className: "holder", title: holder.session ? `session ${holder.session}` : "" },
+              { className: "holder", title: holder.session ?? "" },
               who(holder),
               holder.stale ? el("span", { className: "stale" }, " (stale)") : undefined,
               holder.note ? ` — ${holder.note}` : "",

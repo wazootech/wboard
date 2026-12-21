@@ -22,7 +22,7 @@ export interface HoldFields {
  */
 export function holdBody(task: string, fields: HoldFields, defaultActivity: Activity): PresenceInput {
   const id = parseTaskId(task)?.id;
-  if (!id) throw new ConfigError(`not a task id: ${task} (expected owner/repo#123)`);
+  if (!id) throw new ConfigError(`not a work item ID: ${task} (expected owner/repo#123)`);
   const activity = fields.activity ?? defaultActivity;
   if (activity !== "claimed" && activity !== "coding")
     throw new ConfigError("activity must be claimed or coding (--activity, or the old --phase)");

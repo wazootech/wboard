@@ -98,15 +98,15 @@ Worker's caller sees an error, not an HTTP 500), and a retried cron call finds n
 ## Message, verdict, gate, and merge emission (#236)
 
 - `MessageStore.send` (created, never a repeat) appends `message_sent` in the transaction of its write: `from` and `to` as
-  profile or `ws_` refs, `message_kind`, `priority`, and one `message_body` content hash. A task address, or an older
-  address that is not a profile or run ID, has no ref and is left out; a task is the `work_item`. A recipient
+  profile or `ws_` refs, `message_kind`, `priority`, and one `message_body` content hash. A `task:` address, or an older
+  address that is not a profile or run ID, has no ref and is left out; a `task:` address is the `work_item`. A recipient
   run is named only when it is registered, so an unknown recipient is left out. A sender or acknowledger is
   named as a run only when that run is live and its owner's profile is the side's verified profile: a lease may take
-  any `ws_...` name, an ended run's too, so such a lease is `agent_run` with no run, no `from`, and no run task. Only
-  the acting side's run supplies a `work_item` when no address is a task. A person sender is `human` under their
-  profile; a side that sends as a session address is `agent_run` under its stamped owner, with its run when one is registered.
+  any `ws_...` name, an ended run's too, so such a lease is `agent_run` with no run, no `from`, and no run work item. Only
+  the acting side's run supplies a `work_item` when no address is a `task:` address. A person sender is `human` under their
+  profile; a side that sends as a `session:` address is `agent_run` under its stamped owner, with its run when one is registered.
 - `move` to `acknowledged` appends `message_acknowledged` as whoever acknowledged: the API passes in the authenticated
-  caller (a session address is `agent_run`, with its run when one is registered; a person is `human`). A move with no caller is `system`. Other moves,
+  caller (a `session:` address is `agent_run`, with its run when one is registered; a person is `human`). A move with no caller is `system`. Other moves,
   expiry, and the sweep never emit.
 - **Salt.** Each message gets a 32-byte salt in `message_salts`, beside the body and apart from the record, so no board
   response or log event carries it. The spec put the salt in the record; it stays outside because a record is shown on

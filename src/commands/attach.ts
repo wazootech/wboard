@@ -52,7 +52,7 @@ export async function attach(task: string | undefined, options: AttachOptions): 
     process.stdout.write(`detached ${id}\n`);
     return;
   }
-  if (!task) throw new ConfigError("name a task: owner/repo#123");
+  if (!task) throw new ConfigError("name a work item: owner/repo#123");
   const { client, token } = presenceFor(options.config);
   const harness = options.harness ?? process.env.WBOARD_HARNESS ?? "claude-code";
   const agent = options.agent ?? process.env.WBOARD_AGENT ?? "claude";

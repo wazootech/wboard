@@ -38,5 +38,5 @@ test("an error that is not a refusal stops a batch at once, and an empty stdin e
   expect(done).toEqual([]);
   const warned: string[] = [];
   expect(await eachTask([], act, (line) => warned.push(line))).toBe(1);
-  expect(warned).toEqual(["no tasks on stdin"]);
+  expect(warned).toEqual(["no work items on stdin"]);
 });

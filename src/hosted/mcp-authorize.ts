@@ -27,7 +27,7 @@ function consent(name: string, redirect: string, org: string, state: string): Re
 background:var(--wz-bg);color:var(--wz-text);font:var(--wz-text-body)/var(--wz-leading-body) var(--wz-font-body)}</style>
 </head><body><h1>Connect ${escapeHtml(name)} to wboard</h1>
 <p>${escapeHtml(name)} at ${escapeHtml(where)} asks to use the ${escapeHtml(org)} board as you: to suggest, claim, update
-and release tasks in your name. Continue only if you just started this from that app.</p>
+and release work items in your name. Continue only if you just started this from that app.</p>
 <form method="post" action="/auth/mcp/allow"><input type="hidden" name="state" value="${escapeHtml(state)}" />
 <button type="submit">Continue with GitHub</button></form></body></html>`;
   const headers = {

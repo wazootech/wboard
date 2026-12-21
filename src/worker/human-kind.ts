@@ -30,7 +30,7 @@ export function humanRefusal({ caller, named, to, registry }: HumanSend): Refusa
   if (named || caller.from.kind !== "person") {
     return { status: 400, error: `the ${HUMAN_KIND} kind is reserved for a person's message from a board card` };
   }
-  if (to.kind !== "task") return { status: 400, error: `a ${HUMAN_KIND} message goes to a task` };
+  if (to.kind !== "task") return { status: 400, error: `a ${HUMAN_KIND} message goes to a work item` };
   if (!isHeld(to.id, registry)) return { status: 409, error: `no session holds ${to.id}` };
   return undefined;
 }

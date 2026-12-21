@@ -28,7 +28,7 @@ describe("binding a review to the writer's pull request", () => {
       [{ head: { ...head, repo: { full_name: "mallory/app" } } }, "the pull request comes from a fork"],
       [{ head: { ...head, repo: null } }, "the pull request comes from a fork"],
       [{ head: { ...head, ref: "main" } }, "the pull request is not from wboard-7"],
-      [{ base: { sha: "b".repeat(40), repo: { full_name: "acme/other" } } }, "does not target the task's repo"],
+      [{ base: { sha: "b".repeat(40), repo: { full_name: "acme/other" } } }, "does not target the work item's repo"],
       [{ head: { ...head, sha: undefined } }, "the pull request has no commits"],
       [{ base: { ...base, ref: "release" } }, "the pull request does not target the default branch"],
       [{ base: { ...base, repo: { full_name: "acme/app" } } }, "the pull request does not target the default branch"],

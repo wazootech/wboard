@@ -36,7 +36,7 @@ export async function sessionTools(
   if (!claim || claim.org !== org) return undefined;
   const stub = host.presence(org);
   const check = await forwardAsSession(stub, org, claim, "/check", { method: "GET" });
-  if (check.status !== 204) return Response.json({ error: "this session has ended" }, { status: 401 });
+  if (check.status !== 204) return Response.json({ error: "this run has ended" }, { status: 401 });
   const fetcher = sessionFetch(stub, org, claim);
   // The inner APIs ignore this token: the PresenceObject trusts the claim the Worker forwards with each call.
   const presence = createPresenceClient(BASE, "session", fetcher);

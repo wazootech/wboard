@@ -89,7 +89,7 @@ export async function handleDelegations(request: Request, store: DelegationStore
       const task = url.searchParams.get("task");
       if (task) return json(200, store.forTask(task));
       if (url.searchParams.has("rebuild")) return json(200, project(delegationEvents(log)));
-      return json(400, { error: "name a task or ask for rebuild" });
+      return json(400, { error: "name a work item or ask for rebuild" });
     }
     if (request.method === "GET") {
       const d = store.get(id);

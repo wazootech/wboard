@@ -76,7 +76,7 @@ export async function prepareRole(message: RunMessage, place: Place, deps: PrepD
     return { cwd: worktree, prompt: fixerPrompt(ask, findings, worktree, text) };
   }
   const pull = pullIn(task, role.pullRequest);
-  if (pull === undefined) throw new PlanError("the pull request is not in the task's repository");
+  if (pull === undefined) throw new PlanError("the pull request is not in the work item's repository");
   const material = await readWithRetry(() => readMaterialFrom(task, pull, deps.source), deps);
   if (role.head && material.headSha !== role.head)
     throw new PlanError(`the pull request moved past ${role.head.slice(0, 12)} after the review was asked`);

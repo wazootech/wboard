@@ -40,7 +40,7 @@ export function identify(client: ClientInfo, names: Names = {}): { harness: stri
   return { harness, agent: names.agent ?? known ?? "agent" };
 }
 
-const TASK = { type: "string", description: "The task, as owner/repo#123" };
+const TASK = { type: "string", description: "The work item, as owner/repo#123" };
 const NOTE = { type: "string", description: "One line on what you are doing now" };
 const text = (value: unknown) => (typeof value === "string" ? value : undefined);
 
@@ -63,19 +63,21 @@ export function createTools(deps: ToolDeps): Tool[] {
   return [
     {
       name: "wboard_next",
-      description: "Suggest GitHub tasks to pick up next: open, unheld, unassigned or assigned to you, by priority.",
+      description:
+        "Suggest GitHub work items to pick up next: open, unheld, unassigned or assigned to you, by priority.",
       inputSchema: { type: "object", properties: { limit: { type: "number", minimum: 1, maximum: 20 } } },
       run: async (args) => formatSuggestions(await deps.next(typeof args.limit === "number" ? args.limit : 5)),
     },
     {
       name: "wboard_claim",
-      description: "Claim a task on the board before starting work on it, so nobody else takes it.",
+      description: "Claim a work item on the board before starting work on it, so nobody else takes it.",
       inputSchema: { type: "object", properties: { task: TASK, note: NOTE }, required: ["task"] },
       run: async (args) => `claimed ${(await deps.presence().put(hold(args, "claimed"))).task}${await hint()}`,
     },
     {
       name: "wboard_update",
-      description: "Say what you are doing on a claimed task. Call it at each milestone; it also renews the claim.",
+      description:
+        "Say what you are doing on a claimed work item. Call it at each milestone; it also renews the claim.",
       inputSchema: {
         type: "object",
         properties: { task: TASK, note: NOTE, activity: { type: "string", enum: ["claimed", "coding"] } },
@@ -88,7 +90,7 @@ export function createTools(deps: ToolDeps): Tool[] {
     },
     {
       name: "wboard_release",
-      description: "Release a task when you stop working on it, finished or not.",
+      description: "Release a work item when you stop working on it, finished or not.",
       inputSchema: { type: "object", properties: { task: TASK }, required: ["task"] },
       run: async (args) => (await deps.presence().release(text(args.task) ?? ""), `released ${text(args.task)}`),
     },

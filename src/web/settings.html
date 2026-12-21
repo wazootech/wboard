@@ -182,11 +182,11 @@
         <table>
           <tr>
             <td>Read</td>
-            <td>issues, pull requests, project boards, and your org membership, to show tasks</td>
+            <td>issues, pull requests, project boards, and your org membership, to show work items</td>
           </tr>
           <tr>
             <td>Write</td>
-            <td>code and pull requests, so cloud sessions you start can push branches and open pull requests</td>
+            <td>code and pull requests, so cloud runs you start can push branches and open pull requests</td>
           </tr>
         </table>
         <p class="muted">When the App gains a permission, sign in again to give it to this board.</p>
@@ -202,7 +202,7 @@
         </form>
         <div class="row"><button id="key-remove" hidden>Remove my key</button></div>
         <fieldset id="pay-with" class="row" hidden>
-          <legend class="muted">Pay for my cloud sessions with</legend>
+          <legend class="muted">Pay for my cloud runs with</legend>
           <label><input type="radio" name="pay-with" value="personal" /> my key</label>
           <label><input type="radio" name="pay-with" value="org" /> the org's key</label>
         </fieldset>
@@ -210,7 +210,7 @@
 
       <section aria-labelledby="backends">
         <h2 id="backends">Backends</h2>
-        <p class="muted">Where your cloud sessions can run, and who pays. Removing one also deletes its stored key.</p>
+        <p class="muted">Where your cloud runs can run, and who pays. Removing one also deletes its stored key.</p>
         <table id="binding-list"></table>
         <p id="binding-note" class="muted" role="status"></p>
       </section>
@@ -224,7 +224,7 @@
 
       <section aria-labelledby="model-heading">
         <h2 id="model-heading">Default model</h2>
-        <p class="muted">Cloud sessions you start use this model. It is saved with your account.</p>
+        <p class="muted">Cloud runs you start use this model. It is saved with your account.</p>
         <div class="row">
           <select id="model" aria-labelledby="model-heading" disabled></select>
           <span id="model-note" class="muted" role="status"></span>
@@ -288,12 +288,12 @@
         keyNote.textContent = !anthropic.canConnect
           ? "Sign in again to connect your Anthropic key."
           : anthropic.payer === "personal"
-            ? "Your key is saved. Cloud sessions are paid by the org's key."
+            ? "Your key is saved. Cloud runs are paid by the org's key."
             : anthropic.connected && anthropic.payer === "org"
-              ? "The org's key pays for your cloud sessions. Your key is saved for when you switch back."
+              ? "The org's key pays for your cloud runs. Your key is saved for when you switch back."
               : anthropic.orgKey
-                ? "The org's key pays for your cloud sessions. Connect yours to use your own credits."
-                : "Connect your key to start cloud sessions.";
+                ? "The org's key pays for your cloud runs. Connect yours to use your own credits."
+                : "Connect your key to start cloud runs.";
       }
 
       async function loadModels() {
@@ -375,7 +375,7 @@
         connectCopy.disabled = false;
         connectNote.textContent = connected
           ? "Connected ✓ A session of yours has checked in."
-          : "Not connected yet. Run the line, start a Claude Code session and claim a task: this turns to Connected ✓.";
+          : "Not connected yet. Run the line, start a Claude Code session and claim a work item: this turns to Connected ✓.";
         connectDone = connected;
         if (!connected && !document.hidden) connectTimer = setTimeout(recheckConnect, CONNECT_POLL_MS);
       }

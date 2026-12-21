@@ -9,7 +9,8 @@ const HASH = /^[0-9a-f]{64}$/;
 /** checked says why a Start request is malformed, or undefined when it is sound. */
 export function checked(request: StartGrantRequest): string | undefined {
   const { run, models } = request;
-  if (typeof run?.task !== "string" || !/^[^/\s]+\/[^#\s]+#\d+$/.test(run.task)) return "name a task as owner/repo#123";
+  if (typeof run?.task !== "string" || !/^[^/\s]+\/[^#\s]+#\d+$/.test(run.task))
+    return "name a work item as owner/repo#123";
   if (typeof run.userId !== "number" || typeof run.pilot !== "string") return "a run names its pilot";
   if (run.payer !== "org" && run.payer !== "personal") return "pick who pays";
   if (!Array.isArray(models) || !models.includes(run.model)) return `${run.model} is not allowed`;

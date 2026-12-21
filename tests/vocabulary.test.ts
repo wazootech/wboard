@@ -1,55 +1,99 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { parse } from "yaml";
+import { scanned } from "./vocabulary-scan.ts";
+
+interface Allowed {
+  name: string;
+  removal: string;
+  pattern: string;
+  files?: string[];
+}
+
+interface GlossaryEntry {
+  term: string;
+  definition: string;
+  avoid: string[];
+  allowed: Allowed[];
+  source: string;
+}
+
+interface SourceFile {
+  path: string;
+  text: string;
+}
 
 const ROOT = join(import.meta.dir, "..");
-const PROSE = [
-  "README.md",
-  "src/cli",
-  "src/commands",
-  "src/config",
-  "src/host",
-  "src/hosted",
-  "src/presence",
-  "src/web",
-  "src/worker",
-  "scripts",
+const read = (path: string): string => readFileSync(join(ROOT, path), "utf8");
+const GLOSSARY = parse(read("docs/glossary.yml")) as GlossaryEntry[];
+const ALLOWED = GLOSSARY.flatMap((entry) => entry.allowed);
+const AVOIDED = GLOSSARY.flatMap((entry) => entry.avoid);
+// These two are checked only in text a person or an agent reads, not in comments.
+const TEXT_ONLY = ["session", "task"];
+
+const sources = async (): Promise<SourceFile[]> => {
+  const paths = ["README.md"];
+  for (const dir of ["src", "docs"])
+    for await (const file of new Bun.Glob("**/*.{ts,html,md}").scan(join(ROOT, dir)))
+      paths.push(`${dir}/${file}`.replace(/\\/g, "/"));
+  return paths.sort().map((path) => ({ path, text: read(path) }));
+};
+
+const blank = (text: string): string => text.replace(/[^\n]/g, " ");
+
+/** uses returns the places in one file where an avoided word is not covered by an allowed pattern. */
+const uses = (word: string, { path, text }: SourceFile): string[] => {
+  let prose = scanned(path, text, { comments: !TEXT_ONLY.includes(word) });
+  for (const { pattern, files } of ALLOWED) {
+    if (files && !files.includes(path)) continue;
+    prose = prose.replace(new RegExp(pattern.trim().replace(/ /g, "\\s+"), "gi"), blank);
+  }
+  const re = new RegExp(`\\b${word.replace(/ /g, "\\s+")}s?\\b`, "gi");
+  return [...prose.matchAll(re)].map((found) => {
+    const line = prose.slice(0, found.index).split("\n").length;
+    return `${path}:${line}: ${text.split("\n")[line - 1]?.trim()}`;
+  });
+};
+
+test("every glossary term has its fields, and every allowed name its removal issue", () => {
+  for (const entry of GLOSSARY) {
+    for (const field of [entry.term, entry.definition, entry.source]) expect(field).toBeTruthy();
+    expect(Array.isArray(entry.avoid)).toBe(true);
+    for (const allowed of entry.allowed) {
+      expect(allowed.name).toBeTruthy();
+      expect(allowed.pattern).toBeTruthy();
+      expect(allowed.removal).toMatch(/^(#\d+|none)$/);
+    }
+  }
+});
+
+for (const word of AVOIDED) {
+  test(`no text uses "${word}"`, async () => {
+    expect((await sources()).flatMap((file) => uses(word, file))).toEqual([]);
+  });
+}
+
+// Negative controls: each plants a stale word in a real file and expects the check to report it.
+const PLANTS: [name: string, word: string, path: string, planted: string][] = [
+  ["a multiline template literal", "session", "src/cli/help.ts", "const x = `Do this:\n  start a session\nnow`;"],
+  ["a template after a substitution", "task", "src/cli/help.ts", "const x = `${1} of\n${`a ${2}`} tasks`;"],
+  ["a string ending a sentence", "task", "src/cli/help.ts", 'const x = "pick a task.";'],
+  ["HTML text", "session", "src/web/settings.html", "<p>\n  start a\n  session\n</p>"],
+  ["a visible HTML attribute", "task", "src/web/page.html", '<input placeholder="Task name" />'],
+  ["a page script", "session", "src/web/page.html", '<script>\n  const x = "start a session";\n</script>'],
+  ["the README", "session", "README.md", "Start a session."],
+  ["the event log document", "task", "docs/event-log.md", "Pick a task."],
+  ["a comment", "session registry", "src/core/log/inputs.ts", "// the session registry"],
+  ["a comment in core", "phase", "src/core/hold.ts", "// the holder's phase"],
+  ["a host file", "runner", "src/host/plan.ts", 'const x = "start the runner";'],
+  ["a board string", "stage", "src/core/board.ts", 'const x = "the review stage";'],
 ];
-/** ALLOWED lines are the notes that explain the old name, the Open Factory Spec meaning, or the wire names. */
-const ALLOWED = /old (name|command|key|wire)|alias|Open Factory Spec|\brunner:|wboard runner|wire name/i;
-const SURFACES = ["README.md", "src/cli/help.ts", "src/web/page.html", "src/core", "src/output"];
 
-/** The board projection is a column. "stage" is reserved for declared workflow nodes (#189). */
-test("no board surface calls the board projection a stage", async () => {
-  const files: string[] = [];
-  for (const surface of SURFACES) {
-    if (/\.\w+$/.test(surface)) files.push(surface);
-    else for await (const file of new Bun.Glob("**/*.ts").scan(join(ROOT, surface))) files.push(join(surface, file));
-  }
-  const found = files.filter((file) => /\bstages?\b/i.test(readFileSync(join(ROOT, file), "utf8")));
-  expect(found).toEqual([]);
-});
-
-/** "runner" names the Open Factory Spec's sandbox definition; the daemon is the host (#190). Only the wire names and notes about the old name may say it. */
-test("no prose calls the daemon a runner", async () => {
-  const files: string[] = [];
-  for (const surface of PROSE) {
-    if (/\.\w+$/.test(surface)) files.push(surface);
-    else
-      for await (const file of new Bun.Glob("**/*.{ts,html}").scan(join(ROOT, surface)))
-        files.push(join(surface, file));
-  }
-  const found: string[] = [];
-  for (const file of files) {
-    const text = readFileSync(join(ROOT, file), "utf8");
-    const lines = text.split("\n");
-    lines.forEach((line, index) => {
-      const prose = file.endsWith(".md")
-        ? line
-        : (line.match(/\/\*\*?.*|^\s*\*.*|\/\/.*|"[^"]* [^"]*"|`[^`]* [^`]*`/g) ?? []).join(" ");
-      const stripped = prose.replace(/\/(v1|api)\/runners?|`runner`|\bsend runner\b/g, "");
-      if (/\brunners?\b/i.test(stripped) && !ALLOWED.test(prose)) found.push(`${file}:${index + 1}`);
-    });
-  }
-  expect(found).toEqual([]);
-});
+for (const [name, word, path, planted] of PLANTS) {
+  test(`a planted "${word}" is caught in ${name}`, () => {
+    const file = { path, text: read(path) };
+    const found = uses(word, { path, text: `${file.text}\n${planted}\n` });
+    expect(found.length).toBe(uses(word, file).length + 1);
+  });
+}

@@ -51,7 +51,7 @@ async function put(
 
 function release(login: string, profile: ProfileId | undefined, task: string, deps: RouterDeps): Response {
   const result = deps.store.release(login, task, profile);
-  if (result === "forbidden") return error(403, "only the holder's login may release this task");
+  if (result === "forbidden") return error(403, "only the holder's login may release this work item");
   if (result === "released") deps.broadcast({ type: "release", task });
   return new Response(null, { status: 204 });
 }

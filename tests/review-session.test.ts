@@ -107,7 +107,7 @@ describe("starting a reviewer", () => {
   test("too little budget, a pull request elsewhere, or a GitHub error leaves the review failed", async () => {
     const cases: [Partial<RunRecord>, TestSettings, string, string][] = [
       [{ budgetCents: 120 + MIN_REVIEW_CENTS - 1 }, {}, PR, "too little budget is left to review"],
-      [{}, {}, "https://github.com/evil/app/pull/9", "the pull request is not in the task's repository"],
+      [{}, {}, "https://github.com/evil/app/pull/9", "the pull request is not in the work item's repository"],
       [{}, { fetch: fakeGitHub({ status: 404 }).fetcher }, PR, "the review did not start: GitHub returned HTTP 404"],
       [{ model: "gpt-9" }, {}, PR, "no reviewer model pairs with gpt-9"],
       [

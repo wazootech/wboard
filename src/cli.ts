@@ -19,7 +19,7 @@ function interval(text: string): number {
 }
 
 function needTask(task: string | undefined): string {
-  if (!task) throw new ConfigError("name a task: owner/repo#123");
+  if (!task) throw new ConfigError("name a work item: owner/repo#123");
   return task;
 }
 

@@ -63,7 +63,7 @@ export async function handleDelegationApi(
   try {
     if (request.method === "GET" && !id) {
       const task = searchParams.get("task");
-      return task ? json(200, await actions.chain(task.toLowerCase())) : json(400, { error: "name a task" });
+      return task ? json(200, await actions.chain(task.toLowerCase())) : json(400, { error: "name a work item" });
     }
     if (request.method === "GET" && id && !verb) {
       const detail = await actions.one(decodeURIComponent(id));
