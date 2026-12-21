@@ -12,6 +12,8 @@ export interface FactoryPin {
   input: FactoryInput;
   stamp: FactoryStamp;
   source: string;
+  /** sha is the default branch commit the factory was read at; it is compared with a picked role's and never stored. */
+  sha: string;
 }
 
 /** FactoryRefused is a Start refused because the repository's factory asks for something wboard will not honour. */
@@ -70,5 +72,10 @@ export async function factoryPin(
         factory.ignored,
       );
   }
-  return { input: factoryOf(factory), stamp: factoryStampOf(factory), source: factorySourceOf(found.sources) };
+  return {
+    input: factoryOf(factory),
+    stamp: factoryStampOf(factory),
+    source: factorySourceOf(found.sources),
+    sha: found.sha,
+  };
 }

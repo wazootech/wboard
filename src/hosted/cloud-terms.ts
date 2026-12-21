@@ -47,6 +47,7 @@ export async function cloudTerms(
       const { terms, termsHash, labels, continues, changed, reason: refused } = result;
       return { terms, termsHash, labels, continues, changed, reason: refused };
     }
+    if (result.kind === "refused") return { fix: result.reason };
     if (result.kind !== "terms") return { fix: "The terms could not be read." };
     return {
       terms: result.terms,

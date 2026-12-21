@@ -5,6 +5,7 @@ import { CLOUD_RUNNER, type CloudDeps, cloudRunner } from "@/hosted/cloud-start.
 import { cloudStartWithTerms, cloudTerms } from "@/hosted/cloud-terms.ts";
 import { type HostStartDeps, startOnHost } from "@/hosted/host-start.ts";
 import { hostedRoles, hostedStamp } from "@/hosted/hosted-stamp.ts";
+import { askingOwner, isOrgOwner } from "@/hosted/org-role.ts";
 import type { PresenceClient } from "@/presence/client.ts";
 import type { Actions, StartRequest } from "@/web/actions.ts";
 import { hostLinkFor } from "@/worker/host-link.ts";
@@ -20,7 +21,8 @@ export function cloudActions(
 ): Pick<Actions, "runners" | "start" | "terms" | "roles"> {
   const { cloud, session, org } = deps;
   const plain = (request: StartRequest) => presence.start(request);
-  const internal = internalFor(org, deps.presence);
+  const owner = () => isOrgOwner(org, session.accessToken, deps.fetch);
+  const internal = askingOwner(internalFor(org, deps.presence), owner);
   // A Start on a host that can run headless enters the review loop (#256); otherwise it opens the harness as before.
   const stamp = hostedStamp(deps);
   const found = hostedRoles(deps);

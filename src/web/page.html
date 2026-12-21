@@ -318,6 +318,7 @@
           `expires in ${hours}h`,
           `${terms.maxWriteRuns.value} write ${terms.maxWriteRuns.value === 1 ? "run" : "runs"}`,
           labels.bits,
+          ...factoryParts(terms.factory),
           ...(terms.definitionHash
             ? [`definition ${terms.definitionHash.slice(0, 6)}…`]
             : continues
@@ -325,6 +326,14 @@
               : []),
         ].join(" · ");
       };
+      // The factory that governs the grant: its name, spec version and the sections wboard ignored.
+      const factoryParts = (factory) =>
+        factory
+          ? [
+              `factory ${factory.name} (spec ${factory.specVersion})`,
+              ...(factory.ignored.length ? [`ignored: ${factory.ignored.join(", ")}`] : []),
+            ]
+          : [];
       // The same terms in full, for the hover: the exact expiry, the model, and the bits.
       const termsTitle = (shown) => {
         if (!shown.terms) return "";
@@ -336,6 +345,7 @@
           `Expires: ${new Date(terms.expiresAt.value).toLocaleString()}`,
           `Write runs: ${terms.maxWriteRuns.value}`,
           `Model: ${terms.model.value.chosen}`,
+          ...factoryParts(terms.factory),
           `Permissions: ${labels.bits} (${
             Object.entries(terms.bits.value || {})
               .filter(([, on]) => on === true)
@@ -618,16 +628,23 @@
       }
       // startPicksEnd
       // The role list per repository for 60 seconds; the pending promise is shared, so many cards read once.
+      // A failed read is not remembered, so the next render tries again.
       const roleLists = new Map();
       function rolesFor(task) {
         const repo = task.split("#")[0];
         const held = roleLists.get(repo);
         if (held && Date.now() - held.at < 60_000) return held.names;
         const names = fetch(`api/roles?task=${encodeURIComponent(task)}`)
-          .then((r) => r.json())
-          .then((list) => (Array.isArray(list) ? list : undefined))
+          .then((r) => r.json().then((body) => ({ ok: r.ok, body })))
+          .then(({ ok, body }) => {
+            if (!body || !Array.isArray(body.roles)) return undefined;
+            return { roles: body.roles, reason: ok ? undefined : body.error || "Could not read this factory's roles." };
+          })
           .catch(() => undefined);
         roleLists.set(repo, { at: Date.now(), names });
+        names.then((list) => {
+          if (!list || list.reason) roleLists.delete(repo);
+        });
         return names;
       }
 
@@ -693,10 +710,20 @@
           pick.gone = undefined;
           showGone();
         });
-        rolesFor(task.id).then((names) => {
+        rolesFor(task.id).then((list) => {
+          // A failed read says nothing about the roles: keep the pick and its option, since Start checks it.
+          if (!list || list.reason) {
+            if (list) goneLine.textContent = list.reason;
+            return;
+          }
+          const names = list.roles;
           settleRole(pick, names);
+          // With no roles left there is nothing to "pick another" from.
+          if (names.length === 0) {
+            pick.gone = undefined;
+            pick.role = "";
+          }
           showGone();
-          if (!names) return;
           role.replaceChildren(role.options[0]);
           names.forEach(addRole);
           role.value = pick.role;
@@ -711,6 +738,7 @@
           goneLine,
         );
       }
+      // startControlEnd
 
       // Past sessions come from the linked pull requests' Claude-Session commit trailers.
       // A run from before delegations has none: the card says a person reviews it. A seam until the board carries the flag.

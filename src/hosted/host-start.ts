@@ -29,7 +29,7 @@ export interface HostStartDeps {
   presence: PresenceClient;
   now: () => number;
   /** stamp reads the definition identity a new delegation is granted under (#303). */
-  stamp?: (task?: string) => Promise<DefinitionStamp | undefined>;
+  stamp?: (task?: string, commit?: string) => Promise<DefinitionStamp | undefined>;
   /** role resolves a factory role of the task's repository; absent while `WBOARD_FACTORY` is off. */
   role?: RoleResolver;
 }
@@ -71,7 +71,8 @@ export async function hostStart(
   const factoryRole = pick && { name: pick.name, sha: pick.sha, promptHash: pick.promptHash };
   const placed = { ...bare, harness: place.harness, meta: hostMeta(place), ...(factoryRole && { factoryRole }) };
   const wanted = { ...placed, attempts: [firstAttempt(placed)] };
-  const shown = await withStamp(supersedes ? { supersedes } : {}, deps.stamp, delegation, task, internal);
+  const terms = supersedes ? { supersedes } : {};
+  const shown = await withStamp(terms, deps.stamp, delegation, task, internal, pick?.sha);
   const reservation = await reserveRun(internal, wanted, [model], delegation, shown);
   if (reservation.kind === "existing") return;
   if (reservation.kind === "refused") throw new Error(`not started: ${reservation.reason}`);
@@ -130,7 +131,7 @@ export async function startOnHost(
   const runner = (await deps.presence.runners()).find((info) => info.id === request.runner);
   const headless = runner?.runs?.includes(request.harness) && deps.session.userId !== undefined;
   if (request.role && !headless) throw new Error("this host cannot run a role headless");
-  if (request.role && !request.harness.startsWith("claude")) throw new Error("a role runs on a claude harness only");
+  if (request.role && request.harness !== "claude-code") throw new Error("a role runs on a claude-code harness only");
   if (request.role && !runner?.roles)
     throw new Error("this host is too old to deliver a role's instructions: update wboard");
   if (!runner || !headless) return plain(request).then(() => undefined);

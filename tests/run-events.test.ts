@@ -20,6 +20,22 @@ test("a host run's claim records the local kind", () => {
   expect(log.range(0, 10)[0]?.detail).toEqual({ adapter: "host", kind: "local" });
 });
 
+test("a role run logs role name, commit, and prompt hash on claim", () => {
+  const { sessions, log } = world();
+  sessions.add(
+    session({
+      factoryRole: { name: "writer", sha: "abc123", promptHash: "sha256:def456" },
+    }),
+  );
+  expect(log.range(0, 10)[0]?.detail).toEqual({
+    adapter: "fake",
+    kind: "cloud",
+    role: "writer",
+    role_commit: "abc123",
+    role_hash: "sha256:def456",
+  });
+});
+
 test("a reviewer or fixer reserved by the cron is a system actor with no profile", () => {
   const { sessions, log } = world();
   const review = { pullRequest: "https://github.com/acme/app/pull/1", round: 1, writer: "ws_0" };
