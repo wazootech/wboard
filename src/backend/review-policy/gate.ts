@@ -117,8 +117,10 @@ function notGreen(facts: PullFacts, failed: string): string {
 function evidenceBlocker(facts: PullFacts): string | undefined {
   const s = facts.settlement;
   if (!s) return "evidence_unsettled: settlement unknown";
-  if (s.state === "not_applicable") return "evidence_unsettled: no seal for this run (it predates seals)";
   if (s.state === "evidence_settled" && s.bound && s.unsettled.length === 0) return undefined;
+  // A signed waiver, verified and checked against this seal, its unsettled scopes and the live patch, supersedes it.
+  if (s.waived === true && typeof s.waiverId === "string") return undefined;
+  if (s.state === "not_applicable") return "evidence_unsettled: no seal for this run (it predates seals)";
   const repos = s.unsettled.length > 0 ? ` (${s.unsettled.join(", ")})` : "";
   return `evidence_unsettled: ${s.bound || s.state !== "evidence_settled" ? s.state : "no seal for this head"}${repos}`;
 }

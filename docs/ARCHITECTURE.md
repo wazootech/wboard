@@ -494,6 +494,13 @@ record naming who and why, visible wherever the verdict is consumed. Same-family
 and marked weaker, unknown verifier family records as unknown, and carry across a rebase requires
 unchanged patch identity with a receipt linking old and new base (#199, #200).
 
+A settlement waiver lasts at most 7 days, binds to one patch identity and one seal, or to no seal
+where the run has none, and is signed by a person profile. It stores a salted digest of `why`, so
+redaction removes the text. It never covers a blocking finding, a failing check, or missing
+migration proof. A waiver is withdrawn by a signed revoking record that supersedes it (#315);
+otherwise it lapses at expiry. A waiver does not release the reviewer-start hold (`evidenceStart`)
+(#314).
+
 Classifier, command, and webhook verdicts carry a registered producer agent profile with no person,
 recording producer kind, null person profile, null run ID, and a pointer or hash of producer output.
 Claiming a person or run for such a producer, or using an unregistered producer, is invalid for the

@@ -34,7 +34,13 @@ export function reviewEvents(before: RunRecord, after: RunRecord): ReviewEvent[]
   if (acted?.stage === "done" && was?.action?.stage !== "done") {
     const unsettled = acted.outcome === "human" && acted.reason.startsWith("evidence_unsettled");
     const failure_reason = unsettled ? "evidence_unsettled" : (GATE_REASON[acted.outcome] ?? null);
-    events.push({ kind: "gate_decided", over: { detail: { outcome: acted.outcome }, failure_reason } });
+    events.push({
+      kind: "gate_decided",
+      over: {
+        detail: { outcome: acted.outcome, ...(acted.waiverId && { waiver_id: acted.waiverId }) },
+        failure_reason,
+      },
+    });
   }
   if (acted?.mergeSha && acted.mergeSha !== was?.action?.mergeSha)
     events.push({ kind: "merge_recorded", over: { detail: { merge_sha: acted.mergeSha } } });

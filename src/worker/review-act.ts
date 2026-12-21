@@ -1,7 +1,7 @@
 import type { GitHubAccess } from "@/backend/contract.ts";
 import { parseTask } from "@/backend/managed-agents-map.ts";
 import { readerFor } from "@/backend/review-policy/app-access.ts";
-import { readFacts, type ReviewFacts } from "@/backend/review-policy/facts.ts";
+import { readFacts } from "@/backend/review-policy/facts.ts";
 import { startFixer } from "@/backend/review-policy/fixer.ts";
 import { gate, type GateResult } from "@/backend/review-policy/gate.ts";
 import { isTransient, pullIn } from "@/backend/review-policy/pull.ts";
@@ -9,7 +9,7 @@ import type { ReviewAction } from "@/backend/review-policy/record.ts";
 import type { ReviewSettings } from "@/backend/review-policy/reviewer.ts";
 import type { Verdict } from "@/backend/review-policy/verdict.ts";
 import type { RunRecord } from "@/core/run.ts";
-import { settlementFor } from "@/core/seal/gate-input.ts";
+import { type Reading, withSeals } from "@/worker/review-seals.ts";
 import type { SyncDeps } from "@/worker/cloud-sync.ts";
 import { recordVerdict } from "@/worker/verdict-record.ts";
 
@@ -26,9 +26,6 @@ export const CI_WAIT_MS = 30 * 60_000;
 
 /** ActResult is what acting changed: the outcome, its reason, and what a merge or a fix left behind. */
 type ActResult = Pick<ReviewAction, "outcome" | "reason" | "mergeSha" | "deploy" | "fixer">;
-
-/** Reading is the facts wboard read, or why it could not. */
-type Reading = { facts: ReviewFacts } | { error: unknown };
 
 /** FixAccess is the credential a fixer would push with, none for a task outside the org, or why it could not be had. */
 type FixAccess = { access?: GitHubAccess } | { error: unknown };
@@ -133,15 +130,6 @@ async function readFor(settings: ReviewSettings, reviewer: RunRecord): Promise<R
     );
 }
 
-/** withSeals adds how the writer's seals stand at the reviewed head (#312). Without them the gate sees none and refuses. */
-async function withSeals(deps: SyncDeps, reviewer: RunRecord, reading: Reading): Promise<Reading> {
-  const writer = reviewer.review?.writer;
-  if ("error" in reading || !writer || !deps.internal.sealsFor) return reading;
-  // A failed read of the seals propagates: the review stays unclaimed and a later sweep reads again.
-  const seals = await deps.internal.sealsFor(writer);
-  return { facts: { ...reading.facts, settlement: settlementFor(seals, reading.facts.head, deps.now()) } };
-}
-
 /**
  * actOnReview acts once on a completed reviewer's verdict: merge at the reviewed head, start a fixer, or hand it to a
  * person. Within CI_WAIT_MS of the review's end it waits when mustWait says so; it acts on a review at most once a
@@ -167,11 +155,23 @@ export async function actOnReview(deps: SyncDeps, reviewer: RunRecord): Promise<
   // A fixer's token is had before the claim, so a transient failure to mint it waits for a later tick, as a read does.
   const fix = decision.outcome === "iterate" ? await fixAccess(settings, reviewer.task) : {};
   if (young && "error" in fix && isTransient(fix.error)) return;
-  const action: ReviewAction = { stage: "acting", claim: crypto.randomUUID(), ...decision, at: deps.now() };
+  const waiverId = decision.outcome === "merge" && "facts" in reading ? reading.facts.settlement?.waiverId : null;
+  const action: ReviewAction = {
+    stage: "acting",
+    claim: crypto.randomUUID(),
+    ...decision,
+    ...(waiverId && { waiverId }),
+    at: deps.now(),
+  };
   const claimed = await deps.internal.update(reviewer.id, { act: action });
   if (claimed?.review?.action?.claim !== action.claim) return;
   const result = await carryOut(deps, claimed, decision, fix).catch((error: unknown) =>
     human(`acting on the review failed: ${errorText(error)}`),
   );
-  await deps.internal.update(reviewer.id, { act: { ...action, stage: "done", ...result } });
+  // The waiver ID names the waiver a merge relied on: a refused merge ends as `human` and drops it.
+  const { waiverId: used, ...rest } = action;
+  const final = { ...rest, stage: "done" as const, ...result };
+  await deps.internal.update(reviewer.id, {
+    act: used && final.outcome === "merge" ? { ...final, waiverId: used } : final,
+  });
 }
