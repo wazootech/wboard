@@ -65,7 +65,11 @@ export function roleLister(read: FactoryReader): RoleLister {
     }
     if (!found.found) return { roles: [] };
     const parsed = parseFactory(found.files, repo);
-    if (!parsed.ok) return { roles: [], reason: "Could not read this factory's roles." };
+    if (!parsed.ok) {
+      // The person read these files, so the refused sections and why are theirs to see; no repository is named here.
+      const why = parsed.refusals.map((r) => `${r.section}: ${r.reason}`).join("; ");
+      return { roles: [], reason: `The factory is refused: ${why}`.slice(0, 300) };
+    }
     return {
       roles: parsed.factory.roles.filter((r) => r.name !== parsed.factory.coordinator).map((r) => r.name),
     };

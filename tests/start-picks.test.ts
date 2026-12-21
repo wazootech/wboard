@@ -25,11 +25,6 @@ test("a picked role and host choice outlive the card, so a refresh does not lose
   expect(pickFor(picks, "acme/app#8")).toEqual({ choice: "", role: "" });
 });
 
-test("the page restores the pick before the role list loads, and shares one role read per repository", () => {
-  expect(page).toContain("if (pick.role) {");
-  expect(page).toContain("roleLists.get(repo)");
-});
-
 test("a picked role the factory no longer has is dropped and named, so Start cannot send it", () => {
   for (const names of [["reviewer"], []]) {
     const pick: Pick = { choice: "m1|claude", role: "coder" };

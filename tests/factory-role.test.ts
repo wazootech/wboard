@@ -79,10 +79,10 @@ test("the list leaves out the foreman, is empty without a factory, and reports a
     roles: [],
     reason: "Could not read this factory's roles.",
   });
-  expect(await roleLister(async () => found("name: Acme"))(TASK)).toEqual({
-    roles: [],
-    reason: "Could not read this factory's roles.",
-  });
+  const refused = await roleLister(async () => found("name: Acme"))(TASK);
+  expect(refused.roles).toEqual([]);
+  expect(refused.reason).toStartWith("The factory is refused: ");
+  expect(refused.reason).not.toContain("acme/app");
 });
 
 test("the API refuses a role that is not a worker name, and passes a good one on", async () => {

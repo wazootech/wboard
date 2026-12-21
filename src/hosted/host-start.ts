@@ -29,7 +29,7 @@ export interface HostStartDeps {
   presence: PresenceClient;
   now: () => number;
   /** stamp reads the definition identity a new delegation is granted under (#303). */
-  stamp?: (task?: string) => Promise<DefinitionStamp | undefined>;
+  stamp?: (task?: string, commit?: string) => Promise<DefinitionStamp | undefined>;
   /** role resolves a factory role of the task's repository; absent while `WBOARD_FACTORY` is off. */
   role?: RoleResolver;
 }
@@ -71,7 +71,8 @@ export async function hostStart(
   const factoryRole = pick && { name: pick.name, sha: pick.sha, promptHash: pick.promptHash };
   const placed = { ...bare, harness: place.harness, meta: hostMeta(place), ...(factoryRole && { factoryRole }) };
   const wanted = { ...placed, attempts: [firstAttempt(placed)] };
-  const shown = await withStamp(supersedes ? { supersedes } : {}, deps.stamp, delegation, task, internal);
+  const terms = supersedes ? { supersedes } : {};
+  const shown = await withStamp(terms, deps.stamp, delegation, task, internal, pick?.sha);
   const reservation = await reserveRun(internal, wanted, [model], delegation, shown);
   if (reservation.kind === "existing") return;
   if (reservation.kind === "refused") throw new Error(`not started: ${reservation.reason}`);

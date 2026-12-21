@@ -447,7 +447,9 @@ adapter and host runs through the host adapter, on the same cron. A host writer'
 same machine, ITERATE gets a fixer there, and the next round follows, recorded under the host the record names. The
 server sends a host only structured fields: task, role, model, budget, and pilot. The host builds every prompt with the
 functions the cloud uses, runs the role headless, reads the last line itself, and reports only that reading and token
-counts; transcripts never leave the machine. A reviewer's findings stay on the host for the fixer that answers them,
+counts; transcripts never leave the machine. A host announces
+`roles` in its hello when it delivers a factory role's instructions, and the server refuses a role on a host that does
+not. The role is part of the Start's duplicate check, so another role is not a double click. A reviewer's findings stay on the host for the fixer that answers them,
 and the server holds only the verdict's summary, the findings' counts, paths and line numbers, and a hash of the output,
 never their text; the run's status sits in Durable Object storage until the run is forgotten. A host reviewer reads the issue and diff with the person's token and
 runs without their GitHub credentials. A host verdict comes from the author's own machine, so it is advisory: a host

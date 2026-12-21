@@ -19,6 +19,14 @@ export interface WebCommandOptions {
   port: number;
 }
 
+/** localStart is a local board's Start: it refuses a factory role, which the presence server would drop. */
+export const localStart =
+  <T>(start: (request: StartRequest) => T) =>
+  (request: StartRequest): T => {
+    if (request.role) throw new Error("factory roles need a hosted board");
+    return start(request);
+  };
+
 /**
  * web serves the board at a local address until the process is stopped. Tasks are read with your token and kept in
  * memory, refreshed as the hosted board's are; a cold read streams to the page a band at a time. With a presence
@@ -37,11 +45,7 @@ export async function web(options: WebCommandOptions): Promise<void> {
   const actions = presence && {
     token: crypto.randomUUID(),
     runners: () => presence.runners(),
-    start: (request: StartRequest) => {
-      // A local board has no factory roles; the presence server would open the harness without one.
-      if (request.role) throw new Error("factory roles need a hosted board");
-      return presence.start(request);
-    },
+    start: localStart((request) => presence.start(request)),
     message: humanMessage(createMessageClient(config.server ?? "", token, "")),
   };
   if (presence) {
