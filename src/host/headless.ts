@@ -1,17 +1,7 @@
 import type { Usage } from "@/backend/contract.ts";
 import { childEnv } from "@/host/launch.ts";
+import { releaseStderr, stderrTail } from "@/host/stderr.ts";
 import { exitStatus, runSync, start } from "@/core/proc/spawn.ts";
-
-/** STDERR_MAX is how many characters of a failed run's stderr the host keeps. */
-export const STDERR_MAX = 4096;
-
-/** STDERR_LINES is how many final stderr lines the host keeps. */
-export const STDERR_LINES = 20;
-
-/** stderrTail keeps the final lines of stderr, bounded by both line count and size. */
-export function stderrTail(text: string): string {
-  return text.split(/\r?\n/).slice(-STDERR_LINES).join("\n").slice(-STDERR_MAX);
-}
 
 /** RunResult is what a headless run left: its exit status, stdout, and bounded stderr. */
 export interface RunResult {
@@ -51,6 +41,7 @@ export const runProcess: RunProcess = (argv, cwd, env, input) => {
   let stderr = "";
   child.stdout?.setEncoding("utf8").on("data", (chunk: string) => (stdout += chunk));
   child.stderr?.setEncoding("utf8").on("data", (chunk: string) => (stderr = stderrTail(stderr + chunk)));
+  releaseStderr(child);
   child.stdin?.on("error", () => {}); // EPIPE: the program ended before reading its input.
   child.stdin?.end(input);
   const done = exitStatus(child).then(({ code, signal }) => ({ code, stdout, stderr, ...(signal && { signal }) }));

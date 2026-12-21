@@ -5,6 +5,7 @@ import type { Config } from "@/config/types.ts";
 import { ARGV_MAX, HEARTBEAT_MS, readOutput, type RunProcess, type Running } from "@/host/headless.ts";
 import { fillCommand, type Place, placeTask } from "@/host/plan.ts";
 import { type PrepDeps, prepareRole } from "@/host/run-prep.ts";
+import { loggable } from "@/host/stderr.ts";
 import { type HostStatus, REASON_MAX, type RunMessage } from "@/presence/run-wire.ts";
 
 /**
@@ -64,7 +65,7 @@ function finish(
   }
   if (code === 0 && !out.failed) return ended(id, "end_turn", usage);
   const exit = signal ? `exit code ${code}, signal ${signal}` : `exit code ${code}`;
-  deps.log(`${id} on ${place.task} failed (${exit}); stderr: ${stderr.trim() || "none"}`);
+  deps.log(`${id} on ${place.task} failed (${exit}); stderr: ${loggable(stderr.trim()) || "none"}`);
   return ended(id, `${harness} ended in an error (exit code ${code})`, { failed: true, ...usage });
 }
 

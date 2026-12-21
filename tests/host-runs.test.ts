@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { hostAdapter, type HostLink } from "@/backend/host-adapter.ts";
 import { parseConfig } from "@/config/parse.ts";
-import { readOutput, stderrTail, STDERR_MAX } from "@/host/headless.ts";
+import { readOutput } from "@/host/headless.ts";
 import { handleRun, type RunDeps } from "@/host/run.ts";
 import { parseStatus, type RunMessage } from "@/presence/run-wire.ts";
 import { RunnerRegistry } from "@/presence/runners.ts";
@@ -200,10 +200,6 @@ test("a failed host run logs its last stderr lines locally and sends none to the
   expect(logs.join("\n")).toContain("exit code 143, signal SIGTERM");
   expect(world.toServer.join("\n")).not.toContain(secret);
   expect(world.toServer.join("\n")).toContain("exit code 143");
-
-  const bounded = stderrTail(["first", "x".repeat(STDERR_MAX + 10), secret].join("\n"));
-  expect(bounded).toContain(secret);
-  expect(bounded.length).toBeLessThanOrEqual(STDERR_MAX);
 });
 
 test("a host run that ended blocked reads as failed, so its record ends", async () => {
