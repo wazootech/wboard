@@ -61,6 +61,29 @@ test("a factory changes the definition hash, adds one source and the factory sta
   expect(governed.factory).toMatchObject({ name: "Acme", specVersion: "0.2.0" });
 });
 
+test("a factory stamp needs a work item", async () => {
+  let called = 0;
+  await expect(
+    currentStamp({
+      read: async () => ({
+        config: parseConfig({ org: "acme", sources: [{ project: 1 }] }),
+        sourceHash: sourceOf(".github/wboard.yml", new TextEncoder().encode("a: 1")),
+      }),
+      payer: async () => IMPLICIT_POLICY,
+      factory: async () => {
+        called += 1;
+        return {
+          found: false,
+          sha: "",
+          files: { factory: "", workers: {}, directories: [], workerDirectories: {} },
+          sources: [],
+        };
+      },
+    }),
+  ).rejects.toThrow("a factory stamp needs a work item");
+  expect(called).toBe(0);
+});
+
 test("only the work item's own repository is read", async () => {
   const seen: string[] = [];
   await stamp(

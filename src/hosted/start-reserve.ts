@@ -23,14 +23,15 @@ export interface ShownTerms {
  */
 export async function withStamp(
   shown: ShownTerms,
-  stamp?: (task?: string) => Promise<DefinitionStamp | undefined>,
+  stamp?: (task?: string, commit?: string) => Promise<DefinitionStamp | undefined>,
   delegation?: string,
   task?: string,
   internal?: Internal,
+  commit?: string,
 ): Promise<ShownTerms> {
   if (delegation) return shown;
   try {
-    const definition = await stamp?.(task);
+    const definition = await stamp?.(task, commit);
     return definition ? { ...shown, definition } : shown;
   } catch (error) {
     if (error instanceof FactoryRefused && task) await recordRefusal(internal, task, error);

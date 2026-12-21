@@ -25,3 +25,14 @@ export const ENDS: Partial<Record<RunState, EventKind>> = {
   stopped: "run_stopped",
   lost: "run_lost",
 };
+
+/** claimDetail is what a `run_claimed` event says about the run, with its factory role when it has one (#421). */
+export function claimDetail(run: RunRecord) {
+  const role = run.factoryRole;
+  return {
+    adapter: run.adapter,
+    kind: run.kind,
+    ...(run.retryOf ? { retry_of: run.retryOf } : {}),
+    ...(role ? { role: role.name, role_commit: role.sha, role_hash: role.promptHash } : {}),
+  };
+}
