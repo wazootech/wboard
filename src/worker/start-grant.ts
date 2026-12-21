@@ -7,6 +7,7 @@ import type { Delegation, DelegationId } from "@/core/delegation/types.ts";
 import type { ProfileId } from "@/core/profile.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { DelegationStore } from "@/worker/delegations.ts";
+import { maySupersede, NOT_YOURS_TO_SUPERSEDE } from "@/worker/delegation-supersede.ts";
 import { type Reservation, reserveStart } from "@/worker/reserve.ts";
 import { continueUnder } from "@/worker/start-continue.ts";
 import type { RunStore } from "@/worker/runs.ts";
@@ -30,6 +31,8 @@ export interface StartGrantRequest {
   preview?: boolean;
   /** supersedes names the open delegation these terms replace, when a person starts with new terms. */
   supersedes?: string;
+  /** owner says the requester is an org owner. Only the Worker sets it, from their GitHub membership (#335). */
+  owner?: boolean;
   /** definition is the identity the terms are stamped with (#303). */
   definition?: DefinitionStamp;
 }
@@ -76,6 +79,8 @@ export function startGrant(deps: StartGrantDeps, request: StartGrantRequest): St
   const holder = deps.sessions.live().find((record) => record.task === run.task);
   if (holder && !request.preview) return { kind: "conflict", holder };
   const profile = profileFor(deps.kv, { login: run.pilot, userId: run.userId }, deps.now, { refreshLogin: false }).id;
+  if (request.supersedes && !maySupersede(deps.delegations.forTask(run.task), profile, request.owner === true))
+    return { kind: "refused", reason: NOT_YOURS_TO_SUPERSEDE };
   const open = request.supersedes ? undefined : openFor(deps.delegations.forTask(run.task));
   if (open) return continueUnder(deps, request, open, profile);
   const shown = startTerms({
