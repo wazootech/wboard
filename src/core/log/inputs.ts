@@ -5,7 +5,7 @@ export interface PresenceInput {
   records: number;
 }
 
-/** RegistryInput is the session registry snapshot a read used: the tasks it covers, and when it was read, in ms. */
+/** RegistryInput is the run registry snapshot a read used: the tasks it covers, and when it was read, in ms. */
 export interface RegistryInput {
   evaluatedAt: number;
   tasks: number;

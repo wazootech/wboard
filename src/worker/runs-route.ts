@@ -130,17 +130,17 @@ export async function handleRuns(
   }
   if (request.method === "GET") {
     const record = store.get(id);
-    return record ? json(200, record) : json(404, { error: "no such session" });
+    return record ? json(200, record) : json(404, { error: "no such run" });
   }
   if (request.method === "POST" && id === "reserve") {
     const record: unknown = await request.json().catch(() => null);
-    if (!isRecord(record)) return json(400, { error: "bad session record" });
+    if (!isRecord(record)) return json(400, { error: "bad run record" });
     return reservationResponse(reserveStart(store, record, delegations));
   }
   if (request.method === "PATCH" && id !== "") {
     const change = ((await request.json().catch(() => null)) ?? {}) as RunUpdate;
     const record = store.update(id, change);
-    return record ? json(200, record) : json(404, { error: "no such session" });
+    return record ? json(200, record) : json(404, { error: "no such run" });
   }
   return json(405, { error: "method not allowed" });
 }

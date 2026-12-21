@@ -581,7 +581,7 @@
       }
 
       function messageControl(task) {
-        const label = "Message this task's holder";
+        const label = "Message this work item's holder";
         const input = el("input", { type: "text", placeholder: "Message as human", maxLength: 4000, title: label });
         input.setAttribute("aria-label", label);
         input.dataset.messageTask = task.id;
@@ -726,7 +726,7 @@
           " · ",
           el("a", { href: url, target: "_blank", rel: "noopener", title: url }, url.slice(-6)),
         ]);
-        const label = `${urls.length} past session${urls.length === 1 ? "" : "s"}`;
+        const label = `${urls.length} past run${urls.length === 1 ? "" : "s"}`;
         return el("div", { className: "meta sessions" }, label, ...links);
       }
 
@@ -744,7 +744,7 @@
       function spend(card) {
         if (!card.spend) return undefined;
         const count = card.spend.sessions.length;
-        const label = `${dollars(card.spend.cents)} · ${count} session${count === 1 ? "" : "s"}`;
+        const label = `${dollars(card.spend.cents)} · ${count} run${count === 1 ? "" : "s"}`;
         const title = `List price, not the billed amount.\n${card.spend.sessions.map(spendLine).join("\n")}`;
         return el("div", { className: "meta spend", title }, label);
       }
@@ -830,7 +830,7 @@
         const holding = holder
           ? el(
               "div",
-              { className: "holder", title: holder.session ? `session ${holder.session}` : "" },
+              { className: "holder", title: holder.session ? `run ${holder.session}` : "" },
               who(holder),
               holder.stale ? el("span", { className: "stale" }, " (stale)") : undefined,
               holder.note ? ` — ${holder.note}` : "",

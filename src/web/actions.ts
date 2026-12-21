@@ -9,7 +9,7 @@ import { PresenceError } from "@/presence/client.ts";
 import { BODY_MAX } from "@/presence/messages.ts";
 import type { RunnerInfo } from "@/presence/runners.ts";
 
-/** StartRequest is what the page sends to start a session. */
+/** StartRequest is what the page sends to start a run. */
 export interface StartRequest {
   runner: string;
   task: string;
@@ -65,7 +65,7 @@ export interface Actions {
   terms?(request: TermsRequest): Promise<TermsReply>;
   /** roles lists the factory roles a Start on this task can take; only a hosted board with a factory has any. */
   roles?(task: string): Promise<string[]>;
-  /** message sends the signed-in person's message to the task, labeled human, as that person and never as a session. */
+  /** message sends the signed-in person's message to the work item, labeled human, as that person and never as a run. */
   message(request: MessageRequest): Promise<void>;
   /** delegations reads and changes a hosted board's delegations (#192). */
   delegations?: DelegationActions;
@@ -89,7 +89,7 @@ function parseMessage(body: Partial<MessageRequest> | null): MessageRequest | st
   const text = typeof body?.body === "string" ? body.body.trim() : "";
   if (typeof task !== "string" || typeof key !== "string" || !key || !text) return "send task, key, and a message body";
   if (text.length > BODY_MAX) return `a message is at most ${BODY_MAX} characters`;
-  if (!parseTaskId(task)) return "name a task as owner/repo#123";
+  if (!parseTaskId(task)) return "name a work item as owner/repo#123";
   return { task, body: text, key };
 }
 
@@ -134,7 +134,7 @@ export async function handleAction(request: Request, actions: Actions | undefine
   if (!allowed(request, actions.token)) return json(403, { error: "refused: not from this page" });
   const body = (await request.json().catch(() => null)) as Partial<StartRequest> | null;
   if (!body || typeof body.runner !== "string" || typeof body.task !== "string" || typeof body.harness !== "string") {
-    return json(400, { error: "send runner, task, and harness" });
+    return json(400, { error: "send runner, work item, and harness" });
   }
   const { runner, task, harness, payer, termsHash, supersedes, role } = body;
   if (payer !== undefined && payer !== "org" && payer !== "personal") return json(400, { error: "pick who pays" });

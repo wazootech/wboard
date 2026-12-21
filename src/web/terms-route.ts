@@ -18,7 +18,7 @@ export async function showTerms(request: Request, actions: Actions | undefined):
   const query = new URL(request.url).searchParams;
   const keys = ["runner", "task", "harness", "payer", "supersedes", "role"];
   const [runner, task, harness, payer, supersedes, role] = keys.map((key) => query.get(key) ?? undefined);
-  if (!runner || !task || !harness) return json(400, { error: "send runner, task, and harness" });
+  if (!runner || !task || !harness) return json(400, { error: "send runner, work item, and harness" });
   if (payer !== undefined && payer !== "org" && payer !== "personal") return json(400, { error: "pick who pays" });
   if (!validRole(role)) return json(400, { error: BAD_ROLE });
   try {

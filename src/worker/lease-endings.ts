@@ -4,9 +4,9 @@ import type { HubHost } from "@/worker/hub.ts";
 const RETRY_MS = 30_000;
 
 /**
- * LeaseEndings tells the session registry that leases lapsed. An ending can throw, as when the log refuses an append,
+ * LeaseEndings tells the run registry that leases lapsed. An ending can throw, as when the log refuses an append,
  * so the tasks it failed for are told again at the next alarm. The list is in memory: an evicted object relies on the
- * cron's sync of live sessions.
+ * cron's sync of live runs.
  */
 export class LeaseEndings {
   private pending: string[] = [];

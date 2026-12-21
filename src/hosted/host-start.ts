@@ -75,7 +75,7 @@ export async function hostStart(
   const reservation = await reserveRun(internal, wanted, [model], delegation, shown);
   if (reservation.kind === "existing") return;
   if (reservation.kind === "refused") throw new Error(`not started: ${reservation.reason}`);
-  if (reservation.kind === "conflict") throw new Error(`${task} already has a session (${reservation.holder.state})`);
+  if (reservation.kind === "conflict") throw new Error(`${task} already has a run (${reservation.holder.state})`);
   const record = reservation.session;
   try {
     await deps.presence.put(lease(record, place));

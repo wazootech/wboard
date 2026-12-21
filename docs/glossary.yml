@@ -1,0 +1,73 @@
+﻿# glossary.yml is the canonical source of wboard terms. The vocabulary test reads it.
+- term: run
+  definition: One execution of work on a work item, started by a person or by the system.
+  avoid:
+    - session
+  allowed:
+    - name: "session (stored field name in reservation/run compat)"
+      removal: "#329"
+    - name: "session_id / sessionId (external harness id)"
+      removal: "#196"
+    - name: "WBOARD_SESSION (env var name)"
+      removal: "#196"
+    - name: "--session (CLI flag name)"
+      removal: "#196"
+    - name: "/v1/sessions (wire alias path)"
+      removal: "#196"
+    - name: "/internal/sessions/ (wire alias path)"
+      removal: "#196"
+    - name: "sessions (stored table name / spend path segment)"
+      removal: "#196"
+    - name: "session token / SessionToken / SessionApiDeps / openSessionToken / sessionKey (session-token wire/auth names)"
+      removal: "#196"
+    - name: "session cookie (auth cookie name)"
+      removal: "#196"
+    - name: "sessions.json (local state file name)"
+      removal: "#196"
+    - name: "Claude session URL (external https://claude.ai/code/session_...)"
+      removal: "#196"
+  source: "ARCHITECTURE.md; #196"
+
+- term: work item
+  definition: A GitHub issue or pull request that wboard tracks.
+  avoid:
+    - task
+  allowed:
+    - name: "task (stored/wire field name: task id, task path, task query, TaskId)"
+      removal: "#196"
+    - name: "WBOARD_TASK (env var name)"
+      removal: "#196"
+  source: "ARCHITECTURE.md; #196"
+
+- term: activity
+  definition: What a holder reports doing now, such as claimed or coding.
+  avoid:
+    - phase
+  allowed:
+    - name: "phase (old wire name kept for one release)"
+      removal: "#189"
+    - name: "--phase (old CLI flag kept for one release)"
+      removal: "#189"
+  source: "ARCHITECTURE.md; #189"
+
+- term: column
+  definition: A board projection bucket derived from GitHub facts.
+  avoid:
+    - stage
+  allowed:
+    - name: "stage (Open Factory Spec meaning only)"
+      removal: "#189"
+  source: "ARCHITECTURE.md; #189"
+
+- term: host
+  definition: The daemon on a machine that runs work for the board.
+  avoid:
+    - runner
+  allowed:
+    - name: "runner (Open Factory Spec sandbox definition meaning)"
+      removal: "#220"
+    - name: "wboard runner / runner: config key (old names kept for one release)"
+      removal: "#220"
+    - name: "/v1/runners (wire path)"
+      removal: "#220"
+  source: "ARCHITECTURE.md; #190; #220"

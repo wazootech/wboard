@@ -51,7 +51,7 @@ describe("lifecycle", () => {
   });
 });
 
-describe("the session registry", () => {
+describe("the run registry", () => {
   test("a released task completes its session, and the record outlives the lease", () => {
     const store = new RunStore(memorySql(), () => 5_000);
     store.add(session());
@@ -92,7 +92,9 @@ describe("the session registry", () => {
     const at = (path: string, init?: RequestInit) =>
       handleRuns(new Request(`https://presence.internal${RUNS_PATH}${path}`, init), store);
     expect((await at("reserve", { method: "POST", body: JSON.stringify(session()) })).status).toBe(201);
-    expect((await at("reserve", { method: "POST", body: "{}" })).status).toBe(400);
+    const bad = await at("reserve", { method: "POST", body: "{}" });
+    expect(bad.status).toBe(400);
+    expect(((await bad.json()) as { error: string }).error).toBe("bad run record");
     // There is no bare add: a run enters only through a reservation (#265).
     expect((await at("", { method: "POST", body: JSON.stringify(session({ id: "ws_9" })) })).status).toBe(405);
     expect(((await (await at("ws_1")).json()) as RunRecord).task).toBe("acme/app#7");
@@ -105,7 +107,9 @@ describe("the session registry", () => {
     expect(reviews.data).toEqual({});
     expect(reviews.inputs.registry?.tasks).toBe(0);
     expect(reviews.inputs.presence).toBeUndefined();
-    expect((await at("nope")).status).toBe(404);
+    const missing = await at("nope");
+    expect(missing.status).toBe(404);
+    expect(((await missing.json()) as { error: string }).error).toBe("no such run");
   });
 });
 

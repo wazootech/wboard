@@ -12,7 +12,7 @@ export interface RunnerInfo {
   roles?: true;
 }
 
-/** StartMessage is what the server sends a host to start a session. The host builds the prompt itself. */
+/** StartMessage is what the server sends a host to start a run. The host builds the prompt itself. */
 export interface StartMessage {
   type: "start";
   task: string;
@@ -76,12 +76,11 @@ export class RunnerRegistry {
     const { runner: id, task, harness } = (request ?? {}) as Record<string, unknown>;
     const parsed = typeof task === "string" ? parseTaskId(task) : undefined;
     if (!parsed || typeof id !== "string" || typeof harness !== "string") {
-      return { ok: false, status: 400, error: "send runner, task (owner/repo#123), and harness" };
+      return { ok: false, status: 400, error: "send runner, work item (owner/repo#123), and harness" };
     }
     const runner = this.runners.get(id);
     if (!runner) return { ok: false, status: 404, error: "no such host; it may have disconnected" };
-    if (runner.login !== login)
-      return { ok: false, status: 403, error: "you can only start sessions on your own hosts" };
+    if (runner.login !== login) return { ok: false, status: 403, error: "you can only start runs on your own hosts" };
     if (!runner.harnesses.includes(harness)) return { ok: false, status: 400, error: `that host has no ${harness}` };
     const message: StartMessage = { type: "start", task: parsed.id, harness, by: login };
     runner.send(JSON.stringify(message));

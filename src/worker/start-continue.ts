@@ -35,7 +35,7 @@ export function continueUnder(
     return { kind: "changed", changed: ["status"], reason: "needs a superseding delegation", ...view };
   // A preview during a live run says so, instead of blaming the budget its reserved cap uses up.
   const live = deps.sessions.live().find((r) => r.task === run.task);
-  if (live && request.preview) throw new Error(`${run.task} already has a session (${live.state})`);
+  if (live && request.preview) throw new Error(`${run.task} already has a run (${live.state})`);
   const { remainingCents } = deps.sessions.spendFor(open.id, effective.budgetCeilingCents.value);
   const check = retryWithin(effective, { ...run, remainingCents, host: run.adapter === HOST_ADAPTER });
   if (!check.ok) return { kind: "changed", changed: [check.term], reason: check.reason, ...view };

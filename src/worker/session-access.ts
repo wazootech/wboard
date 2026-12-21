@@ -73,7 +73,7 @@ async function putOwnTask(request: Request, path: string, record: RunRecord, dep
   const match = TASK_PATH.exec(path);
   const task = match && `${decodeURIComponent(match[1] ?? "")}/${decodeURIComponent(match[2] ?? "")}#${match[3]}`;
   if (!task || !same(task, record.task))
-    return error(403, `a session token may claim only its own task, ${record.task}`);
+    return error(403, `a session token may claim only its own work item, ${record.task}`);
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
   if (typeof body !== "object" || body === null) return error(400, "body must be a JSON object");
   const fixed = { ...body, session: record.id, machine: "cloud", ...(record.url && { url: record.url }) };
@@ -88,9 +88,9 @@ async function putOwnTask(request: Request, path: string, record: RunRecord, dep
 export async function handleSessionAccess(request: Request, deps: SessionAccessDeps): Promise<Response> {
   const claim = vouched(request);
   const record = claim && liveRecord(claim, deps.session);
-  if (!record) return error(401, "this session has ended or the token does not match it");
+  if (!record) return error(401, "this run has ended or the token does not match it");
   if (record.delegation && deps.delegationStatus?.(record.delegation) === "retracted") {
-    return error(401, "the delegation behind this session was retracted");
+    return error(401, "the delegation behind this run was retracted");
   }
   const url = new URL(request.url);
   const path = url.pathname.slice(AS_SESSION_PATH.length);
@@ -109,5 +109,5 @@ export async function handleSessionAccess(request: Request, deps: SessionAccessD
     return Response.json(chain.filter((d) => d.id === record.delegation));
   }
   if (request.method === "PUT" && TASK_PATH.test(path)) return putOwnTask(request, path, record, deps);
-  return error(403, "a session token reaches only the message API and its own task");
+  return error(403, "a session token reaches only the message API and its own work item");
 }
