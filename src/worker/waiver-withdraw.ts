@@ -1,7 +1,9 @@
 import { signRevocation, verifiedRevocation, type WaiverRevocation, type WaiverView } from "@/core/seal/revocation.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { SettlementWaiver } from "@/core/seal/waiver.ts";
-import { profileName } from "@/worker/profile.ts";
+import { sealAt } from "@/core/seal/gate-input.ts";
+import type { CheckpointSeal } from "@/core/seal/types.ts";
+import { profileName, profileOfAccount } from "@/worker/profile.ts";
 import { loadRevocation, saveRevocation, waiverEventSeq } from "@/worker/revocation-rows.ts";
 import type { SpendSql } from "@/worker/spend.ts";
 import type { VaultStorage } from "@/worker/vault.ts";
@@ -51,13 +53,20 @@ export function withdrawWaiver(
  * waiverView is the run's current waiver for its card: the newest one that is neither withdrawn nor expired, else the
  * newest, so a withdrawal shows. A run with no verified waiver has none.
  */
-export function waiverView(store: WaiverStore, kv: VaultStorage, runId: string): WaiverView | undefined {
-  const newest = store.signedForRun(runId).reverse();
-  const counted = new Set(store.verifiedForRun(runId).map((w) => w.id));
+export function waiverView(
+  store: WaiverStore,
+  kv: VaultStorage,
+  run: RunRecord,
+  seals: readonly CheckpointSeal[],
+): WaiverView | undefined {
+  const newest = store.signedForRun(run.id).reverse();
+  const counted = new Set(store.verifiedForRun(run.id).map((w) => w.id));
   const waiver = newest.find((w) => counted.has(w.id) && w.expiresAt > Date.now()) ?? newest[0];
   if (!waiver) return undefined;
   const login = profileName(kv, waiver.waivedBy);
-  const { id, waivedBy, reasonCategory, expiresAt } = waiver;
+  const { id, waivedBy, reasonCategory, expiresAt, headSha } = waiver;
+  const started = run.userId === undefined ? undefined : profileOfAccount(kv, run.userId);
+  const replaced = (sealAt(seals, headSha)?.id ?? null) !== waiver.sealId;
   const state = store.withdrawalOf(waiver);
   return {
     id,
@@ -65,6 +74,9 @@ export function waiverView(store: WaiverStore, kv: VaultStorage, runId: string):
     ...(login && { signerLogin: login }),
     reasonCategory,
     expiresAt,
+    headSha,
+    ownRun: started === waivedBy,
+    ...(replaced && { replaced: true as const }),
     withdrawn: state !== "none",
     ...(state === "unverified" && { unverified: true as const }),
   };

@@ -59,8 +59,33 @@ describe("withdrawing a waiver", () => {
       signerLogin: "ada",
       reasonCategory: "other",
       expiresAt: waiver.expiresAt,
+      headSha: waiver.headSha,
+      ownRun: true,
       withdrawn: true,
     });
+  });
+
+  test("the card says whether the signer started the run, and when the evidence was captured again", async () => {
+    const w = await world();
+    w.kv.set("github-profile:42", OTHER);
+    w.kv.set(`profile:${OTHER}`, { id: OTHER, github: { login: "ada" } });
+    await signed(w);
+    expect(await shown(w)).toMatchObject({ ownRun: true });
+    expect(await shown(w)).not.toHaveProperty("replaced");
+    const first = w.seals[0]!;
+    w.supersede(
+      seal({
+        ...first,
+        id: "seal_again",
+        capturedAt: first.capturedAt + 1,
+        supersedesSealId: first.id,
+        contentHash: "again",
+      }),
+    );
+    expect(await shown(w)).toMatchObject({ replaced: true });
+    const other = await waiverWorld({ run: { startedAt: Date.now(), userId: 7 } });
+    await signed(other);
+    expect(await shown(other)).toMatchObject({ ownRun: false });
   });
 
   test("a second withdrawal returns the first, and the person may sign a new waiver", async () => {

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { cardReview } from "@/backend/review-policy/card.ts";
 import { binaryShasOf } from "@/backend/review-policy/files.ts";
 import { signWaiver, type UnsignedWaiver, waiverKey } from "@/core/seal/waiver.ts";
 import { patchIdentityOf } from "@/core/verdict/diff-hash.ts";
@@ -79,6 +80,8 @@ describe("a waiver opens the merge gate end to end (#314)", () => {
     expect(r.action()).toMatchObject({ outcome: "merge", waiverId: `waiver_${UUID}` });
     expect(r.merges()).toHaveLength(1);
     const reviewer = r.reviewers()[0]!;
+    expect(r.action()?.reason).toEndWith(`evidence waived by waiver_${UUID}`);
+    expect(cardReview(reviewer)).toMatchObject({ status: "merged", waiverId: `waiver_${UUID}` });
     const events = reviewEvents(session({}), session({ review: { ...reviewer.review!, action: r.action() } }));
     expect(events.find((e) => e.kind === "gate_decided")?.over.detail).toMatchObject({ waiver_id: `waiver_${UUID}` });
   });

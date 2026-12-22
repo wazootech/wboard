@@ -154,6 +154,9 @@ export async function actOnReview(deps: SyncDeps, reviewer: RunRecord): Promise<
   const { waiverId: used, ...rest } = action;
   const final = { ...rest, stage: "done" as const, ...result };
   await deps.internal.update(reviewer.id, {
-    act: used && final.outcome === "merge" ? { ...final, waiverId: used } : final,
+    act:
+      used && final.outcome === "merge"
+        ? { ...final, waiverId: used, reason: `${final.reason}; evidence waived by ${used}` }
+        : final,
   });
 }

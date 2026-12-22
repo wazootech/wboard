@@ -44,7 +44,7 @@ export function runsAt(
   log: EventLog,
   delegations: DelegationStore,
   storage: SealStorage,
-  waiverOf?: (runId: string) => WaiverView | undefined,
+  waiverOf?: (run: RunRecord, seals: CheckpointSeal[]) => WaiverView | undefined,
 ): Promise<Response> {
   const verdicts = verdictsAt(storage.sql, log);
   const recordFor = (task: string, pullRequest: string, runExists: boolean) => {
@@ -54,7 +54,7 @@ export function runsAt(
   const evidence = sealEvidence(storage.sql, log);
   const waived = (run: RunRecord) => {
     const read = evidence(run);
-    const waiver = read && waiverOf?.(run.id);
+    const waiver = read && waiverOf?.(run, storeAt(storage.sql, log).forRun(run.id));
     return waiver ? { ...read, waiver } : read;
   };
   return handleRuns(request, store, log, delegations, waived, recordFor);

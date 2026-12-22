@@ -39,6 +39,8 @@ import type { WaiverStore } from "@/worker/waiver-store.ts";
 import { handleWaiverSign, isWaiverSignPath } from "@/worker/waiver-sign.ts";
 import { handleEvidenceAt, isEvidencePath } from "@/worker/evidence-route.ts";
 import { runsAt, registryOf } from "@/worker/seal-route.ts";
+import type { RunRecord } from "@/core/run.ts";
+import type { CheckpointSeal } from "@/core/seal/types.ts";
 
 /**
  * PresenceObject is one org's presence server as a SQLite-backed Durable Object. Its WebSockets hibernate, so an idle
@@ -138,7 +140,7 @@ export class PresenceObject {
     if (isWaiverSignPath(path)) return handleWaiverSign(request, this.waivers(), this.ctx.storage.kv);
     if (isEvidencePath(path)) return handleEvidenceAt(request, this.ctx.storage, this.events());
     if (isRunsPath(path)) {
-      const waiverOf = (id: string) => waiverView(this.waivers(), this.ctx.storage.kv, id);
+      const waiverOf = (run: RunRecord, s: CheckpointSeal[]) => waiverView(this.waivers(), this.ctx.storage.kv, run, s);
       return runsAt(request, this.sessions(), this.events(), this.delegations(), this.ctx.storage, waiverOf);
     }
     if (path.startsWith(HOST_RUNS_PATH))
