@@ -1,7 +1,8 @@
 import { REPORT_VERSION, reportDigest } from "@/core/scm/backfill-digest.ts";
-import { decideAll, type Read, type ReportEntry, UNANSWERED } from "@/core/scm/backfill.ts";
+import { type Read, UNANSWERED } from "@/core/scm/backfill-refusal.ts";
+import { decideAll, type ReportEntry } from "@/core/scm/backfill.ts";
 import type { RepositoryIdReader } from "@/core/scm/repository.ts";
-import { backfillPage } from "@/hosted/backfill-page.ts";
+import { backfillPage, tooSoonPage } from "@/hosted/backfill-page.ts";
 import { REPOSITORIES_PATH } from "@/worker/repository-route.ts";
 import { ORG_HEADER, type PresenceStub } from "@/worker/route.ts";
 import type { Cutoff, NamedRecords, StoredNames } from "@/core/scm/stored-names.ts";
@@ -94,13 +95,13 @@ export async function handleBackfill(
   if (request.method !== "GET") return refuse(405, "method not allowed");
   if (fromElsewhere(request)) return refuse(403, "refused: not from this page");
   if (!(await deps.isOwner())) return refuse(403, "only org owners can read this report");
+  const page = (body: string, status = 200) =>
+    new Response(body, { status, headers: { ...headers, "content-type": "text/html; charset=utf-8" } });
   try {
     const report = await backfillReport(deps);
-    if (!report) return refuse(429, "A report was run less than a minute ago. Wait a minute, then load this again.");
-    if (path === "/api/backfill") return Response.json(report, { headers });
-    return new Response(backfillPage(deps.org, report), {
-      headers: { ...headers, "content-type": "text/html; charset=utf-8" },
-    });
+    const soon = "A report was run less than a minute ago. Wait a minute, then load this again.";
+    if (path === "/api/backfill") return report ? Response.json(report, { headers }) : refuse(429, soon);
+    return report ? page(backfillPage(deps.org, report)) : page(tooSoonPage(soon), 429);
   } catch {
     console.error("wboard backfill: the report failed");
     return refuse(503, "the report could not be built; try again");

@@ -78,10 +78,19 @@ describe("the backfill dry run route (#250)", () => {
     const page = await ask(w, "/backfill");
     expect(page.headers.get("cache-control")).toBe("no-store");
     expect(page.headers.get("content-type")).toStartWith("text/html");
-    const parts = ["acme/app", "acme/&lt;web&gt;", "GitHub ID 7", "was renamed or moved", "no run confirms this"];
+    const parts = [
+      "acme/app",
+      "acme/&lt;web&gt;",
+      "GitHub ID 7",
+      "was renamed or moved",
+      "No recorded repository ID for these runs",
+    ];
     for (const part of [...parts, "nothing is stored", "The digest fixes what you approve", "message bodies"])
       expect(page.text).toContain(part);
     expect(page.text).not.toContain("This list is not complete");
+    // The JSON is in the page, so saving it needs no second request.
+    const data = /href="data:application\/json;charset=utf-8,([^"]*)"/.exec(page.text)![1]!;
+    expect((JSON.parse(decodeURIComponent(data)) as Report).entries[0]!.name).toBe("acme/app");
   });
 
   test("a repository the person cannot read gives only the stored name and counts", async () => {
@@ -138,6 +147,9 @@ describe("the backfill dry run route (#250)", () => {
     const soon = await ask(w, "/backfill", {}, "GET", true);
     expect(soon.status).toBe(429);
     expect(soon.text).toContain("less than a minute ago");
+    expect(soon.headers.get("content-type")).toStartWith("text/html");
+    expect(soon.text).toContain("Back to settings");
+    expect((await ask(w, "/api/backfill", {}, "GET", true)).status).toBe(429);
     expect(soon.headers.get("cache-control")).toBe("no-store");
     expect((await ask(w)).status).toBe(200);
   });
@@ -153,8 +165,8 @@ describe("the backfill dry run route (#250)", () => {
   });
 
   test("the page escapes what it shows, lists risky links first, then clean ones, then refused", () => {
-    const entry = { uses: {}, oldest: 1, newest: 2, id: "7", createdAt: 0, detail: null, refusal: null, flags: [] };
-    const link = { ...entry, decision: "link" as const, currentName: "a/b", runs: 1 };
+    const entry = { uses: { runs: 5 }, oldest: 1, newest: 2, id: "7", createdAt: 0, detail: null, refusal: null };
+    const link = { ...entry, decision: "link" as const, currentName: "a/b", runs: 1, flags: [], confirmedSince: 1 };
     const page = backfillPage("<org>", {
       version: 1,
       complete: false,
@@ -163,14 +175,23 @@ describe("the backfill dry run route (#250)", () => {
       unreadable: {},
       digest: "d",
       entries: [
-        { ...entry, name: "a/refused", decision: "refused", refusal: "legal", currentName: null, runs: 0 },
+        { ...link, name: "a/refused", decision: "refused", refusal: "legal", currentName: null, runs: 0 },
+        { ...link, name: "a/unconfirmed", flags: ["unconfirmed"], confirmedSince: null },
+        { ...link, name: "a/late", flags: ["confirmed_since"], confirmedSince: 86_400_000 },
         { ...link, name: "a/clean" },
         { ...link, name: "a/<risky>", flags: ["shared"] },
       ],
     });
     expect(page).not.toMatch(/<org>|<cut>|<risky>/);
     expect(page).toContain("&lt;cut&gt;");
-    const at = ["a/&lt;risky&gt;", "a/clean", "a/refused"].map((name) => page.indexOf(`<h2>${name}</h2>`));
+    // The notes are muted and do not move a link up; only a warning does.
+    expect(page).toContain('<p class="muted">No recorded repository ID for these runs.</p>');
+    expect(page).toContain(
+      '<p class="muted">wboard has recorded this repository under this name only since 1970-01-02;',
+    );
+    expect(page).toContain("2 of 4 links have no evidence for their older records");
+    expect(page).toContain("5 run records.");
+    const at = ["&lt;risky&gt;", "unconfirmed", "late", "clean", "refused"].map((n) => page.indexOf(`<h2>a/${n}</h2>`));
     expect(at).toEqual(at.toSorted((a, b) => a - b));
     expect(at[0]).toBeGreaterThan(0);
   });
@@ -248,13 +269,15 @@ describe("the backfill dry run route (#250)", () => {
   });
 
   test("a refused or limited read leaves the list incomplete; a final answer does not", async () => {
-    for (const [status, complete] of [
-      [401, false],
-      [403, false],
-      [429, false],
-      [451, true],
+    for (const [status, complete, headers] of [
+      [401, false, {}],
+      [403, true, {}],
+      [403, false, { "x-ratelimit-remaining": "0" }],
+      [403, false, { "retry-after": "60" }],
+      [429, false, {}],
+      [451, true, {}],
     ] as const) {
-      const w = await owners(() => new Response("{}", { status }));
+      const w = await owners(() => new Response("{}", { status, headers }));
       expect([status, (await report(w)).complete]).toEqual([status, complete]);
     }
   });

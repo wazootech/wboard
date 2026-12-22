@@ -1,4 +1,5 @@
-import { type Flag, type ReportEntry, WHY } from "@/core/scm/backfill.ts";
+import { day, WHY } from "@/core/scm/backfill-refusal.ts";
+import type { Flag, ReportEntry } from "@/core/scm/backfill.ts";
 import type { Report } from "@/hosted/backfill.ts";
 import { escapeHtml } from "@/web/html.ts";
 
@@ -13,45 +14,72 @@ a,.muted{color:var(--wz-text-muted)}.warn{color:var(--wz-status-error);font-weig
 const date = (at: number | null) =>
   at === null ? "unknown" : new Date(at).toISOString().slice(0, 16).replace("T", " ");
 
-const CHECK: Record<Flag, string> = {
+/** CHECK are the warnings a person should act on. */
+const CHECK: Partial<Record<Flag, string>> = {
   renamed: "Check this: GitHub redirects the stored name, so it was renamed or moved.",
   shared: "Check this: another stored name leads to this repository too.",
-  unconfirmed: "Check this: no run confirms this.",
 };
 
-/** rank orders the list: risky links, then clean links, then refused names. */
-const rank = (e: ReportEntry) => (e.refusal ? 2 : e.flags.length > 0 ? 0 : 1);
+/** note says how far back wboard's own evidence for a link goes, when not as far as its oldest record. */
+function note(flag: Flag, since: number | null): string | undefined {
+  if (flag === "unconfirmed") return "No recorded repository ID for these runs.";
+  if (flag !== "confirmed_since") return undefined;
+  return `wboard has recorded this repository under this name only since ${day(since)}; older records are not confirmed.`;
+}
+
+const risky = (e: ReportEntry) => e.flags.some((flag) => CHECK[flag] !== undefined);
+
+/** rank orders the list: links to check, then other links, then refused names. */
+const rank = (e: ReportEntry) => (e.refusal ? 2 : risky(e) ? 0 : 1);
+
+/** records says how many records of a kind use a name, such as "5 run records". */
+function records([kind, count]: [string, number]): string {
+  return `${count} ${kind.replace("_", " ").replace(/s$/, "")} record${count === 1 ? "" : "s"}`;
+}
 
 function entry(e: ReportEntry): string {
-  const uses = Object.entries(e.uses).map(([kind, count]) => `${kind.replace("_", " ")} ${count}`);
+  const flags = e.flags.map((flag) => {
+    const muted = note(flag, e.confirmedSince);
+    return muted ? `<p class="muted">${muted}</p>` : `<p class="warn">${CHECK[flag]}</p>`;
+  });
   const verdict = e.refusal
     ? `<p class="warn">Refused: ${escapeHtml(WHY[e.refusal])}</p>${e.detail ? `<p>${escapeHtml(e.detail)}</p>` : ""}`
     : `<p>Link to <strong>${escapeHtml(e.currentName!)}</strong>, GitHub ID ${escapeHtml(e.id!)}, created ${date(e.createdAt)}.</p>
 ${e.runs > 0 ? `<p class="muted">Recorded runs that agree: ${e.runs}</p>` : ""}
-${e.flags.map((flag) => `<p class="warn">${CHECK[flag]}</p>`).join("")}`;
+${flags.join("")}`;
   return `<article><h2>${escapeHtml(e.name)}</h2>${verdict}
-<p class="muted">${escapeHtml(uses.join(", "))}. Oldest ${date(e.oldest)}, newest ${date(e.newest)} (UTC).</p></article>`;
+<p class="muted">${escapeHtml(Object.entries(e.uses).map(records).join(", "))}. Oldest ${date(e.oldest)}, newest ${date(e.newest)} (UTC).</p></article>`;
 }
 
-/** backfillPage is the dry run as a plain page. */
+function shell(body: string): string {
+  return `<!doctype html><html lang="en" data-wz-density="compact"><head><meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" /><title>wboard · Repository names</title>
+<link rel="stylesheet" href="tokens.css" /><style>${STYLE}</style></head><body><main>
+<p><a href="settings">Back to settings</a></p>${body}</main></body></html>`;
+}
+
+/** tooSoonPage says why there is no report yet. */
+export function tooSoonPage(message: string): string {
+  return shell(`<h1>Repository names</h1><p>${escapeHtml(message)}</p>`);
+}
+
+/** backfillPage is the dry run as a plain page, which carries its own JSON so that saving it asks for nothing more. */
 export function backfillPage(org: string, report: Report): string {
   const unread = Object.entries(report.unreadable).map(
     ([kind, n]) => `${kind}: ${n} records hold a name wboard cannot read`,
   );
   const gaps = [...report.cut, ...unread];
-  const links = report.entries.filter((e) => e.decision === "link").length;
-  return `<!doctype html><html lang="en" data-wz-density="compact"><head><meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" /><title>wboard · Repository names</title>
-<link rel="stylesheet" href="tokens.css" /><style>${STYLE}</style></head><body><main>
-<p><a href="settings">Back to settings</a></p><h1>Repository names in ${escapeHtml(org)}</h1>
-<p>A dry run: nothing is stored. ${links} to link, ${report.entries.length - links} refused.</p>
-<p>Check each link: a repository renamed to a name after the records looks like one that always had it.</p>
+  const links = report.entries.filter((e) => e.decision === "link");
+  const older = links.filter((e) => e.flags.some((flag) => note(flag, null) !== undefined)).length;
+  return shell(`<h1>Repository names in ${escapeHtml(org)}</h1>
+<p>A dry run: nothing is stored. ${links.length} to link, ${report.entries.length - links.length} refused.</p>
+<p><strong>${older} of ${links.length} links have no evidence for their older records, from before wboard's registry started. For those, you must know that the name has always meant this repository.</strong></p>
 ${report.complete ? "" : `<p class="warn">This list is not complete, so it cannot be approved.</p>`}${gaps.map((g) => `<p class="warn">${escapeHtml(g)}</p>`).join("")}
 <p class="muted">Not read: message bodies, sealed event text and the cached board, so a name only there is not listed.</p>
 <p class="muted">The digest fixes what you approve: storing is refused if any answer here has changed.</p>
-<p class="muted">Digest ${report.digest}. <a href="api/backfill">Same data as JSON</a></p>
+<p class="muted">Digest ${report.digest}. <a download="backfill.json" href="data:application/json;charset=utf-8,${encodeURIComponent(JSON.stringify(report))}">Download this report as JSON</a></p>
 ${report.entries
   .toSorted((a, b) => rank(a) - rank(b))
   .map(entry)
-  .join("")}</main></body></html>`;
+  .join("")}`);
 }

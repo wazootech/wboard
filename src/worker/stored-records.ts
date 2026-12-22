@@ -97,6 +97,13 @@ function tablePage(sql: SpendSql, source: Source, cutoff: Cutoff) {
     ]);
 }
 
+/** future says so when a table cut by time holds rows dated after now, which the report leaves out. */
+function future(sql: SpendSql, { table, at, key }: Source): string | undefined {
+  if (!key) return undefined;
+  const [row] = sql.exec(`SELECT COUNT(*) AS n FROM ${table} WHERE ${at} > ?`, Date.now()).toArray() as { n: number }[];
+  return row!.n > 0 ? `${table}: ${row!.n} records are dated in the future and were not read` : undefined;
+}
+
 /**
  * eachRecord hands `take` every record up to the cutoff that can name a repository, at most `limit` of a table or key,
  * and writes nothing: it makes no table. It returns what had more.
@@ -112,7 +119,7 @@ export async function eachRecord(
   for (const source of SOURCES) {
     if (!hasTable(sql, source.table)) continue;
     const start: string | number = source.key ? "" : 0;
-    cut.push(await paged(source.table, limit, start, tablePage(sql, source, cutoff), take));
+    cut.push(await paged(source.table, limit, start, tablePage(sql, source, cutoff), take), future(sql, source));
   }
   const leases = (kv.get<{ claimedAt?: number }[]>("records") ?? []).filter((l) => !((l.claimedAt ?? 0) > cutoff.at));
   const lease = (after: number, size: number): Entry<number>[] =>

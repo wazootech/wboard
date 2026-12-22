@@ -27,9 +27,10 @@ async function eachRow(sql: SpendSql, table: string, key: string, columns: strin
 
 /**
  * readRegistry reads the registry's GitHub repositories once, all of them, since a cut would hide a contradiction. It
- * joins in memory: SQLite has no index for the join, and took seconds. It reads no table that is not there.
+ * joins in memory: SQLite has no index for the join, and took seconds. It reads no table that is not there, and takes
+ * nothing recorded after `at`, the report's cutoff.
  */
-export async function readRegistry(sql: SpendSql): Promise<Registry> {
+export async function readRegistry(sql: SpendSql, at: number): Promise<Registry> {
   const registry: Registry = { runs: new Map(), seen: new Map(), known: {} };
   if (sql.exec("SELECT 1 FROM sqlite_master WHERE name = 'repository_runs'").toArray().length === 0) return registry;
   const bound = `SELECT repo_id, binding_id FROM repository_bindings WHERE kind = 'github' AND instance = 'github.com'`;
@@ -43,20 +44,21 @@ export async function readRegistry(sql: SpendSql): Promise<Registry> {
   const counts = new Map<string, Map<string, KnownRepository & { count: number }>>();
   await eachRow(sql, "repository_runs", "run_id", "repo_id, asked_name, at", (row) => {
     const id = ids.get(row.repo_id!);
-    if (id === undefined) return;
-    const [repo, name, at] = [row.repo_id as RepoId, String(row.asked_name).toLowerCase(), Number(row.at)];
+    if (id === undefined || Number(row.at) > at) return;
+    const [repo, name, when] = [row.repo_id as RepoId, String(row.asked_name).toLowerCase(), Number(row.at)];
     const under = counts.get(name) ?? new Map();
     counts.set(name, under.set(repo, { repo, id, count: (under.get(repo)?.count ?? 0) + 1 }));
-    know(`${repo} ${name}`, id, name, at, at);
+    know(`${repo} ${name}`, id, name, when, when);
   });
   // Each period keeps its own span: a repository that left a name and came back did not hold it in between.
   await eachRow(sql, "repository_names", "seq", "repo_id, name_key, first_seen, last_seen", (row) => {
     const id = ids.get(row.repo_id!);
-    if (id === undefined) return;
+    if (id === undefined || Number(row.first_seen) > at) return;
     const [repo, name] = [row.repo_id as RepoId, String(row.name_key)];
     const seen = registry.seen.get(name) ?? [];
     if (!seen.some((known) => known.id === id)) registry.seen.set(name, [...seen, { repo, id }]);
-    know(`period ${row.k}`, id, name, Number(row.first_seen), Number(row.last_seen));
+    // A period seen again after the cutoff ends at the cutoff here.
+    know(`period ${row.k}`, id, name, Number(row.first_seen), Math.min(Number(row.last_seen), at));
   });
   for (const [name, under] of counts) {
     const runs = [...under.values()].sort((a, b) => (a.repo < b.repo ? -1 : 1));

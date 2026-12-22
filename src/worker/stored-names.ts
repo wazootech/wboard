@@ -72,7 +72,7 @@ export async function storedNames(
   });
   const sorted = [...names.values()].sort((a, b) => (a.name < b.name ? -1 : 1));
   if (sorted.length > limits.names) cut.push(`names: only the first ${limits.names} of ${sorted.length} are listed`);
-  const { runs, seen, known } = await readRegistry(sql);
+  const { runs, seen, known } = await readRegistry(sql, cutoff.at);
   const listed = sorted
     .slice(0, limits.names)
     .map((n) => ({ ...n, runs: runs.get(n.name) ?? [], seen: seen.get(n.name) ?? [] }));

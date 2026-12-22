@@ -194,4 +194,33 @@ describe("collecting stored names (#250)", () => {
     expect(spans("acme/one")).toContainEqual([1, 450]);
     expect(spans("acme/one")).toContainEqual([449, 449]);
   });
+
+  test("registry rows after the cutoff are left out, and a period seen again ends at the cutoff", async () => {
+    const w = world();
+    let at = 0;
+    const registry = new RepositoryRegistry(w.sql, () => at);
+    const see = (name: string, when: number) => {
+      at = when;
+      const sighting = { provider: GITHUB, id: "7", name, askedName: name, runId: `ws_${when}`, readAt: when };
+      registry.record({ ...sighting, providerCreatedAt: null });
+    };
+    see("acme/one", 10);
+    const { cutoff } = await storedNames(w.sql, w.store);
+    const before = await storedNames(w.sql, w.store, { cutoff: { ...cutoff, at: 20 } });
+    see("acme/one", 30);
+    see("acme/two", 40);
+    const after = await storedNames(w.sql, w.store, { cutoff: { ...cutoff, at: 20 } });
+    expect(after.known["7"]).toContainEqual({ name: "acme/one", first: 10, last: 20 });
+    expect(after.known["7"]!.map((k) => k.name)).toEqual(["acme/one", "acme/one"]);
+    expect(after.names[0]!.runs).toEqual(before.names[0]!.runs);
+  });
+
+  test("a spend row dated in the future makes the list incomplete", async () => {
+    const w = world();
+    w.sql.exec("CREATE TABLE spend (session TEXT PRIMARY KEY, task TEXT, started_at INTEGER, detail TEXT)");
+    w.sql.exec("INSERT INTO spend VALUES ('a', 'acme/two#1', ?, '{}')", Date.now() + 60_000);
+    const { cut, names } = await storedNames(w.sql, w.store);
+    expect(cut).toEqual(["spend: 1 records are dated in the future and were not read"]);
+    expect(names.map((n) => n.name)).toEqual(["acme/one"]);
+  });
 });

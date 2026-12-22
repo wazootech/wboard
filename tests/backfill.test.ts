@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { type Approved, reportDigest } from "@/core/scm/backfill-digest.ts";
-import { decideAll, type Read, WHY } from "@/core/scm/backfill.ts";
+import { type Read, WHY } from "@/core/scm/backfill-refusal.ts";
+import { decideAll } from "@/core/scm/backfill.ts";
 import type { RepoId } from "@/core/scm/types.ts";
 import { collectNames, type NamedRecords, referenceName } from "@/core/scm/stored-names.ts";
 
@@ -21,10 +22,12 @@ type Known = Parameters<typeof decideAll>[0]["known"];
 const judge = (over: Partial<NamedRecords> = {}, read: Read = found, known: Known = {}) =>
   decideAll({ names: [record(over)], known }, [read])[0]!;
 const confirmed = { runs: [{ repo: A, id: "7", count: 3 }], seen: [{ repo: A, id: "7" }] };
+/** since is a registry that first recorded ID 7 under `name` at `first`. */
+const since = (first: number, name = "acme/app") => ({ "7": [{ name, first, last: first }] });
 
 describe("what the backfill dry run proposes (#250)", () => {
   test("an older repository with nothing against it is linked, with what a person needs to judge it", () => {
-    expect(judge(confirmed)).toEqual({
+    expect(judge(confirmed, found, since(1000))).toEqual({
       name: "acme/app",
       uses: { runs: 2 },
       oldest: 1000,
@@ -35,21 +38,56 @@ describe("what the backfill dry run proposes (#250)", () => {
       createdAt: 0,
       runs: 3,
       flags: [],
+      confirmedSince: 1000,
       refusal: null,
       detail: null,
     });
   });
 
-  test("a link carries its risks: no run to confirm it, or a redirect; a change of case is not one", () => {
-    expect(judge().flags).toEqual(["unconfirmed"]);
-    expect(judge(confirmed, { ...found, name: "acme/web" })).toMatchObject({ decision: "link", flags: ["renamed"] });
-    expect(judge(confirmed, { ...found, name: "Acme/App" }).flags).toEqual([]);
+  test("a redirect is flagged; a change of case is not one", () => {
+    const moved = judge(confirmed, { ...found, name: "acme/web" }, since(1000));
+    expect(moved).toMatchObject({ decision: "link", flags: ["renamed"] });
+    expect(judge(confirmed, { ...found, name: "Acme/App" }, since(1000)).flags).toEqual([]);
+  });
+
+  test("evidence starts at its earliest under this name; another name's earlier evidence does not count", () => {
+    const spans = [
+      { name: "acme/web", first: 1, last: 2 },
+      { name: "acme/app", first: 1500, last: 1500 },
+      { name: "acme/app", first: 900, last: 900 },
+    ];
+    expect(judge({}, found, { "7": spans })).toMatchObject({ flags: [], confirmedSince: 900 });
+  });
+
+  test("the registry confirms a link only back to where its evidence starts", () => {
+    expect(judge()).toMatchObject({ flags: ["unconfirmed"], confirmedSince: null });
+    expect(judge({}, found, since(1000, "acme/web")).refusal).toBe("other_name");
+    // The name was deleted, ID 7 was renamed to it, and one run started under it later.
+    const late = judge({ runs: [{ repo: A, id: "7", count: 1 }] }, found, since(1001));
+    expect(late).toMatchObject({ decision: "link", runs: 1, flags: ["confirmed_since"], confirmedSince: 1001 });
+    // Two names swapped, with runs only after the swap: both look right today.
+    const names = ["acme/app", "acme/web"].map((name, i) =>
+      record({ name, newest: 1100, runs: [{ repo: A, id: String(7 + i), count: 1 }] }),
+    );
+    const known = {
+      "7": [{ name: "acme/app", first: 1200, last: 1200 }],
+      "8": [{ name: "acme/web", first: 1200, last: 1200 }],
+    };
+    const reads = names.map((n, i): Read => ({
+      ...found,
+      ok: true,
+      id: String(7 + i),
+      name: n.name,
+      providerCreatedAt: 0,
+    }));
+    expect(decideAll({ names, known }, reads).map((e) => e.flags)).toEqual([["confirmed_since"], ["confirmed_since"]]);
   });
 
   const refusals: [string, Partial<NamedRecords>, Read][] = [
     ["not_visible", {}, { ok: false, why: "HTTP 404" }],
     ["signed_out", {}, { ok: false, why: "HTTP 401" }],
     ["forbidden", {}, { ok: false, why: "HTTP 403" }],
+    ["rate_limited", {}, { ok: false, why: "HTTP 403 rate limit" }],
     ["rate_limited", {}, { ok: false, why: "HTTP 429" }],
     ["legal", {}, { ok: false, why: "HTTP 451" }],
     ["read_failed", {}, { ok: false, why: "HTTP 500" }],
@@ -97,7 +135,8 @@ describe("what the backfill dry run proposes (#250)", () => {
     const known = (first: number, last: number) => ({ "7": [{ name: "acme/web", first, last }] });
     expect(judge({}, found, known(1500, 1600))).toMatchObject({
       refusal: "other_name",
-      detail: "Also known as acme/web",
+      detail:
+        "Records: acme/app 1970-01-01 to 1970-01-01; wboard recorded acme/web 1970-01-01 to 1970-01-01. GitHub gives acme/app as its current name.",
     });
     expect(judge({}, found, known(2000, 3000)).refusal).toBe("other_name");
     expect(judge({}, found, known(2001, 3000)).decision).toBe("link");
@@ -107,11 +146,18 @@ describe("what the backfill dry run proposes (#250)", () => {
 
   test("a deleted name and a repository later renamed to it, both used then, are both refused", () => {
     // acme/app was another repository, since deleted. acme/web was ID 7, which was then renamed to acme/app.
-    const names = [record(), record({ name: "acme/web", oldest: 1500, newest: 2500 })];
+    const days = 86_400_000;
+    const names = [
+      record({ oldest: days, newest: 3 * days }),
+      record({ name: "acme/web", oldest: 2 * days, newest: 4 * days }),
+    ];
     const entries = decideAll({ names, known: {} }, [found, found]);
+    const app = "acme/app 1970-01-02 to 1970-01-04";
+    const web = "acme/web 1970-01-03 to 1970-01-05";
+    const redirect = "GitHub redirects acme/web to acme/app.";
     expect(entries.map((e) => [e.name, e.decision, e.refusal, e.detail])).toEqual([
-      ["acme/app", "refused", "two_names", "Also stored as acme/web"],
-      ["acme/web", "refused", "two_names", "Also stored as acme/app"],
+      ["acme/app", "refused", "two_names", `Records: ${app}; ${web}. ${redirect}`],
+      ["acme/web", "refused", "two_names", `Records: ${web}; ${app}. ${redirect}`],
     ]);
   });
 

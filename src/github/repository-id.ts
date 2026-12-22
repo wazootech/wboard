@@ -10,6 +10,10 @@ const createdAt = (value: unknown): number | null => {
   return Number.isFinite(at) ? at : null;
 };
 
+/** limited says whether a 403 is GitHub's rate limit, which passes, rather than a refusal. */
+const limited = ({ status, headers }: Response) =>
+  status === 403 && (headers.has("retry-after") || headers.get("x-ratelimit-remaining") === "0");
+
 /**
  * readRepositoryId asks GitHub for the repository of a work item, as the token's owner. It costs one GET. GitHub
  * redirects a renamed repository's old name, so `name` is the current one and may differ from the one asked for. It
@@ -23,7 +27,7 @@ export async function readRepositoryId(task: string, token: string, fetcher: Fet
       headers: { authorization: `bearer ${token}`, accept: "application/vnd.github+json", "user-agent": "wboard" },
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
-    if (!response.ok) return { ok: false, why: `HTTP ${response.status}` };
+    if (!response.ok) return { ok: false, why: `HTTP ${response.status}${limited(response) ? " rate limit" : ""}` };
     const body = (await response.json()) as { id?: unknown; full_name?: unknown; created_at?: unknown } | null;
     const { id, full_name: name } = body ?? {};
     if (!Number.isSafeInteger(id) || typeof name !== "string") return { ok: false, why: "an unexpected answer" };
