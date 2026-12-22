@@ -57,6 +57,9 @@ function verdictFields(r: VerdictRecord): Canonical {
     org: r.org,
     workItem: r.workItem,
     pullRequest: orNull(r.pullRequest),
+    // Added only when present, so a record without them hashes as it always has.
+    ...(r.workItemRef !== undefined && { workItemRef: r.workItemRef as unknown as Canonical }),
+    ...(r.changeRef !== undefined && { changeRef: r.changeRef as unknown as Canonical }),
     delegationId: r.delegationId,
     patchIdentity: r.patchIdentity,
     headSha: r.headSha,

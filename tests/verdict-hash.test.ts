@@ -50,6 +50,8 @@ test("changing any one field changes the hash", () => {
     org: { org: "o" },
     workItem: { workItem: "w" },
     pullRequest: { pullRequest: "1" },
+    workItemRef: { workItemRef: "w" },
+    changeRef: { changeRef: "c" },
     delegationId: { delegationId: "d" },
     patchIdentity: { patchIdentity: null },
     headSha: { headSha: "x" },

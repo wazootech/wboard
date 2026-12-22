@@ -1,3 +1,5 @@
+import type { RepoRef } from "@/core/scm/types.ts";
+
 /** CaptureStatus is how one repository's capture ended. */
 export type CaptureStatus = "ready" | "missing" | "error";
 
@@ -17,6 +19,8 @@ export type CaptureFailure = "github_unavailable" | "diff_incomplete" | "binary_
 export interface SealScope {
   /** Lower-case owner/repo, the delegation's repo. */
   repository: string;
+  /** `repository` by reference (#250). Hashed only when present. */
+  repositoryRef?: RepoRef;
   /** The delegation's branch, wboard-<n>. */
   branch: string;
   /** Audit only, not hashed; v1 writes null. */

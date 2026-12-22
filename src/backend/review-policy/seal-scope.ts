@@ -47,6 +47,9 @@ export async function scopeFor(review: ReviewSettings, run: RunRecord, now: numb
 
 /** sealOf builds the run's next seal, superseding the latest of `prior`. */
 export function sealOf(org: string, run: RunRecord, scope: SealScope, prior: CheckpointSeal[], at: number) {
+  const latest = latestSeal(prior);
+  // A recapture keeps the repository reference the seal it replaces held for the same repository (#250).
+  const held = latest?.scopes.find((s) => s.repository === scope.repository)?.repositoryRef;
   const base: CheckpointSeal = {
     id: `seal_${crypto.randomUUID()}`,
     org,
@@ -54,10 +57,10 @@ export function sealOf(org: string, run: RunRecord, scope: SealScope, prior: Che
     runId: run.id,
     attemptId: lastAttemptId(run),
     parentSealId: null,
-    supersedesSealId: latestSeal(prior)?.id ?? null,
+    supersedesSealId: latest?.id ?? null,
     definitionHash: run.definition?.hash ?? null,
     providerEnd: providerEndOf(run),
-    scopes: [scope],
+    scopes: [held === undefined ? scope : { ...scope, repositoryRef: held }],
     noScopeReason: null,
     capturedAt: at,
     contentHash: "",

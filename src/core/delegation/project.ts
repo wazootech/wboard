@@ -1,5 +1,6 @@
 import type { Delegation, DelegationId, DelegationStatus, Parked, PermissionBits } from "@/core/delegation/types.ts";
 import type { ReadEvent } from "@/core/log/types.ts";
+import { refKey } from "@/core/scm/key.ts";
 
 /**
  * Projection is what the log alone knows of a delegation, and what its cached row must agree with. It holds every
@@ -11,6 +12,8 @@ export interface Projection {
   kind: Delegation["kind"];
   delegator: string;
   workItem: string;
+  /** workItemRef is the reference's key, when the delegation holds one. */
+  workItemRef?: string;
   repo: string;
   payer: string;
   termsHash: string;
@@ -46,6 +49,7 @@ export function projectionOf(d: Delegation): Projection {
     bits: e.bits.value,
     model: e.model.value,
   };
+  if (d.granted.workItemRef !== undefined) out.workItemRef = refKey("work_item", d.granted.workItemRef);
   if (d.draftedAt !== undefined) out.draftedAt = d.draftedAt;
   if (d.grantedAt !== undefined) out.grantedAt = d.grantedAt;
   if (d.grantedBy) out.grantedBy = d.grantedBy;
@@ -74,6 +78,7 @@ function fromTerms(event: ReadEvent, status: DelegationStatus): Projection {
     bits: JSON.parse(String(d.bits)) as PermissionBits,
     model: { allow: models === "" ? [] : models.split(","), chosen: String(d.model) },
   };
+  if (event.subject.work_item_ref !== undefined) out.workItemRef = event.subject.work_item_ref;
   if (typeof d.supersedes === "string") out.supersedes = d.supersedes;
   return out;
 }

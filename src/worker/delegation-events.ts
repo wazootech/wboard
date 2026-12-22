@@ -1,6 +1,7 @@
 import type { Delegation, ModelTerm, Narrowing } from "@/core/delegation/types.ts";
 import type { EventKind } from "@/core/log/enums.ts";
 import type { Actor, EventDraft } from "@/core/log/types.ts";
+import { workItemKey } from "@/core/scm/record-ref.ts";
 import type { EventLog } from "@/worker/event-log.ts";
 
 /** SYSTEM is the actor of a change nobody made by hand, such as an expiry. */
@@ -56,6 +57,7 @@ export class DelegationEvents {
       actor: SYSTEM,
       subject: {
         work_item: d.granted.workItem,
+        ...workItemKey(d.granted.workItemRef),
         run_id: null,
         attempt_id: null,
         delegation_id: d.id,

@@ -1,4 +1,4 @@
-import { canonicalize } from "@/core/log/canonical.ts";
+import { type Canonical, canonicalize } from "@/core/log/canonical.ts";
 import { sha256Hex } from "@/core/log/hash.ts";
 import type { CheckpointSeal, SealScope } from "@/core/seal/types.ts";
 
@@ -10,6 +10,8 @@ export function authoredPathsHash(paths: readonly string[]): string {
 function scopeFields(s: SealScope) {
   return {
     repository: s.repository,
+    // Added only when present, so a scope without it hashes as it always has.
+    ...(s.repositoryRef !== undefined && { repositoryRef: s.repositoryRef as unknown as Canonical }),
     branch: s.branch,
     diffBase: s.diffBase,
     endRef: s.endRef,
