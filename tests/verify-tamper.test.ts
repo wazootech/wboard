@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, expect, mock, test } from "bun:test";
 import { signatureOf, signingKey } from "@/core/delegation/sign.ts";
+import { contentHashOf } from "@/core/seal/hash.ts";
 import { revocationKey, signRevocation } from "@/core/seal/revocation.ts";
+import type { CheckpointSeal } from "@/core/seal/types.ts";
 import { signWaiver, waiverKey } from "@/core/seal/waiver.ts";
+import { verdictContentHash } from "@/core/verdict/hash.ts";
+import type { VerdictRecord } from "@/core/verdict/record.ts";
 import { EventLog } from "@/worker/event-log.ts";
 import { saveWaiver } from "@/worker/waiver-rows.ts";
 import { signedDelegation } from "./fixtures/delegation-fixture.ts";
@@ -46,6 +50,27 @@ test("a seal whose own content hash differs from the column fails", async () => 
 test("a waiver in another ID column fails, and so does the withdrawal that no longer finds it", async () => {
   expect(await after("seal_waivers", `id = '${OTHER}'`)).toEqual([`waivers ${OTHER}`, `withdrawals ${WAIVER}`]);
 });
+
+/** forOther rewrites the first row of a hashed table as another org's record, whose hashes all agree. */
+async function forOther(table: "verdicts" | "seals"): Promise<[string, string[]]> {
+  const { sql } = stored();
+  const row = sql.exec(`SELECT detail FROM ${table} WHERE rowid = 1`).toArray()[0];
+  const record = { ...(JSON.parse(String(row?.detail)) as VerdictRecord | CheckpointSeal), org: "other" };
+  const hash =
+    table === "seals" ? contentHashOf(record as CheckpointSeal) : verdictContentHash(record as VerdictRecord);
+  const id = table === "seals" ? record.id : `vrd_${hash}`;
+  const detail = JSON.stringify({ ...record, id, ...(table === "seals" && { contentHash: hash }) });
+  change(sql, table, `id = '${id}', content_hash = '${hash}', detail = '${detail}'`, "rowid = 1");
+  return [`${table} ${id}`, failed(await check(sql))];
+}
+
+test.each(["verdicts", "seals"] as const)(
+  "a record of %s for another org fails, though its hashes agree",
+  async (table) => {
+    const [name, found] = await forOther(table);
+    expect(found).toEqual([name]);
+  },
+);
 
 test("a delegation signed for another org fails", async () => {
   const forged = signedDelegation(SECRET, "other", "dlg_1", "acme/app#7");
