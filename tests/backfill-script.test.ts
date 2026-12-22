@@ -80,3 +80,14 @@ describe("the approval page's script (#250)", () => {
     expect(p.ids.result!.textContent).toBe("No answer. Press again: doing it twice changes nothing.");
   });
 });
+
+describe("the withdrawal's warning (#251)", () => {
+  test("the confirm step says a repository no longer shown cannot be linked again", async () => {
+    const p = page(async () => Response.json({}));
+    await p.click("", { withdraw: "3", provider: "GitHub" });
+    expect(p.ids.result!.textContent).toBe(
+      "If GitHub no longer shows the repository, this link cannot be approved again.",
+    );
+    expect(p.sent).toEqual([]);
+  });
+});

@@ -1,4 +1,5 @@
 import { idProblem, storableBindingProblem } from "@/core/scm/check.ts";
+import { providerRules, type ProviderRules } from "@/core/scm/naming.ts";
 import { mintRepoId } from "@/core/scm/repository.ts";
 import type { BindingRef, ProviderRef, RepoId, RepoRef } from "@/core/scm/types.ts";
 import type { LogSql } from "@/worker/event-log.ts";
@@ -10,17 +11,15 @@ import { createRepositoryTables } from "@/worker/repository-tables.ts";
 
 type Row = Record<string, unknown>;
 
-const isName = (name: unknown): boolean =>
-  typeof name === "string" && name.length <= 200 && /^[^/\s]+\/[^/\s]+$/.test(name);
-
 /**
  * RepositoryRegistry is an org's repositories in its PresenceObject (#250): a wboard ID for each, found by the
- * provider's own ID, and the names it was seen under. Nothing is removed, and names compare ignoring case.
+ * provider's own ID, and the names it was seen under. Nothing is removed, and each provider's rules say what a name is and which spellings are one.
  */
 export class RepositoryRegistry {
   constructor(
     private readonly sql: LogSql,
     private readonly now: () => number = Date.now,
+    private readonly rules: (provider: ProviderRef) => ProviderRules = providerRules,
   ) {
     createRepositoryTables(sql);
   }
@@ -36,6 +35,7 @@ export class RepositoryRegistry {
     const problem =
       storableBindingProblem(binding, "repository sighting") ?? (runId === undefined ? undefined : idProblem(runId));
     if (problem) throw new Error(problem);
+    const { isName, nameKey } = this.rules(binding.provider);
     if (!isName(name) || (runId !== undefined && !isName(askedName)))
       throw new Error("repository sighting has no owner/repo name");
     if (!Number.isSafeInteger(readAt)) throw new Error("repository sighting has no read time");
@@ -54,7 +54,7 @@ export class RepositoryRegistry {
         repo,
       );
       // The Worker's clock may run ahead. A time later than now would hold the name against later sightings.
-      seeName(this.sql, binding.provider, repo, name, Math.min(readAt, at));
+      seeName(this.sql, { provider: binding.provider, nameKey }, repo, name, Math.min(readAt, at));
       if (runId !== undefined) keepRunRepository(this.sql, runId, { repo, askedName: askedName as string, at });
       return { repo, binding };
     });
@@ -101,7 +101,7 @@ export class RepositoryRegistry {
        AND first_seen <= ? AND last_seen >= ?`,
       provider.kind,
       provider.instance,
-      name.toLowerCase(),
+      this.rules(provider).nameKey(name),
       at,
       at,
     );

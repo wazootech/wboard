@@ -65,7 +65,7 @@ export function stored() {
       repo,
       over.from ?? 0,
       over.to ?? 200,
-      JSON.stringify({ sessions: over.rows ?? 1 }),
+      JSON.stringify({ sessions: over.rows ?? 1, delegations: over.rows ?? 1 }),
     );
   return { sql, see, link, of: (task: string) => idsOfItem(sql, "sessions", task) };
 }

@@ -1,9 +1,11 @@
+import type { ProviderRules } from "@/core/scm/naming.ts";
+import { bindingKey } from "@/core/scm/repository.ts";
 import type { KnownName, KnownRepository, NamedRecords } from "@/core/scm/stored-names.ts";
 import type { RepoId } from "@/core/scm/types.ts";
 import type { SpendSql } from "@/worker/spend.ts";
 import { PAGE, turn } from "@/worker/stored-records.ts";
 
-/** Registry is what the registry knows, by stored name and by GitHub's ID. */
+/** Registry is what the registry knows of one provider, by stored name and by binding. */
 export interface Registry {
   runs: Map<string, NamedRecords["runs"]>;
   seen: Map<string, KnownRepository[]>;
@@ -29,15 +31,17 @@ async function eachRow(sql: SpendSql, table: string, key: string, columns: strin
 }
 
 /**
- * readRegistry reads the registry's GitHub repositories once, all of them, since a cut would hide a contradiction. It
+ * readRegistry reads the registry's repositories of one provider once, all of them, since a cut would hide a contradiction. It
  * joins in memory: SQLite has no index for the join, and took seconds. It reads no table that is not there, and takes
  * nothing recorded after `at`, the report's cutoff.
  */
-export async function readRegistry(sql: SpendSql, at: number): Promise<Registry> {
+export async function readRegistry(sql: SpendSql, at: number, rules: ProviderRules): Promise<Registry> {
   const registry: Registry = { runs: new Map(), seen: new Map(), known: {} };
   if (sql.exec("SELECT 1 FROM sqlite_master WHERE name = 'repository_runs'").toArray().length === 0) return registry;
-  const bound = `SELECT repo_id, binding_id FROM repository_bindings WHERE kind = 'github' AND instance = 'github.com'`;
-  const ids = new Map((sql.exec(bound).toArray() as Row[]).map((row) => [row.repo_id, String(row.binding_id)]));
+  const { provider, nameKey } = rules;
+  const bound = "SELECT repo_id, binding_id FROM repository_bindings WHERE kind = ? AND instance = ?";
+  const bindings = sql.exec(bound, provider.kind, provider.instance).toArray() as Row[];
+  const ids = new Map(bindings.map((row) => [row.repo_id, String(row.binding_id)]));
   /** spans is each repository's time under each name it was asked for or seen as. */
   const spans = new Map<string, KnownName & { id: string }>();
   const know = (key: string, { id, name, first, last, from }: KnownName & { id: string }) => {
@@ -52,7 +56,7 @@ export async function readRegistry(sql: SpendSql, at: number): Promise<Registry>
   await eachRow(sql, "repository_runs", "run_id", `repo_id, asked_name, at, ${started} AS started`, (row) => {
     const id = ids.get(row.repo_id!);
     if (id === undefined || Number(row.at) > at) return;
-    const [repo, name, when] = [row.repo_id as RepoId, String(row.asked_name).toLowerCase(), Number(row.at)];
+    const [repo, name, when] = [row.repo_id as RepoId, nameKey(String(row.asked_name)), Number(row.at)];
     const under = counts.get(name) ?? new Map();
     counts.set(name, under.set(repo, { repo, id, count: (under.get(repo)?.count ?? 0) + 1 }));
     const from = Math.min(Number(row.started ?? when - START_GAP_MS), when);
@@ -73,6 +77,6 @@ export async function readRegistry(sql: SpendSql, at: number): Promise<Registry>
     const runs = [...under.values()].sort((a, b) => (a.repo < b.repo ? -1 : 1));
     registry.runs.set(name, runs);
   }
-  for (const { id, ...span } of spans.values()) (registry.known[id] ??= []).push(span);
+  for (const { id, ...span } of spans.values()) (registry.known[bindingKey({ provider, id })] ??= []).push(span);
   return registry;
 }

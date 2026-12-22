@@ -108,6 +108,7 @@ export class DelegationStore {
       events: this.events,
       get: (id) => this.mustGet(id),
       forTask: (workItem) => this.forTask(workItem, repo),
+      proven: repo !== undefined,
     };
   }
 

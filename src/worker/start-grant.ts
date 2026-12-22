@@ -9,8 +9,8 @@ import type { ProfileId } from "@/core/profile.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { RepoId } from "@/core/scm/types.ts";
 import type { DelegationStore } from "@/worker/delegations.ts";
-import { supersedeRefusal } from "@/worker/delegation-supersede.ts";
-import { type Reservation, reserveStart } from "@/worker/reserve.ts";
+import { endsOf, supersedeRefusal } from "@/worker/delegation-supersede.ts";
+import { liveRefusal, type Reservation, reserveStart } from "@/worker/reserve.ts";
 import { continueUnder } from "@/worker/start-continue.ts";
 import type { RunStore } from "@/worker/runs.ts";
 import { profileFor } from "@/worker/profile.ts";
@@ -84,10 +84,12 @@ export function startGrant(deps: StartGrantDeps, request: StartGrantRequest): St
   if (holder && !request.preview) return { kind: "conflict", holder };
   // A preview offers no new terms that would then meet the run under the other name (#250).
   if (holder && renamed(holder.task, run.task))
-    throw new Error(`${holder.task}, an earlier name of this work item, already has a run (${holder.state})`);
+    throw new Error(liveRefusal(run.task, holder, "run", request.repo !== undefined));
   const profile = profileFor(deps.kv, { login: run.pilot, userId: run.userId }, deps.now, { refreshLogin: false }).id;
   const all = deps.delegations.forTask(run.task, request.repo);
-  const refusal = request.supersedes && supersedeRefusal(all, request.supersedes, profile, request.owner === true);
+  const id = request.supersedes;
+  const by = { profile, owner: request.owner === true, task: run.task, proven: request.repo !== undefined };
+  const refusal = id && supersedeRefusal(all, id, by);
   if (refusal) return { kind: "refused", reason: refusal };
   // One granted under the very name asked for is continued first; one under another still counts as open (#250).
   const exact = all.filter((d) => d.granted.workItem === run.task);
@@ -105,7 +107,7 @@ export function startGrant(deps: StartGrantDeps, request: StartGrantRequest): St
     definition: request.definition,
   });
   if (!shown.ok) throw new Error(`org policy refuses ${shown.refusal.term}: ${shown.refusal.reason}`);
-  const { view } = shown;
+  const view = { ...shown.view, ...(id && { ends: endsOf(all, id, run.task) }) };
   if (request.preview) return { kind: "terms", ...view };
   if (request.termsHash !== undefined && request.termsHash !== view.termsHash)
     return { kind: "changed", changed: ["terms"], ...view };

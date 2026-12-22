@@ -44,8 +44,8 @@ export async function cloudTerms(
       definition: await deps.stamp?.(request.task),
     });
     if (result.kind === "changed") {
-      const { terms, termsHash, labels, continues, changed, reason: refused } = result;
-      return { terms, termsHash, labels, continues, changed, reason: refused };
+      const { terms, termsHash, labels, continues, ends, changed, reason: refused } = result;
+      return { terms, termsHash, labels, continues, ends, changed, reason: refused };
     }
     if (result.kind === "refused") return { fix: result.reason };
     if (result.kind !== "terms") return { fix: "The terms could not be read." };
@@ -54,6 +54,7 @@ export async function cloudTerms(
       termsHash: result.termsHash,
       labels: result.labels,
       ...(result.continues && { continues: result.continues }),
+      ...(result.ends && { ends: result.ends }),
       ...(reason && { switched: reason }),
     };
   } catch (error) {

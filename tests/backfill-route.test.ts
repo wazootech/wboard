@@ -179,7 +179,7 @@ describe("the backfill dry run route (#250)", () => {
           throw new Error("acme/secret");
         },
       },
-      read: async () => ({ ok: false, why: "HTTP 404" }),
+      read: async () => ({ ok: false, reason: "not_visible", why: "HTTP 404" }),
       isOwner: async () => true,
       now: Date.now,
     });
@@ -228,7 +228,7 @@ describe("the backfill dry run route (#250)", () => {
           await Promise.resolve();
           running--;
           clock += takes;
-          return { ok: false, why: "HTTP 404" };
+          return { ok: false, reason: "not_visible", why: "HTTP 404" };
         },
         isOwner: async () => true,
         now: () => clock,

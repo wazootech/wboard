@@ -1,4 +1,5 @@
-import { WHY } from "@/core/scm/backfill-refusal.ts";
+import { whyOf } from "@/core/scm/backfill-refusal.ts";
+import { providerRules } from "@/core/scm/naming.ts";
 import type { Flag, ReportEntry } from "@/core/scm/backfill.ts";
 import type { RepositoryLink } from "@/core/scm/link.ts";
 import type { Report } from "@/hosted/backfill.ts";
@@ -18,9 +19,9 @@ const date = (at: number | null) =>
   at === null ? "unknown" : new Date(at).toISOString().slice(0, 16).replace("T", " ");
 
 /** CHECK are the warnings a person should act on. */
-const CHECK: Partial<Record<Flag, string>> = {
-  renamed: "Check this: GitHub redirects the stored name, so it was renamed or moved.",
-  shared: "Check this: another stored name leads to this repository too.",
+const CHECK: Partial<Record<Flag, (label: string) => string>> = {
+  renamed: (label) => `Check this: ${label} redirects the stored name, so it was renamed or moved.`,
+  shared: () => "Check this: another stored name leads to this repository too.",
 };
 
 /** NOTES say that wboard's own evidence for a link does not reach its oldest record. */
@@ -79,12 +80,13 @@ function controls(report: Report, links: RepositoryLink[], list: string | undefi
 }
 
 function entry(e: ReportEntry, approvable: boolean, links: RepositoryLink[]): string {
+  const { label } = providerRules(e.provider);
   const flags = e.flags.map((flag) => {
     const muted = NOTES[flag];
-    return muted ? `<p class="muted">${muted}</p>` : `<p class="warn">${CHECK[flag]}</p>`;
+    return muted ? `<p class="muted">${muted}</p>` : `<p class="warn">${CHECK[flag]!(label)}</p>`;
   });
   const verdict = e.refusal
-    ? `<p class="warn">Refused: ${escapeHtml(WHY[e.refusal])}</p>${e.detail ? `<p>${escapeHtml(e.detail)}</p>` : ""}`
+    ? `<p class="warn">Refused: ${escapeHtml(whyOf(label)[e.refusal])}</p>${e.detail ? `<p>${escapeHtml(e.detail)}</p>` : ""}`
     : `<p>Link to <strong>${escapeHtml(e.currentName!)}</strong>, GitHub ID ${escapeHtml(e.id!)}, created ${date(e.createdAt)}.</p>
 ${e.runs > 0 ? `<p class="muted">Recorded runs that agree: ${e.runs}</p>` : ""}
 ${flags.join("")}`;
