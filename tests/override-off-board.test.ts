@@ -57,11 +57,12 @@ describe("decisions whose work item has no card", () => {
   test("the person the run acted for is sent it, and no other member gets any of it", async () => {
     const w = await board();
     const mine = await w.view(42);
-    expect(mine.offBoard).toEqual([
+    // Nothing else is sent, above all not the gate's reason, which can name a file of a private repository.
+    expect(mine.offBoard).toStrictEqual([
       {
         task: "acme/app#7",
         url: "https://github.com/acme/app/issues/7",
-        review: { override: w.record.id, reason: "the reviewer asks for a person", head: HEAD },
+        review: { override: w.record.id, head: HEAD },
       },
     ]);
     // The login is the same, so only the account ID tells them apart.

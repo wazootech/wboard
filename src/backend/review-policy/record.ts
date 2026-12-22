@@ -40,6 +40,8 @@ export interface ReviewAction {
    * found merged may be wboard's own work (#439). Absent on a claim written before this field.
    */
   mergeAttempted?: boolean;
+  /** noObjection is true when the gate passed the review: a switch, or acting on it, left the merge to a person. */
+  noObjection?: boolean;
   /** mergeSha is the merge commit, once wboard merged the pull request. */
   mergeSha?: string;
   /** deploy is how the merge commit's checks went, once merged. */

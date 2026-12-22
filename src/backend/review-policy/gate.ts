@@ -2,6 +2,7 @@ import type { CheckState } from "@/core/scm/check-state.ts";
 import { DEFAULT_ALWAYS_HUMAN } from "@/core/definition/defaults.ts";
 import { FACTORY_ALWAYS_HUMAN } from "@/backend/review-policy/factory-paths.ts";
 import { BudgetSpent, compileGlob, splitPath, type WorkBudget } from "@/core/definition/glob.ts";
+import { isSwitchedOff, SWITCHED_OFF } from "@/backend/review-policy/objection.ts";
 import { unsafePath } from "@/backend/review-policy/path.ts";
 import { MAX_ORG_GLOBS, MAX_ROUNDS, type ReviewPolicy } from "@/core/definition/policy.ts";
 import type { FailureReason } from "@/core/log/enums.ts";
@@ -62,6 +63,8 @@ export interface GateResult {
   reason: string;
   /** failureReason is the event log's code for why, set where wboard words the reason and never read from it. */
   failureReason?: FailureReason;
+  /** noObjection is set when the only reason a person merges is a policy switch (#439). */
+  noObjection?: boolean;
 }
 
 /** MAX_PATHS caps the paths the gate matches, so a large pull request goes to a person instead of stalling it. */
@@ -143,11 +146,9 @@ function mergeBlocker(facts: PullFacts, policy: ReviewPolicy): string | undefine
   const required = facts.requiredChecks;
   if (typeof required !== "number" || !(required > 0)) return NO_REQUIRED_CHECKS;
   if (facts.mergeable !== true) return "the reviewer passed it, but GitHub cannot merge it";
-  if (policy.autoMerge !== true) return "the reviewer passed it; auto-merge is off";
-  if (facts.deploys !== false && policy.deploys !== true)
-    return "the reviewer passed it; merging deploys, and auto-merging deploys is off";
-  if (facts.versionBump !== false && policy.publishes !== true)
-    return "the reviewer passed it; it bumps a version, and auto-merging publishes is off";
+  if (policy.autoMerge !== true) return SWITCHED_OFF.autoMerge;
+  if (facts.deploys !== false && policy.deploys !== true) return SWITCHED_OFF.deploys;
+  if (facts.versionBump !== false && policy.publishes !== true) return SWITCHED_OFF.publishes;
   return undefined;
 }
 
@@ -187,6 +188,6 @@ function decide(verdict: Verdict | undefined, facts: PullFacts, policy: ReviewPo
   if (pathBlocker) return human(pathBlocker);
   if (facts.modeProblem !== undefined) return human(String(facts.modeProblem));
   const blocker = evidenceBlocker(facts) ?? mergeBlocker(facts, policy);
-  if (blocker) return blocked(blocker);
+  if (blocker) return { ...blocked(blocker), ...(isSwitchedOff(blocker) && { noObjection: true }) };
   return { outcome: "merge", reason: "the reviewer passed it, CI is green, and the policy allows the merge" };
 }

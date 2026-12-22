@@ -11,7 +11,8 @@ import type { Column } from "@/core/board.ts";
 export interface OffBoard {
   task: string;
   url: string;
-  review: Pick<CardReview, "override" | "reason" | "head">;
+  /** review carries no reason: it can name a private file, and the preview gives it after reading the role. */
+  review: Pick<CardReview, "override" | "head">;
 }
 
 /** OFF_BOARD_MAX bounds the list: the newest are kept. */
@@ -34,10 +35,10 @@ export function offBoardOf(
     .filter(([task, review]) => review.overrideFor?.userId === userId && !shown.has(task))
     .sort(([, a], [, b]) => b.overrideFor!.at - a.overrideFor!.at)
     .slice(0, OFF_BOARD_MAX)
-    .flatMap(([task, { override, reason, head }]) => {
+    .flatMap(([task, { override, head }]) => {
       const ref = parseTask(task);
       if (!ref) return [];
       const url = `https://github.com/${ref.owner}/${ref.repo}/issues/${ref.number}`;
-      return [{ task, url, review: { override, reason, head } }];
+      return [{ task, url, review: { override, head } }];
     });
 }

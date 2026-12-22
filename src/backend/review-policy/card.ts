@@ -1,3 +1,4 @@
+import { mayHaveMerged, objected } from "@/backend/review-policy/objection.ts";
 import type { DeployCheck } from "@/backend/review-policy/record.ts";
 import type { Verdict } from "@/backend/review-policy/verdict.ts";
 import { isFinal } from "@/core/lifecycle.ts";
@@ -111,10 +112,18 @@ function overridable(records: readonly RunRecord[]): Map<string, RunRecord> {
   const runs = new Map<string, RunRecord>();
   for (const [task, run] of latest) {
     const action = run.review!.action;
-    if (action?.stage === "done" && action.outcome !== "merge") runs.set(task, run);
+    if (action?.stage === "done" && action.outcome !== "merge" && objected(action)) runs.set(task, run);
   }
   return runs;
 }
+
+const ownerOf = ({ userId, startedAt }: RunRecord) => ({ userId, at: startedAt });
+
+/** listable is false for a decision whose record after a merge is always refused: off the board it is no use. */
+const listable = ({ review }: RunRecord): boolean => {
+  const action = review!.action!;
+  return !!action.verdictId && !mayHaveMerged(action);
+};
 
 /** reviewsByTask maps each task to its latest review or fix, by start time. */
 export function reviewsByTask(records: readonly RunRecord[]): Record<string, CardReview> {
@@ -129,7 +138,7 @@ export function reviewsByTask(records: readonly RunRecord[]): Record<string, Car
   for (const [task, record] of latest) {
     const card = cardReview(record);
     const run = overrides.get(task);
-    const offer = run && { override: run.id, overrideFor: { userId: run.userId, at: run.startedAt } };
+    const offer = run && { override: run.id, ...(listable(run) && { overrideFor: ownerOf(run) }) };
     if (card) reviews[task] = { ...card, ...offer };
   }
   return reviews;

@@ -118,7 +118,8 @@ describe("a rebase (#326)", () => {
     const off = await ready({}, CREDENTIALS);
     off.gh.options.pull = AT_NEW_HEAD;
     await off.tick();
-    expect(off.action()).toMatchObject({ outcome: "human", reason: "the reviewer passed it; auto-merge is off" });
+    const reason = "the reviewer passed it; auto-merge is off";
+    expect(off.action()).toMatchObject({ outcome: "human", reason, noObjection: true });
     const path = ".github/workflows/ci.yml";
     const files = [{ filename: path, sha: "e".repeat(40), status: "modified" }];
     const guarded = await ready(
