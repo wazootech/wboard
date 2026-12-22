@@ -2,7 +2,7 @@ import type { GateOverride } from "@/core/log/override.ts";
 import type { EventLog } from "@/worker/event-log.ts";
 import { decisionOf, overridesOf, recordOverride, type RunsRead, type Signing } from "@/worker/override-store.ts";
 import { profileHas, profileOfAccount } from "@/worker/profile.ts";
-import type { VaultStorage } from "@/worker/vault.ts";
+import type { RecaptureKv } from "@/worker/seal-recapture.ts";
 
 /** OVERRIDES_PATH is where the Worker reads and records a review's gate overrides. It is never routed from outside. */
 export const OVERRIDES_PATH = "/internal/overrides/";
@@ -35,7 +35,7 @@ export async function handleOverrides(
   request: Request,
   log: EventLog,
   runs: RunsRead,
-  kv: VaultStorage,
+  kv: RecaptureKv,
 ): Promise<Response> {
   try {
     const runId = decodeURIComponent(new URL(request.url).pathname.slice(OVERRIDES_PATH.length));
