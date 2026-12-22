@@ -36,11 +36,13 @@ export interface CardReview {
 }
 
 /**
- * current is a card's review as of the pull request's live head: a review that needs a person stops needing one once a
- * new commit lands, since a person or a fixer already acted on it (#158).
+ * current is a card's review as of the task's live pull request: a review that needs a person stops needing one once a
+ * new commit lands on the pull request it read, since a person or a fixer already acted on it (#158). Another pull
+ * request's head says nothing about this review (#170).
  */
-export function current(review: CardReview, liveHead?: string): CardReview {
-  const moved = review.status === "needs-you" && review.head && liveHead && liveHead !== review.head;
+export function current(review: CardReview, live?: { url: string; head?: string }): CardReview {
+  const same = live?.url.toLowerCase() === review.pullRequest.toLowerCase();
+  const moved = same && review.status === "needs-you" && review.head && live?.head && live.head !== review.head;
   return moved ? { ...review, status: "updated", reason: "new commits since the review" } : review;
 }
 
