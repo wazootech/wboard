@@ -1051,7 +1051,9 @@
         };
         // Terms read for a panel the card has since replaced are dropped.
         const stale = () => current().node !== node;
-        return { status, body, here, show, ask, cancel, composes, stale };
+        // What happened is said on the panel now showing, which may not be this one.
+        const say = (text) => (current().status.textContent = text);
+        return { status, body, here, show, ask, cancel, composes, stale, say };
       }
       const waiverPanels = Object.assign(new Map(), { name: "waiver" });
       function waiverControl(evidence, head) {
@@ -1174,7 +1176,8 @@
         const applies = o.applies ? "still applies" : `no longer applies: ${moved} since`;
         const when = `${new Date(o.at).toLocaleString()}, ${o.merge ? "after" : "before"} the merge`;
         const what = `${CATEGORIES[o.reasonCategory] || o.reasonCategory}, head ${o.headSha.slice(0, 12)}`;
-        return el("div", {}, `Earlier override by ${o.yours ? "you" : o.by}, ${when}: ${what}: ${applies}.`);
+        const who = o.yours ? "you" : o.byLogin || "another person";
+        return el("div", {}, `Earlier override by ${who}, ${when}: ${what}: ${applies}.`);
       }
       function mergedLine(merge) {
         if (!merge) return "Not merged yet.";
@@ -1222,7 +1225,7 @@
                 mergeSha: terms.merge?.sha,
               });
               Object.assign(draft, { why: "", category: "" });
-              status.textContent = "Override recorded. Nothing was merged.";
+              shell.say("Override recorded. Nothing was merged.");
               const held = here();
               const offer = rest();
               if (held) offer.focus();
@@ -1398,6 +1401,8 @@
         const panelId = active && active.closest ? active.closest(".panel")?.dataset.panel : undefined;
         const typing = active && active.dataset ? active.dataset.messageTask : undefined;
         const caret = typing ? [active.selectionStart, active.selectionEnd] : undefined;
+        // Building the new cards moves kept panels out of the page, which shortens it and moves the reader.
+        const scroll = [window.scrollX, window.scrollY];
         composers.clear();
         document.getElementById("board").replaceChildren(...shown.map(columnSection));
         // A kept Start block or panel moved into the new board, and moving it drops focus. Restoring it does not
@@ -1415,6 +1420,7 @@
           box.input.focus({ preventScroll: true });
           box.input.setSelectionRange(...caret);
         }
+        window.scrollTo(...scroll);
         showSpend(columns);
       }
 

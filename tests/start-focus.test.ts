@@ -17,6 +17,7 @@ test("a refresh keeps focus on a moved Start block, and drops blocks only on a w
     getElementById: () => ({ replaceChildren: () => (document.activeElement = {}) }),
   };
   const render = new Function(
+    "window",
     "document",
     "composers",
     "columnSection",
@@ -24,6 +25,7 @@ test("a refresh keeps focus on a moved Start block, and drops blocks only on a w
     "dropStarts",
     `let deferred, composing; ${source}; return render;`,
   )(
+    { scrollTo: () => {} },
     document,
     new Map(),
     String,

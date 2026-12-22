@@ -119,7 +119,10 @@ describe("recording an override", () => {
     expect(got).toMatchObject({ status: 200, body: { by: grace } });
     expect(w.events()).toHaveLength(2);
     const listed = (await w.send("gate-override", { cookie: await w.cookie(43) })).body.overrides;
-    expect(listed).toMatchObject([{ yours: false }, { yours: true }]);
+    expect(listed).toMatchObject([
+      { yours: false, byLogin: "ada" },
+      { yours: true, byLogin: "grace" },
+    ]);
     // Grace did not start the run, so hers is not marked.
     expect(w.events().map((e) => e.detail.own_run)).toEqual<unknown[]>([true, undefined]);
   });

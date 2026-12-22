@@ -49,7 +49,16 @@ export function waiverPage(answer: (sent: Sent) => Response | Promise<Response>,
   const made = {} as WaiverPage;
   const composers = new Map<string, { input: Node }>();
   const nothing = () => undefined;
+  /** scroll is how far down the reader is. */
+  const scroll = { y: 0 };
   const globals = {
+    window: {
+      scrollX: 0,
+      get scrollY() {
+        return scroll.y;
+      },
+      scrollTo: (_x: number, y: number) => void (scroll.y = y),
+    },
     document: {
       createElement: (tag: string) => new Node(tag, focus),
       getElementById: () => board,
@@ -92,6 +101,8 @@ export function waiverPage(answer: (sent: Sent) => Response | Promise<Response>,
     // A column here is just its cards, drawn by the page's own card().
     columnSection: (column: { cards: object[] }) => {
       rendered.push(column.cards);
+      // As in a browser, moving kept panels out of the shown page shortens it, and the reader is moved up.
+      scroll.y = 0;
       const section = new Node("section", focus);
       section.append(...column.cards.map((shown) => made.card(shown)));
       return section;
@@ -99,5 +110,5 @@ export function waiverPage(answer: (sent: Sent) => Response | Promise<Response>,
   };
   const source = `${SOURCE}\nreturn { waiverControl, overrideControl, reviewLine, card, render, composing: () => composing };`;
   Object.assign(made, new Function(...Object.keys(globals), source)(...Object.values(globals)));
-  return { ...made, requests, rendered, focus, board, refreshes: () => refreshes, dropped: () => dropped };
+  return { ...made, requests, rendered, focus, scroll, board, refreshes: () => refreshes, dropped: () => dropped };
 }

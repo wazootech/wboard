@@ -84,6 +84,7 @@ test("own run, an unreviewed head, a merge and earlier overrides each read plain
   const overrides = [
     past,
     { ...past, applies: false, merge: {}, yours: true },
+    { ...past, byLogin: "grace" },
     { ...past, headSha: "d".repeat(40), applies: false },
   ];
   for (const [unreviewedHead, reviewed] of [
@@ -99,7 +100,9 @@ test("own run, an unreviewed head, a merge and earlier overrides each read plain
     "after the merge: Urgent, head aaaaaaaaaaaa: no longer applies: the patch changed",
   );
   expect(node.textContent).toContain("head dddddddddddd: no longer applies: a new push since.");
-  for (const who of ["p1,", "you,"]) expect(node.textContent).toContain(`Earlier override by ${who}`);
+  for (const who of ["another person,", "you,", "grace,"])
+    expect(node.textContent).toContain(`Earlier override by ${who}`);
+  expect(node.textContent).not.toContain("p1");
   for (const [bySelf, who] of [
     [true, "you merged it"],
     [false, "someone else merged it"],
@@ -205,4 +208,36 @@ test("terms that arrive for a replaced panel are dropped", async () => {
   await settle();
   page.render(columns(review, "e".repeat(40)));
   expect(panelOf(page).textContent).not.toContain("The card changed");
+});
+
+test("the reader is not moved by a refresh while a panel is open", async () => {
+  const { page, node } = await open();
+  fill(node).focus();
+  page.scroll.y = 400;
+  page.render(columns());
+  expect(page.scroll.y).toBe(400);
+});
+
+test("a new reason or a new reviewed head alone replaces the panel", () => {
+  const page = waiverPage(serve());
+  const first = page.overrideControl(review, HEAD);
+  const reason = page.overrideControl({ ...review, reason: "another" }, HEAD);
+  expect(reason).not.toBe(first);
+  expect(page.overrideControl({ ...review, reason: "another", head: "d".repeat(40) }, HEAD)).not.toBe(reason);
+});
+
+test("a record that lands after a push still says it was recorded, and the next form is empty", async () => {
+  const late = Promise.withResolvers<Response>();
+  const { page, node } = await open((sent) => (sent.method === "GET" ? serve()(sent) : late.promise));
+  fill(node);
+  await click(node, "Record override");
+  page.render(columns(review, "d".repeat(40)));
+  late.resolve(Response.json({}));
+  await settle();
+  const next = panelOf(page);
+  expect(next).not.toBe(node);
+  expect(next.textContent).toContain("Override recorded. Nothing was merged.");
+  await click(next, "Override");
+  expect(next.find("textarea").value).toBe("");
+  expect(next.find("select").value).toBe("");
 });
