@@ -85,7 +85,7 @@ Runs on [Node](https://nodejs.org) 22 or newer, Bun or Deno, and needs a GitHub 
 | Bun  | `bun add -g @wazootech/wboard`           | `bunx --bun @wazootech/wboard ls`                                                                                                      |
 | Deno | below                                    | `deno run --minimum-dependency-age=0 --allow-env --allow-read --allow-net --allow-sys=homedir --allow-run=gh npm:@wazootech/wboard ls` |
 
-With Bun and no Node, run it as `bun --bun wboard`: the installed command asks for `node`.
+With Bun and no Node (Linux, macOS), run `bun ~/.bun/bin/wboard`: the installed command asks for `node`.
 
 On Deno, these permissions cover every command:
 

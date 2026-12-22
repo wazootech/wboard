@@ -68,8 +68,8 @@ jobs:
           if command -v node; then echo "this image has Node"; exit 1; fi
           bun add -g /work/wazootech-wboard-*.tgz
           if wboard --help; then echo "wboard runs without Node: update the README"; exit 1; fi
-          bun --bun wboard --help
-          bun --bun wb --help
+          bun ~/.bun/bin/wboard --help
+          bun ~/.bun/bin/wb --help
           SCRIPT
           docker run --rm -v "$PWD:/work:ro" -v "$(command -v bun):/usr/local/bin/bun:ro" \
             debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c sh /work/no-node.sh
