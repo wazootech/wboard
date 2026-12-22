@@ -33,6 +33,7 @@ import { DELEGATIONS_PATH, handleDelegations, openDelegations, sweepDelegations 
 import { delegationsRead } from "@/worker/delegations-api.ts";
 import { HostRuns } from "@/worker/host-runs.ts";
 import { handleHostRuns, HOST_RUNS_PATH, hostText } from "@/worker/host-runs-route.ts";
+import { waiverView } from "@/worker/waiver-withdraw.ts";
 import { handleWaivers, openWaivers, WAIVERS_PATH } from "@/worker/waiver-route.ts";
 import type { WaiverStore } from "@/worker/waiver-store.ts";
 import { handleWaiverSign, isWaiverSignPath } from "@/worker/waiver-sign.ts";
@@ -136,7 +137,10 @@ export class PresenceObject {
     if (path.startsWith(WAIVERS_PATH)) return handleWaivers(request, this.waivers());
     if (isWaiverSignPath(path)) return handleWaiverSign(request, this.waivers(), this.ctx.storage.kv);
     if (isEvidencePath(path)) return handleEvidenceAt(request, this.ctx.storage, this.events());
-    if (isRunsPath(path)) return runsAt(request, this.sessions(), this.events(), this.delegations(), this.ctx.storage);
+    if (isRunsPath(path)) {
+      const waiverOf = (id: string) => waiverView(this.waivers(), this.ctx.storage.kv, id);
+      return runsAt(request, this.sessions(), this.events(), this.delegations(), this.ctx.storage, waiverOf);
+    }
     if (path.startsWith(HOST_RUNS_PATH))
       return handleHostRuns(request, { sockets: () => this.ctx.getWebSockets().map(hubSocket), runs: this.hostRuns() });
     if (path.startsWith(MESSAGES_PATH)) return handleMessages(request, this.messages());

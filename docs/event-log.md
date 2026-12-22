@@ -138,6 +138,11 @@ The reason text (`why`) and its random salt are sensitive fields (`why`, `labels
 else. The row keeps only `whyDigest`, a salted sha256, and the signature covers that digest. Redaction deletes the text
 and the salt, so every read gives placeholders, the digest cannot be guessed back, and the signature still verifies.
 
+A grant has `waiver_kind: settlement`. A withdrawal (#315) is the same event kind with
+`waiver_kind: settlement_withdrawn` and `waiver_id` only, written beside a row of the insert-only
+`seal_waiver_revocations` table in one transaction. Its actor is the person who withdrew, its subject has the run's work
+item, and `supersedes_seq` is the grant's event. It has no sensitive fields.
+
 ## Seal emission (#310)
 
 - `SealStore.capture` (`src/worker/seal-store.ts`) inserts into `seals` and appends in one `transactionSync`, so a

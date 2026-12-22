@@ -15,14 +15,16 @@ export function openWaivers(sql: SpendSql, log: EventLog, secret = ""): WaiverSt
 const json = (status: number, body: unknown) => Response.json(body, { status });
 
 /**
- * handleWaivers answers `/internal/waivers/`: `GET ?run=<id>` lists the run's waivers whose signature verifies, and
- * `POST` records a signed waiver. The web action signs through `waiver-sign.ts` instead. A refusal is a 409.
+ * handleWaivers answers `/internal/waivers/`: `GET ?run=<id>` lists the run's waivers that count (`&withdrawn`
+ * adds the withdrawn ones), and `POST` records a signed waiver. The web action signs through `waiver-sign.ts` instead. A refusal is a 409.
  */
 export async function handleWaivers(request: Request, store: WaiverStore): Promise<Response> {
   try {
     if (request.method === "GET") {
-      const run = new URL(request.url).searchParams.get("run");
-      return run ? json(200, store.verifiedForRun(run)) : json(400, { error: "name a run" });
+      const params = new URL(request.url).searchParams;
+      const run = params.get("run");
+      if (!run) return json(400, { error: "name a run" });
+      return json(200, params.has("withdrawn") ? store.signedForRun(run) : store.verifiedForRun(run));
     }
     if (request.method === "POST") return json(200, store.record((await request.json()) as SettlementWaiver));
     return json(405, { error: "method not allowed" });

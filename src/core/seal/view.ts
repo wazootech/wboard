@@ -1,3 +1,4 @@
+import type { WaiverView } from "@/core/seal/revocation.ts";
 import { settlementOf } from "@/core/seal/rollup.ts";
 import type { CheckpointSeal, SettlementView } from "@/core/seal/types.ts";
 
@@ -66,6 +67,8 @@ export interface CardEvidence extends EvidenceView {
   runId: string;
   /** endRef is the commit the seal recorded; the board compares it with the pull request's live head. Absent when nothing was pushed or sealed. */
   endRef?: string;
+  /** waiver is the run's current signed waiver, withdrawn or not (#315). */
+  waiver?: WaiverView;
 }
 
 /** evidenceOnCard words a card's evidence line, judging "stale" by the sealed end commit against the pull request's live head. */

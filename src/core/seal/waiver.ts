@@ -88,29 +88,33 @@ export function waiverKey(secret: string): Uint8Array {
 export function signWaiver(key: Uint8Array, waiver: UnsignedWaiver): SettlementWaiver {
   const { why, whySalt, ...rest } = waiver;
   const stored = { ...rest, whyDigest: digestWhy(why, whySalt) };
-  return { ...stored, why, whySalt, signature: signBody(key, stored) };
+  return { ...stored, why, whySalt, signature: signFields(key, stored) };
 }
 
-/** signBody is the HMAC of a waiver's canonical form, which holds the digest and not the text. */
-function signBody(key: Uint8Array, body: Omit<StoredWaiver, "signature">): string {
+/** signFields is the HMAC of a record's canonical form. A waiver's holds the digest of its reason and not the text. */
+export function signFields(key: Uint8Array, body: object): string {
   const text = canonicalize(JSON.parse(JSON.stringify(body)) as Canonical);
   return bytesToHex(hmac(sha256, key, TEXT.encode(text)));
 }
 
 /** sameText compares two strings in time that depends only on their length. */
-function sameText(a: unknown, b: string): boolean {
+export function sameText(a: unknown, b: string): boolean {
   if (typeof a !== "string" || a.length !== b.length) return false;
   let diff = 0;
   for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return diff === 0;
 }
 
-/** verifiedWaiver is true when the signature matches every other field. */
+/** verifiedWaiver is true when the signature matches every other field. A damaged record is false, never a throw. */
 export function verifiedWaiver(key: Uint8Array, waiver: SettlementWaiver): boolean {
-  const { signature, why, whySalt, ...rest } = waiver;
-  if (why !== undefined && (typeof whySalt !== "string" || !sameText(rest.whyDigest, digestWhy(why, whySalt))))
+  try {
+    const { signature, why, whySalt, ...rest } = waiver;
+    if (why !== undefined && (typeof whySalt !== "string" || !sameText(rest.whyDigest, digestWhy(why, whySalt))))
+      return false;
+    return sameText(signature, signFields(key, rest));
+  } catch {
     return false;
-  return sameText(signature, signBody(key, rest));
+  }
 }
 
 /** WaiverTarget is what a waiver must cover: the seal, the unsettled scopes and the live patch. */

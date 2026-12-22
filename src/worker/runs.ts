@@ -7,6 +7,7 @@ import { applyRecording, owesRecord } from "@/backend/review-policy/recording.ts
 import { delegationSpend } from "@/core/delegation/spend.ts";
 import type { DelegationId, DelegationSpend, PermissionBits } from "@/core/delegation/types.ts";
 import type { RunRecord } from "@/core/run.ts";
+import { claimsWithdrawn } from "@/worker/revocation-rows.ts";
 import { noShowOf, restartKeyOf } from "@/worker/review-restart.ts";
 import type { RunUpdate } from "@/worker/run-update.ts";
 import { quietLog, type RunLog } from "@/worker/run-log.ts";
@@ -155,7 +156,9 @@ export class RunStore {
     const now = this.now();
     const moved = change.move ? nextState(record.state, change.move) : undefined;
     const review = change.review && !isFinal(record.state) ? change.review : record.review;
-    const claimed = review && change.act ? applyAction(review, change.act) : review;
+    // A claim on a waiver withdrawn since the gate read it is dropped, so a later sweep decides again (#315).
+    const act = change.act && !claimsWithdrawn(this.sql, change.act) ? change.act : undefined;
+    const claimed = review && act ? applyAction(review, act) : review;
     const acted = claimed && change.recording ? applyRecording(claimed, change.recording) : claimed;
     const next: RunRecord = {
       ...record,

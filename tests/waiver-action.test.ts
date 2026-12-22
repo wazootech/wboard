@@ -94,6 +94,7 @@ describe("signing a waiver", () => {
       ["patchIdentity", undefined, "from the preview"],
       ["sealId", undefined, "from the preview"],
       ["unsettled", undefined, "from the preview"],
+      ["withdrawn", undefined, "from the preview"],
     ] as const) {
       const got = await w.send("waive-settlement", { body: { ...good, [key]: wrong } });
       expect(got.status).toBe(409);

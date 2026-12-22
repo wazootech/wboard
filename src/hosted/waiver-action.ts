@@ -3,22 +3,12 @@ import { evidenceView } from "@/core/seal/view.ts";
 import type { CaptureFailure, SettlementView } from "@/core/seal/types.ts";
 import { MAX_WHY, REASON_CATEGORIES, type ReasonCategory } from "@/core/seal/waiver.ts";
 import type { RunRecord } from "@/core/run.ts";
-import type { Fetch } from "@/github/client.ts";
+import { signer, type WaiverActionDeps, withdraw, withdrawnWaivers } from "@/hosted/waiver-signer.ts";
 import { boardMayWaive } from "@/hosted/waiver-rules.ts";
 import { livePatch } from "@/hosted/waiver-live.ts";
 import { Refused } from "@/web/delegation-routes.ts";
 import type { WaiverActions } from "@/web/run-routes.ts";
 import { internalFor } from "@/worker/internal.ts";
-import { PROFILE_PATH } from "@/worker/profile.ts";
-import { ORG_HEADER, type PresenceStub } from "@/worker/route.ts";
-
-/** WaiverActionDeps is what a signed-in person's waiver needs. */
-export interface WaiverActionDeps {
-  org: string;
-  presence: PresenceStub;
-  session: { login: string; userId?: number; accessToken: string };
-  fetch: Fetch;
-}
 
 /** WaiverTerms is what a person would sign: the run, each unsettled repository, and the live patch. */
 export interface WaiverTerms {
@@ -31,16 +21,8 @@ export interface WaiverTerms {
   patchIdentity: string;
   /** ownRun is true when the signer started the run: "waived by the person who started it". */
   ownRun: boolean;
-}
-
-/** signer is the signed-in person's account ID, once they have a profile on this board. */
-async function signer(deps: WaiverActionDeps): Promise<number> {
-  const { userId } = deps.session;
-  if (userId === undefined) throw new Refused(403, "sign out and in again to waive evidence");
-  const request = new Request(`https://presence.internal${PROFILE_PATH}${userId}`);
-  request.headers.set(ORG_HEADER, deps.org);
-  if (!(await deps.presence.fetch(request)).ok) throw new Refused(403, "no profile for you on this board yet");
-  return userId;
+  /** withdrawn lists the run's withdrawn waivers; signing is refused if one was withdrawn after this. */
+  withdrawn: string[];
 }
 
 /** unsettledRun is an ended write run whose evidence failed or that can have none, or a 404 or 409. */
@@ -61,7 +43,7 @@ async function unsettledRun(deps: WaiverActionDeps, runId: string) {
 
 /** prepare reads everything a waiver rests on, fresh, and refuses unless this person may sign it now. */
 async function prepare(deps: WaiverActionDeps, runId: string) {
-  const userId = await signer(deps);
+  const { userId } = await signer(deps);
   const { run, seals, state } = await unsettledRun(deps, runId);
   const live = await livePatch(run, deps.session.accessToken, deps.fetch);
   const target = settlementFor(seals, live.headSha, Date.now());
@@ -80,7 +62,8 @@ async function prepare(deps: WaiverActionDeps, runId: string) {
     unsettled.map((s) => s.repository),
     ownRun,
   );
-  const terms: WaiverTerms = { runId: run.id, state, sealId: seal?.id ?? null, unsettled, ...live, ownRun };
+  const withdrawn = await withdrawnWaivers(deps, run.id);
+  const terms: WaiverTerms = { runId: run.id, state, sealId: seal?.id ?? null, unsettled, ...live, ownRun, withdrawn };
   return { terms, seals, userId };
 }
 
@@ -99,15 +82,16 @@ function reasonOf(body: unknown): { reasonCategory: ReasonCategory; why: string 
  * is signed is always what the server read.
  */
 function sameAsShown(body: unknown, terms: WaiverTerms): void {
-  const { patchIdentity, sealId, unsettled } = (body ?? {}) as Record<string, unknown>;
+  const { patchIdentity, sealId, unsettled, withdrawn } = (body ?? {}) as Record<string, unknown>;
   const again = "; read the preview again";
   if (
     patchIdentity === undefined ||
     sealId === undefined ||
     !Array.isArray(unsettled) ||
-    !unsettled.every((name) => typeof name === "string")
+    !unsettled.every((name) => typeof name === "string") ||
+    !Array.isArray(withdrawn)
   )
-    throw new Refused(409, `send patchIdentity, sealId and unsettled from the preview${again}`);
+    throw new Refused(409, `send patchIdentity, sealId, unsettled and withdrawn from the preview${again}`);
   if (patchIdentity !== terms.patchIdentity) throw new Refused(409, `the patch changed since the preview${again}`);
   if (sealId !== terms.sealId) throw new Refused(409, `the evidence seal changed since the preview${again}`);
   const now = terms.unsettled.map((s) => s.repository).sort();
@@ -115,10 +99,11 @@ function sameAsShown(body: unknown, terms: WaiverTerms): void {
     throw new Refused(409, `the unsettled repositories changed since the preview${again}`);
 }
 
-/** waiverActions are the web view's waiver preview and signing for one signed-in person (#315). */
+/** waiverActions are the web view's waiver preview, signing and withdrawal for one signed-in person (#315). */
 export function waiverActions(deps: WaiverActionDeps): WaiverActions {
   return {
     preview: async (runId) => (await prepare(deps, runId)).terms,
+    withdraw: (runId, body) => withdraw(deps, runId, body),
     async waive(runId, body) {
       const said = reasonOf(body);
       const { terms, seals, userId } = await prepare(deps, runId);
@@ -132,6 +117,7 @@ export function waiverActions(deps: WaiverActionDeps): WaiverActions {
         patchIdentity: terms.patchIdentity,
         headSha: terms.headSha,
         scopes: terms.unsettled.map((s) => s.repository),
+        withdrawn: (body as { withdrawn: string[] }).withdrawn,
       });
       const input = { waivers: [waiver], patchIdentity: terms.patchIdentity };
       const settlement = settlementFor(seals, terms.headSha, Date.now(), input);
