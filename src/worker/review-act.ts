@@ -11,6 +11,7 @@ import { type Reading, readFor, withSeals } from "@/worker/review-seals.ts";
 import type { SyncDeps } from "@/worker/cloud-sync.ts";
 import { decide } from "@/worker/review-decide.ts";
 import { claimReview } from "@/worker/merge-grant.ts";
+import { writeFinal } from "@/worker/review-write.ts";
 import { settleRecord } from "@/worker/verdict-retry.ts";
 
 /**
@@ -145,16 +146,16 @@ export async function actOnReview(deps: SyncDeps, reviewer: RunRecord): Promise<
   );
   const decided = await decide(deps, settings, reviewer, reading, young);
   if (!decided) return;
-  const { decision, head } = decided;
+  const { decision, head, ...relied } = decided;
   // A fixer's token is had before the claim, so a transient failure to mint it waits for a later tick, as a read does.
   const fix = decision.outcome === "iterate" ? await fixAccess(settings, reviewer.task) : {};
   if (young && "error" in fix && isTransient(fix.error)) return;
-  const { waiverId } = decided;
   const action: ReviewAction = {
     stage: "acting",
     claim: crypto.randomUUID(),
     ...decision,
-    ...(waiverId && { waiverId }),
+    failureReason: decision.failureReason ?? null,
+    ...relied,
     at: deps.now(),
   };
   // The registry may store a merge claim as a person's call, when the writer's delegation refuses it (#438).
@@ -166,10 +167,5 @@ export async function actOnReview(deps: SyncDeps, reviewer: RunRecord): Promise<
   // The waiver ID names the waiver a merge relied on: a refused merge ends as `human` and drops it.
   const { waiverId: used, ...rest } = won.held;
   const final = { ...rest, stage: "done" as const, ...result };
-  await deps.internal.update(reviewer.id, {
-    act:
-      used && final.outcome === "merge"
-        ? { ...final, waiverId: used, reason: `${final.reason}; evidence waived by ${used}` }
-        : final,
-  });
+  await writeFinal(deps.internal, reviewer.id, final, used);
 }

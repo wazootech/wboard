@@ -71,7 +71,8 @@ function withRecords(
     // Only the record of the run the card was built from shows: another round's result is not this card's.
     const id = review.runId;
     const record = pull === undefined || id === undefined ? undefined : recordFor(task, pull, has(id));
-    out[task] = record?.reviewerRunId === id ? { ...review, record } : review;
+    const { stale } = review;
+    out[task] = record?.reviewerRunId === id ? { ...review, record: { ...record!, ...(stale && { stale }) } } : review;
   }
   return out;
 }

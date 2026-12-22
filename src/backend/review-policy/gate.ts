@@ -4,6 +4,7 @@ import { FACTORY_ALWAYS_HUMAN } from "@/backend/review-policy/factory-paths.ts";
 import { BudgetSpent, compileGlob, splitPath, type WorkBudget } from "@/backend/review-policy/glob.ts";
 import { unsafePath } from "@/backend/review-policy/path.ts";
 import { MAX_ORG_GLOBS, MAX_ROUNDS, type ReviewPolicy } from "@/backend/review-policy/policy.ts";
+import type { FailureReason } from "@/core/log/enums.ts";
 import type { GateSettlement } from "@/core/seal/gate-input.ts";
 import type { Verdict } from "@/backend/review-policy/verdict.ts";
 
@@ -59,6 +60,8 @@ export type GateOutcome = "merge" | "iterate" | "human";
 export interface GateResult {
   outcome: GateOutcome;
   reason: string;
+  /** failureReason is the event log's code for why, set where wboard words the reason and never read from it. */
+  failureReason?: FailureReason;
 }
 
 /** MAX_PATHS caps the paths the gate matches, so a large pull request goes to a person instead of stalling it. */
@@ -79,6 +82,14 @@ export const NO_REQUIRED_CHECKS = `${CHECKS_UNAVAILABLE}: the base branch requir
 
 const SHA = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
 const human = (reason: string): GateResult => ({ outcome: "human", reason });
+/**
+ * blocked is human() for a reason wboard words itself, so its leading code is wboard's too. A reason that starts with a
+ * path or another author's text never comes here.
+ */
+function blocked(reason: string): GateResult {
+  const code = (["evidence_unsettled", CHECKS_UNAVAILABLE] as const).find((c) => reason.startsWith(`${c}:`));
+  return { ...human(reason), ...(code && { failureReason: code }) };
+}
 const isObject = (value: unknown): value is object => typeof value === "object" && value !== null;
 
 function inputProblem(facts: PullFacts, policy: ReviewPolicy): string | undefined {
@@ -164,7 +175,8 @@ function decide(verdict: Verdict | undefined, facts: PullFacts, policy: ReviewPo
   const maxRounds = Math.min(policy.maxRounds, MAX_ROUNDS);
   if (round > maxRounds) return human(`round ${round} is past the last round, ${maxRounds}`);
   const lastRound = round === maxRounds;
-  if (lastRound && facts.ciGreen !== true) return human(notGreen(facts, `CI is still not green after round ${round}`));
+  if (lastRound && facts.ciGreen !== true)
+    return blocked(notGreen(facts, `CI is still not green after round ${round}`));
   if (verdict === "iterate") {
     if (!lastRound) return { outcome: "iterate", reason: `the reviewer asked for changes in round ${round}` };
     return human(`the reviewer still wants changes after ${maxRounds} rounds`);
@@ -175,6 +187,6 @@ function decide(verdict: Verdict | undefined, facts: PullFacts, policy: ReviewPo
   if (pathBlocker) return human(pathBlocker);
   if (facts.modeProblem !== undefined) return human(String(facts.modeProblem));
   const blocker = evidenceBlocker(facts) ?? mergeBlocker(facts, policy);
-  if (blocker) return human(blocker);
+  if (blocker) return blocked(blocker);
   return { outcome: "merge", reason: "the reviewer passed it, CI is green, and the policy allows the merge" };
 }

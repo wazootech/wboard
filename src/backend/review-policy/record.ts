@@ -4,6 +4,7 @@ import type { Verdict } from "@/backend/review-policy/verdict.ts";
 import { pullKey } from "@/backend/review-policy/pull.ts";
 import type { FirstRead } from "@/backend/review-policy/recording.ts";
 import type { MergeRefusal } from "@/core/delegation/types.ts";
+import type { FailureReason } from "@/core/log/enums.ts";
 import type { FindingsReport } from "@/core/verdict/finding-meta.ts";
 import { causeOf, isFinal, type Transition, transitionFor } from "@/core/lifecycle.ts";
 import type { RunRecord } from "@/core/run.ts";
@@ -42,6 +43,16 @@ export interface ReviewAction {
   mergeRefused?: MergeRefusal;
   /** waiverId is the waiver whose cover let the evidence gate pass, when one did. */
   waiverId?: string;
+  /** verdictId is the verdict record the gate decided from; absent when it decided without one. */
+  verdictId?: string;
+  /** sameFamily is that record's: whether author and verifier are one model family. */
+  sameFamily?: boolean | "unknown";
+  /** definition is how that record's definition hash compared, when the gate got that far and they agreed. */
+  definition?: "matched" | "unstamped";
+  /** failureReason is the gate's code for why, null when it gave none; absent on a claim written before this field. */
+  failureReason?: FailureReason | null;
+  /** stale is why the gate found the verdict record no longer holds, when it did. */
+  stale?: string;
   /** fixer is wboard's ID for the fixer session an ITERATE started. */
   fixer?: string;
 }

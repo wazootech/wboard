@@ -7,6 +7,14 @@ export const ORG_HEADER = "x-wboard-org";
 /** Forward sends a request to one org's presence hub. */
 export type Forward = (org: string, request: Request) => Promise<Response>;
 
+/**
+ * freshStub is a stub made anew for each request. One that has thrown may stay broken, so a retry needs another
+ * (https://developers.cloudflare.com/durable-objects/best-practices/error-handling/).
+ */
+export function freshStub(namespace: { getByName(name: string): PresenceStub }, name: string): PresenceStub {
+  return { fetch: (request) => namespace.getByName(name).fetch(request) };
+}
+
 /** PresenceStub is the part of a Durable Object stub the Worker uses. */
 export interface PresenceStub {
   fetch(request: Request): Promise<Response>;

@@ -6,7 +6,7 @@ import { type SyncDeps, syncOrg } from "@/worker/cloud-sync.ts";
 import { syncHosts } from "@/worker/host-sync.ts";
 import { internalFor } from "@/worker/internal.ts";
 import { messagesFor } from "@/worker/message-access.ts";
-import { parseOrgs, type PresenceStub, routeToOrg } from "@/worker/route.ts";
+import { parseOrgs, type PresenceStub, routeToOrg, freshStub } from "@/worker/route.ts";
 
 export { BoardObject } from "@/worker/board-object.ts";
 export { PresenceObject } from "@/worker/durable-object.ts";
@@ -43,7 +43,8 @@ const worker = {
     const orgs = [...parseOrgs(env.ORGS)];
     const github: Fetch = (input, init) => fetch(input, init);
     const sync = (org: string) => {
-      const presence = env.PRESENCE.getByName(org);
+      // A fresh stub for each request: the final write of a review is retried, and a stub that threw may stay broken.
+      const presence = freshStub(env.PRESENCE, org);
       const internal = internalFor(org, presence);
       const review = reviewSettingsFor(env, github, org);
       const hosts = syncHosts(org, presence, internal, review);

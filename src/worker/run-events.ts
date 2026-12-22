@@ -6,7 +6,7 @@ import { failureReasonOf } from "@/core/run-events.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { SessionSpend } from "@/core/spend.ts";
 import type { EventLog } from "@/worker/event-log.ts";
-import { reviewEvents } from "@/worker/review-events.ts";
+import { type ReviewEvent, reviewEvents } from "@/worker/review-events.ts";
 import { claimDetail, ENDS, type RunLog } from "@/worker/run-log.ts";
 
 /** SYSTEM is the actor of an event nobody caused by hand. It names no person: `profile_id` is null for every system event. */
@@ -35,16 +35,16 @@ export class RunEvents implements RunLog {
     run: string | null,
     task: string,
     at: number,
-    over: Partial<EventDraft>,
+    over: ReviewEvent["over"],
     dlg = "",
     attempt: string | null = null,
   ) {
     const delegation_id = dlg === "" ? null : dlg;
     const subject = { work_item: task, run_id: run, attempt_id: attempt, delegation_id, message_id: null };
+    const none = { verdict_id: null, checkpoint_id: null, target_run_id: null, supersedes_seq: null };
     this.log.append({
       kind,
       actor: SYSTEM,
-      subject: { ...subject, verdict_id: null, checkpoint_id: null, target_run_id: null, supersedes_seq: null },
       terminal_code: null,
       failure_reason: null,
       activity: null,
@@ -54,6 +54,7 @@ export class RunEvents implements RunLog {
       content_hashes: [],
       sensitive: null,
       ...over,
+      subject: { ...subject, ...none, ...over.subject },
     });
   }
 
