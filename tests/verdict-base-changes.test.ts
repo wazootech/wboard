@@ -80,3 +80,10 @@ test("a null answer or file entry is a bad shape, not a transient failure (#365)
     expect(isTransient(error)).toBe(false);
   }
 });
+
+test("a counted, listed comparison of a base that is not ahead is still cut (#365)", async () => {
+  for (const status of ["diverged", "behind"]) {
+    const { read } = reader({ status, total_commits: 1, files: [{ filename: "a" }] });
+    expect((await readBaseChanges(read, ref, "x", "y")).cut).toBe(true);
+  }
+});

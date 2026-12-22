@@ -14,10 +14,18 @@ interface FileJson {
   previous_filename?: unknown;
   sha?: unknown;
   status?: unknown;
+  changes?: unknown;
 }
 
 /** UnlistedFiles is an answer that does not list every changed file by name and blob ID: the list is unknown. */
 export class UnlistedFiles extends Error {}
+
+/**
+ * lineless is true for a changed file with no changed lines, for which GitHub may give a null blob ID, as for a chmod.
+ * A binary edit can look the same here. Its diff is then not a bare mode change, so patchIdentityOf, which needs a
+ * binary file's blob ID, gives no identity and a person reviews it.
+ */
+const lineless = (file: FileJson) => file.changes === 0 && (file.status === "modified" || file.status === "renamed");
 
 /**
  * readFiles lists every path changed between two commits, and each file's blob sha. It compares the commits by SHA,
@@ -43,8 +51,9 @@ export async function readFiles(
     paths.push(file.filename);
     if (typeof file.previous_filename === "string") paths.push(file.previous_filename);
     const sha = typeof file.sha === "string" && file.sha !== "" ? file.sha : null;
-    // A null sha reads as "removed" in the coverage hash, so an edit without a blob ID would never show.
-    if (sha === null && file.status !== "removed") throw new UnlistedFiles("GitHub gave no blob ID for a changed file");
+    // A null sha adds nothing to the coverage hash, so an edit without a blob ID would never show there.
+    if (sha === null && file.status !== "removed" && !lineless(file))
+      throw new UnlistedFiles("GitHub gave no blob ID for a changed file");
     files.push({ path: file.filename, sha });
   }
   return { paths, files };

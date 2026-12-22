@@ -96,8 +96,9 @@ export interface PatchRead {
 export interface ChangedFiles {
   paths: string[];
   /**
-   * files holds each file at its new path; `sha` is its blob ID. It is null only for a removed file without one: a
-   * provider that cannot give another file's blob ID answers the whole read as unknown.
+   * files holds each file at its new path; `sha` is its blob ID. It may be null for a removed file, and for one with
+   * no changed lines, such as a mode change, which only the diff can prove: patchIdentityOf gives a binary edit without
+   * a blob ID no identity. A provider that cannot give any other file's blob ID answers the whole read as unknown.
    */
   files: SyncFile[];
 }
