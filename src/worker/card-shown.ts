@@ -20,7 +20,8 @@ function withRecord(task: string, review: CardReview, runOf: RunOf, recordFor: R
   const pull = verdictPull(task, review.pullRequest);
   const record = pull === undefined || id === undefined ? undefined : recordFor(task, pull, run !== undefined);
   const { stale } = review;
-  return record?.reviewerRunId === id ? { ...review, record: { ...record!, ...(stale && { stale }) } } : review;
+  // A fixer has no reviewer run and no record: both are undefined, which is no match.
+  return record && record.reviewerRunId === id ? { ...review, record: { ...record, ...(stale && { stale }) } } : review;
 }
 
 /** shownReviews adds each review's record, and drops whom to offer an override off the board once it is recorded. */

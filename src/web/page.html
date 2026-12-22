@@ -1273,7 +1273,16 @@
         return { node, draft, status };
       }
       // overrideEnd
+      // A review the page cannot read costs its own line, never the board.
       function reviewLine(review, waiver) {
+        try {
+          return reviewMeta(review, waiver);
+        } catch (error) {
+          console.error("wboard review line:", error);
+          return undefined;
+        }
+      }
+      function reviewMeta(review, waiver) {
         if (!review) return undefined;
         const merged =
           review.waiverId &&
