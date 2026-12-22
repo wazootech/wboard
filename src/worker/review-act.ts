@@ -10,6 +10,7 @@ import type { RunRecord } from "@/core/run.ts";
 import { type Reading, readFor, withSeals } from "@/worker/review-seals.ts";
 import type { SyncDeps } from "@/worker/cloud-sync.ts";
 import { decide } from "@/worker/review-decide.ts";
+import { writeFinal } from "@/worker/review-write.ts";
 import { settleRecord } from "@/worker/verdict-retry.ts";
 
 /**
@@ -152,6 +153,7 @@ export async function actOnReview(deps: SyncDeps, reviewer: RunRecord): Promise<
     stage: "acting",
     claim: crypto.randomUUID(),
     ...decision,
+    failureReason: decision.failureReason ?? null,
     ...relied,
     at: deps.now(),
   };
@@ -163,13 +165,5 @@ export async function actOnReview(deps: SyncDeps, reviewer: RunRecord): Promise<
   // The waiver ID names the waiver a merge relied on: a refused merge ends as `human` and drops it.
   const { waiverId: used, ...rest } = action;
   const final = { ...rest, stage: "done" as const, ...result };
-  const finish = () =>
-    deps.internal.update(reviewer.id, {
-      act:
-        used && final.outcome === "merge"
-          ? { ...final, waiverId: used, reason: `${final.reason}; evidence waived by ${used}` }
-          : final,
-    });
-  // The update and its gate_decided event commit together, so a failed one wrote neither and is safe to send again.
-  await finish().catch(finish);
+  await writeFinal(deps.internal, reviewer.id, final, used);
 }

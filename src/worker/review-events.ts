@@ -16,13 +16,13 @@ const GATE_REASON: Partial<Record<GateOutcome, FailureReason>> = {
   iterate: "review_send_back",
 };
 
-/** GATE_CODES are the failure reasons a gate's reason line starts with, which say more than the outcome does. */
-const GATE_CODES = ["evidence_unsettled", "definition_stale", "checks_unavailable"] as const;
-
-/** failureOf is the failure reason of a decision: the code its reason starts with, else its outcome's. */
-function failureOf({ outcome, reason }: ReviewAction): FailureReason | null {
-  const code = outcome === "human" ? GATE_CODES.find((c) => reason.startsWith(`${c}:`)) : undefined;
-  return code ?? GATE_REASON[outcome] ?? null;
+/**
+ * failureOf is the failure reason of a decision: the gate's code, else its outcome's. A claim written before the gate
+ * gave codes has none, and only there is `evidence_unsettled` still read from the reason line.
+ */
+function failureOf({ outcome, reason, failureReason }: ReviewAction): FailureReason | null {
+  const old = failureReason === undefined && outcome === "human" && reason.startsWith("evidence_unsettled");
+  return old ? "evidence_unsettled" : (failureReason ?? GATE_REASON[outcome] ?? null);
 }
 
 /** decidedEvent is the `gate_decided` of a finished action. Its subject names the verdict record it decided from. */
@@ -41,7 +41,7 @@ function decidedEvent(acted: ReviewAction): ReviewEvent {
 /**
  * reviewEvents says what a reviewer session's change recorded (#195): a verdict whenever it changes, the gate's
  * decision once wboard acted, and the merge commit once it merged. A repeated reading or a deploy check settling adds
- * nothing. A gate that routes to a person is `merge_gate_blocked`, unless its reason starts with a more exact code, and
+ * nothing. A gate that routes to a person is `merge_gate_blocked`, unless the gate gave a more exact code, and
  * one that sends the writer back is `review_send_back`. This `verdict_recorded` is the reviewer's own, with no
  * `verdict_id`; the verdict store logs the record's.
  */

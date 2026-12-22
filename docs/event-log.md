@@ -127,8 +127,9 @@ Worker's caller sees an error, not an HTTP 500), and a retried cron call finds n
 - **Detail.** `outcome`; `waiver_id` when a signed waiver let the merge through; `same_family`, the record's `true`,
   `false` or `"unknown"`, absent with no record; `definition`, `matched` or `unstamped`, absent when the gate did not
   get as far as agreeing the definition. Events written before these keys are still valid.
-- **Failure reason.** `evidence_unsettled`, `definition_stale` or `checks_unavailable` when a `human` outcome's reason
-  starts with that code; else `merge_gate_blocked` for `human`, `review_send_back` for `iterate`, and null for `merge`.
+- **Failure reason.** `evidence_unsettled`, `definition_stale` or `checks_unavailable` when the gate gave that code with the
+  decision (it is never read from the reason line, which can start with a path, except `evidence_unsettled` on a claim
+  written before the code was kept); else `merge_gate_blocked` for `human`, `review_send_back` for `iterate`, and null for `merge`.
 - **Once.** It commits in the transaction that marks the action `done`, so a run has at most one, and a later event can
   name it by `run_id` and its `seq`. A failed append writes neither: the sync retries once, then the claim stays
   `acting`, nothing is acted on twice, and after 10 minutes the sweep records `human` for it, still naming the record.

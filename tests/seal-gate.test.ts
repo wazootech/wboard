@@ -45,7 +45,8 @@ describe("the merge gate reads the writer's seal (#312)", () => {
       ],
       [undefined, "evidence_unsettled: settlement unknown"],
     ];
-    for (const [seals, reason] of cases) expect(refusal(seals)).toEqual({ outcome: "human", reason });
+    for (const [seals, reason] of cases)
+      expect(refusal(seals)).toEqual({ outcome: "human", reason, failureReason: "evidence_unsettled" });
   });
 
   test("only a MERGE reads the seal: iterate and human are unchanged", () => {
@@ -60,7 +61,11 @@ describe("the merge gate reads the writer's seal (#312)", () => {
         scope({ repository: "o/b", endRef: HEAD, status: "missing", failure: "github_unavailable" }),
       ],
     });
-    expect(refusal([two])).toEqual({ outcome: "human", reason: "evidence_unsettled: provider_completed (o/b)" });
+    expect(refusal([two])).toEqual({
+      outcome: "human",
+      reason: "evidence_unsettled: provider_completed (o/b)",
+      failureReason: "evidence_unsettled",
+    });
   });
 
   test("a fixer's push stales the writer's seal; the fixer's own seal at the new head settles it", () => {

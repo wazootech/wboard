@@ -3,7 +3,7 @@ import type { CardReview } from "@/backend/review-policy/card.ts";
 import type { ReviewAction } from "@/backend/review-policy/record.ts";
 import type { Projected } from "@/core/log/inputs.ts";
 import { verifyRange } from "@/core/log/verify.ts";
-import { cardRecord, staleOf } from "@/core/verdict/card-record.ts";
+import { cardRecord } from "@/core/verdict/card-record.ts";
 import { genesisHash } from "@/core/log/hash.ts";
 import { reviewEvents } from "@/worker/review-events.ts";
 import { ACT_STALE_MS } from "@/worker/review-followup.ts";
@@ -149,11 +149,17 @@ function decided(over: Partial<ReviewAction>) {
 }
 
 describe("the event's failure reason and family (#326)", () => {
-  test("a reason that starts with a code is logged as that code", () => {
-    for (const code of ["evidence_unsettled", "definition_stale", "checks_unavailable"])
-      expect(decided({ reason: `${code}: why` }).failure_reason).toBe(code as never);
-    const path = "definition_stale.ts always needs a person";
-    expect(decided({ reason: path }).failure_reason).toBe("merge_gate_blocked");
+  test("the gate's code is logged, and a reason line's words are not read as one", () => {
+    for (const code of ["evidence_unsettled", "definition_stale", "checks_unavailable"] as const)
+      expect(decided({ failureReason: code }).failure_reason).toBe(code);
+    for (const reason of ["evidence_unsettled: x always needs a person", "definition_stale: x"])
+      expect(decided({ reason, failureReason: null }).failure_reason).toBe("merge_gate_blocked");
+  });
+
+  test("a claim from before the code keeps evidence_unsettled, for a person's outcome only", () => {
+    expect(decided({ reason: "evidence_unsettled: pending" }).failure_reason).toBe("evidence_unsettled");
+    const sent = decided({ reason: "evidence_unsettled: x", outcome: "iterate" });
+    expect(sent.failure_reason).toBe("review_send_back");
   });
 
   test("an unknown family is logged, and a decision without a record names none", () => {
@@ -162,18 +168,15 @@ describe("the event's failure reason and family (#326)", () => {
     expect(decided({}).detail).toEqual({ outcome: "human" });
     expect(decided({}).subject).toEqual({ verdict_id: null });
   });
+});
 
-  test("the card reads staleness from the gate's reason only", () => {
-    expect(staleOf("base_touched: the base branch changed a covered file")).toBe(
-      "the base branch changed a covered file",
-    );
-    expect(staleOf("definition_stale: the definition changed since the review")).toContain("definition changed");
-    expect(staleOf("the reviewer passed it; auto-merge is off")).toBeUndefined();
-  });
-
-  test("the page words a stale, a carried and an unknown-family verdict", async () => {
-    const page = await Bun.file("src/web/page.html").text();
-    for (const text of ["stale: ${rec.stale}", "carried from ${rec.carriedFrom}", "model family unknown"])
-      expect(page).toContain(text);
-  });
+describe("a file name is not read as the gate's code or a stale verdict (#326)", () => {
+  for (const name of ["evidence_unsettled: x", "verdict_stale: x"])
+    test(name, async () => {
+      const r = await logged(() => ready({ files: [{ filename: `${name}/factory.yaml`, sha: "1".repeat(40) }] }));
+      await r.tick();
+      expect(r.action()?.reason).toStartWith(name);
+      expect(r.gates()[0]?.failure_reason).toBe("merge_gate_blocked");
+      expect((await board(r))?.stale).toBeUndefined();
+    });
 });

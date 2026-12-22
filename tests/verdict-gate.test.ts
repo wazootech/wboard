@@ -1,42 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { DEFAULT_REVIEW_POLICY, type ReviewPolicy } from "@/backend/review-policy/policy.ts";
 import { gateVerdict, type VerdictFacts } from "@/core/verdict/gate.ts";
 import type { AgentProfileId, RunId } from "@/core/verdict/ids.ts";
 import type { VerdictRecord } from "@/core/verdict/record.ts";
 import { NOTES_UNKNOWN } from "@/core/verdict/reviewer-status.ts";
 import { syncHashOf } from "@/core/verdict/sync-hash.ts";
-import { CONTEXT, producer, record } from "./verdict-fixture.ts";
-
-const IDENTITY = "wbdiff-v1:sha256:abc";
-const files = [{ path: "src/core/board.ts", sha: "s1" }];
-const open: ReviewPolicy = { ...DEFAULT_REVIEW_POLICY, autoMerge: true, deploys: true, publishes: true };
-
-const verdict = (over: Partial<VerdictRecord> = {}): VerdictRecord =>
-  record({
-    checkpointId: "seal_1",
-    coverage: { covers: ["src/core/board.ts"], syncHash: syncHashOf(files), syncBase: "b" },
-    ...over,
-  });
-
-const facts = (over: Partial<VerdictFacts> = {}): VerdictFacts => ({
-  ciGreen: true,
-  requiredChecks: 1,
-  mergeable: true,
-  paths: ["src/core/board.ts"],
-  versionBump: false,
-  deploys: false,
-  round: 1,
-  head: "a".repeat(40),
-  truncated: false,
-  settlement: { state: "evidence_settled", unsettled: [], bound: true },
-  seal: { id: "seal_1", patchIdentity: IDENTITY },
-  patchIdentity: IDENTITY,
-  definitionHash: null,
-  live: { identity: IDENTITY, paths: ["src/core/board.ts"], files, baseTip: "b", baseChanges: undefined },
-  context: CONTEXT,
-  now: 100,
-  ...over,
-});
+import { CONTEXT, producer } from "./verdict-fixture.ts";
+import { IDENTITY, facts, files, open, verdict } from "./verdict-facts.ts";
 
 const human = (code: string) => ({ outcome: "human", reason: expect.stringContaining(code) });
 

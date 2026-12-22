@@ -117,7 +117,11 @@ describe("gate", () => {
   });
 
   test("no required checks on the base branch never merge, but still iterate (#170)", () => {
-    expect(gate("merge", facts({ requiredChecks: 0 }), open)).toEqual({ outcome: "human", reason: NO_REQUIRED_CHECKS });
+    expect(gate("merge", facts({ requiredChecks: 0 }), open)).toEqual({
+      outcome: "human",
+      reason: NO_REQUIRED_CHECKS,
+      failureReason: "checks_unavailable",
+    });
     expect(gate("iterate", facts({ requiredChecks: 0 }), open).outcome).toBe("iterate");
   });
 
@@ -134,7 +138,8 @@ describe("gate", () => {
       [facts(), policy(), "the reviewer passed it; auto-merge is off"],
       [facts(), policy({ autoMerge: loose("true") }), "the reviewer passed it; auto-merge is off"],
     ];
-    for (const [pull, rules, reason] of cases) expect(gate("merge", pull, rules)).toEqual({ outcome: "human", reason });
+    for (const [pull, rules, reason] of cases)
+      expect(gate("merge", pull, rules)).toMatchObject({ outcome: "human", reason });
   });
 
   test("deploys and publishes each need their own permission, and a missing fact counts as yes", () => {

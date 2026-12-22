@@ -24,20 +24,10 @@ export interface CardRecord {
   notes?: "run" | "unavailable";
   /** carriedFrom is the short head a carried verdict came from: the same patch, at a new head. */
   carriedFrom?: string;
+  /** carriedTo is the head it was carried to, which is then the head the card's review holds at. */
+  carriedTo?: string;
   /** stale is why the gate found this verdict no longer holds, when it did. */
   stale?: string;
-}
-
-const STALE =
-  /^(?:verdict|definition|coverage)_stale: (.+)|^(?:base_touched|base_unreadable|uncovered_path|no_identity): (.+)/;
-
-/**
- * staleOf reads why a verdict is stale from the reason the gate gave when it decided. Staleness is never stored, and a
- * board load asks GitHub nothing, so a change after that decision is not seen here.
- */
-export function staleOf(reason: string | undefined): string | undefined {
-  const found = STALE.exec(reason ?? "");
-  return found?.[1] ?? found?.[2];
 }
 
 /** verdictPull is the `owner/repo#n` a verdict names a pull request by, or undefined for a link outside the task's repo. */
@@ -57,7 +47,7 @@ export function cardRecord(record: VerdictRecord, provisional: boolean, runExist
     notesUnknown: record.checks.some((c) => c.name === NOTES_UNKNOWN),
     producer: record.verifier.agentProfile,
     reviewerRunId: record.verifier.runId,
-    ...(record.carry && { carriedFrom: record.carry.oldHead.slice(0, 7) }),
+    ...(record.carry && { carriedFrom: record.carry.oldHead.slice(0, 7), carriedTo: record.carry.newHead }),
     ...(record.status === "pass_with_notes" && { notes: runExists ? ("run" as const) : ("unavailable" as const) }),
   };
 }

@@ -30,7 +30,8 @@ export interface VerdictFacts extends PullFacts {
 
 /** VerdictGateResult is gate()'s result plus what the gate record shows of the verdict. */
 export interface VerdictGateResult extends GateResult {
-  failureReason?: FailureReason;
+  /** stale is why the record no longer holds, when that is why. */
+  stale?: string;
   definition?: "matched" | "unstamped";
   sameFamily?: boolean | "unknown";
 }
@@ -43,6 +44,12 @@ const STALE_TEXT: Record<StaleReason, string> = {
   no_identity: "the live patch has no identity",
 };
 
+/** outdated sends a record that no longer holds to a person, keeping why for the card. */
+const outdated = (code: string, why: string, failureReason?: FailureReason): VerdictGateResult => ({
+  ...human(`${code}: ${why}`, failureReason),
+  stale: why,
+});
+
 const definitionOf = (verdict: VerdictRecord): "matched" | "unstamped" =>
   verdict.definitionHash === null ? "unstamped" : "matched";
 
@@ -51,7 +58,7 @@ const sameSet = (a: readonly string[], b: readonly string[]): boolean =>
 
 function definitionProblem(verdict: VerdictRecord, facts: VerdictFacts): VerdictGateResult | undefined {
   if (verdict.definitionHash === facts.definitionHash) return undefined;
-  return human("definition_stale: the definition changed since the review", "definition_stale");
+  return outdated("definition_stale", "the definition changed since the review", "definition_stale");
 }
 
 /** invalidVerdict is why the record itself may not be used. */
@@ -67,16 +74,17 @@ function invalidVerdict(verdict: VerdictRecord, facts: VerdictFacts): VerdictGat
  */
 function fixProblem(verdict: VerdictRecord, facts: VerdictFacts): VerdictGateResult | undefined {
   const same = verdict.patchIdentity !== null && verdict.patchIdentity === facts.patchIdentity;
-  if (verdict.headSha !== facts.head && !same) return human("verdict_stale: the patch changed since the review");
+  if (verdict.headSha !== facts.head && !same) return outdated("verdict_stale", "the patch changed since the review");
   return definitionProblem(verdict, facts);
 }
 
 /** verdictProblem runs a merge's own checks, in order; the first that fails goes to a person. */
 function verdictProblem(verdict: VerdictRecord, facts: VerdictFacts): VerdictGateResult | undefined {
   const id = verdict.patchIdentity;
-  if (id === null || facts.patchIdentity === null) return human("verdict_stale: the patch has no identity to compare");
+  if (id === null || facts.patchIdentity === null)
+    return outdated("verdict_stale", "the patch has no identity to compare");
   if (id !== facts.patchIdentity) {
-    return human("verdict_stale: the patch changed since the review");
+    return outdated("verdict_stale", "the patch changed since the review");
   }
   const definition = definitionProblem(verdict, facts);
   if (definition) return definition;
@@ -85,10 +93,10 @@ function verdictProblem(verdict: VerdictRecord, facts: VerdictFacts): VerdictGat
   const after = (r: VerdictGateResult | undefined) => (r ? { ...r, definition: definitionOf(verdict) } : r);
   const { live } = facts;
   if (live.identity !== facts.patchIdentity || !sameSet(live.paths, facts.paths)) {
-    return after(human("verdict_stale: the live state was read from a different patch"));
+    return after(outdated("verdict_stale", "the live state was read from a different patch"));
   }
   const stale = staleness(verdict, live);
-  if (stale.stale) return after(human(`${stale.reason}: ${STALE_TEXT[stale.reason]}`));
+  if (stale.stale) return after(outdated(stale.reason, STALE_TEXT[stale.reason]));
   return after(sealProblem(verdict, facts));
 }
 

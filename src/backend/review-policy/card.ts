@@ -27,6 +27,8 @@ export interface CardReview {
   deploy?: DeployCheck;
   /** waiverId is the settlement waiver a merge relied on (#315). */
   waiverId?: string;
+  /** stale is why the gate found the verdict record no longer holds; it shows on the record. */
+  stale?: string;
   /** head is the commit the reviewer read. A pull request whose head has moved since was updated after the review. */
   head?: string;
   /** runId is the reviewer run the card was built from; a verdict record shows only when it is that run's. */
@@ -38,11 +40,13 @@ export interface CardReview {
 /**
  * current is a card's review as of the task's live pull request: a review that needs a person stops needing one once a
  * new commit lands on the pull request it read, since a person or a fixer already acted on it (#158). Another pull
- * request's head says nothing about this review (#170).
+ * request's head says nothing about this review (#170). A verdict carried over a rebase holds at the head it was carried
+ * to, so only a commit after that one is new (#326).
  */
 export function current(review: CardReview, live?: { url: string; head?: string }): CardReview {
   const same = live?.url.toLowerCase() === review.pullRequest.toLowerCase();
-  const moved = same && review.status === "needs-you" && review.head && live?.head && live.head !== review.head;
+  const head = review.record?.carriedTo ?? review.head;
+  const moved = same && review.status === "needs-you" && head && live?.head && live.head !== head;
   return moved ? { ...review, status: "updated", reason: "new commits since the review" } : review;
 }
 
@@ -76,6 +80,7 @@ export function cardReview(record: RunRecord): CardReview | undefined {
   const shown = {
     ...base,
     reason: action.reason,
+    ...(action.stale && { stale: action.stale }),
     ...(waived && { waiverId: waived }),
     ...(action.deploy && { deploy: action.deploy }),
   };
