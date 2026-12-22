@@ -19,7 +19,8 @@ test("a host Start from the board records the work item's repository (#250)", as
   } as unknown as PresenceClient;
   const { start } = cloudActions(
     {
-      org: "acme",
+      // An org of its own: wboard.yml is cached by org name across test files.
+      org: "registry-host",
       session: { login: "ada", userId: 42, csrf: "c", accessToken: "gh", expiresAt: Date.now() + 60_000 },
       presence: new PresenceObject(state, { SESSION_SECRET: "ef".repeat(32) }),
       fetch: async () => new Response("sources:\n  - project: 1\n"),

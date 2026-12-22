@@ -12,7 +12,7 @@ const MODEL = "claude-sonnet-5-5";
 const TOKEN = "gho_secret";
 afterEach(() => mock.restore());
 
-/** world is a signed-in person's hosted board over a real PresenceObject, with GitHub answering `repository`. */
+/** world is a signed-in person's hosted board over a real PresenceObject. Its org is its own: wboard.yml is cached by org. */
 function world(repository: () => Response) {
   const warn = spyOn(console, "warn").mockImplementation(() => {});
   const sql = memorySql();
@@ -39,7 +39,7 @@ function world(repository: () => Response) {
   spyOn(globalThis, "fetch").mockImplementation(fetch);
   const adapter = new FakeAdapter();
   const { actions } = hostedBoard({
-    org: "acme",
+    org: "registry-cloud",
     session: { login: "ada", userId: 42, csrf: "t", accessToken: TOKEN, expiresAt: Date.now() + 60_000 },
     presence: object,
     board: object,
