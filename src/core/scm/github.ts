@@ -29,3 +29,23 @@ export function githubWorkItem(text: string, kind: WorkItemKind, lookup: RepoLoo
   const problem = workItemRefProblem(ref);
   return problem ? { ok: false, reason: problem } : { ok: true, ref };
 }
+
+/** BareReference is what an old record's `owner/repo#123` stands for. */
+export interface BareReference {
+  provider: ProviderRef;
+  /** name is `owner/repo` as this provider compares names. */
+  name: string;
+  /** stored matches, with SQL `LIKE`, the bare references of the same item under any name. */
+  stored: string;
+}
+
+/**
+ * bareReference reads a reference as old records hold it, which names no provider and no item kind. Those are rules
+ * about our GitHub records, and they are here only: it is a github.com one, names ignore case, and an issue and a pull
+ * request share one numbering, so the number alone says which item.
+ */
+export function bareReference(text: string): BareReference | undefined {
+  const parsed = parseTaskId(text);
+  if (!parsed) return undefined;
+  return { provider: GITHUB, name: `${parsed.owner}/${parsed.repo}`, stored: `%#${parsed.number}` };
+}
