@@ -35,6 +35,8 @@ export function recaptureIds(kv: RecaptureKv): string[] {
 /** clearRecapture drops a run's request, once a new seal is stored. */
 export function clearRecapture(kv: RecaptureKv, runId: string): void {
   kv.delete(`${PREFIX}${runId}`);
+  // A new seal ends whatever refused the run for good, so the sweep may try it again.
+  kv.delete(`${STUCK}${runId}`);
 }
 
 /** stopSweeping keeps the sweep from retrying a run whose seal is refused for good. A person may still recapture it. */

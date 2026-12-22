@@ -301,7 +301,7 @@ describe("a record takes its reference from its run's row (#250)", () => {
 });
 
 describe("a sweep nobody asked for (#250)", () => {
-  test("stops retrying a seal refused for good, and a person may still ask", async () => {
+  test("stops retrying a seal refused for good, until a person's recapture stores a seal", async () => {
     const w = world();
     const { one, made, sealed } = await write(w);
     const unsettled = async () =>
@@ -319,5 +319,7 @@ describe("a sweep nobody asked for (#250)", () => {
     );
     expect(refused.status).toBe(409);
     expect(await unsettled()).toBe(0);
+    await w.call("/internal/seals/?force", made("seal_4", { scopes: [missing], capturedAt: Date.now() + 3 }));
+    expect(await unsettled()).toBe(1);
   });
 });
