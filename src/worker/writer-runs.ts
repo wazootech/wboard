@@ -8,10 +8,8 @@ import type { SpendSql } from "@/worker/spend.ts";
  * each that neither its own row nor the exact reference puts there. A guessed one may only hold something back.
  */
 export function runsForWriter(sql: SpendSql, writer: RunRecord): RunRecord[] {
-  const rowOf = (run: RunRecord) =>
-    sql.exec("SELECT 1 FROM sqlite_master WHERE name = 'repository_runs'").toArray().length > 0
-      ? runRepository(sql, run.id)?.repo
-      : undefined;
+  const registry = sql.exec("SELECT 1 FROM sqlite_master WHERE name = 'repository_runs'").toArray().length > 0;
+  const rowOf = (run: RunRecord) => (registry ? runRepository(sql, run.id)?.repo : undefined);
   const repo = rowOf(writer);
   return runsOfItem(sql, writer.task, repo).map((run) => {
     const theirs = rowOf(run);
