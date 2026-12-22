@@ -53,13 +53,14 @@ export function bindingProblem(v: unknown, subject: string): string | undefined 
 
 /**
  * storableBindingProblem is bindingProblem for a binding that will be written down: its ID must be the provider's own,
- * never a name, such as the refs `fixedDirectory` makes for one process. A GitHub ID is a number; no ID holds a "/".
+ * never a name, such as the process-local refs of `knownDirectory`. Only GitHub is checked strictly: its ID is a number.
+ * Another provider's ID only may not hold a "/", plain or percent-encoded, so a bare name such as `app` still passes.
  */
 export function storableBindingProblem(v: unknown, subject: string): string | undefined {
   const problem = bindingProblem(v, subject);
   if (problem) return problem;
   const { provider, id } = v as BindingRef;
-  const named = provider.kind === "github" ? !/^[1-9][0-9]{0,19}$/.test(id) : id.includes("/");
+  const named = provider.kind === "github" ? !/^[1-9][0-9]{0,19}$/.test(id) : /\/|%2f/i.test(id);
   return named ? `${subject} has a name as its binding ID` : undefined;
 }
 

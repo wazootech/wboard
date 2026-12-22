@@ -7,8 +7,12 @@ function bindingKey(b: BindingRef): string {
   return JSON.stringify([b.provider.kind, b.provider.instance, b.id]);
 }
 
-/** RepositoryIdRead is a provider's own ID and current name of a work item's repository, or why they were not read. */
-export type RepositoryIdRead = { ok: true; id: string; name: string } | { ok: false; why: string };
+/**
+ * RepositoryIdRead is what a provider says of a work item's repository: its own ID, current name, and when it was
+ * created there (ms, or null when it did not say), or why they were not read.
+ */
+export type RepositoryIdRead =
+  { ok: true; id: string; name: string; providerCreatedAt: number | null } | { ok: false; why: string };
 
 /** RepositoryIdReader reads the repository of a work item as the starting person. It never throws. */
 export type RepositoryIdReader = (task: string) => Promise<RepositoryIdRead>;

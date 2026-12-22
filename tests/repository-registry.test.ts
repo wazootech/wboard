@@ -3,9 +3,10 @@ import { describe, expect, test } from "bun:test";
 import { storableRepoRefProblem } from "@/core/scm/check.ts";
 import { GITHUB } from "@/core/scm/github.ts";
 import type { ProviderRef, RepoRef } from "@/core/scm/types.ts";
-import { fixedDirectory } from "@/github/directory.ts";
+import { knownDirectory } from "@/github/directory.ts";
 import { RepositoryRegistry } from "@/worker/repository-registry.ts";
 import { handleRepositories } from "@/worker/repository-route.ts";
+import type { Sighting } from "@/worker/repository-shapes.ts";
 import { routeToOrg } from "@/worker/route.ts";
 import { memorySql } from "./fixtures/memory-sql.ts";
 
@@ -15,14 +16,26 @@ function world() {
   const clock = { at: 10 };
   const sql = memorySql();
   const registry = new RepositoryRegistry(sql, () => clock.at);
+  let runs = 0;
+  /** sighting is one Start's answer, read at the current time, for a new run each time. */
+  const sighting = (id: string, name: string, more: Partial<Sighting> = {}): Sighting => ({
+    provider: GITHUB,
+    id,
+    name,
+    askedName: name,
+    runId: `ws_${++runs}`,
+    readAt: clock.at,
+    providerCreatedAt: null,
+    ...more,
+  });
   const see = (id: string, name: string, at: number, provider = GITHUB) => {
     clock.at = at;
-    return registry.record({ provider, id, name });
+    return registry.record(sighting(id, name, { provider }));
   };
   /** holder is the repository ID that held a name at a time. */
   const holder = (name: string, at: number) => registry.byName(GITHUB, name, at)?.id;
   const periods = (ref: RepoRef) => registry.byId(ref.repo)!.names.map((n) => [n.name, n.firstSeen, n.lastSeen]);
-  return { sql, registry, see, holder, periods, clock };
+  return { sql, registry, see, sighting, holder, periods, clock };
 }
 
 describe("the repository registry (#250)", () => {
@@ -60,9 +73,9 @@ describe("the repository registry (#250)", () => {
     expect(taken.repo).not.toBe(old.repo);
     expect([w.holder("acme/app", 20), w.holder("acme/app", 30)]).toEqual([old.repo, taken.repo]);
     expect(w.periods(old)).toEqual([["acme/app", 10, 20]]);
-    // Even in the same millisecond the later sighting holds the name, and the old holder's return is a new period.
+    // Two repositories in one millisecond cannot be told apart, and the old holder's return is a new period.
     expect(w.see("7", "acme/app", 30)).toEqual(old);
-    expect(w.holder("acme/app", 30)).toBe(old.repo);
+    expect(w.holder("acme/app", 30)).toBeUndefined();
     expect(w.periods(old)).toHaveLength(2);
   });
 
@@ -100,7 +113,7 @@ describe("the repository registry (#250)", () => {
   test("two concurrent records mint one ID", async () => {
     const w = world();
     const post = () => {
-      const body = JSON.stringify({ provider: GITHUB, id: "7", name: "acme/app" });
+      const body = JSON.stringify(w.sighting("7", "acme/app"));
       return handleRepositories(new Request("https://presence.internal/x", { method: "POST", body }), w.sql);
     };
     const [a, b] = (await Promise.all((await Promise.all([post(), post()])).map((r) => r.json()))) as RepoRef[];
@@ -114,22 +127,84 @@ describe("the repository registry (#250)", () => {
     const tables = () => w.sql.exec("SELECT name, sql FROM sqlite_master ORDER BY name").toArray();
     const made = tables();
     const again = new RepositoryRegistry(memorySql(w.sql.db as Database), () => 20);
-    expect(again.record({ provider: GITHUB, id: "7", name: "acme/app" })).toEqual(ref);
+    expect(again.record(w.sighting("7", "acme/app"))).toEqual(ref);
     expect(tables()).toEqual(made);
     expect(made.map((t) => t.name).filter((n) => !String(n).includes("delegations"))).toEqual(
-      expect.arrayContaining(["repositories", "repository_bindings", "repository_names"]),
+      expect.arrayContaining(["repositories", "repository_bindings", "repository_names", "repository_runs"]),
     );
   });
 
-  test("a name as a binding ID is not storable", () => {
+  test("a name as a binding ID is not storable", async () => {
     const w = world();
-    const named = fixedDirectory("acme/app").ref;
+    const named = (await knownDirectory().resolve("acme/app"))!;
     expect(storableRepoRefProblem(named)).toContain("name as its binding ID");
     expect(storableRepoRefProblem(w.see("7", "acme/app", 10))).toBeUndefined();
     expect(storableRepoRefProblem({ repo: named.repo, binding: { provider: GITLAB, id: "a/b" } })).toContain("name");
+    expect(storableRepoRefProblem({ repo: named.repo, binding: { provider: GITLAB, id: "a%2Fb" } })).toContain("name");
     expect(() => w.see("acme", "acme/app", 10)).toThrow("name as its binding ID");
     expect(() => w.see("acme/app", "acme/app", 10, GITLAB)).toThrow("name as its binding ID");
     expect(() => w.see("8", "no-owner", 10)).toThrow("owner/repo");
+  });
+
+  test("a run keeps its repository and the name its Start asked for, apart from the sighted names", () => {
+    const w = world();
+    const sent = w.sighting("7", "acme/web", { askedName: "acme/app", runId: "ws_a" });
+    const ref = w.registry.record(sent);
+    expect(w.registry.byRun("ws_a")).toEqual({ repo: ref.repo, askedName: "acme/app", at: 10 });
+    expect(w.registry.byRun("ws_b")).toBeUndefined();
+    expect(w.periods(ref)).toEqual([["acme/web", 10, 10]]);
+    w.clock.at = 20;
+    expect(w.registry.record({ ...sent, name: "acme/new", askedName: "acme/other", readAt: 20 })).toEqual(ref);
+    expect(w.registry.byRun("ws_a")).toEqual({ repo: ref.repo, askedName: "acme/app", at: 10 });
+    expect(w.periods(ref)).toEqual([["acme/web", 10, 10]]);
+    expect(() => w.registry.record({ ...sent, id: "8" })).toThrow("another repository");
+    expect(w.registry.byBinding({ provider: GITHUB, id: "8" })).toBeUndefined();
+  });
+
+  test("the sighting and the run are written together or not at all", () => {
+    const w = world();
+    w.sql.exec("CREATE TRIGGER full BEFORE INSERT ON repository_runs BEGIN SELECT RAISE(ABORT, 'full'); END");
+    expect(() => w.see("7", "acme/app", 10)).toThrow("full");
+    expect(w.sql.exec("SELECT id FROM repositories").toArray()).toEqual([]);
+    expect(w.sql.exec("SELECT seq FROM repository_names").toArray()).toEqual([]);
+  });
+
+  test("an answer read before a takeover but stored after it does not give the old holder the name", () => {
+    const w = world();
+    const old = w.see("7", "acme/app", 10);
+    const taken = w.see("8", "acme/app", 30);
+    w.clock.at = 40;
+    expect(w.registry.record(w.sighting("7", "acme/app", { readAt: 20, runId: "ws_late" }))).toEqual(old);
+    expect(w.registry.byRun("ws_late")?.repo).toBe(old.repo);
+    expect(w.periods(old)).toEqual([["acme/app", 10, 10]]);
+    expect([w.holder("acme/app", 30), w.holder("acme/app", 20)]).toEqual([taken.repo, undefined]);
+  });
+
+  test("the provider's creation time is kept once, and is null until one is given", () => {
+    const w = world();
+    const ref = w.see("7", "acme/app", 10);
+    const made = () => w.registry.byId(ref.repo)!.providerCreatedAt;
+    expect(made()).toBeNull();
+    w.registry.record(w.sighting("7", "acme/app", { providerCreatedAt: "soon" as unknown as number }));
+    expect(made()).toBeNull();
+    w.registry.record(w.sighting("7", "acme/app", { providerCreatedAt: 5 }));
+    w.registry.record(w.sighting("7", "acme/app", { providerCreatedAt: 6 }));
+    w.registry.record(w.sighting("7", "acme/app"));
+    expect(made()).toBe(5);
+  });
+
+  test("the same ID on another instance of a provider is another repository", () => {
+    const w = world();
+    const here = w.see("7", "acme/app", 10);
+    const there = w.see("7", "acme/app", 10, { kind: "github", instance: "github.acme.dev" });
+    expect(there.repo).not.toBe(here.repo);
+  });
+
+  test("a sighting without a run, an asked name or a read time is refused", () => {
+    const w = world();
+    const bad: Partial<Sighting>[] = [{ runId: "" }, { askedName: "app" }, { readAt: 1.5 }];
+    for (const more of bad) expect(() => w.registry.record(w.sighting("7", "acme/app", more))).toThrow();
+    expect(w.sql.exec("SELECT id FROM repositories").toArray()).toEqual([]);
   });
 
   test("no public path reaches the registry, and its route has no read", async () => {

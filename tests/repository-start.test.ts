@@ -56,18 +56,29 @@ function world(repository: () => Response) {
   };
   const registry = new RepositoryRegistry(sql);
   const stored = () => sql.exec("SELECT binding_id FROM repository_bindings").toArray();
-  return { start, stored, registry, reads, adapter, warn };
+  /** runs are the reserved runs' own IDs. */
+  const runs = () =>
+    sql
+      .exec("SELECT id FROM sessions")
+      .toArray()
+      .map((row) => String((row as { id: unknown }).id));
+  return { start, stored, runs, registry, reads, adapter, warn };
 }
 
-const found = () => Response.json({ id: 7, full_name: "Acme/Renamed" });
+const found = () => Response.json({ id: 7, full_name: "Acme/Renamed", created_at: "2020-01-02T03:04:05Z" });
 
 describe("a Start records its repository (#250)", () => {
   test("a cloud Start stores GitHub's ID and current name with one read, never a client's ID", async () => {
     const w = world(found);
-    expect(await w.start({ repositoryId: "999", id: "999", binding: { id: "999" } })).toBe(202);
+    expect(await w.start({ repositoryId: "999", id: "999", binding: { id: "999" }, runId: "ws_client" })).toBe(202);
     expect(w.stored()).toEqual([{ binding_id: "7" }]);
     expect(w.registry.byBinding({ provider: GITHUB, id: "7" })!.names).toMatchObject([{ name: "Acme/Renamed" }]);
     expect(w.reads).toHaveLength(1);
+    const run = w.runs()[0]!;
+    expect(w.runs()).toHaveLength(1);
+    expect(w.registry.byRun(run)).toMatchObject({ askedName: "acme/app" });
+    const made = w.registry.byId(w.registry.byRun(run)!.repo)!.providerCreatedAt;
+    expect(made).toBe(Date.parse("2020-01-02T03:04:05Z"));
   });
 
   test.each([

@@ -35,7 +35,7 @@ export interface CloudDeps {
   tools?: { url: string; issue: IssueSessionToken };
   /** stamp reads the definition identity a new delegation is granted under (#303). */
   stamp?: (task?: string) => Promise<DefinitionStamp | undefined>;
-  /** note records the work item's repository once a run is reserved on it (#250). */
+  /** note records the reserved run's repository (#250). */
   note?: NoteRepository;
 }
 
@@ -85,7 +85,7 @@ export async function cloudStart(
   if (reservation.kind === "refused") throw new Error(`not started: ${reservation.reason}`);
   if (reservation.kind === "conflict") throw new Error(`${task} already has a cloud run (${reservation.holder.state})`);
   const record = reservation.session;
-  await deps.note?.(task);
+  await deps.note?.(record);
   const fail = async (reason: string) => {
     await internal.update(record.id, { move: { state: "failed", endedBy: "adapter", reason } });
     await deps.presence.release(task).catch(() => {});

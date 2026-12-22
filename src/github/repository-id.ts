@@ -5,6 +5,11 @@ import { parseTaskId } from "@/core/task.ts";
 /** TIMEOUT_MS is short, since a Start waits for this read and goes on without it. */
 const TIMEOUT_MS = 5_000;
 
+const createdAt = (value: unknown): number | null => {
+  const at = typeof value === "string" && /^\d{4}-\d\d-\d\dT/.test(value) ? Date.parse(value) : NaN;
+  return Number.isFinite(at) ? at : null;
+};
+
 /**
  * readRepositoryId asks GitHub for the repository of a work item, as the token's owner. It costs one GET. GitHub
  * redirects a renamed repository's old name, so `name` is the current one and may differ from the one asked for. It
@@ -19,10 +24,10 @@ export async function readRepositoryId(task: string, token: string, fetcher: Fet
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     if (!response.ok) return { ok: false, why: `HTTP ${response.status}` };
-    const body = (await response.json()) as { id?: unknown; full_name?: unknown } | null;
+    const body = (await response.json()) as { id?: unknown; full_name?: unknown; created_at?: unknown } | null;
     const { id, full_name: name } = body ?? {};
     if (!Number.isSafeInteger(id) || typeof name !== "string") return { ok: false, why: "an unexpected answer" };
-    return { ok: true, id: String(id), name };
+    return { ok: true, id: String(id), name, providerCreatedAt: createdAt(body?.created_at) };
   } catch {
     return { ok: false, why: "no readable answer" };
   }

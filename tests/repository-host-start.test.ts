@@ -25,11 +25,13 @@ test("a host Start from the board records the work item's repository (#250)", as
       presence: new PresenceObject(state, { SESSION_SECRET: "ef".repeat(32) }),
       fetch: async () => new Response("sources:\n  - project: 1\n"),
       readFactory: async () => ({ found: false }),
-      readRepositoryId: async () => ({ ok: true, id: "7", name: "acme/app" }),
+      readRepositoryId: async () => ({ ok: true, id: "7", name: "acme/app", providerCreatedAt: null }),
     } as unknown as Parameters<typeof cloudActions>[0],
     presence,
   );
   // No host socket is open, so sending the run fails after the repository was recorded.
   await expect(start({ runner: "h1", task: "acme/app#7", harness: "claude-code" })).rejects.toThrow();
   expect(sql.exec("SELECT name FROM repository_names").toArray()).toEqual([{ name: "acme/app" }]);
+  const [run] = sql.exec("SELECT id FROM sessions").toArray() as { id: string }[];
+  expect(sql.exec("SELECT run_id FROM repository_runs").toArray()).toEqual([{ run_id: run!.id }]);
 });
