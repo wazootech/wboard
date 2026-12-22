@@ -1,3 +1,4 @@
+import { nothingToOverride, objected } from "@/backend/review-policy/objection.ts";
 import { pullKey } from "@/backend/review-policy/pull.ts";
 import {
   type GateOverride,
@@ -70,6 +71,8 @@ export function decisionOf(log: EventLog, runs: RunsRead, runId: string): Decisi
   if (!event) throw new Error("nothing to override: the gate has not decided this review");
   const outcome = String(event.detail.outcome);
   if (outcome === "merge") throw new Error("nothing to override: the gate allowed the merge");
+  const { action } = run.review;
+  if (action && !objected(action)) throw new Error(nothingToOverride(action.reason));
   const pull = pullKey(run.task, run.review.pullRequest);
   const newer = runs.forTask(run.task).some(
     (r) =>

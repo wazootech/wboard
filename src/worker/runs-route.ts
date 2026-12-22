@@ -6,6 +6,7 @@ import { type CardRecord, verdictPull } from "@/core/verdict/card-record.ts";
 import { cursorOf } from "@/worker/cursor.ts";
 import type { DelegationStore } from "@/worker/delegations.ts";
 import type { EventLog } from "@/worker/event-log.ts";
+import { recordedAfterMerge } from "@/worker/override-checks.ts";
 import { reservationResponse, reserveStart } from "@/worker/reserve.ts";
 import type { RunUpdate } from "@/worker/run-update.ts";
 import type { RunStore } from "@/worker/runs.ts";
@@ -77,6 +78,15 @@ function withRecords(
   return out;
 }
 
+/** withoutRecorded drops whom to offer an override off the board, once that person recorded it after the merge. */
+function withoutRecorded(reviews: Record<string, CardReview>, log?: EventLog): Record<string, CardReview> {
+  if (!log) return reviews;
+  const recorded = recordedAfterMerge(log);
+  for (const review of Object.values(reviews))
+    if (review.override && recorded.has(review.override)) delete review.overrideFor;
+  return reviews;
+}
+
 /**
  * handleRuns answers `/internal/runs/` (and `/internal/sessions/`, its alias):
  *
@@ -116,7 +126,8 @@ export async function handleRuns(
     const acting = url.searchParams.get("unacted");
     if (acting) return json(200, store.unacted(acting));
     if (url.searchParams.has("reviews")) {
-      const data = withRecords(store.reviews(), (id) => store.get(id) !== undefined, recordFor);
+      const reviews = withoutRecorded(store.reviews(), log);
+      const data = withRecords(reviews, (id) => store.get(id) !== undefined, recordFor);
       const inputs: Inputs = { registry: { evaluatedAt: Date.now(), tasks: Object.keys(data).length } };
       const body: Projected<Record<string, CardReview>> = { cursor: cursorOf(log), inputs, data };
       return json(200, body);

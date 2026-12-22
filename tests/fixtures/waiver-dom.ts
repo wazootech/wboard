@@ -18,6 +18,7 @@ export class Node {
   tabIndex?: number;
   /** focusedWith is what the last focus() call was given. */
   focusedWith?: { preventScroll?: boolean };
+  hidden = false;
   private own = "";
   private off = false;
   private readonly listeners = new Map<string, () => void>();

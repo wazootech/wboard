@@ -78,7 +78,8 @@ describe("merging what the gate passes (#158)", () => {
     const r = await reviewed({}, CREDENTIALS);
     r.say("fake_2", "merge");
     await syncOrg(r.deps);
-    expect(r.action()).toMatchObject({ outcome: "human", reason: "the reviewer passed it; auto-merge is off" });
+    const reason = "the reviewer passed it; auto-merge is off";
+    expect(r.action()).toMatchObject({ outcome: "human", reason, noObjection: true });
     expect(r.merges()).toEqual([]);
   });
 

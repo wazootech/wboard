@@ -1,3 +1,4 @@
+import { mayHaveMerged, objected } from "@/backend/review-policy/objection.ts";
 import type { DeployCheck } from "@/backend/review-policy/record.ts";
 import type { Verdict } from "@/backend/review-policy/verdict.ts";
 import { isFinal } from "@/core/lifecycle.ts";
@@ -35,6 +36,8 @@ export interface CardReview {
   runId?: string;
   /** override is the review run whose gate decision a person may record an override of (#439). */
   override?: string;
+  /** overrideFor is whom that run acted for and when it started. Server only: the hosted board strips it. */
+  overrideFor?: { userId: number; at: number };
   /** record is the pull request's latest verdict record as the card shows it (#323), joined where the board reads reviews. */
   record?: CardRecord;
 }
@@ -98,7 +101,7 @@ export function cardReview(record: RunRecord): CardReview | undefined {
  * overridable is the run whose decision can be overridden: the latest review that is running or gave a verdict, once
  * the gate has decided it against a merge. The override routes check all of it again.
  */
-function overridable(records: readonly RunRecord[]): Map<string, string> {
+function overridable(records: readonly RunRecord[]): Map<string, RunRecord> {
   const latest = new Map<string, RunRecord>();
   for (const record of records) {
     const { review } = record;
@@ -106,13 +109,21 @@ function overridable(records: readonly RunRecord[]): Map<string, string> {
     const seen = latest.get(record.task);
     if (!seen || record.startedAt >= seen.startedAt) latest.set(record.task, record);
   }
-  const runs = new Map<string, string>();
-  for (const [task, { id, review }] of latest) {
-    const action = review!.action;
-    if (action?.stage === "done" && action.outcome !== "merge") runs.set(task, id);
+  const runs = new Map<string, RunRecord>();
+  for (const [task, run] of latest) {
+    const action = run.review!.action;
+    if (action?.stage === "done" && action.outcome !== "merge" && objected(action)) runs.set(task, run);
   }
   return runs;
 }
+
+const ownerOf = ({ userId, startedAt }: RunRecord) => ({ userId, at: startedAt });
+
+/** listable is false for a decision whose record after a merge is always refused: off the board it is no use. */
+const listable = ({ review }: RunRecord): boolean => {
+  const action = review!.action!;
+  return !!action.verdictId && !mayHaveMerged(action);
+};
 
 /** reviewsByTask maps each task to its latest review or fix, by start time. */
 export function reviewsByTask(records: readonly RunRecord[]): Record<string, CardReview> {
@@ -126,8 +137,9 @@ export function reviewsByTask(records: readonly RunRecord[]): Record<string, Car
   const overrides = overridable(records);
   for (const [task, record] of latest) {
     const card = cardReview(record);
-    const override = overrides.get(task);
-    if (card) reviews[task] = { ...card, ...(override && { override }) };
+    const run = overrides.get(task);
+    const offer = run && { override: run.id, ...(listable(run) && { overrideFor: ownerOf(run) }) };
+    if (card) reviews[task] = { ...card, ...offer };
   }
   return reviews;
 }

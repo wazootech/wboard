@@ -241,3 +241,26 @@ test("a record that lands after a push still says it was recorded, and the next 
   expect(next.find("textarea").value).toBe("");
   expect(next.find("select").value).toBe("");
 });
+
+test("the section off the board offers each item the same panel, and is gone when empty", async () => {
+  const items = [{ task: "acme/app#9", url: "https://github.com/acme/app/issues/9", review }];
+  const page = waiverPage(serve());
+  page.render([], true, items);
+  expect(page.section.hidden).toBe(false);
+  expect(page.section.textContent).toContain("Not on the board");
+  expect(page.section.textContent).toContain("acme/app#9");
+  const node = page.section.querySelector(".override")!;
+  await click(node, "Override");
+  const why = fill(node);
+  why.focus();
+  // A partial view carries no list and leaves it; a whole one keeps the same panel and its focus.
+  page.render([], false);
+  page.render([], true, items);
+  expect(page.section.querySelector(".override")).toBe(node);
+  expect(page.focus.node).toBe(why);
+  why.fire("compositionstart");
+  page.render([], true, []);
+  why.fire("compositionend");
+  expect(page.section.hidden).toBe(true);
+  expect(page.section.textContent).toBe("");
+});
