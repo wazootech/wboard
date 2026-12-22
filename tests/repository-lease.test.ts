@@ -74,7 +74,7 @@ describe("a Start never touches another run's lease (#250)", () => {
     const [old] = w.runs();
     // A preview that reads the same repository knows the run is this repository's; one that reads another does not.
     const same = await w.actions.terms!({ runner: "cloud", task: APP, harness: MODEL });
-    expect(same.fix).toContain("stop its cloud session in the Claude Console");
+    expect(same.fix).toContain("stop it in the Claude Console");
     expect(same.fix).not.toContain("another repository");
     w.github.id = "8";
     w.later();

@@ -6,7 +6,7 @@ import type { PresenceRecord } from "@/presence/types.ts";
 function howToStop({ kind, url }: RunRecord): string {
   const link = url ? ` (${url})` : "";
   if (kind === "local") return `stop its process on its host${link}`;
-  return `stop its cloud session in the Claude Console${link}`;
+  return `stop it in the Claude Console${link}`;
 }
 
 /** Claim is a held lease, and whether its run is proven to be of the repository being asked about. */

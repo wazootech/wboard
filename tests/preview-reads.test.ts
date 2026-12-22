@@ -71,7 +71,7 @@ describe("why a claimed work item refuses a Start (#250)", () => {
     const run = session({ id: "ws_live", state: "running", url });
     const said = leaseRefusal([lease({ session: "ws_live" })], ask, () => run);
     expect(said).toContain("another repository that had this name");
-    expect(said).toContain(`stop its cloud session in the Claude Console (${url})`);
+    expect(said).toContain(`stop it in the Claude Console (${url})`);
     expect(said).not.toContain("release");
     expect(said).not.toContain("retract");
   });
