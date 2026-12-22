@@ -263,6 +263,18 @@ describe("gateVerdict, host verdicts and the existing gate", () => {
     expect(gateVerdict(host(), facts(), { ...open, autoMerge: false }).outcome).toBe("human");
   });
 
+  test("a host pass is no objection only when nothing else would stop the merge (#439)", () => {
+    const code = (over: Partial<VerdictFacts> = {}, record = host(), policy = open) =>
+      gateVerdict(record, facts(over), policy).noObjection;
+    expect(code()).toBe(true);
+    expect(code({}, host(), { ...open, autoMerge: false })).toBe(true);
+    expect(code({ ciGreen: false })).toBe(false);
+    expect(code({ seal: undefined })).toBe(false);
+    expect(code({}, host({ checks: [] }))).toBe(false);
+    expect(code({ live: undefined as never })).toBe(false);
+    expect(gateVerdict(host(), facts({ live: undefined as never }), open)).toMatchObject(human("advisory"));
+  });
+
   test("the structural guard alone stops a host-less pass", () => {
     expect(gateVerdict(verdict(), facts(), { ...open, autoMerge: false }).outcome).toBe("human");
   });

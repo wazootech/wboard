@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { reviewsByTask } from "@/backend/review-policy/card.ts";
 import { gate, type PullFacts } from "@/backend/review-policy/gate.ts";
-import { SWITCHED_OFF } from "@/backend/review-policy/objection.ts";
+import { HOST_ADVISORY, SWITCHED_OFF } from "@/backend/review-policy/objection.ts";
 import type { ReviewAction } from "@/backend/review-policy/record.ts";
 import { DEFAULT_REVIEW_POLICY } from "@/core/definition/policy.ts";
 import { storable } from "@/worker/merge-grant.ts";
@@ -73,4 +73,14 @@ test("the routes say there is nothing to override where the gate had no objectio
   await refused(off, 409, "nothing to override: the review passed, and only auto-merge is off");
   const deploys = await overrideWorld("human", {}, [], { reason: SWITCHED_OFF.deploys });
   await refused(deploys, 409, "nothing to override: the review passed, and the gate had no objection");
+});
+
+test("a host pass is no objection unless the gate had another one, on the card and in the routes", async () => {
+  expect(card({ reason: HOST_ADVISORY, noObjection: true }).override).toBeUndefined();
+  expect(card({ reason: HOST_ADVISORY, noObjection: false }).override).toBeDefined();
+  expect(card({ reason: HOST_ADVISORY }).override).toBeUndefined();
+  const clean = await overrideWorld("human", {}, [], { reason: HOST_ADVISORY, noObjection: true });
+  await refused(clean, 409, "nothing to override: the review passed, and the gate had no objection");
+  const opposed = await overrideWorld("human", {}, [], { reason: HOST_ADVISORY, noObjection: false });
+  expect((await opposed.send("override-gate")).status).toBe(200);
 });

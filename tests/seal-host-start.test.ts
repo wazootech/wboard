@@ -90,5 +90,7 @@ describe("a host writer's reviewer starts only on settled evidence (#312)", () =
     const review = reviewers(w)[0]?.review;
     expect(review).toMatchObject({ verdict: "merge", action: { outcome: "human" } });
     expect(review?.action?.reason).toBe("a host verdict is advisory; a person merges");
+    // The drifted seal is an objection of its own, so the override stays offered (#439).
+    expect(review?.action?.noObjection).toBe(false);
   });
 });

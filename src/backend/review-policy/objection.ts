@@ -16,12 +16,17 @@ export const SWITCHED_OFF = {
 /** isSwitchedOff is true for one of those exact texts. */
 export const isSwitchedOff = (reason: string): boolean => (Object.values(SWITCHED_OFF) as string[]).includes(reason);
 
+/** HOST_ADVISORY is what the gate says of a pass by a person's own host, which only a person can merge. */
+export const HOST_ADVISORY = "a host verdict is advisory; a person merges";
+
 /**
  * objected is false when the gate had no objection, or the only refusal is a delegation that grants no merge, which is
- * a switch too. An action stored without the code is judged by the exact text.
+ * a switch too. The stored code decides; an action stored without it is judged by the exact text. A host pass stores the
+ * code either way, as its text is the same with and without another objection.
  */
 export const objected = (action: Pick<ReviewAction, "noObjection" | "mergeRefused" | "reason">): boolean =>
-  !action.noObjection && action.mergeRefused !== "no_merge" && !isSwitchedOff(action.reason);
+  action.mergeRefused !== "no_merge" &&
+  !(action.noObjection ?? (isSwitchedOff(action.reason) || action.reason === HOST_ADVISORY));
 
 /** nothingToOverride is why an override of a decision with no objection is refused. */
 export const nothingToOverride = (reason: string): string =>
