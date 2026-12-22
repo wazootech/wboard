@@ -1,7 +1,7 @@
 import type { GitHubAccess } from "@/backend/contract.ts";
 import { orgAllowlist } from "@/github/allowlist.ts";
 import { appAllowlist, appFrom, REVIEW_PERMISSIONS } from "@/github/app-access.ts";
-import { orgReviewPolicy } from "@/backend/review-policy/policy.ts";
+import { orgReviewPolicy } from "@/core/definition/policy.ts";
 import type { ReviewEnv, ReviewSettings } from "@/backend/review-policy/reviewer.ts";
 import type { GitHubApp } from "@/github/app-token.ts";
 import type { Fetch } from "@/core/fetch.ts";

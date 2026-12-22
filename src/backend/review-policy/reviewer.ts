@@ -7,12 +7,12 @@ import { materialText, readMaterial } from "@/backend/review-policy/material.ts"
 import type { GitHubRead } from "@/github/rest.ts";
 import { allowlistRefusal, reviewRead } from "@/backend/review-policy/retry.ts";
 import { delegationLeft } from "@/backend/review-policy/remaining.ts";
-import { reviewerFor } from "@/backend/review-policy/pairing.ts";
+import { reviewerFor } from "@/core/definition/pairing.ts";
 import { recordOpened } from "@/backend/review-policy/retract.ts";
 import { evidenceStart } from "@/backend/review-policy/reviewer-evidence.ts";
 import { stopSession } from "@/backend/review-policy/stop.ts";
 import { MIN_REVIEW_CENTS, refusal } from "@/backend/review-policy/refusal.ts";
-import type { ReviewPolicy } from "@/backend/review-policy/policy.ts";
+import type { ReviewPolicy } from "@/core/definition/policy.ts";
 import { againKey, pullIn, reviewKey } from "@/backend/review-policy/pull.ts";
 import { placedAfter } from "@/backend/review-policy/placement.ts";
 import { type ReviewRecord, roundAfter } from "@/backend/review-policy/record.ts";

@@ -1,4 +1,4 @@
-import { DEFAULT_REVIEW_POLICY, type ReviewPolicy } from "@/backend/review-policy/policy.ts";
+import { DEFAULT_REVIEW_POLICY, type ReviewPolicy } from "@/core/definition/policy.ts";
 import type { VerdictFacts } from "@/core/verdict/gate.ts";
 import type { VerdictRecord } from "@/core/verdict/record.ts";
 import { syncHashOf } from "@/core/verdict/sync-hash.ts";

@@ -1,8 +1,7 @@
 import { GITHUB_TIMEOUT_MS, GitHubStatusError, type GitHubRead } from "@/github/rest.ts";
-import { isTransient } from "@/core/scm/transient.ts";
+import { AllowlistUnavailable, isTransient } from "@/core/scm/transient.ts";
 import type { Fetch } from "@/core/fetch.ts";
 import { ConfigReadError, fetchBoardConfig } from "@/hosted/board-config.ts";
-import { AllowlistUnavailable } from "@/backend/review-policy/allowlist.ts";
 
 /** Reading an org's model allowlist from its `<org>/.github/wboard.yml` for a review (#150). */
 

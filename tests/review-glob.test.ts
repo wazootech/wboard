@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { DEFAULT_ALWAYS_HUMAN } from "@/backend/review-policy/defaults.ts";
-import { compileGlob, matchesGlob, normaliseGlob, splitPath } from "@/backend/review-policy/glob.ts";
+import { DEFAULT_ALWAYS_HUMAN } from "@/core/definition/defaults.ts";
+import { compileGlob, matchesGlob, normaliseGlob, splitPath } from "@/core/definition/glob.ts";
 
 describe("globs", () => {
   test("** spans folders, * and ? stay within one, and a glob covers what is below it", () => {

@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { DEFAULT_ALWAYS_HUMAN, DEFAULT_PAIRING } from "@/backend/review-policy/defaults.ts";
-import { matchesGlob } from "@/backend/review-policy/glob.ts";
-import { DEFAULT_REVIEW_POLICY, parseReviewPolicy, type ReviewPolicy } from "@/backend/review-policy/policy.ts";
-import { reviewerFor } from "@/backend/review-policy/pairing.ts";
+import { DEFAULT_ALWAYS_HUMAN, DEFAULT_PAIRING } from "@/core/definition/defaults.ts";
+import { matchesGlob } from "@/core/definition/glob.ts";
+import { DEFAULT_REVIEW_POLICY, parseReviewPolicy, type ReviewPolicy } from "@/core/definition/policy.ts";
+import { reviewerFor } from "@/core/definition/pairing.ts";
 
 const human = (path: string, globs: readonly string[] = DEFAULT_ALWAYS_HUMAN) =>
   globs.some((glob) => matchesGlob(path, glob));

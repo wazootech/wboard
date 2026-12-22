@@ -1,7 +1,7 @@
 import { IMPLICIT_POLICY, policyOf } from "@/backend/org-policy.ts";
 import type { OrgPolicy } from "@/backend/payer.ts";
 import type { PersonBindings } from "@/hosted/person-bindings.ts";
-import { orgReviewPolicy } from "@/backend/review-policy/policy.ts";
+import { orgReviewPolicy } from "@/core/definition/policy.ts";
 import { definitionOf, envelopeOf } from "@/core/definition/build.ts";
 import { stampOf } from "@/core/definition/hash.ts";
 import type { DefinitionStamp } from "@/core/definition/types.ts";

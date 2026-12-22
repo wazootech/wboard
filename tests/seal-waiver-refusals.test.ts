@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { gate, type PullFacts } from "@/backend/review-policy/gate.ts";
-import { DEFAULT_REVIEW_POLICY } from "@/backend/review-policy/policy.ts";
+import { DEFAULT_REVIEW_POLICY } from "@/core/definition/policy.ts";
 import { settlementFor } from "@/core/seal/gate-input.ts";
 import {
   MAX_WHY,

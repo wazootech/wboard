@@ -84,3 +84,9 @@ test("only allowed files name GitHub's API hosts", () => {
 test("every API allowance is still needed", () => {
   expect(check(API, API_ALLOWED).unused).toEqual([]);
 });
+
+test("src/github takes only types from src/backend (#365)", () => {
+  const value = /^import (?!type )[^;]*?from "@\/backend\//m;
+  const files = readdirSync("src/github").map((name) => `src/github/${name}`);
+  expect(files.filter((path) => value.test(readFileSync(path, "utf8")))).toEqual([]);
+});

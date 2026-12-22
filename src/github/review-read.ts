@@ -1,4 +1,5 @@
 import type { Fetch } from "@/core/fetch.ts";
+import type { MergedPull } from "@/core/log/override.ts";
 import type { RepoDirectory } from "@/core/scm/directory.ts";
 import { presentOf, unknownOf } from "@/core/scm/fact.ts";
 import type { SourceReader } from "@/core/scm/provider.ts";
@@ -25,6 +26,8 @@ const MERGEABLE_STATES: readonly unknown[] = ["clean", "has_hooks", "unstable"];
 interface PullJson {
   state?: unknown;
   merged?: unknown;
+  merge_commit_sha?: unknown;
+  merged_by?: { id?: unknown } | null;
   draft?: unknown;
   html_url?: unknown;
   mergeable?: unknown;
@@ -35,6 +38,12 @@ interface PullJson {
 }
 
 const lower = (value: unknown) => (typeof value === "string" ? value.toLowerCase() : undefined);
+
+/** mergeOf is a merged pull request's merge commit and merging account, when GitHub names the commit. */
+function mergeOf({ merged, merge_commit_sha: sha, merged_by: by }: PullJson): MergedPull | undefined {
+  if (merged !== true || typeof sha !== "string") return undefined;
+  return { sha, ...(typeof by?.id === "number" && { byId: by.id }) };
+}
 
 /** githubReviewReader reads a change, its issue's words and its patch with GET requests only. */
 export function githubReviewReader(deps: ReviewReadDeps): ReviewReader {
@@ -57,7 +66,10 @@ export function githubReviewReader(deps: ReviewReadDeps): ReviewReader {
     throw transient ? new TransientError(message) : new GitHubError(message);
   };
   return {
-    readChange: async (change) => viewOf(change, deps, await json(get(change.repo, `/pulls/${change.id}`, JSON_TYPE))),
+    readChange: async (change) => {
+      const raw = await json(get(change.repo, `/pulls/${change.id}`, JSON_TYPE));
+      return changeViewOf(change, deps.directory.locatorOf(change.repo) ?? "", raw);
+    },
     readWorkItemText: async (item) => {
       const issue = (await json(get(item.repo, `/issues/${item.id}`, JSON_TYPE))) as {
         title?: unknown;
@@ -92,9 +104,13 @@ async function body<T>(response: Promise<Response>, read: (r: Response) => Promi
 }
 const json = (response: Promise<Response>): Promise<unknown> => body(response, (r) => r.json());
 
-function viewOf(change: ChangeRef, deps: ReviewReadDeps, raw: unknown): ChangeView {
+/**
+ * changeViewOf maps one pull request answer of the repository `locator` to a ChangeView, so the changed-file count and
+ * the head come from the same response. It throws when the pull request targets another repository or has no commits;
+ * whether it is the writer's own is core's ownChange.
+ */
+export function changeViewOf(change: ChangeRef, locator: string, raw: unknown): ChangeView {
   const pull = (raw ?? {}) as PullJson;
-  const locator = deps.directory.locatorOf(change.repo) ?? "";
   if (lower(pull.base?.repo?.full_name) !== locator)
     throw new Error("the pull request does not target the work item's repository");
   const [baseSha, headSha] = [pull.base?.sha, pull.head?.sha];
@@ -103,6 +119,7 @@ function viewOf(change: ChangeRef, deps: ReviewReadDeps, raw: unknown): ChangeVi
   const unknown = pull.mergeable === null || pull.mergeable === undefined || pull.mergeable_state === "unknown";
   const mergeable = pull.mergeable === true && MERGEABLE_STATES.includes(pull.mergeable_state);
   const head = { repo: change.repo, id: headSha };
+  const merge = mergeOf(pull);
   const url = typeof pull.html_url === "string" ? pull.html_url : `https://github.com/${locator}/pull/${change.id}`;
   return {
     ref: { ref: change, locator: `${locator}#${change.id}`, url },
@@ -123,5 +140,6 @@ function viewOf(change: ChangeRef, deps: ReviewReadDeps, raw: unknown): ChangeVi
     fromFork: lower(pull.head?.repo?.full_name) !== locator,
     changedCount:
       typeof pull.changed_files === "number" ? presentOf(pull.changed_files) : unknownOf("changed_files is missing"),
+    ...(merge && { merge }),
   };
 }

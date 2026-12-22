@@ -1,5 +1,5 @@
 import { PAYER_LABEL } from "@/backend/payer.ts";
-import { MAX_ROUNDS } from "@/backend/review-policy/policy.ts";
+import { MAX_ROUNDS } from "@/core/definition/policy.ts";
 import type { ReviewSettings } from "@/backend/review-policy/reviewer.ts";
 import type { RunRecord } from "@/core/run.ts";
 

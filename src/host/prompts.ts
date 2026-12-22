@@ -1,4 +1,5 @@
-import { branchFor, goalFor } from "@/backend/goal.ts";
+import { goalFor } from "@/backend/goal.ts";
+import { branchFor } from "@/core/task.ts";
 import { fixGoalFor } from "@/backend/review-policy/fixer.ts";
 import { type Material, materialText } from "@/backend/review-policy/material.ts";
 import { reviewGoalFor } from "@/backend/review-policy/verdict.ts";

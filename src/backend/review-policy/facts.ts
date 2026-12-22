@@ -4,7 +4,7 @@ import { ciOf, factsFrom } from "@/backend/review-policy/facts-from.ts";
 import { binaryShasOf } from "@/backend/review-policy/binary-shas.ts";
 import { headModes, readFiles } from "@/github/files.ts";
 import { MAX_PATHS, type PullFacts } from "@/backend/review-policy/gate.ts";
-import { modeProblem } from "@/backend/review-policy/modes.ts";
+import { modeProblem } from "@/core/verdict/modes.ts";
 import { type GitHubRead, githubGet } from "@/github/rest.ts";
 import { pullIn } from "@/backend/review-policy/pull.ts";
 import type { ReviewRecord } from "@/backend/review-policy/record.ts";
