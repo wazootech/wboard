@@ -84,7 +84,7 @@ export const DETAIL_KEYS: Partial<Record<EventKind, readonly string[]>> = {
     "new_base",
   ],
   verdict_superseded: ["superseded_by"],
-  gate_decided: ["outcome", "waiver_id"],
+  gate_decided: ["outcome", "waiver_id", "merge_refused"],
   verdict_waiver_recorded: [
     "waiver_kind",
     "waiver_id",

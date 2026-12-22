@@ -118,6 +118,20 @@ export interface Narrowing {
   at: number;
 }
 
+/** MergeRefusal is why a delegation does not let wboard merge what was written under it (#438). */
+export type MergeRefusal =
+  | "no_writer"
+  | "no_delegation"
+  | "unreadable"
+  | "retracted"
+  | "expired"
+  | "superseded"
+  | "not_granted"
+  | "other_work_item"
+  | "narrowed"
+  | "no_merge"
+  | "definition";
+
 /** DelegationSpend is total cost per authorized unit of work, as one query returns it. */
 export interface DelegationSpend {
   delegation: DelegationId;
