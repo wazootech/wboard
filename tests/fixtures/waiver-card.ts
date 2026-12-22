@@ -17,8 +17,17 @@ const SOURCE = [
   cut(/\/\/ overrideStart\n[\s\S]*?\/\/ overrideEnd/),
   cut(/\/\/ offBoardStart\n[\s\S]*?\/\/ offBoardEnd/),
   cut(/function reviewLine[\s\S]*?\n {6}\}\n/),
+  cut(/function reviewMeta[\s\S]*?\n {6}\}\n/),
   cut(/function card\(\{[\s\S]*?\n {6}\}\n/),
   cut(/function render\(columns, done, offBoard\)[\s\S]*?\n {6}\}\n/),
+].join("\n");
+
+const LINES = [
+  cut(/const dollars = [^\n]*\n/),
+  cut(/const thousands = [^\n]*\n/),
+  cut(/const spendLine = [\s\S]*?\.join\(" · "\);\n/),
+  cut(/function spend\(card\) \{[\s\S]*?\n {6}\}\n/),
+  cut(/function evidenceControl[\s\S]*?\n {6}\}\n/),
 ].join("\n");
 
 /** Sent is one request the panel made. */
@@ -40,7 +49,12 @@ export interface WaiverPage {
 }
 
 /** waiverPage loads the page; `answer` replies to each request, and `signOut` is empty on a local board. */
-export function waiverPage(answer: (sent: Sent) => Response | Promise<Response>, signOut = "/signout") {
+export function waiverPage(
+  answer: (sent: Sent) => Response | Promise<Response>,
+  signOut = "/signout",
+  /** lines also draws the card's spend and evidence, which most tests leave out. */
+  lines = false,
+) {
   const requests: Sent[] = [];
   const rendered: object[][] = [];
   const focus: Focus = {};
@@ -110,7 +124,7 @@ export function waiverPage(answer: (sent: Sent) => Response | Promise<Response>,
       return section;
     },
   };
-  const source = `${SOURCE}\nreturn { waiverControl, overrideControl, reviewLine, card, render, composing: () => composing };`;
+  const source = `${SOURCE}\n${lines ? LINES : ""}\nreturn { waiverControl, overrideControl, reviewLine, card, render, composing: () => composing };`;
   Object.assign(made, new Function(...Object.keys(globals), source)(...Object.values(globals)));
   return {
     ...made,

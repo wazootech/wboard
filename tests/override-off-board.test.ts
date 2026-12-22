@@ -3,12 +3,13 @@ import type { CardReview } from "@/backend/review-policy/card.ts";
 import { buildBoard } from "@/core/board.ts";
 import type { Task } from "@/core/task.ts";
 import { hostedBoard } from "@/hosted/board.ts";
-import { cardReviews, OFF_BOARD_MAX, offBoardOf } from "@/hosted/off-board.ts";
+import { cardReviews, DISPLACED_NOTE, OFF_BOARD_MAX, offBoard, offBoardOf } from "@/hosted/off-board.ts";
 import type { BoardView } from "@/web/server.ts";
 import { ORG_HEADER } from "@/worker/route.ts";
 import { saveRun } from "@/worker/run-tables.ts";
 import { overrideWorld, said } from "./fixtures/override-world.ts";
 import { CSRF, HEAD, MERGE_SHA, waiverWorld } from "./fixtures/waiver-world.ts";
+import { waiverPage } from "./fixtures/waiver-card.ts";
 
 const identity = await (await waiverWorld()).gateIdentity();
 const task = (state: Task["state"], id = "acme/app#7"): Task => ({
@@ -126,4 +127,34 @@ test("the list is bounded, newest first", () => {
   expect([...cardReviews(reviews).values()][0]).not.toHaveProperty("overrideFor");
   // A viewer with no account ID matches nothing, not even a review that names nobody.
   expect(offBoardOf(cardReviews(reviews), buildBoard([]), undefined)).toEqual([]);
+});
+
+describe("records a rename left off their card (#250)", () => {
+  const review = { pullRequest: "p", round: 1, status: "needs-you", pilot: "ada", override: "ws_r", head: "a" };
+  const held = { ...review, waiverId: "wv_1", overrideFor: { userId: 42, at: 1 } } as CardReview;
+  const waiver = { id: "wv_1", signer: "gh:1", signerLogin: "bea", reasonCategory: "other" };
+  const sealed = { runId: "ws_old", state: "settlement_failed", unsettled: ["ci"], ready: [] } as never;
+  const onCard = { runId: "ws_new", state: "not_applicable", waiver } as never;
+  const placed = {
+    reviews: { data: new Map(), displaced: [{ task: "acme/app#7", value: held }] },
+    evidence: { data: new Map([["acme/app#7", onCard]]), displaced: [{ task: "acme/app#7", value: sealed }] },
+  };
+  const pull = { number: 9, url: "p", state: "open", draft: false, head: "b" } as const;
+  const columns = buildBoard([{ ...task("open"), pull }]);
+
+  test("they go through the same steps as a card's own, and say whom no run acted for", () => {
+    const items = offBoard(placed, columns, 43);
+    expect(items.map((i) => i.note)).toEqual([DISPLACED_NOTE, DISPLACED_NOTE]);
+    expect(items[0]).toMatchObject({ head: "b", review: { status: "updated" }, waiver: { id: "wv_1" } });
+    expect(items[1]!.evidence).toMatchObject({ line: "evidence failed: ci" } as never);
+    expect(JSON.stringify(items)).not.toContain("overrideFor");
+  });
+
+  test("the page draws their lines and buttons under a heading of their own", () => {
+    const page = waiverPage(() => Response.json({}), "/signout", true);
+    page.render([], true, offBoard(placed, columns, 43));
+    for (const text of ["Not on a card", DISPLACED_NOTE, "updated since", "by bea", "evidence failed: ci"])
+      expect(page.section.textContent).toContain(text);
+    expect(page.section.has("button", "Recapture evidence")).toBe(true);
+  });
 });

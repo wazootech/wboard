@@ -1273,7 +1273,16 @@
         return { node, draft, status };
       }
       // overrideEnd
+      // A review the page cannot read costs its own line, never the board.
       function reviewLine(review, waiver) {
+        try {
+          return reviewMeta(review, waiver);
+        } catch (error) {
+          console.error("wboard review line:", error);
+          return undefined;
+        }
+      }
+      function reviewMeta(review, waiver) {
         if (!review) return undefined;
         const merged =
           review.waiverId &&
@@ -1404,13 +1413,32 @@
       document.addEventListener("visibilitychange", () => title.seen());
 
       // offBoardStart
-      // The viewer's own decisions whose work item has no card, such as one a merge closed (#439). The server picks them.
+      // What no card shows: the viewer's own decisions, such as one a merge closed (#439), and, with a note, records
+      // a card does not show because a rename brought it another run's (#250). The server picks them.
+      function movedRecords(item) {
+        const { review, evidence, head } = item;
+        return [
+          el("div", { className: "meta" }, item.note),
+          reviewLine(review, item.waiver || (evidence && evidence.waiver)),
+          evidenceControl(evidence),
+          signOut ? waiverControl(evidence, head) : undefined,
+          signOut ? overrideControl(review, head) : undefined,
+        ].filter(Boolean);
+      }
       function showOffBoard(items) {
         const section = document.getElementById("off-board");
         section.hidden = items.length === 0;
-        const heading = items.length ? [el("h2", {}, "Not on the board: you can still record an override")] : [];
+        const title = items.some((item) => item.note)
+          ? "Not on a card"
+          : "Not on the board: you can still record an override";
+        const heading = items.length ? [el("h2", {}, title)] : [];
         const rows = items.map((item) =>
-          el("div", { className: "card" }, out(item.url, item.task), overrideControl(item.review)),
+          el(
+            "div",
+            { className: "card" },
+            out(item.url, item.task),
+            ...(item.note ? movedRecords(item) : [overrideControl(item.review)]),
+          ),
         );
         section.replaceChildren(...heading, ...rows);
       }

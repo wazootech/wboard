@@ -133,9 +133,14 @@ export class RunStore {
 
   /** reviews returns each task's latest review or fix as its card shows it (#158). */
   reviews(): Record<string, CardReview> {
+    return reviewsByTask(this.reviewRuns());
+  }
+
+  /** reviewRuns returns the recent reviewers and fixers, which the cards' reviews are read from. */
+  reviewRuns(): RunRecord[] {
     const where =
       "started_at >= ? AND (json_extract(detail, '$.review') IS NOT NULL OR json_extract(detail, '$.fixes') IS NOT NULL)";
-    return reviewsByTask(this.rows(where, this.now() - REVIEW_CARD_MS));
+    return this.rows(where, this.now() - REVIEW_CARD_MS);
   }
 
   /**

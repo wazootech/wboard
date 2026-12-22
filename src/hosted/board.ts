@@ -16,7 +16,8 @@ import { buildBoard } from "@/core/board.ts";
 import type { RepositoryIdReader } from "@/core/scm/repository.ts";
 import type { Fetch } from "@/core/fetch.ts";
 import { boardConfig } from "@/hosted/board-config.ts";
-import { cardReviews, offBoardOf } from "@/hosted/off-board.ts";
+import { placeReads } from "@/hosted/card-place.ts";
+import { cardReviews, offBoard } from "@/hosted/off-board.ts";
 import type { Session } from "@/hosted/session.ts";
 import { provenance, readTaskEvidence, readTaskReviews, readTaskSpend } from "@/hosted/spend.ts";
 import { readSnapshots, requestTasks } from "@/hosted/tasks.ts";
@@ -114,16 +115,18 @@ export function hostedBoard(deps: BoardDeps): WebDeps {
     const mirror = new PresenceMirror();
     mirror.apply({ type: "snapshot", records });
     const holders = mirror.holders();
-    const onCards = cardReviews(reviews.data);
     await readSnapshots(response, ({ tasks, readAt, done }) => {
-      const columns = buildBoard(tasks, holders, spend.data, onCards, evidence.data);
+      // Which card a record goes on depends on what this view's tasks say their repositories are.
+      const placed = placeReads({ spend, reviews, evidence }, buildBoard(tasks, holders));
+      const onCards = cardReviews(placed.reviews.data);
+      const columns = buildBoard(tasks, holders, placed.spend, onCards, placed.evidence.data);
       // Only a whole view says which work items have no card; a failed read leaves the page's list as it was.
       const listed = done && !reviews.failed;
       emit({
         columns,
         readAt,
         done,
-        ...(listed && { offBoard: offBoardOf(reviews.data, columns, session.userId) }),
+        ...(listed && { offBoard: offBoard(placed, columns, session.userId) }),
         ...provenance([spend, reviews, evidence], { records: records.length, evaluatedAt }, readAt),
       });
     });
