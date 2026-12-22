@@ -18,7 +18,7 @@ export interface Label {
 export interface Meant {
   label: Label;
   repo: Resolved;
-  /** proven is set when the repository is known and not guessed: a sighting covering the time, or a fresh read. */
+  /** proven is set only for what a Start itself has just read from the server: no stored name or sighting is proof. */
   proven?: boolean;
 }
 

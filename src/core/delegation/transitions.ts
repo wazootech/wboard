@@ -26,7 +26,10 @@ export function openFor(all: Delegation[]): Delegation | undefined {
 export function checkSingleOpen(all: Delegation[], next: Delegation): void {
   const open = all.find((d) => OPEN.includes(d.status) && d.id !== next.id);
   if (open && next.supersedes !== open.id)
-    throw new Error("the work item already has an open delegation; start with new terms to supersede it");
+    throw new Error(
+      `the work item already has an open delegation (${open.id}, granted as ${open.granted.workItem}); ` +
+        "start with new terms to supersede it",
+    );
 }
 
 /** narrowedCopy is `d` with new effective terms. A parked one resumes only when the narrowing cleared its binding limit. */

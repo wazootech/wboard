@@ -2,6 +2,7 @@ import { HOST_ADAPTER } from "@/backend/host-adapter.ts";
 import { firstAttempt, withBits } from "@/core/attempt.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { DelegationId } from "@/core/delegation/types.ts";
+import { renamed } from "@/core/scm/github.ts";
 import type { DelegationStore } from "@/worker/delegations.ts";
 import type { RunStore } from "@/worker/runs.ts";
 import { predecessorOf, writeRunRefusal } from "@/worker/write-runs.ts";
@@ -21,6 +22,14 @@ export type Reservation =
   | { kind: "new"; session: RunRecord }
   | { kind: "existing"; session: RunRecord }
   | { kind: "conflict"; holder: RunRecord };
+
+/** liveRefusal says why a Start meets a live run, and what to do about it. */
+export function liveRefusal(task: string, holder: RunRecord, kind = "run"): string {
+  const as = renamed(holder.task, task)
+    ? `, started as ${holder.task}, which may be an earlier name of this repository`
+    : "";
+  return `${task} already has a ${kind} (${holder.state})${as}; stop run ${holder.id}, then start again`;
+}
 
 /**
  * reserveStart registers a run for an intent unless one exists. It does no I/O between reading and writing, and a

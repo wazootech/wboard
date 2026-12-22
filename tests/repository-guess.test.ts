@@ -27,6 +27,19 @@ describe("only proof sets a record aside (#250)", () => {
     expect(belongs(meant(one), meant(two))).toBe(true);
   });
 
+  test("a link covers a delegation by the time it was drafted, as the report dates it", () => {
+    const s = stored();
+    const repo = s.see("1", "acme/app");
+    s.see("1", "acme/web");
+    s.sql.exec(
+      `INSERT INTO delegations (id, work_item, status, delegator, expires_at, granted_at, detail)
+       VALUES ('dlg_old', ?, 'granted', 'ada', 0, 10000, '{"draftedAt":100}')`,
+      APP,
+    );
+    s.link(repo, { rows: 5 });
+    expect(idsOfItem(s.sql, "delegations", WEB)).toEqual(["dlg_old"]);
+  });
+
   test("the last holder is a guess after its sighting, and nothing is said before or between", () => {
     const sql = memorySql();
     let at = 0;
@@ -43,10 +56,10 @@ describe("only proof sets a record aside (#250)", () => {
     const repo = (id: string) => registry.byBinding({ provider: GITHUB, id })!.id;
     const on = (when: number) => meantBy(sql, { provider: GITHUB, name: "acme/app", at: when });
     expect(on(5)).toMatchObject({ repo: "none" });
-    expect(on(15)).toMatchObject({ repo: repo("1"), proven: true });
+    expect(on(15)).toMatchObject({ repo: repo("1") });
     expect(on(30)).toMatchObject({ repo: "none" });
     expect(on(50)).toMatchObject({ repo: repo("2") });
-    expect(on(50).proven).toBeUndefined();
+    expect([15, 50].map((when) => on(when).proven)).toEqual([undefined, undefined]);
   });
 
   test("a sighting at a second provider does not hide a rename at the first", () => {
@@ -112,21 +125,28 @@ describe("only proof sets a record aside (#250)", () => {
 
 const NAMES = ["acme/app", "acme/web", "acme/api"];
 
-/** history is a random registry over three repositories and names, with runs that have rows and runs that do not. */
+/** history is a random registry over three repositories and names, its clock ahead of or behind the resolver's. */
 function history(seed: number) {
   let state = seed;
   const pick = (n: number) => (state = (state * 48271) % 2147483647) % n;
   const sql = memorySql();
   createRunTables(sql);
   createLinkTables(sql);
-  const see = seer(sql);
+  let at = 0;
+  const registry = new RepositoryRegistry(sql, () => at);
+  const see = (id: string, name: string, runId: string) => {
+    at = Date.now() + ([-60_000, 0, 60_000][pick(3)] as number);
+    const sighting = { provider: GITHUB, id, name, providerCreatedAt: 1, readAt: at, runId, askedName: name };
+    registry.record(sighting);
+  };
   const tasks: string[] = [];
   for (let i = 0; i < 12; i++) {
     const [repo, name] = [String(1 + pick(3)), NAMES[pick(3)] as string];
-    if (pick(2) === 0) see(repo, name);
+    if (pick(2) === 0) see(repo, name, `ws_seen_${i}`);
     else {
       const task = `${name}#${1 + pick(2)}`;
-      saveRun(sql, session({ id: `ws_${i}`, task, intentKey: `i${i}`, startedAt: 100 + i }), true);
+      const run = session({ id: `ws_${i}`, task, intentKey: `i${i}`, startedAt: 100 + i, state: "running" });
+      saveRun(sql, run, true);
       tasks.push(task);
       if (pick(3) > 0) see(repo, NAMES[pick(3)] as string, `ws_${i}`);
     }
@@ -134,11 +154,17 @@ function history(seed: number) {
   return { sql, tasks };
 }
 
-test("whatever the exact name finds, a lookup finds too, over random registry histories (#250)", () => {
+test("with no fresh read, whatever the exact name blocks is blocked, over random registry histories (#250)", () => {
+  let covered = 0;
   for (let seed = 1; seed <= 60; seed++) {
     const { sql, tasks } = history(seed);
+    const store = new RunStore(sql, () => 1000);
     for (const task of tasks) {
       const rows = sql.exec("SELECT id FROM sessions WHERE task = ?", task).toArray() as { id: string }[];
+      const name = task.split("#")[0] as string;
+      const sighting = "SELECT 1 FROM repository_names WHERE name = ? AND first_seen <= ? AND last_seen >= ?";
+      covered += sql.exec(sighting, name, Date.now(), Date.now()).toArray().length > 0 ? 1 : 0;
+      expect(reserveStart(store, session({ id: "ws_new", task, intentKey: "new" })).kind).toBe("conflict");
       for (const meaning of [{}, { live: true }, { delegation: SEEDED }]) {
         const found = idsOfItem(sql, "sessions", task, meaning);
         const missing = rows.map((r) => r.id).filter((id) => !found.includes(id));
@@ -146,4 +172,6 @@ test("whatever the exact name finds, a lookup finds too, over random registry hi
       }
     }
   }
+  // The histories reach names that a sighting covers now, the path that once counted as proof.
+  expect(covered).toBeGreaterThan(20);
 }, 60_000);

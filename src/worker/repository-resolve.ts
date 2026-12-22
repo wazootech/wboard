@@ -24,9 +24,9 @@ function ofRef(sql: SpendSql, { repo, binding }: RepoRef): Resolved {
 }
 
 /**
- * meantBy says which repository a dated name at a provider means. The sightings that cover the time prove it. After the
- * last one, it guesses that its repository still holds the name, unless that provider has shown it under another name
- * since. Between sightings, nothing says. It only reads.
+ * meantBy says which repository a dated name at a provider means, by the sightings that cover the time. After the last
+ * one, it guesses that its repository still holds the name, unless that provider has shown it under another name since.
+ * Between sightings, nothing says. None of it is proof: clocks differ, and a name moves unseen. It only reads.
  */
 export function meantBy(sql: SpendSql, label: Label): Meant {
   const { provider, name, at } = label;
@@ -37,7 +37,7 @@ export function meantBy(sql: SpendSql, label: Label): Meant {
     "WHERE kind = ? AND instance = ? AND name_key = ? ORDER BY seq";
   const periods = rows(sql, query, provider.kind, provider.instance, name);
   const covering = periods.filter((p) => Number(p.first_seen) <= at && at <= Number(p.last_seen));
-  if (covering.length > 0) return { label, repo: onlyOf(covering.map((p) => p.repo_id as RepoId)), proven: true };
+  if (covering.length > 0) return { label, repo: onlyOf(covering.map((p) => p.repo_id as RepoId)) };
   const last = periods.at(-1);
   const guess = last && Number(last.still) === 1 && at > Number(last.last_seen);
   return { label, repo: guess ? (last.repo_id as RepoId) : "none" };

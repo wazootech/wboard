@@ -35,6 +35,8 @@ export interface StartTermsView {
   labels: { bits: string; payer: string };
   /** continues is set when the work item's open delegation takes this Start, so no new terms are granted. */
   continues?: { delegation: string; writeRuns: number; max: number };
+  /** ends lists the delegations a Start with these terms closes, when it supersedes one. */
+  ends?: { delegation: string; workItem: string }[];
 }
 
 /** StartTerms is the shown terms, or the envelope term that refused them. */

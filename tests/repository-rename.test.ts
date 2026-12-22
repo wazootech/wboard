@@ -1,3 +1,5 @@
+import { signatureOf } from "@/core/delegation/sign.ts";
+import type { DelegationId } from "@/core/delegation/types.ts";
 import { describe, expect, test } from "bun:test";
 import { belongs } from "@/core/scm/belongs.ts";
 import { GITHUB } from "@/core/scm/github.ts";
@@ -21,18 +23,49 @@ describe("a renamed repository's work item on Start (#250)", () => {
     expect(w.store.live()).toHaveLength(1);
   });
 
-  test("an open delegation under the earlier name is superseded by a person, not replaced silently", () => {
+  test("an open delegation under an earlier name is ended by name, never on a guess", () => {
     const w = world();
     const first = w.run(APP, "1");
     w.store.endForTask(APP, "release");
     w.see("1", "acme/web");
-    const asked = w.start(WEB);
-    expect(asked).toMatchObject({ kind: "changed", changed: ["repository"] });
-    expect(asked.kind === "changed" && asked.reason).toContain(APP);
-    expect(w.delegations.forTask(WEB)).toHaveLength(1);
-    expect(w.start(WEB, { supersedes: first.delegation! }).kind).toBe("new");
-    expect(w.delegations.get(first.delegation!)?.status).toBe("superseded");
-    expect(w.delegations.forTask(WEB).map((d) => d.granted.workItem)).toEqual([APP, WEB]);
+    const id = first.delegation!;
+    for (const asked of [w.start(WEB), w.start(WEB, { preview: true }), w.start(WEB, { supersedes: id })]) {
+      expect(asked).toMatchObject({ kind: "refused" });
+      expect(asked.kind === "refused" && asked.reason).toContain(`${id} was granted as ${APP}, which may be`);
+    }
+    expect(w.delegations.get(id)?.status).toBe("granted");
+    w.delegations.retract(id, w.delegations.get(id)!.delegator, "renamed");
+    expect(w.start(WEB).kind).toBe("new");
+  });
+
+  test("superseding ends the named one and those of its very name, and refuses while another is open", () => {
+    const w = world();
+    const api = "acme/api#7";
+    const one = w.run(api, "1").delegation!;
+    w.store.endForTask(api, "release");
+    const two = w.run(APP, "2").delegation!;
+    w.store.endForTask(APP, "release");
+    w.see("1", "acme/app");
+    for (const over of [{ supersedes: two }, { supersedes: two, preview: true }]) {
+      const asked = w.start(APP, over);
+      expect(asked.kind === "refused" && asked.reason).toContain(`${one}, granted as ${api}, is also open`);
+    }
+    expect([one, two].map((id) => w.delegations.get(id)?.status)).toEqual(["granted", "granted"]);
+    // The store holds the same rule, whoever grants: it ends neither the other one nor a named one under another name.
+    const grant = (supersedes: DelegationId) => () => {
+      const old = w.delegations.get(two)!;
+      const next = { org: old.org, id: "dlg_next" as DelegationId, delegator: old.delegator, termsHash: old.termsHash };
+      const signature = signatureOf(w.grants.key!, next);
+      w.delegations.grant({ ...old, ...next, signature, intentKey: "next", supersedes }, old.delegator);
+    };
+    expect(grant(two as DelegationId)).toThrow(`already has an open delegation (${one}, granted as ${api})`);
+    expect(grant(one as DelegationId)).toThrow("may be an earlier name");
+    expect([one, two].map((id) => w.delegations.get(id)?.status)).toEqual(["granted", "granted"]);
+    w.delegations.retract(one, w.delegations.get(one)!.delegator, "not this work");
+    const ends = [{ delegation: two, workItem: APP }];
+    expect(w.start(APP, { supersedes: two, preview: true })).toMatchObject({ kind: "terms", ends });
+    expect(w.start(APP, { supersedes: two }).kind).toBe("new");
+    expect(w.delegations.get(two)?.status).toBe("superseded");
   });
 
   test("a new name holder is only a guess: the old run still blocks the name, as before", () => {

@@ -1,4 +1,5 @@
 import type { BackendAdapter, StartSpec } from "@/backend/contract.ts";
+import { liveRefusal } from "@/worker/reserve.ts";
 import { goalFor } from "@/backend/goal.ts";
 import { branchFor } from "@/core/task.ts";
 import { type HostPlace, hostMeta } from "@/backend/host-adapter.ts";
@@ -80,7 +81,7 @@ export async function hostStart(
   const reservation = await reserveRun(internal, wanted, [model], delegation, shown);
   if (reservation.kind === "existing") return;
   if (reservation.kind === "refused") throw new Error(`not started: ${reservation.reason}`);
-  if (reservation.kind === "conflict") throw new Error(`${task} already has a run (${reservation.holder.state})`);
+  if (reservation.kind === "conflict") throw new Error(liveRefusal(task, reservation.holder));
   const record = reservation.session;
   await deps.note?.(record);
   try {

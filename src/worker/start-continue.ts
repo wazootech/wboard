@@ -34,9 +34,12 @@ export function continueUnder(
   const labels = { bits: labelOf(effective.bits.value), payer: payerLabel };
   const view: StartTermsView = { terms: effective, termsHash: open.termsHash, labels, continues };
   const asWas = open.granted.workItem;
+  if (renamed(asWas, run.task)) {
+    const why = `the open delegation ${open.id} was granted as ${asWas}, which may be an earlier name of this repository`;
+    return { kind: "refused", reason: `${why}; end that delegation, then start again` };
+  }
   if (asWas !== run.task) {
-    const why = renamed(asWas, run.task) ? "an earlier name of this repository" : "spelled differently";
-    const reason = `the open delegation was granted as ${asWas}, ${why}; start with new terms. What it spent does not carry over`;
+    const reason = `the open delegation was granted as ${asWas}, spelled differently; start with new terms. What it spent does not carry over`;
     return { kind: "changed", changed: ["repository"], reason, ...view };
   }
   if (open.status === "parked")
