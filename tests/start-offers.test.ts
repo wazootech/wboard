@@ -1,92 +1,19 @@
 import { expect, test } from "bun:test";
 import { offerPage } from "./fixtures/start-card.ts";
+import {
+  CLOUD,
+  type Flow,
+  HOST,
+  open,
+  reply,
+  sent,
+  server,
+  shows,
+  type Step,
+  STEPS,
+  terms,
+} from "./fixtures/start-server.ts";
 
-// The terms' hash is in the line, so a test can read which terms a card shows.
-const terms = (hash: string, payer = "you pay") => ({
-  termsHash: hash,
-  labels: { bits: `[${hash}]`, payer },
-  terms: {
-    workItem: "acme/app#7",
-    payer: { value: {} },
-    expiresAt: { value: Date.now() + 3_600_000 },
-    budgetCeilingCents: { value: 500 },
-    maxWriteRuns: { value: 1 },
-    model: { value: { chosen: "m" } },
-    bits: { value: {} },
-  },
-});
-const open = { changed: ["model"], reason: "open one differs", continues: { delegation: "dlg_1" } };
-const HOST = "m1|claude-code";
-const CLOUD = "cloud|m";
-
-/** Flow is which answer the server gives a cloud Start. */
-type Flow = "start" | "confirm" | "supersede";
-
-// The fake server holds every terms and Start request until a test releases it.
-function server(flow: Flow, hold = true) {
-  const posts: Record<string, unknown>[] = [];
-  const held: (() => void)[] = [];
-  let confirmed = false;
-  let roles = ["coder", "writer"];
-  const answer = (url: string, body?: Record<string, unknown>) => {
-    if (body) {
-      if (body.runner === "m1" && flow === "supersede" && !body.supersedes)
-        return Response.json({ ...terms("host"), ...open }, { status: 409 });
-      if (flow !== "confirm" || confirmed || body.runner !== "cloud") return Response.json({});
-      confirmed = true;
-      return Response.json({ confirm: { instead: "org", reason: "the org pays" } }, { status: 409 });
-    }
-    const query = new URLSearchParams(url.split("?")[1]);
-    const [payer, supersedes] = [query.get("payer"), query.get("supersedes")];
-    const shown = terms(`h-${payer ?? "mine"}-${supersedes ?? "new"}`, payer ? "org pays" : "you pay");
-    return Response.json(flow === "supersede" && !supersedes ? { ...shown, ...open } : shown);
-  };
-  const fetch = async (url: string, body?: Record<string, unknown>) => {
-    if (url.startsWith("api/roles")) return Response.json({ roles });
-    if (body) posts.push(body);
-    if (!server.hold) return answer(url, body);
-    return new Promise<Response>((done) => held.push(() => done(answer(url, body))));
-  };
-  const server = { fetch, posts, held, hold, setRoles: (next: string[]) => (roles = next) };
-  return server;
-}
-type Server = ReturnType<typeof server>;
-type Page = Awaited<ReturnType<typeof offerPage>>;
-
-// What the card shows says what its click may send; `sent` is what the POST did send.
-const shows = (page: Page) => {
-  const text = page.line.textContent;
-  const hash = /\[(h-[^\]]+)\]/.exec(text)?.[1];
-  return {
-    termsHash: hash,
-    payer: hash && text.includes("org pays") ? "org" : undefined,
-    supersedes: /Replaces (\w+)/.exec(text)?.[1],
-    label: page.button.textContent,
-  };
-};
-const sent = (post: Record<string, unknown>) => ({
-  termsHash: post.termsHash,
-  payer: post.payer,
-  supersedes: post.supersedes,
-});
-
-const reply = async (page: Page, from: Server, which: "first" | "last" = "first") => {
-  (which === "first" ? from.held.shift() : from.held.pop())?.();
-  await page.settle();
-};
-const STEPS = {
-  click: (page: Page) => page.click(),
-  reply: (page: Page, from: Server) => reply(page, from),
-  newest: (page: Page, from: Server) => reply(page, from, "last"),
-  refresh: (page: Page) => page.refresh(),
-  host: (page: Page) => page.pick(page.host, HOST),
-  cloud: (page: Page) => page.pick(page.host, CLOUD),
-  rebuild: async (page: Page) => {
-    page.offers.choices = page.offers.choices.length === 2 ? [HOST, CLOUD, "cloud|other"] : [HOST, CLOUD];
-    await page.refresh();
-  },
-};
-type Step = keyof typeof STEPS;
 const FLOWS: Record<Flow, Step[]> = {
   start: ["reply", "click", "reply"],
   confirm: ["reply", "click", "reply", "reply", "click", "reply"],
@@ -141,113 +68,6 @@ test.each(Object.keys(FLOWS) as Flow[])(
   },
   60_000,
 );
-
-// How far each flow goes before its offer is on the way, and what the offer's click must post.
-const OFFERS: [Flow, Step[], string, object][] = [
-  ["confirm", ["reply", "click"], "Start with this payer", { payer: "org", termsHash: "h-org-new" }],
-  ["supersede", ["reply", "click", "click"], "Start with these terms", { supersedes: "dlg_1" }],
-];
-
-test.each(OFFERS)("%s: an offer survives refreshes and posts what it shows", async (flow, steps, label, posted) => {
-  const from = server(flow);
-  const page = await offerPage(from.fetch);
-  await page.pick(page.host, CLOUD);
-  for (const step of steps) await STEPS[step](page, from);
-  // A refresh while the reply is still on its way.
-  const { button } = page;
-  await page.refresh();
-  while (from.held.length) await reply(page, from);
-  for (let beat = 0; beat < 5; beat++) await page.refresh();
-  expect([page.button, page.button.textContent]).toEqual([button, label]);
-  const { label: _, ...expected } = shows(page);
-  const count = from.posts.length;
-  await page.click();
-  expect(sent(from.posts[count]!)).toEqual(expected);
-  expect(sent(from.posts[count]!)).toMatchObject(posted);
-});
-
-test("a host's offer survives a refresh, and a second refusal posts the replacement its card names", async () => {
-  const refusal = { ...terms("h-host"), ...open };
-  const posts: Record<string, unknown>[] = [];
-  const from = server("start", false);
-  const page = await offerPage(async (url, body) => {
-    if (!body) return from.fetch(url);
-    posts.push(body);
-    return posts.length < 3 ? Response.json(refusal, { status: 409 }) : Response.json({});
-  });
-  await page.click();
-  await page.refresh();
-  expect(page.button.textContent).toBe("Start with new terms");
-  await page.click();
-  await page.refresh();
-  expect(page.line.textContent).toContain("Replaces dlg_1");
-  await page.click();
-  expect(posts.map((post) => [post.supersedes, post.termsHash])).toEqual([
-    [undefined, undefined],
-    ["dlg_1", undefined],
-    ["dlg_1", undefined],
-  ]);
-});
-
-// What a board refresh may bring that does, or does not, change what a block offers.
-test.each<[string, (page: Page) => void, boolean]>([
-  ["a new cloud model", (page) => (page.offers.choices = [HOST, CLOUD, "cloud|other"]), true],
-  ["the picked choice gone", (page) => (page.offers.choices = [HOST]), true],
-  ["the same choices in another order", (page) => (page.offers.choices = [CLOUD, HOST]), false],
-  ["a new default after a pick", (page) => (page.offers.selected = HOST), false],
-  ["the work item leaving todo", (page) => page.dropStarts([{ cards: [] }]), true],
-  [
-    "the work item being held",
-    (page) => page.dropStarts([{ cards: [{ column: "todo", holder: {}, task: { id: "acme/app#7" } }] }]),
-    true,
-  ],
-  [
-    "the work item staying",
-    (page) => page.dropStarts([{ cards: [{ column: "todo", task: { id: "acme/app#7" } }] }]),
-    false,
-  ],
-])("%s drops the offer: %#", async (_name, change, dropped) => {
-  const from = server("confirm", false);
-  const page = await offerPage(from.fetch);
-  await page.pick(page.host, CLOUD);
-  await page.click();
-  expect(page.button.textContent).toBe("Start with this payer");
-  change(page);
-  await page.refresh();
-  expect(page.button.textContent).toBe(dropped ? "Start" : "Start with this payer");
-});
-
-test("a new default choice rebuilds the block when the person has not picked", async () => {
-  const page = await offerPage(server("start", false).fetch);
-  const { button } = page;
-  page.offers.selected = CLOUD;
-  await page.refresh();
-  expect([page.button === button, page.host.value]).toEqual([false, CLOUD]);
-});
-
-test("two cards keep their own offers", async () => {
-  const from = server("confirm", false);
-  const page = await offerPage(from.fetch);
-  await page.pick(page.host, CLOUD);
-  await page.click();
-  const other = page.draw("acme/app#8");
-  await page.settle();
-  await page.refresh();
-  expect([page.button.textContent, other.button.textContent]).toEqual(["Start with this payer", "Start"]);
-  expect(page.draw("acme/app#8").button).toBe(other.button);
-});
-
-test("a lost Start says so, and the next refresh offers Start again", async () => {
-  const from = server("start", false);
-  const page = await offerPage(async (url, body) => {
-    if (body) throw new Error("offline");
-    return from.fetch(url);
-  });
-  await page.click();
-  expect(page.button.textContent).toBe("Failed: no answer");
-  await page.refresh();
-  expect([page.button.textContent, page.button.disabled]).toEqual(["Start", false]);
-});
 
 // Each row stops with one reply held; the choice then changes, and the reply must paint nothing over the new one.
 const LATE: [string, Flow, Step[]][] = [
@@ -411,15 +231,4 @@ test("a host refusal that offers no replacement does not send one", async () => 
   expect(page.button.textContent).toBe("Start with these terms");
   await page.click();
   expect(posts[1]?.supersedes).toBeUndefined();
-});
-
-test("once an offer's Start is sent, the next refresh offers a plain Start", async () => {
-  const from = server("confirm", false);
-  const page = await offerPage(from.fetch);
-  await page.pick(page.host, CLOUD);
-  await page.click();
-  await page.click();
-  expect([page.button.textContent, page.button.disabled]).toEqual(["Sent", true]);
-  await page.refresh();
-  expect([page.button.textContent, page.button.disabled]).toEqual(["Start", false]);
 });
