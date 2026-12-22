@@ -82,7 +82,12 @@ describe("reviewers, fixers and restarts keep the repository of the run they fol
     see(w, "1", WEB, "ws_web");
     w.store.update(reviewer.id, { move: { state: "completed", endedBy: "adapter", reason: "ITERATE" } });
     const fixes = { pullRequest: PR, round: 1, reviewer: reviewer.id };
-    const wanted = session({ id: "ws_fix", task: TASK, intentKey: "fix", fixes });
+    // Under a delegation with no runs of its own, only the followed row says which repository this is.
+    w.sql.exec(
+      "INSERT INTO delegations (id, work_item, status, delegator, expires_at, detail) VALUES ('dlg_new', ?, 'granted', 'a', 0, '{}')",
+      TASK,
+    );
+    const wanted = session({ id: "ws_fix", task: TASK, intentKey: "fix", fixes, delegation: "dlg_new" });
     expect(reserveStart(w.store, wanted)).toMatchObject({ kind: "conflict", holder: { id: "ws_web" } });
   });
 
