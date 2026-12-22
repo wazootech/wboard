@@ -8,7 +8,7 @@ import type { SpendSql } from "@/worker/spend.ts";
 
 /** readRuns reads the runs a filter selects, oldest first. A row from before delegations reads as `legacy`. */
 export function readRuns(sql: SpendSql, where: string, bindings: (string | number)[]): RunRecord[] {
-  const rows = sql.exec(`SELECT detail, legacy FROM sessions WHERE ${where} ORDER BY started_at`, ...bindings);
+  const rows = sql.exec(`SELECT detail, legacy FROM sessions WHERE ${where} ORDER BY started_at, rowid`, ...bindings);
   return rows.toArray().map((row) => {
     const record = readRun(JSON.parse(String(row.detail)));
     return row.legacy === 1 ? { ...record, legacy: true } : record;
