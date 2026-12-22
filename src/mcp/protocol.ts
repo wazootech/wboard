@@ -1,4 +1,6 @@
 import { readLines } from "@/mcp/lines.ts";
+// The build copies the version in, so the built package and the Worker report it too.
+import { version } from "@/../package.json";
 
 /** Tool is one MCP tool: its listing, and the function that runs it and returns text. */
 export interface Tool {
@@ -25,7 +27,7 @@ export interface RpcMessage {
 const PROTOCOL_VERSION = "2025-06-18";
 
 /** VERSION is the version the MCP server reports, over stdio and HTTP alike. */
-export const VERSION = "0.1.0";
+export const VERSION: string = version;
 
 const reply = (id: RpcMessage["id"], result: unknown) => ({ jsonrpc: "2.0", id, result });
 const fail = (id: RpcMessage["id"], code: number, message: string) => ({

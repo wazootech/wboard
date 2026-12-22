@@ -1,4 +1,6 @@
 /** Runs the installed `mcp`, `web`, `hook`, `claim`, and `ls` without `--config`, against the check's servers. */
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { type Launcher, start, watchOutput } from "./package_host.ts";
 
 /** Checked is the running package check: how to start `wboard`, its folder, its config and its presence server. */
@@ -49,6 +51,9 @@ async function checkMcp(it: Checked): Promise<void> {
     .split("\n")
     .map((line) => JSON.parse(line) as { id: number; result?: { isError?: boolean } });
   if (answers.map((a) => a.id).join() !== "1,2,3") throw new Error(`wboard mcp answered:\n${stdout}`);
+  const installed = join(it.dir, "node_modules", "@wazootech", "wboard", "package.json");
+  const { version } = JSON.parse(await readFile(installed, "utf8")) as { version: string };
+  expectText("mcp", stdout, `"serverInfo":{"name":"wboard","version":"${version}"}`);
   expectText("mcp", stdout, "wboard_claim");
   if (answers[2]?.result?.isError !== false && answers[2]?.result?.isError !== undefined) {
     throw new Error(`wboard mcp could not claim:\n${stdout}`);
