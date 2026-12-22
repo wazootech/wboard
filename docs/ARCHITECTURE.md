@@ -346,7 +346,7 @@ run's reason now; the blocker axis is deferred to section 13 (#193, #195, #90).
 Reviewer and fixer runs sit under the writer's parent delegation in one accountability envelope and
 budget. Runs are scoped by the internal signed record and runtime-minted per-write-class
 credentials, never by a capability a run presents. The reviewer is read-only with no GitHub
-credential, and the fixer is write-bounded to the branch and scope under the exclusive lease.
+credential, and the fixer is write-bounded to the branch and scope under the exclusive lease (section 13 says when).
 Writer, reviewer, and merger are distinct runs with distinct agent profiles, and no run merges work
 it wrote or on a verdict it produced. One accountable person may stand behind all three in the
 normal Start loop, recorded rather than treated as a separation failure. After v1 (trigger: a second reviewer profile), the
@@ -444,7 +444,8 @@ The auto-merge and deploy proof requires five recorded preconditions. First, exp
 opt-in to auto-merge and deploy, which otherwise default to a person. Second, opting wazootech in
 amends the family rule reserving those actions to a person in the same step. Third, the #170
 prerequisites for turning autoMerge on are complete, including required-checks reading, settable
-policy, and the fixer holding the exclusive lease. Fourth, the proof delegation carries the merge
+policy, and the fixer holding the exclusive write lease (deferred in section 13, so auto-merge stays off until it
+lands). Fourth, the proof delegation carries the merge
 bit, since merge requires that bit plus a passing verdict. Fifth, the verdict comes from a distinct
 run and agent profile from the writer. Missing any precondition sends the pull request to a person
 by design (#157, #170, #140).
@@ -776,8 +777,9 @@ nullable fields, and enters when its trigger fires.
 - Run records for presence claims (hook, attach, CLI, web human claim), with the attach-time
   provenance gap. Trigger: the first work that needs a run on a local claim, such as the checkpoint
   seal or write fencing.
-- Lease fencing for the fixer and reviewer runs, which take no lease until then. Trigger:
-  per-write-class credentials.
+- Lease fencing for the fixer and reviewer runs (#286, #338), which take no lease until then. A person merges
+  every pull request meanwhile. Trigger: per-write-class credentials, or turning autoMerge on for any org, whichever
+  comes first. It is required before autoMerge, as the third precondition in section 9.
 - Imported or adopted session history. Trigger: onboarding a user with sessions they refuse to
   abandon, with prospective accountability only.
 - Formal checking as a grant gate. Trigger: the first definition too complex to eyeball for orphan
