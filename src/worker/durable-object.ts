@@ -1,3 +1,4 @@
+import { handleOverrides, OVERRIDES_PATH } from "@/worker/override-route.ts";
 import type { DurableObjectState, WebSocket as CfWebSocket } from "@cloudflare/workers-types";
 import { githubIdentifier, type Identify } from "@/presence/auth.ts";
 import { type HubHost, PresenceHub } from "@/worker/hub.ts";
@@ -137,6 +138,8 @@ export class PresenceObject {
       return handleStartGrant(request, this.delegations(), this.sessions(), this.env, this.org, this.ctx.storage.kv);
     if (path.startsWith(DELEGATIONS_PATH)) return handleDelegations(request, this.delegations(), this.events());
     if (path.startsWith(WAIVERS_PATH)) return handleWaivers(request, this.waivers());
+    if (path.startsWith(OVERRIDES_PATH))
+      return handleOverrides(request, this.events(), this.sessions(), this.ctx.storage.kv);
     if (isWaiverSignPath(path)) return handleWaiverSign(request, this.waivers(), this.ctx.storage.kv);
     if (isEvidencePath(path)) return handleEvidenceAt(request, this.ctx.storage, this.events());
     if (isRunsPath(path)) {

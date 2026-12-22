@@ -1,0 +1,69 @@
+import type { GateOverride } from "@/core/log/override.ts";
+import type { EventLog } from "@/worker/event-log.ts";
+import { decisionOf, overridesOf, recordOverride, type RunsRead, type Signing } from "@/worker/override-store.ts";
+import { profileHas, profileOfAccount } from "@/worker/profile.ts";
+import type { VaultStorage } from "@/worker/vault.ts";
+
+/** OVERRIDES_PATH is where the Worker reads and records a review's gate overrides. It is never routed from outside. */
+export const OVERRIDES_PATH = "/internal/overrides/";
+
+/** OverrideState is what is stored about a review's decision: the decision, and the overrides of it. */
+export interface OverrideState {
+  decisionSeq: number;
+  outcome: string;
+  /** reason is the gate's line, as the card shows it. */
+  reason: string;
+  task: string;
+  pullRequest: string;
+  reviewedHead: string | null;
+  /** startedBy is the GitHub account that started the run. */
+  startedBy: number | null;
+  overrides: GateOverride[];
+}
+
+/** OverrideRequest is what the Worker asks the object to record, after it has checked the person. */
+export interface OverrideRequest extends Omit<Signing, "person" | "ownRun"> {
+  /** userId is the signed-in person's GitHub account; the object, never the caller, names their profile. */
+  userId: number;
+}
+
+/**
+ * handleOverrides answers `GET` and `POST /internal/overrides/<review run>`. The person is the profile stored for the
+ * account, so no request can name a profile or an agent. A refusal is a 409 with its reason.
+ */
+export async function handleOverrides(
+  request: Request,
+  log: EventLog,
+  runs: RunsRead,
+  kv: VaultStorage,
+): Promise<Response> {
+  try {
+    const runId = decodeURIComponent(new URL(request.url).pathname.slice(OVERRIDES_PATH.length));
+    if (request.method === "GET") {
+      const { run, event, outcome } = decisionOf(log, runs, runId);
+      const review = run.review!;
+      const state: OverrideState = {
+        decisionSeq: event.seq,
+        outcome,
+        reason: review.action?.reason ?? "",
+        task: run.task,
+        pullRequest: review.pullRequest,
+        reviewedHead: review.head ?? null,
+        startedBy: run.userId ?? null,
+        overrides: overridesOf(log, run.id),
+      };
+      return Response.json(state);
+    }
+    if (request.method !== "POST") return Response.json({ error: "method not allowed" }, { status: 405 });
+    const { userId, decisionSeq, headSha, patchIdentity, reasonCategory, why } =
+      (await request.json()) as OverrideRequest;
+    const person = profileOfAccount(kv, userId);
+    if (!person || !profileHas(kv, person)) throw new Error("override refused: no person profile records it");
+    const decision = decisionOf(log, runs, runId);
+    const ownRun = decision.run.userId === userId;
+    const signing = { person, decisionSeq, headSha, patchIdentity, reasonCategory, why, ownRun };
+    return Response.json(recordOverride(log, decision, signing));
+  } catch (error) {
+    return Response.json({ error: error instanceof Error ? error.message : String(error) }, { status: 409 });
+  }
+}
