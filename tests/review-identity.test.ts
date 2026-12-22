@@ -39,6 +39,22 @@ describe("patch identity on reviews (shadow)", () => {
     expect(after.syncHash).toBeDefined();
   });
 
+  test("a head that moves while the files are listed leaves the identity off (#326)", async () => {
+    const { fetcher } = fakeGitHub(worldOf(2));
+    let listed = false;
+    const moved: Fetch = async (input, init) => {
+      const response = await fetcher(input, init);
+      const path = new URL(String(input)).pathname;
+      if (path.endsWith("/files")) listed = true;
+      if (!listed || !path.endsWith("/pulls/9")) return response;
+      const pull = (await response.json()) as { head: { sha: string } };
+      return Response.json({ ...pull, head: { ...pull.head, sha: "e".repeat(40) } });
+    };
+    const material = await readMaterial(TASK, 9, { fetch: moved });
+    expect(material.headSha).toBe(HEAD_SHA);
+    expect([material.patchIdentity, material.files, material.syncBase]).toEqual([undefined, undefined, undefined]);
+  });
+
   test("the identity comes from the full diff, while the reviewer's diff and covered are cut", async () => {
     const world = worldOf(10, "x", 10_000);
     const { fetcher } = fakeGitHub(world);
@@ -86,7 +102,8 @@ describe("patch identity on reviews (shadow)", () => {
       const { fetcher, calls } = fakeGitHub(worldOf(n));
       const material = await readMaterial(TASK, 9, { fetch: fetcher });
       expect(filesCalls(calls)).toBe(pages);
-      expect(calls.length).toBe(3 + pages + 1);
+      // The pull request is read twice: again after the file list, to see that its head did not move (#326).
+      expect(calls.length).toBe(4 + pages + 1);
       expect(material.patchIdentity).toBeDefined();
     }
   });

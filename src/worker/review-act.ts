@@ -1,7 +1,5 @@
 import type { GitHubAccess } from "@/backend/contract.ts";
 import { parseTask } from "@/backend/managed-agents-map.ts";
-import { readerFor } from "@/backend/review-policy/app-access.ts";
-import { readFacts } from "@/backend/review-policy/facts.ts";
 import { startFixer } from "@/backend/review-policy/fixer.ts";
 import { gate, type GateResult } from "@/backend/review-policy/gate.ts";
 import { isTransient, pullIn } from "@/backend/review-policy/pull.ts";
@@ -9,9 +7,9 @@ import type { ReviewAction } from "@/backend/review-policy/record.ts";
 import type { ReviewSettings } from "@/backend/review-policy/reviewer.ts";
 import type { Verdict } from "@/backend/review-policy/verdict.ts";
 import type { RunRecord } from "@/core/run.ts";
-import { type Reading, withSeals } from "@/worker/review-seals.ts";
+import { type Reading, readFor, withSeals } from "@/worker/review-seals.ts";
 import type { SyncDeps } from "@/worker/cloud-sync.ts";
-import { recordVerdict } from "@/worker/verdict-record.ts";
+import { settleRecord } from "@/worker/verdict-retry.ts";
 
 /**
  * Acting on a reviewer's verdict (#158). wboard reads the pull request's facts fresh from GitHub, asks the gate, and
@@ -115,22 +113,6 @@ async function fixAccess(settings: ReviewSettings, task: string): Promise<FixAcc
 }
 
 /**
- * readFor reads the facts with a read-only App token when the App is set (#183), else with the org's merge credential
- * when there is one, else the read-only token. A failure to get a token is a failed read, retried when transient.
- */
-async function readFor(settings: ReviewSettings, reviewer: RunRecord): Promise<Reading> {
-  const review = reviewer.review;
-  if (!review) return { error: new Error("not a review") };
-  const ref = parseTask(reviewer.task);
-  return readerFor(settings, ref?.repo ?? "", ref?.owner)
-    .then((read) => readFacts(read, reviewer.task, review))
-    .then(
-      (facts) => ({ facts }),
-      (error: unknown) => ({ error }),
-    );
-}
-
-/**
  * actOnReview acts once on a completed reviewer's verdict: merge at the reviewed head, start a fixer, or hand it to a
  * person. Within CI_WAIT_MS of the review's end it waits when mustWait says so; it acts on a review at most once a
  * tick, however many paths reach it.
@@ -144,8 +126,8 @@ export async function actOnReview(deps: SyncDeps, reviewer: RunRecord): Promise<
   const reading = await withSeals(deps, reviewer, await readFor(settings, reviewer));
   const young = deps.now() - (reviewer.endedAt ?? reviewer.startedAt) < CI_WAIT_MS;
   if (young && mustWait(review.verdict, reading)) return;
-  // The verdict object is recorded in shadow (#323); a failure is logged and never stops the action.
-  await recordVerdict(deps, reviewer, "facts" in reading ? reading.facts : undefined).catch((error: unknown) =>
+  // The verdict object is recorded in shadow (#323); a failure is logged, never stops the action, and is retried.
+  await settleRecord(deps, reviewer, "facts" in reading ? reading.facts : undefined).catch((error: unknown) =>
     console.error("wboard verdict:", errorText(error)),
   );
   const decision =

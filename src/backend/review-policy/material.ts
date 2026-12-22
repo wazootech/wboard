@@ -88,6 +88,9 @@ export async function readMaterialFrom(
   try {
     const base = view.pin.base.id;
     const id = await identify({ pull, base, head: material.headSha, baseRef: view.target, count, diff: patch.text });
+    // The files are listed by pull request number, so a push since the diff was read could describe another commit.
+    const after = await source.reader.readChange({ repo, id: String(pull) });
+    if (after.pin.head.id !== material.headSha) return material;
     const listed = material.diffCut ? coveredBy(diff) : undefined;
     const covered = listed && listed.length <= MAX_PATHS ? listed : undefined;
     const whole = !material.issueCut && (!material.diffCut || covered !== undefined);

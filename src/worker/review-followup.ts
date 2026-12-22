@@ -6,6 +6,7 @@ import { githubChecksReader } from "@/github/checks.ts";
 import { fixedDirectory } from "@/github/directory.ts";
 import type { SyncDeps } from "@/worker/cloud-sync.ts";
 import { actOnReview } from "@/worker/review-act.ts";
+import { retryRecord } from "@/worker/verdict-retry.ts";
 
 /**
  * Following up on reviews (#158): each sync acts on verdicts a past sync left, fails over a claim whose sync died, and
@@ -56,6 +57,8 @@ async function checkDeploy(deps: SyncDeps, reviewer: RunRecord, action: ReviewAc
 async function followUp(deps: SyncDeps, reviewer: RunRecord): Promise<void> {
   const action = reviewer.review?.action;
   if (!action) return actOnReview(deps, reviewer);
+  // A failed retry is logged and never stops the deploy check; the next sweep tries again.
+  await retryRecord(deps, reviewer).catch((error) => console.error("wboard verdict:", errorText(error)));
   if (action.stage === "acting") {
     if (deps.now() - action.at <= ACT_STALE_MS) return;
     const reason = "wboard stopped while acting on the review; check the pull request";

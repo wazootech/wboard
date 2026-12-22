@@ -2,6 +2,7 @@ import type { NativeStatus } from "@/backend/contract.ts";
 import type { GateOutcome } from "@/backend/review-policy/gate.ts";
 import type { Verdict } from "@/backend/review-policy/verdict.ts";
 import { pullKey } from "@/backend/review-policy/pull.ts";
+import type { FirstRead } from "@/backend/review-policy/recording.ts";
 import type { FindingsReport } from "@/core/verdict/finding-meta.ts";
 import { causeOf, isFinal, type Transition, transitionFor } from "@/core/lifecycle.ts";
 import type { RunRecord } from "@/core/run.ts";
@@ -83,7 +84,10 @@ export interface ReviewRecord {
   syncHash?: string;
   /** syncBase is the base branch tip at review start. */
   syncBase?: string;
-  /** covered lists the paths inside the reviewer's cut diff; set only when the diff was cut. At most MAX_PATHS paths. */
+  /**
+   * covered lists the paths the reviewer's diff showed: every changed path when it was uncut, and at most MAX_PATHS
+   * paths inside the cut otherwise. It is absent when they could not be listed, and on an older uncut review.
+   */
   covered?: string[];
   /** verdict is what the reviewer's last line decided. It is absent until then, and when the reviewer gave none. */
   verdict?: Verdict;
@@ -96,6 +100,15 @@ export interface ReviewRecord {
   findings?: FindingsReport;
   /** outputHash is the SHA-256 of the reviewer's last message as read; absent on an older run. */
   outputHash?: string;
+  /**
+   * verdictRecord is where the review's verdict record (#326) stands. It is stamped `due` with the verdict, so a review
+   * without it ended before the stamp existed. `saved` means the record is stored; `never`, that none can be made. The
+   * gate does not read it yet.
+   */
+  verdictRecord?: "due" | "saved" | "never";
+  /** firstRead is what a due record is built from, and recordTriedAt when the sweep last retried it. */
+  firstRead?: FirstRead;
+  recordTriedAt?: number;
   /** action is what wboard did with the verdict (#158), once a sync claimed it. */
   action?: ReviewAction;
 }
@@ -182,6 +195,7 @@ export function readReviewer(review: ReviewRecord, status: NativeStatus): Review
     review: {
       ...review,
       verdict: verdict.verdict,
+      verdictRecord: "due",
       summary: verdict.summary,
       ...(verdict.findings && { findings: verdict.findings }),
       ...(verdict.outputHash && { outputHash: verdict.outputHash }),

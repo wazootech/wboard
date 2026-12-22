@@ -38,7 +38,7 @@ describe("starting a reviewer", () => {
     expect(spec.goal).toContain('title: "Make x"');
     expect(spec.goal).toContain(HEAD_SHA);
     expect(spec.goal).toContain(DIFF);
-    expect(github.calls.map((call) => call.method)).toEqual(["GET", "GET", "GET", "GET", "GET"]);
+    expect(github.calls.map((call) => call.method)).toEqual(["GET", "GET", "GET", "GET", "GET", "GET"]);
     expect(github.calls.every((call) => call.timed)).toBe(true);
     expect(github.calls.some((call) => "authorization" in call.headers)).toBe(false);
     expect(spend.at(-1)).toMatchObject({ session: reviewer!.nativeId, capCents: 380, model: "claude-opus-5-5" });

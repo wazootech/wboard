@@ -3,6 +3,7 @@ import { type EndedBy, isFinal, nextState } from "@/core/lifecycle.ts";
 import { type CardReview, reviewsByTask } from "@/backend/review-policy/card.ts";
 import { reviewKey } from "@/backend/review-policy/pull.ts";
 import { applyAction, awaitsAction, roundAfter } from "@/backend/review-policy/record.ts";
+import { applyRecording, owesRecord } from "@/backend/review-policy/recording.ts";
 import { delegationSpend } from "@/core/delegation/spend.ts";
 import type { DelegationId, DelegationSpend, PermissionBits } from "@/core/delegation/types.ts";
 import type { RunRecord } from "@/core/run.ts";
@@ -110,13 +111,18 @@ export class RunStore {
 
   /**
    * unacted returns an adapter's recent reviewers with a verdict that still need wboard: not yet acted on, a claim that
-   * may have stalled, or a merge whose deploy check is still pending (#158).
+   * may have stalled, or a merge whose deploy check is still pending (#158). Those owed only a verdict record (#326)
+   * come last, least recently tried first, so one that keeps failing crowds out neither a review still to act on nor
+   * another record.
    */
   unacted(adapter: string): RunRecord[] {
     const since = this.now() - REVIEW_SWEEP_MS;
     const where = "state = 'completed' AND started_at >= ? AND json_extract(detail, '$.review.verdict') IS NOT NULL";
-    const waiting = (record: RunRecord) => record.adapter === adapter && awaitsAction(record.review);
-    return this.rows(where, since).filter(waiting).slice(0, REVIEW_SWEEP_MAX);
+    const mine = this.rows(where, since).filter((record) => record.adapter === adapter);
+    const waiting = mine.filter((record) => awaitsAction(record.review));
+    const owed = mine.filter((record) => !awaitsAction(record.review) && owesRecord(record.review));
+    owed.sort((a, b) => (a.review?.recordTriedAt ?? 0) - (b.review?.recordTriedAt ?? 0));
+    return [...waiting, ...owed].slice(0, REVIEW_SWEEP_MAX);
   }
 
   /** writers returns the recent runs that are not reviewers, for each task's evidence line (#313). */
@@ -149,7 +155,8 @@ export class RunStore {
     const now = this.now();
     const moved = change.move ? nextState(record.state, change.move) : undefined;
     const review = change.review && !isFinal(record.state) ? change.review : record.review;
-    const acted = review && change.act ? applyAction(review, change.act) : review;
+    const claimed = review && change.act ? applyAction(review, change.act) : review;
+    const acted = claimed && change.recording ? applyRecording(claimed, change.recording) : claimed;
     const next: RunRecord = {
       ...record,
       ...(change.usage && !isFinal(record.state) && { usage: change.usage }),
