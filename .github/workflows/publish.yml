@@ -40,6 +40,9 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26.15.0
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: "2.9.10"
       - run: bun install --frozen-lockfile --ignore-scripts
       - run: bun run ci
       - name: Pack, then check that exact file
@@ -49,6 +52,7 @@ jobs:
           test -f "$file"
           bun run check:package node "$file"
           bun run check:package bun "$file"
+          bun run check:package deno "$file"
           echo "file=$file" >> "$GITHUB_OUTPUT"
           echo "version=$(jq -r .version package.json)" >> "$GITHUB_OUTPUT"
       - name: Check whether this version is already on npm
@@ -93,6 +97,9 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26.15.0
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: "2.9.10"
       - run: bun install --frozen-lockfile --ignore-scripts
       # A new version can take a few minutes to reach every registry cache.
       - name: Install the published version and check it again
@@ -100,7 +107,8 @@ jobs:
           VERSION: ${{ needs.publish.outputs.published }}
         run: |
           for attempt in 1 2 3 4 5 6 7 8 9 10; do
-            if bun run check:package node "$NAME@$VERSION" && bun run check:package bun "$NAME@$VERSION"; then exit 0; fi
+            if bun run check:package node "$NAME@$VERSION" && bun run check:package bun "$NAME@$VERSION" &&
+              bun run check:package deno "$NAME@$VERSION"; then exit 0; fi
             echo "Attempt $attempt failed; trying again in 30 seconds."
             sleep 30
           done
