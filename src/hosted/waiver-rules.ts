@@ -1,6 +1,6 @@
 import { ConfigError } from "@/config/parse.ts";
 import type { Config } from "@/config/types.ts";
-import type { Fetch } from "@/github/client.ts";
+import type { Fetch } from "@/core/fetch.ts";
 import { fetchBoardConfig } from "@/hosted/board-config.ts";
 import { isOrgOwner } from "@/hosted/org-role.ts";
 import { repoPermission, roleAtLeast } from "@/hosted/repo-permission.ts";

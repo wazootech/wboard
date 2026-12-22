@@ -1,6 +1,6 @@
 import { KEY_BINDING } from "@/backend/binding.ts";
 import type { Config } from "@/config/types.ts";
-import type { Fetch } from "@/github/client.ts";
+import type { Fetch } from "@/core/fetch.ts";
 import { allowedModels, listModels, modelsFor } from "@/hosted/models.ts";
 import { handlePreferences, readPayWith } from "@/hosted/preferences.ts";
 import { readStartPlan } from "@/hosted/start-plan.ts";

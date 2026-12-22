@@ -5,7 +5,7 @@ import { pullIn } from "@/backend/review-policy/pull.ts";
 import { DEFAULT_REVIEW_POLICY } from "@/backend/review-policy/policy.ts";
 import { MIN_REVIEW_CENTS, startReview } from "@/backend/review-policy/reviewer.ts";
 import type { RunRecord } from "@/core/run.ts";
-import type { Fetch } from "@/github/client.ts";
+import type { Fetch } from "@/core/fetch.ts";
 import { reviewSettingsFor } from "@/github/review-settings.ts";
 import { syncOrg } from "@/worker/cloud-sync.ts";
 import { type HubHost, PresenceHub } from "@/worker/hub.ts";

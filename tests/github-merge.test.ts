@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { Fetch } from "@/github/client.ts";
+import type { Fetch } from "@/core/fetch.ts";
 import { knownDirectory } from "@/github/directory.ts";
 import { githubMerge } from "@/github/merge.ts";
 

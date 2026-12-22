@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { ciOf, factsFrom } from "@/backend/review-policy/facts-from.ts";
-import type { CheckState } from "@/backend/review-policy/ci.ts";
+import type { CheckState } from "@/core/scm/check-state.ts";
 import { absentOf, presentOf, unknownOf } from "@/core/scm/fact.ts";
 import { TransientError } from "@/core/scm/transient.ts";
 import { CHECK_STATES, githubChecksReader } from "@/github/checks.ts";

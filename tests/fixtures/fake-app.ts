@@ -1,5 +1,5 @@
 import { generateKeyPairSync } from "node:crypto";
-import type { Fetch } from "@/github/client.ts";
+import type { Fetch } from "@/core/fetch.ts";
 
 /** TestKeys is a generated RSA key in both PEM forms the Worker accepts, and its public key to verify with. */
 export interface TestKeys {

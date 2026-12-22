@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { ownChange } from "@/core/scm/own-change.ts";
-import { isTransient } from "@/core/scm/transient.ts";
+import { isTransient, TransientError } from "@/core/scm/transient.ts";
 import { pathsOf } from "@/github/diff-paths.ts";
 import { githubReviewReader } from "@/github/review-read.ts";
 import { githubSource, offlineDirectory } from "@/github/review-source.ts";
@@ -72,7 +72,7 @@ describe("githubReviewReader", () => {
     });
     const repo = await directory.resolve("acme/app");
     if (!repo) throw new Error("no repo");
-    expect(isTransient(await down.readChange({ repo, id: "9" }).catch((e: unknown) => e))).toBe(true);
+    expect(await down.readChange({ repo, id: "9" }).catch((e: unknown) => e)).toBeInstanceOf(TransientError);
   });
 
   test("a body that fails partway is transient", async () => {
@@ -87,7 +87,7 @@ describe("githubReviewReader", () => {
     const reader = githubReviewReader({ fetch: async () => broken, directory });
     const repo = await directory.resolve("acme/app");
     if (!repo) throw new Error("no repo");
-    expect(isTransient(await reader.readChange({ repo, id: "9" }).catch((e: unknown) => e))).toBe(true);
+    expect(await reader.readChange({ repo, id: "9" }).catch((e: unknown) => e)).toBeInstanceOf(TransientError);
   });
 
   test("unknown mergeability and a missing changed_files are unknown facts", async () => {

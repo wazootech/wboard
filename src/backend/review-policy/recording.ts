@@ -1,4 +1,4 @@
-import type { CheckState } from "@/backend/review-policy/ci.ts";
+import type { CheckState } from "@/core/scm/check-state.ts";
 import type { ReviewRecord } from "@/backend/review-policy/record.ts";
 
 /**

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { adapterProblems } from "@/backend/check.ts";
 import { ManagedAgentsAdapter } from "@/backend/managed-agents.ts";
 import { parseTask, statusOf, usageOf } from "@/backend/managed-agents-map.ts";
-import type { Fetch } from "@/github/client.ts";
+import type { Fetch } from "@/core/fetch.ts";
 
 interface Call {
   method: string;

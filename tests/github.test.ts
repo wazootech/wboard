@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { parseConfig } from "@/config/parse.ts";
-import { createGitHub, GitHubError, type Fetch } from "@/github/client.ts";
+import type { Fetch } from "@/core/fetch.ts";
+import { createGitHub, GitHubError } from "@/github/client.ts";
 import { parseTask } from "@/github/parse.ts";
 import { projectBands } from "@/github/project.ts";
 import { refreshLists } from "@/github/refresh.ts";

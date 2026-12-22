@@ -1,7 +1,7 @@
 import type { GitHubAccess } from "@/backend/contract.ts";
 import { GITHUB_TIMEOUT_MS, GitHubError } from "@/backend/review-policy/pull.ts";
 import { importAppKey, signAppJwt } from "@/github/app-jwt.ts";
-import type { Fetch } from "@/github/client.ts";
+import type { Fetch } from "@/core/fetch.ts";
 
 /**
  * GitHub App installation tokens (#183): wboard signs as its App, finds the org's installation, and mints a token for

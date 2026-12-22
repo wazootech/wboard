@@ -1,4 +1,4 @@
-import type { Fetch } from "@/github/client.ts";
+import type { Fetch } from "@/core/fetch.ts";
 import { readCookie, setCookie } from "@/hosted/cookies.ts";
 import { seal, unseal } from "@/hosted/crypto.ts";
 import { type Grant, type OAuthApp, refreshGrant } from "@/hosted/oauth.ts";

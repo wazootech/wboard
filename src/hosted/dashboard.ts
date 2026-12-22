@@ -5,7 +5,7 @@ import { cloudReady } from "@/hosted/start-plan.ts";
 import { allowedModels, modelsFor } from "@/hosted/models.ts";
 import type { Config } from "@/config/types.ts";
 import { sessionTokenIssuer } from "@/worker/session-token.ts";
-import type { Fetch } from "@/github/client.ts";
+import type { Fetch } from "@/core/fetch.ts";
 import { hostedBoard } from "@/hosted/board.ts";
 import { boardConfig } from "@/hosted/board-config.ts";
 import { bindingStore } from "@/hosted/bindings.ts";

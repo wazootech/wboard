@@ -4,7 +4,7 @@ import { MAX_PATHS } from "@/backend/review-policy/gate.ts";
 import { githubGet, pullIn, readPull } from "@/backend/review-policy/pull.ts";
 import type { RunRecord } from "@/core/run.ts";
 import { patchIdentityOf } from "@/core/verdict/diff-hash.ts";
-import type { Fetch } from "@/github/client.ts";
+import type { Fetch } from "@/core/fetch.ts";
 import { Refused } from "@/web/delegation-routes.ts";
 
 /** LivePatch is the run's pull request as it stands now: its head, and the patch identity a waiver binds to. */

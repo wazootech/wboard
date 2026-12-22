@@ -1,6 +1,7 @@
 import type { Config } from "@/config/types.ts";
 import type { TaskReader } from "@/core/task-cache.ts";
-import { createGitHub, type Fetch } from "@/github/client.ts";
+import type { Fetch } from "@/core/fetch.ts";
+import { createGitHub } from "@/github/client.ts";
 import { refreshLists } from "@/github/refresh.ts";
 import { readLists } from "@/github/sources.ts";
 

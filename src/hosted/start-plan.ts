@@ -1,7 +1,7 @@
 import { PAYER_LABEL, resolvePayer } from "@/backend/payer.ts";
 import type { Config } from "@/config/types.ts";
 import type { Payer } from "@/core/spend.ts";
-import type { Fetch } from "@/github/client.ts";
+import type { Fetch } from "@/core/fetch.ts";
 import { allowedModels, modelsFor } from "@/hosted/models.ts";
 import { CLOUD_PAYERS, payerChoice } from "@/hosted/paid-start.ts";
 import type { PersonBindings } from "@/hosted/person-bindings.ts";

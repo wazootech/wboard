@@ -1,6 +1,7 @@
 import type { TaskRef } from "@/backend/managed-agents-map.ts";
 import { type GitHubRead, githubGet } from "@/backend/review-policy/pull.ts";
 import { type RequiredCheck, readRequired } from "@/backend/review-policy/required-checks.ts";
+import { type CheckState, ChecksUnreadable } from "@/core/scm/check-state.ts";
 
 /**
  * How a commit's checks went (#158, #170): wboard reads them on a reviewed head before it acts, and on a merge commit to
@@ -8,12 +9,6 @@ import { type RequiredCheck, readRequired } from "@/backend/review-policy/requir
  * branch's required checks. Anything it cannot read in full is unknown and throws, never green, and a check that has
  * not been created yet keeps the set from reading green.
  */
-
-/**
- * CheckState is a commit's checks: all passed, some still running or missing, one failed, or unavailable: cancelled,
- * or none at all, which is neither green nor a failure (checks_unavailable).
- */
-export type CheckState = "green" | "pending" | "red" | "unavailable";
 
 /** CHECKS_MAX is the most check runs, statuses or suites wboard reads on one commit; a commit with more is unknown. */
 export const CHECKS_MAX = 100;
@@ -61,13 +56,6 @@ export interface ChecksRead {
   state: CheckState;
   /** required is the count of checks the base branch requires, read only when the checks are otherwise green. */
   required?: number;
-}
-
-/** ChecksUnreadable is a check list GitHub cut short or gave in an unknown shape: unknown, never green. */
-export class ChecksUnreadable extends Error {
-  constructor() {
-    super("wboard could not read every check");
-  }
 }
 
 /** CheckInput is everything checkState reads: runs, statuses, suites, and the base branch's required checks. */

@@ -4,7 +4,7 @@ import { appAllowlist, appFrom, REVIEW_PERMISSIONS } from "@/backend/review-poli
 import { orgReviewPolicy } from "@/backend/review-policy/policy.ts";
 import type { ReviewEnv, ReviewSettings } from "@/backend/review-policy/reviewer.ts";
 import type { GitHubApp } from "@/github/app-token.ts";
-import type { Fetch } from "@/github/client.ts";
+import type { Fetch } from "@/core/fetch.ts";
 import { FIX_PERMISSIONS, githubAccess, MERGE_SECRET, orgSecret } from "@/github/access.ts";
 import { knownDirectory } from "@/github/directory.ts";
 import { githubMerge } from "@/github/merge.ts";
