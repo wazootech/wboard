@@ -1028,8 +1028,8 @@
         const caret = typing ? [active.selectionStart, active.selectionEnd] : undefined;
         composers.clear();
         document.getElementById("board").replaceChildren(...shown.map(columnSection));
-        // A kept Start block moved into the new board, and moving it drops focus.
-        if (active && active.isConnected && document.activeElement !== active) active.focus();
+        // A kept Start block moved into the new board, and moving it drops focus. Restoring it does not scroll the board.
+        if (active && active.isConnected && document.activeElement !== active) active.focus({ preventScroll: true });
         // A partial view does not say which work items left todo.
         if (done) dropStarts(columns);
         const box = typing && composers.get(typing);
