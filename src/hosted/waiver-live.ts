@@ -25,7 +25,11 @@ const noIdentity = (why: string) => new Refused(422, `no live patch identity: ${
  * livePatch reads the run's own open pull request with the person's token and computes its patch identity with the
  * same reads the merge gate uses (`readFacts`), without the checks. Anything it cannot read in full is a 422.
  */
-export async function livePatch(run: RunRecord, token: string, fetcher: Fetch): Promise<LivePatch> {
+export async function livePatch(
+  run: Pick<RunRecord, "task" | "done" | "fixes">,
+  token: string,
+  fetcher: Fetch,
+): Promise<LivePatch> {
   const pullRequest = run.done ?? run.fixes?.pullRequest;
   const ref = parseTask(run.task);
   const pull = pullRequest && pullIn(run.task, pullRequest);

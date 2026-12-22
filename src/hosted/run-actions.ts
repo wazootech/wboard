@@ -1,4 +1,5 @@
 import type { Fetch } from "@/core/fetch.ts";
+import { overrideActions } from "@/hosted/override-action.ts";
 import { isOrgOwner } from "@/hosted/org-role.ts";
 import { waiverActions } from "@/hosted/waiver-action.ts";
 import { Refused } from "@/web/delegation-routes.ts";
@@ -20,6 +21,7 @@ export function runActions(deps: RunActionDeps): RunActions {
   const internal = internalFor(deps.org, deps.presence);
   return {
     waivers: waiverActions(deps),
+    overrides: overrideActions(deps),
     async recapture(runId) {
       const { userId, login } = deps.session;
       if (userId === undefined) throw new Refused(403, "sign out and in again to recapture evidence");

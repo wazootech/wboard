@@ -100,6 +100,7 @@ describe("DEFAULT_ALWAYS_HUMAN", () => {
     ["tests/verdict-*", "tests/verdict-gate.test.ts"],
     ["tests/seal-*", "tests/seal-rollup.test.ts"],
     ["tests/waiver-*", "tests/waiver-withdraw.test.ts"],
+    ["tests/override-*", "tests/override-route.test.ts"],
     ["tests/scm-*", "tests/scm-fact.test.ts"],
     ["tests/github*", "tests/github.test.ts"],
     ["tests/fixtures/**", "tests/fixtures/fake-github.ts"],

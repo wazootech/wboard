@@ -476,7 +476,8 @@ records the verdict, diff hash, unavailable checks state, failure reason checks_
 waiting-for-checks outcome, superseded when checks settle (#140,
 #195). Each `gate_decided` event names the verdict record it decided from, or none, with the failure reason and the
 record's same-family mark (#326). Gate decisions are logged superseding records, a human override is a superseding
-decision with reason and decider that never edits the verdict, and auto-merge is off by default.
+decision with reason and decider that never edits the verdict (`gate_overridden`, #439; it authorizes nothing), and
+auto-merge is off by default.
 Factory, org policy, merge policy, and workflow changes are never auto-merge eligible, and deploy or
 publish opt-in does not lift that exclusion (#140, #195).
 

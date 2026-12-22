@@ -242,6 +242,7 @@ export async function waiverWorld(options: Options = {}) {
     cookie,
     kv,
     object,
+    deps,
     gateIdentity,
     seals,
     githubFetch: fetch,

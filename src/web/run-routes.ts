@@ -13,11 +13,20 @@ export interface WaiverActions {
   withdraw(runId: string, body: unknown): Promise<object>;
 }
 
+/** OverrideActions is how a signed-in person records that they override the gate (#439). It records and nothing else. */
+export interface OverrideActions {
+  /** preview reads the decision they would override, and refuses one they may not. */
+  preview(runId: string): Promise<object>;
+  /** record reads again, then records. The body gives `reasonCategory` and `why` and repeats the preview. */
+  record(runId: string, body: unknown): Promise<object>;
+}
+
 /** RunActions is what the web view does with a run's evidence, as the signed-in person. */
 export interface RunActions {
   /** recapture asks for a failed run's evidence to be captured again. Only the run's pilot or an org owner may; a run not failed is refused with 409. */
   recapture(runId: string): Promise<void>;
   waivers?: WaiverActions;
+  overrides?: OverrideActions;
 }
 
 const json = (status: number, body: unknown) => Response.json(body, { status });
@@ -27,12 +36,19 @@ const VERBS: Record<string, "GET" | "POST"> = {
   "settlement-waiver": "GET",
   "waive-settlement": "POST",
   "withdraw-waiver": "POST",
+  "gate-override": "GET",
+  "override-gate": "POST",
 };
 
 async function act(actions: RunActions, verb: string, runId: string, request: Request): Promise<object> {
   if (verb === "recapture") {
     await actions.recapture(runId);
     return { requested: true };
+  }
+  if (verb === "gate-override" || verb === "override-gate") {
+    if (!actions.overrides) throw new Refused(404, "this board records no overrides");
+    if (verb === "gate-override") return actions.overrides.preview(runId);
+    return actions.overrides.record(runId, await request.json().catch(() => null));
   }
   if (!actions.waivers) throw new Refused(404, "this board has no waivers");
   if (verb === "settlement-waiver") return actions.waivers.preview(runId);
@@ -41,8 +57,8 @@ async function act(actions: RunActions, verb: string, runId: string, request: Re
 }
 
 /**
- * handleRunApi answers `POST /api/runs/<id>/recapture`, `GET .../settlement-waiver`, `POST .../waive-settlement` and
- * `POST .../withdraw-waiver`, or returns undefined for other paths. A POST needs `isAllowed` and a GET `hasToken`: both ask for the page's CSRF
+ * handleRunApi answers `POST /api/runs/<id>/recapture`, `GET .../settlement-waiver`, `POST .../waive-settlement`,
+ * `POST .../withdraw-waiver`, `GET .../gate-override` and `POST .../override-gate`, or returns undefined for other paths. A POST needs `isAllowed` and a GET `hasToken`: both ask for the page's CSRF
  * token. Only a signed-in person reaches them: an agent session token never does.
  */
 export async function handleRunApi(
