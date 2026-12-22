@@ -127,7 +127,7 @@ export class PresenceObject {
     this.org = request.headers.get(ORG_HEADER) ?? this.org;
     const path = new URL(request.url).pathname;
     // The repository registry of #250, and the names its backfill report lists.
-    if (path === REPOSITORIES_PATH) return handleRepositories(request, this.ctx.storage);
+    if (path.startsWith(REPOSITORIES_PATH)) return handleRepositories(request, this.ctx.storage, this.events);
     if (path.startsWith(PROFILE_PATH)) return Promise.resolve(handleProfile(request, this.ctx.storage.kv));
     if (path.startsWith(VAULT_PATH)) return handleVault(request, this.ctx.storage.kv);
     if (path.startsWith(CONNECTED_PATH)) return Promise.resolve(handleConnected(request, this.ctx.storage.kv));

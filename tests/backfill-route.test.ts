@@ -1,60 +1,17 @@
+import { GITHUB } from "@/core/scm/github.ts";
 import { afterEach, describe, expect, mock, setSystemTime, spyOn, test } from "bun:test";
-import { dashboard } from "@/hosted/dashboard.ts";
 import { handleBackfill, type Report } from "@/hosted/backfill.ts";
 import { backfillPage } from "@/hosted/backfill-page.ts";
 import { routeToOrg } from "@/worker/route.ts";
-import { BOARD, waiverWorld } from "./fixtures/waiver-world.ts";
+import { ask, owners, repo, storage, type World } from "./fixtures/backfill-world.ts";
+import { BOARD } from "./fixtures/waiver-world.ts";
 
 afterEach(() => {
   mock.restore();
   setSystemTime();
 });
 
-type World = Awaited<ReturnType<typeof waiverWorld>>;
-const repo = { id: 7, full_name: "acme/app", created_at: "1970-01-02T00:00:00Z" };
-
-/** owners is a world whose person is an org owner, and `github` answers their read of acme/app. */
-async function owners(github = () => Response.json(repo)) {
-  const w = await waiverWorld();
-  w.sql.exec("DELETE FROM delegations");
-  w.gh.orgRole = "admin";
-  const reads: string[] = [];
-  w.deps.fetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
-    const url = new URL(input instanceof Request ? input.url : String(input));
-    if (url.pathname !== "/repos/acme/app") return w.githubFetch(input, init);
-    reads.push(new Headers(init?.headers).get("authorization") ?? "");
-    return github();
-  }) as typeof fetch;
-  return { ...w, reads };
-}
-
-let clock = Date.now();
-
-/** ask sends a request a minute and more after the last one, unless `soon`. */
-async function ask(
-  w: World,
-  path = "/api/backfill",
-  headers: Record<string, string> = {},
-  method = "GET",
-  soon = false,
-) {
-  if (!soon) setSystemTime(new Date((clock += 61_000)));
-  const all = { cookie: await w.cookie(), ...headers };
-  const response = await dashboard("acme", new Request(`${BOARD}${path}`, { method, headers: all }), path, w.deps);
-  const text = await response.text();
-  return { status: response.status, headers: response.headers, text };
-}
-
 const report = async (w: World) => JSON.parse((await ask(w)).text) as Report;
-
-/** storage is everything the org's object holds. */
-function storage(w: World) {
-  const tables = w.sql.exec("SELECT type, name, sql FROM sqlite_master ORDER BY name").toArray();
-  const rows = tables
-    .filter((t) => (t as { type: string }).type === "table")
-    .map((t) => [(t as { name: string }).name, w.sql.exec(`SELECT * FROM ${(t as { name: string }).name}`).toArray()]);
-  return JSON.stringify([tables, rows, [...w.kv]]);
-}
 
 describe("the backfill dry run route (#250)", () => {
   test("an owner gets the list, read with their own token, and nothing is stored", async () => {
@@ -70,7 +27,7 @@ describe("the backfill dry run route (#250)", () => {
     expect(digest).toMatch(/^[0-9a-f]{64}$/);
     expect(w.reads).toEqual(["bearer gh-ada"]);
     expect((await ask(w, "/backfill")).status).toBe(200);
-    expect(storage(w)).toBe(before);
+    expect(storage(w)).toEqual(before);
   });
 
   test("the page shows the list, and a redirect carries its flag", async () => {
@@ -83,9 +40,14 @@ describe("the backfill dry run route (#250)", () => {
       "acme/&lt;web&gt;",
       "GitHub ID 7",
       "was renamed or moved",
-      "No recorded repository ID for these runs",
+      "Not confirmed: approve only if this name always meant this repository.",
     ];
-    for (const part of [...parts, "nothing is stored", "The digest fixes what you approve", "message bodies"])
+    for (const part of [
+      ...parts,
+      "Nothing is stored until you approve",
+      "The digest fixes what you approve",
+      "message bodies",
+    ])
       expect(page.text).toContain(part);
     expect(page.text).not.toContain("This list is not complete");
     // The JSON is in the page, so saving it needs no second request.
@@ -166,8 +128,16 @@ describe("the backfill dry run route (#250)", () => {
 
   test("the page escapes what it shows, lists risky links first, then clean ones, then refused", () => {
     const entry = { uses: { runs: 5 }, oldest: 1, newest: 2, id: "7", createdAt: 0, detail: null, refusal: null };
-    const link = { ...entry, decision: "link" as const, currentName: "a/b", runs: 1, flags: [], confirmedSince: 1 };
-    const page = backfillPage("<org>", {
+    const link = {
+      ...entry,
+      provider: GITHUB,
+      decision: "link" as const,
+      currentName: "a/b",
+      runs: 1,
+      flags: [],
+      confirmedSince: 1,
+    };
+    const shown = {
       version: 1,
       complete: false,
       cutoff: { at: 1, rows: {} },
@@ -181,11 +151,11 @@ describe("the backfill dry run route (#250)", () => {
         { ...link, name: "a/clean" },
         { ...link, name: "a/<risky>", flags: ["shared"] },
       ],
-    });
+    } satisfies Report;
+    const page = backfillPage("<org>", shown, [], "t");
     expect(page).not.toMatch(/<org>|<cut>|<risky>/);
     expect(page).toContain("&lt;cut&gt;");
     // The notes are muted and do not move a link up; only a warning does.
-    expect(page).toContain('<p class="muted">No recorded repository ID for these runs.</p>');
     expect(page).toContain(
       '<p class="muted">Not confirmed: approve only if this name always meant this repository.</p>',
     );
@@ -201,6 +171,9 @@ describe("the backfill dry run route (#250)", () => {
     const logged = spyOn(console, "error").mockImplementation(() => {});
     const answer = await handleBackfill(new Request(`${BOARD}/api/backfill`), "/api/backfill", {
       org: "acme",
+      login: "ada",
+      csrf: "t",
+      listKey: {} as CryptoKey,
       presence: {
         fetch: async () => {
           throw new Error("acme/secret");
@@ -245,6 +218,9 @@ describe("the backfill dry run route (#250)", () => {
       let [running, peak, clock, count] = [0, 0, 0, 0];
       const response = await handleBackfill(new Request(`${BOARD}/api/backfill`), "/api/backfill", {
         org: "acme",
+        login: "ada",
+        csrf: "t",
+        listKey: {} as CryptoKey,
         presence: { fetch: async () => Response.json(stored) },
         read: async () => {
           count++;

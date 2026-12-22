@@ -16,6 +16,7 @@ import type { PresenceEvent } from "@/presence/types.ts";
 import { connectHost } from "@/host/connect.ts";
 import { driveHosted, fakeOAuth, HOSTED_BINDINGS } from "./smoke_hosted.ts";
 import { driveOrphan } from "./smoke_orphan.ts";
+import { driveLinks } from "./smoke_links.ts";
 import { driveEvents } from "./smoke_events.ts";
 import { driveHostRuns, within } from "./smoke_host_runs.ts";
 import { driveMcp } from "./smoke_mcp.ts";
@@ -143,7 +144,7 @@ try {
   await driveOrphan(outdir);
   await driveMessages(mf, url.origin);
   await driveMessageApi(new URL("acme", url).toString());
-  await driveSessionToken(mf, url.origin, HOSTED_BINDINGS.SESSION_SECRET);
+  await driveSessionToken(mf, url.origin, HOSTED_BINDINGS.SESSION_SECRET).then(() => driveLinks(url.origin));
   const outside = await fetch(new URL("other/v1/presence", url));
   if (outside.status !== 404) throw new Error(`an unlisted org got HTTP ${outside.status}`);
   console.log(

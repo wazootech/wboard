@@ -41,6 +41,7 @@ const app: OAuthApp = {
   vaultKey: (await deriveKey(secret, "wboard credentials"))!,
   mcpKey: (await deriveKey(secret, "wboard mcp"))!,
   sessionKey: (await deriveKey(secret, "wboard session token"))!,
+  listKey: (await deriveKey(secret, "wboard backfill list"))!,
 };
 
 // A real presence router, so the login on each record is the one GitHub names for the token.

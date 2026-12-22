@@ -10,13 +10,16 @@ import type { Sighting } from "@/worker/repository-shapes.ts";
 import { routeToOrg } from "@/worker/route.ts";
 import { memorySql } from "./fixtures/memory-sql.ts";
 
+const noLog = () => {
+  throw new Error("no log");
+};
 const GITLAB: ProviderRef = { kind: "gitlab", instance: "gitlab.com" };
 
 /** storageOf is a Durable Object's storage over `sql`, with nothing in its key-value part. */
 const storageOf = (sql: ReturnType<typeof memorySql>) => ({
   sql,
   transactionSync: sql.transactionSync,
-  kv: { get: () => undefined, list: () => [] },
+  kv: { get: () => undefined, put: () => {}, delete: () => false, list: () => [] },
 });
 
 function world() {
@@ -121,7 +124,11 @@ describe("the repository registry (#250)", () => {
     const w = world();
     const post = () => {
       const body = JSON.stringify(w.sighting("7", "acme/app"));
-      return handleRepositories(new Request("https://presence.internal/x", { method: "POST", body }), storageOf(w.sql));
+      return handleRepositories(
+        new Request("https://presence.internal/x", { method: "POST", body }),
+        storageOf(w.sql),
+        noLog,
+      );
     };
     const [a, b] = (await Promise.all((await Promise.all([post(), post()])).map((r) => r.json()))) as RepoRef[];
     expect(a).toEqual(b!);
@@ -228,6 +235,6 @@ describe("the repository registry (#250)", () => {
     const response = await routeToOrg(request, new Set(["acme"]), async () => (forwarded++, new Response()));
     expect([response.status, forwarded]).toEqual([404, 0]);
     const read = new Request("https://presence.internal/internal/repositories", { method: "PUT" });
-    expect((await handleRepositories(read, storageOf(world().sql))).status).toBe(405);
+    expect((await handleRepositories(read, storageOf(world().sql), noLog)).status).toBe(405);
   });
 });
