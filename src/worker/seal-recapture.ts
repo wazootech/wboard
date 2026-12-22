@@ -18,6 +18,13 @@ export interface RecaptureRequest {
 }
 
 const PREFIX = "recapture:";
+const REFUSED = "recapture-refused:";
+
+/** Why a request ended with no new seal, and which seal it left in place. */
+interface Refusal {
+  sealId: string;
+  reason: string;
+}
 
 /** recaptureIds lists the runs with a recapture request waiting for the sweep. */
 export function recaptureIds(kv: RecaptureKv): string[] {
@@ -27,6 +34,17 @@ export function recaptureIds(kv: RecaptureKv): string[] {
 /** clearRecapture drops a run's request, once a new seal is stored. */
 export function clearRecapture(kv: RecaptureKv, runId: string): void {
   kv.delete(`${PREFIX}${runId}`);
+}
+
+/** refuseRecapture ends a run's request that no retry can meet, and keeps the reason for the run's card. */
+export function refuseRecapture(store: SealStore, kv: RecaptureKv, runId: string, reason: string): void {
+  const kept = latestSeal(store.forRun(runId));
+  if (!kept || !kv.get(`${PREFIX}${runId}`)) return;
+  clearRecapture(kv, runId);
+  kv.put<Refusal>(`${REFUSED}${runId}`, {
+    sealId: kept.id,
+    reason: reason.replace(/^seal refused: /, ""),
+  });
 }
 
 /**
@@ -42,6 +60,7 @@ export function requestRecapture(store: SealStore, kv: RecaptureKv, runId: strin
   const failed = latestSeal(store.forRun(runId));
   if (!failed) throw new Error("the run has no seal to recapture");
   store.events.atomically(() => {
+    kv.delete(`${REFUSED}${runId}`);
     kv.put<RecaptureRequest>(`${PREFIX}${runId}`, { by, at: now });
     store.events.recaptureRequested(failed, run.task, by, now);
   });
@@ -69,11 +88,24 @@ export async function handleRecapture(
 }
 
 /** evidenceForCard is a run's evidence with its id and sealed end commit, which the board checks against the live head. */
-export function evidenceForCard(store: SealStore, run: RunRecord, now: number): CardEvidence | undefined {
+export function evidenceForCard(
+  store: SealStore,
+  run: RunRecord,
+  now: number,
+  kv?: Pick<RecaptureKv, "get">,
+): CardEvidence | undefined {
   const view = evidenceOfRun(store, run, now);
   if (!view) return undefined;
-  const endRef = latestSeal(store.forRun(run.id))?.scopes.find((s) => s.endRef !== null)?.endRef;
-  return { ...view, runId: run.id, ...(endRef && { endRef }) };
+  const latest = latestSeal(store.forRun(run.id));
+  const endRef = latest?.scopes.find((s) => s.endRef !== null)?.endRef;
+  const refused = kv?.get<Refusal>(`${REFUSED}${run.id}`);
+  const why = refused && refused.sealId === latest?.id ? refused.reason : undefined;
+  return {
+    ...view,
+    runId: run.id,
+    ...(endRef && { endRef }),
+    ...(why && { recaptureRefused: why }),
+  };
 }
 
 /** evidenceOfRun is a run's evidence as the card and run lines show it: a reviewer shows none, a legacy or old run says so. */

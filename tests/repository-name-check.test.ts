@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { recordItemProblem } from "@/core/scm/record-ref.ts";
-import { GITHUB } from "@/core/scm/github.ts";
+import { GITHUB, GITHUB_RULES } from "@/core/scm/github.ts";
 import type { RepoRef } from "@/core/scm/types.ts";
 import { authoredPathsHash, contentHashOf } from "@/core/seal/hash.ts";
 import type { CheckpointSeal, SealScope } from "@/core/seal/types.ts";
@@ -22,7 +22,15 @@ function registry() {
   const sql = memorySql();
   const repos = new RepositoryRegistry(sql, () => 100);
   const seen = (id: string, name: string, runId: string, readAt: number, askedName = name) =>
-    repos.record({ provider: GITHUB, id, name, askedName, runId, readAt, providerCreatedAt: 1 });
+    repos.record({
+      provider: GITHUB,
+      id,
+      name,
+      askedName,
+      runId,
+      readAt,
+      providerCreatedAt: 1,
+    });
   const first = seen("1", "acme/app", "ws_a", 10);
   seen("1", "acme/Web", "ws_b", 20, "acme/older");
   const second = seen("2", "acme/app", "ws_c", 30);
@@ -44,10 +52,42 @@ describe("namesProblem", () => {
     expect(problem(first, "nonsense")).toContain("never recorded");
     const other = { ...first, binding: second.binding };
     expect(problem(other, "acme/app")).toContain("no such repository and binding");
-    const elsewhere = { ...first, binding: { ...first.binding, provider: { kind: "github", instance: "ghe.io" } } };
+    const elsewhere = {
+      ...first,
+      binding: {
+        ...first.binding,
+        provider: { kind: "github", instance: "ghe.io" },
+      },
+    };
     expect(problem(elsewhere, "acme/app")).toContain("no such repository and binding");
-    const unknown = { ...first, binding: { ...first.binding, provider: { kind: "gitlab", instance: "gitlab.com" } } };
+    const unknown = {
+      ...first,
+      binding: {
+        ...first.binding,
+        provider: { kind: "gitlab", instance: "gitlab.com" },
+      },
+    };
     expect(problem(unknown, "acme/app")).toBe("wboard has no rule for how gitlab names a repository");
+  });
+
+  test("a name seen or asked for on one instance does not pass on another", () => {
+    const { sql, first, problem } = registry();
+    const binding = {
+      provider: { kind: "github", instance: "ghe.io" },
+      id: "5",
+    };
+    sql.exec("INSERT INTO repository_bindings VALUES ('github', 'ghe.io', '5', ?, 1)", first.repo);
+    const there = { ...first, binding };
+    expect(problem(there, "acme/app")).toContain("never recorded");
+    expect(problem(there, "acme/older")).toContain("never recorded");
+    expect(problem(first, "acme/app")).toBeUndefined();
+    expect(problem(first, "acme/older")).toContain("never recorded");
+    sql.exec(
+      "INSERT INTO repository_names VALUES (99, 'github', 'ghe.io', 'corp/app', 'corp/app', ?, 1, 1)",
+      first.repo,
+    );
+    expect(problem(there, "corp/app")).toBeUndefined();
+    expect(problem(first, "corp/app")).toContain("never recorded");
   });
 
   test("refuses one name standing for two repositories in one record", () => {
@@ -67,29 +107,62 @@ describe("a record's work item kind and number", () => {
     );
   });
 
+  test("a provider with no rule for the kind is refused", () => {
+    // Every provider with an item rule has a kind rule today, so GitHub's is taken away for one read.
+    const { itemKind } = GITHUB_RULES;
+    delete GITHUB_RULES.itemKind;
+    try {
+      expect(recordItemProblem(ITEM, "acme/app#7")).toContain("no rule for the kind");
+    } finally {
+      GITHUB_RULES.itemKind = itemKind;
+    }
+  });
+
   test("a number that only ends like the ID is another item", () => {
     expect(recordItemProblem(ITEM, "acme/app#17")).toContain("another item");
   });
 
   test("the effective terms of a delegation are checked like the granted ones", () => {
     const held = signedDelegation("s", "acme", "dlg_1", "acme/app#7", 0);
-    const bad = { ...held, effective: { ...held.granted, workItemRef: { ...ITEM, id: "8" } } };
+    const bad = {
+      ...held,
+      effective: { ...held.granted, workItemRef: { ...ITEM, id: "8" } },
+    };
     expect(() => saveDelegation(memorySql(), bad, true)).toThrow("another item");
   });
 });
 
 describe("a recapture's repository reference", () => {
   const app = (ref?: RepoRef, name = "acme/app"): SealScope =>
-    scope({ repository: name, authoredPathsHash: authoredPathsHash(["a.ts"]), ...(ref && { repositoryRef: ref }) });
+    scope({
+      repository: name,
+      authoredPathsHash: authoredPathsHash(["a.ts"]),
+      ...(ref && { repositoryRef: ref }),
+    });
   let n = 0;
   const make = (one: SealScope): CheckpointSeal => {
-    const made = seal({ id: `seal_${++n}`, org: "acme", delegationId: "dlg_seeded", scopes: [one], capturedAt: n });
+    const made = seal({
+      id: `seal_${++n}`,
+      org: "acme",
+      delegationId: "dlg_seeded",
+      scopes: [one],
+      capturedAt: n,
+    });
     return { ...made, contentHash: contentHashOf(made) };
   };
   const world = (first: SealScope) => {
     const made = registry();
     const store = new SealStore(made.sql, new SealEvents(new EventLog(made.sql, () => "acme")), () => 0);
-    saveRun(made.sql, session({ id: "run_1", delegation: "dlg_seeded", state: "completed", endedAt: 1 }), true);
+    saveRun(
+      made.sql,
+      session({
+        id: "run_1",
+        delegation: "dlg_seeded",
+        state: "completed",
+        endedAt: 1,
+      }),
+      true,
+    );
     store.capture(make(first));
     const again = (one: SealScope) => store.capture(make(one), true).scopes[0]!.repositoryRef;
     return { ...made, again };
