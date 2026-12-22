@@ -38,7 +38,7 @@ const NO_REVIEW = "There is no review decision to read, so who has looked at thi
 const QUESTIONS: Record<GateNeed, Partial<Record<GapCause, string>>> = {
   checks: {
     capability_lacking: "This provider has no checks, so what shows that this change works?",
-    fact_absent: "No checks ran, or all were cancelled, so what shows that this change works?",
+    fact_absent: "Some or all checks were cancelled, or none ran, so what shows that this change works?",
     fact_unknown: "The checks could not be read, so did they pass on this head?",
     required_unknown: "The list of required checks could not be read, so did every needed check pass?",
     none_required: "The base branch requires no checks, so are the checks that ran enough?",

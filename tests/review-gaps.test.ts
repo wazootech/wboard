@@ -122,3 +122,19 @@ test("the Override preview shows the question beside the reason (#251)", async (
   const { body } = await w.send("gate-override");
   expect(body).toMatchObject({ reason: "the reviewer asks for a person", question: ask.question });
 });
+
+test("one passed check and one cancelled asks without saying that none ran (#251)", async () => {
+  const check = { name: "ci", app: { id: 15368 }, status: "completed" };
+  const runs = [
+    { ...check, conclusion: "success" },
+    { ...check, name: "lint", conclusion: "cancelled" },
+  ];
+  const gh = fakeGitHub({ runs });
+  const { directory } = githubWriteSide({ org: "acme", fetch: gh.fetcher });
+  const reader = githubChecksReader({ fetch: gh.fetcher, directory });
+  const head = { repo: (await directory.resolve("acme/app"))!, id: HEAD_SHA };
+  const checks = await reader.readChecks(head, "main");
+  const facts = { ...evaluation, checks };
+  const [gap] = gateGaps({ profile: GITHUB_PROFILE, evaluation: facts, needs: ["checks"], granted: [] });
+  expect(gap?.question).toStartWith("Some or all checks were cancelled, or none ran");
+});

@@ -17,12 +17,12 @@ export interface ChecksDeps extends GitHubRead {
   directory: RepoDirectory;
 }
 
-/** CHECK_STATES maps GitHub's check states to facts: unavailable (cancelled, or none) is absent, not a failure. */
+/** CHECK_STATES maps GitHub's check states to facts: unavailable (some cancelled, or none) is absent, not a failure. */
 export const CHECK_STATES: Record<CheckState, Fact<CheckResult>> = {
   green: presentOf("passed"),
   pending: presentOf("pending"),
   red: presentOf("failed"),
-  unavailable: absentOf("no checks, or all cancelled"),
+  unavailable: absentOf("some or all checks cancelled, or none ran"),
 };
 
 /**
