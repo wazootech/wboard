@@ -22,10 +22,13 @@ import { hostReview } from "@/worker/host-sync.ts";
 import type { Internal } from "@/worker/internal.ts";
 import { reserveStart } from "@/worker/reserve.ts";
 import { RunStore } from "@/worker/runs.ts";
+import { EventLog } from "@/worker/event-log.ts";
+import { openVerdicts } from "@/worker/verdict-route.ts";
 import { githubSource } from "@/github/review-source.ts";
 import type { CheckpointSeal } from "@/core/seal/types.ts";
 import { fakeGitHub, HEAD_SHA } from "./fake-github.ts";
 import { memoryKv } from "./memory-kv.ts";
+import { identityOf } from "./review-acting.ts";
 import { memorySql, SEEDED } from "./memory-sql.ts";
 import { scope, seal } from "./seal-fixtures.ts";
 
@@ -82,7 +85,14 @@ export function hostWorld(
   extra: (run: RunMessage) => Partial<RunDeps> = () => ({}),
 ) {
   const now = { at: 1_000_000 };
-  const store = new RunStore(memorySql(), () => now.at);
+  const sql = memorySql();
+  const store = new RunStore(sql, () => now.at);
+  const log = new EventLog(
+    sql,
+    () => "acme",
+    () => now.at,
+  );
+  const verdicts = openVerdicts(sql, log);
   const store_ = new HostRuns(memoryKv(), () => now.at);
   const toServer: string[] = [];
   const toHost: string[] = [];
@@ -147,7 +157,11 @@ export function hostWorld(
   /** seals overrides a run's seals by run id; any other run has one settled seal at the fake pull request's head. */
   const seals: Record<string, CheckpointSeal[]> = {};
   const internal: Internal = {
-    start: async ({ run }) => reserveStart(store, { ...run, delegation: SEEDED }),
+    // The real grant names the pilot's profile on the run; a verdict record needs it.
+    start: async ({ run }) => reserveStart(store, { ...run, profile: "prof_ada", delegation: SEEDED }),
+    org: "acme",
+    verdicts: async (task) => verdicts.forWorkItem(task),
+    appendVerdict: async (record, context) => verdicts.append(record, context),
     reserve: async (record) => reserveStart(store, { delegation: SEEDED, ...record }),
     delegationSpend: async (id) => store.spendFor(id as DelegationId, 500),
     update: async (id, change) => store.update(id, change),
@@ -159,7 +173,8 @@ export function hostWorld(
     lease: async () => true,
     recordSpend: async (line) => void spend.push(line),
     sealsSince: async () => 0,
-    sealsFor: async (runId) => seals[runId] ?? [seal({ runId, scopes: [scope({ endRef: HEAD_SHA })] })],
+    sealsFor: async (runId) =>
+      seals[runId] ?? [seal({ runId, scopes: [scope({ endRef: HEAD_SHA, patchIdentity: identityOf() })] })],
   };
   const org: ReviewSettings = testSettings(gh.fetcher, settings);
   const deps: SyncDeps = { adapter, internal, now: () => now.at, review: hostReview(org, "acme") };

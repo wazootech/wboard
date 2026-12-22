@@ -17,6 +17,7 @@ import { signingKey } from "@/core/delegation/sign.ts";
 import { DelegationEvents } from "@/worker/delegation-events.ts";
 import { DelegationStore } from "@/worker/delegations.ts";
 import { EventLog } from "@/worker/event-log.ts";
+import { openVerdicts } from "@/worker/verdict-route.ts";
 import { ADA, signedDelegation } from "./delegation-fixture.ts";
 import { memorySql, SEEDED } from "./memory-sql.ts";
 
@@ -51,7 +52,11 @@ export function world(writer: Partial<RunRecord> = {}, settings: TestSettings = 
   const ceiling = { cents: writer.budgetCents ?? 500 };
   /** seals overrides a run's seals by run id; any other run has one settled seal at the fake pull request's head. */
   const seals: Record<string, CheckpointSeal[]> = {};
+  const verdicts = openVerdicts(sql, log);
   const internal: Internal = {
+    org: "acme",
+    verdicts: async (task) => verdicts.forWorkItem(task),
+    appendVerdict: async (record, context) => verdicts.append(record, context),
     start: async ({ run }) => reserveStart(store, { ...run, delegation: under }, checked),
     reserve: async (record) => reserveStart(store, { delegation: under, ...record }, checked),
     delegationSpend: async (id) => store.spendFor(id as DelegationId, ceiling.cents),
@@ -75,7 +80,8 @@ export function world(writer: Partial<RunRecord> = {}, settings: TestSettings = 
     adapter,
     now.at,
   );
-  const record = { ...base, nativeId: "w_1", state: "running" as const, ...writer };
+  // Every run a Start makes names its pilot's profile; a verdict record needs it.
+  const record = { ...base, profile: "prof_ada", nativeId: "w_1", state: "running" as const, ...writer };
   store.add(record);
   adapter.sessions.set("w_1", {
     spec: { task: TASK, goal: "write", model: record.model, budgetCents: 500, idempotencyKey: record.intentKey },
@@ -86,5 +92,20 @@ export function world(writer: Partial<RunRecord> = {}, settings: TestSettings = 
   const finish = (status: NativeStatus = { state: "idle", reason: "end_turn", report: { kind: "done", detail: PR } }) =>
     void (adapter.sessions.get("w_1")!.status = status);
   const reviewers = () => store.forTask(TASK).filter((session) => session.review);
-  return { sql, log, store, adapter, spend, ceiling, seals, deps, github, finish, reviewers, writer: record, now };
+  return {
+    sql,
+    log,
+    verdicts,
+    store,
+    adapter,
+    spend,
+    ceiling,
+    seals,
+    deps,
+    github,
+    finish,
+    reviewers,
+    writer: record,
+    now,
+  };
 }

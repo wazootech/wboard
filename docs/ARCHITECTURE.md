@@ -464,6 +464,24 @@ reads the seal the verdict names and requires that seal's patch identity to equa
 refuses with `evidence_unsettled` unless that seal is settled or a settlement waiver above covers it
 (#199, #312, #314).
 
+For each review stamped to have a record, the gate runs in this order, and any unknown goes to a person (#326):
+
+1. Today's gate, over facts read fresh at the live head, so its rules (the always-human list, modes, CI) still apply and
+   the record can only narrow them. The head is read again after the files are listed; a push between is read again
+   later.
+1. The record of this review, which no other review's record supersedes. While its save is due, the gate waits up to 30
+   minutes; a review is not claimed until what its record is built from is kept.
+1. On a moved head with the same patch identity and coverage that is not stale, a superseding carry receipt is stored
+   before anything acts. It names the seal ending at the new head, or else the old one, which holds only while its patch
+   identity equals the live one.
+1. The record's own conditions above, then the org's policy. A provisional verdict is settled only by a waiver of the
+   run's latest seal, or of no seal.
+1. The merge is pinned to the head the gate checked. The base branch can still move in between; only its required
+   checks guard that.
+
+A fixer starts only from findings about the live head or the same patch; evidence and coverage gate only a merge. A
+review from before the stamp is judged from its verdict, at the head it read.
+
 ## 10. Event log, projections, and message privacy
 
 The per-org append-only log is the source of truth for execution provenance, including delegation,

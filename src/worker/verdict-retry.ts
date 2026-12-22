@@ -34,7 +34,12 @@ export async function settleRecord(deps: SyncDeps, reviewer: RunRecord, facts?: 
   if (!keeps(deps) || !review) return;
   const seals = (await deps.internal.sealsFor?.(review.writer)) ?? [];
   const checkpointId = sealAt(seals, review.head ?? "");
-  const read = { ci: facts?.ci ?? "unavailable", paths: facts?.paths, checkpointId, at: deps.now() };
+  // The record states the reviewed commit, so a moved head lends it no CI, and paths only for the same patch.
+  const moved = facts !== undefined && facts.head !== review.head;
+  const ci = (moved ? facts.reviewedCi : facts?.ci) ?? "unavailable";
+  const samePatch = !!facts?.patchIdentity && facts.patchIdentity === review.patchIdentity;
+  const paths = moved && !samePatch ? undefined : facts?.paths;
+  const read = { ci, paths, checkpointId, at: deps.now() };
   // A review from before the stamp is recorded once, as before.
   if (review.verdictRecord === undefined) return recordVerdict(deps, reviewer, read);
   const kept = (await note(deps, reviewer, { firstRead: read }))?.review?.firstRead;

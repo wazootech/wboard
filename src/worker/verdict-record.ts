@@ -10,8 +10,8 @@ import type { VerdictRecord } from "@/core/verdict/record.ts";
 import type { SyncDeps } from "@/worker/cloud-sync.ts";
 
 /**
- * Recording a reviewer's verdict object (#323). It runs in shadow beside the legacy verdict: the gate does not read the
- * record. It keeps metadata only, never finding text.
+ * Recording a reviewer's verdict object (#323). The merge gate decides from the record
+ * (#326). It keeps metadata only, never finding text.
  */
 
 /** sealAt is the ID of the writer's seal that nothing supersedes and whose scope ends at the reviewed head, or null. */

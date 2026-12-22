@@ -44,7 +44,7 @@ export interface PullFacts {
   deploys: boolean;
   /** round is the review round, a positive integer, 1 for the first. */
   round: number;
-  /** head is the commit the reviewer was given, a full SHA. A merge may take only this commit. */
+  /** head is the commit the facts were read at, a full SHA. A merge may take only this commit. */
   head: string;
   /** truncated is true when the reviewer saw only part of the issue or the diff. Only false means it saw all of it. */
   truncated: boolean;

@@ -44,6 +44,10 @@ export interface FakeGitHubOptions {
   treeStatus?: number;
   /** mergeStatus answers a merge with this HTTP status instead of merging. */
   mergeStatus?: number;
+  /** baseCompare answers the comparison of the base branch with its earlier tip. */
+  baseCompare?: Record<string, unknown>;
+  /** during runs as a request for that part is answered, such as a push that lands meanwhile. */
+  during?: { files?: () => void; merge?: () => void };
 }
 
 /** FILES is the fake pull request's one changed file. */
@@ -109,10 +113,15 @@ export function fakeGitHub(options: FakeGitHubOptions = {}) {
     if (path.endsWith("/pulls/9")) return Response.json(pull());
     if (path.endsWith("/pulls/9/files")) {
       const start = (Number(page ?? 1) - 1) * 100;
-      return Response.json((options.files ?? FILES).slice(start, start + 100));
+      const listed = (options.files ?? FILES).slice(start, start + 100);
+      options.during?.files?.();
+      return Response.json(listed);
     }
     if (path.endsWith("/pulls/9/merge")) {
-      const status = options.mergeStatus ?? 200;
+      options.during?.merge?.();
+      // As GitHub does: a merge pinned to a commit that is no longer the head is refused.
+      const moved = body !== undefined && JSON.parse(body).sha !== (pull().head as { sha: string }).sha;
+      const status = options.mergeStatus ?? (moved ? 409 : 200);
       return status === 200 ? Response.json({ merged: true, sha: MERGE_SHA }) : new Response("no", { status });
     }
     if (path.endsWith("/check-runs")) {
@@ -139,6 +148,8 @@ export function fakeGitHub(options: FakeGitHubOptions = {}) {
       if (options.treeStatus) return new Response("no", { status: options.treeStatus });
       return Response.json({ tree: options.tree ?? [], truncated: false });
     }
+    if (path.includes("/compare/") && new URL(url).searchParams.has("per_page"))
+      return Response.json(options.baseCompare ?? { status: "ahead", total_commits: 0, files: [] });
     if (path.includes("/compare/")) return new Response(options.diff ?? DIFF);
     return new Response("not found", { status: 404 });
   };

@@ -39,23 +39,23 @@ const CLOSED = { pull: { state: "closed" } };
 const PUSHED = { pull: { head: { sha: "e".repeat(40), ref: "wboard-7", repo: { full_name: "acme/app" } } } };
 
 describe("a retry stores what the first try would have (#326)", () => {
-  const cases: [string, FakeGitHubOptions, FakeGitHubOptions, number, string][] = [
-    ["after the merge", {}, CLOSED, 0, "holds"],
-    ["after a push", {}, PUSHED, 0, "holds"],
-    ["after a close, with red CI", { runs: [{ status: "completed", conclusion: "failure" }] }, CLOSED, 0, "broken"],
-    ["after CI that was still pending passed", { runs: RUNNING }, { runs: undefined }, CI_WAIT_MS + 1, "not_checked"],
+  const cases: [string, FakeGitHubOptions, FakeGitHubOptions, string][] = [
+    ["after the merge", {}, CLOSED, "holds"],
+    ["after a push", {}, PUSHED, "holds"],
+    ["after a close, with red CI", { runs: [{ status: "completed", conclusion: "failure" }] }, CLOSED, "broken"],
+    ["after CI that was still pending passed", { runs: RUNNING }, { runs: undefined }, "not_checked"],
   ];
-  for (const [name, before, after, wait, ci] of cases)
+  for (const [name, before, after, ci] of cases)
     test(name, async () => {
-      const w = await flaky(1, undefined, before);
+      // With CI pending the review records nothing until the window has passed; else it also tries, and waits, first.
+      const tries = before.runs === RUNNING ? 1 : 2;
+      const w = await flaky(tries, undefined, before);
       w.r.say("fake_2", "merge");
       await w.tick();
-      // With CI pending the review waits; past the window it records and acts on the pending checks.
-      if (wait) {
-        w.r.now.at += wait;
-        await w.tick();
-      }
-      expect([w.appends(), w.state(), w.r.action()?.stage]).toEqual([1, "due", "done"]);
+      // Past the window the review is acted on though its save failed, and the sweep retries it.
+      w.r.now.at += CI_WAIT_MS + 1;
+      await w.tick();
+      expect([w.appends(), w.state(), w.r.action()?.stage]).toEqual([tries, "due", "done"]);
       Object.assign(w.r.gh.options, after);
       w.r.now.at += 60_000;
       const calls = w.r.gh.calls.length;
@@ -105,38 +105,61 @@ describe("a retry stores what the first try would have (#326)", () => {
     "the registry refuses it": () => Promise.resolve(undefined),
   };
   for (const [name, fail] of Object.entries(lost))
-    test(`when the first read cannot be kept because ${name}, nothing is recorded, then or later`, async () => {
+    test(`while the first read cannot be kept because ${name}, the review is not claimed`, async () => {
       const w = await flaky(0);
       const update = w.r.deps.internal.update;
       w.r.deps.internal.update = (id, change: RunUpdate) => (change.recording?.firstRead ? fail() : update(id, change));
-      w.r.say("fake_2", "merge");
+      w.r.say("fake_2", "human");
       await w.tick();
-      expect([w.appends(), w.state(), w.r.action()?.outcome]).toEqual([0, "due", "merge"]);
+      expect([w.appends(), w.state(), w.r.action()]).toEqual([0, "due", undefined]);
       w.r.deps.internal.update = update;
       await w.tick();
-      expect([w.appends(), w.state()]).toEqual([0, "never"]);
+      expect([w.appends(), w.state(), w.r.action()?.outcome]).toEqual([1, "saved", "human"]);
     });
+
+  test("a first read never kept goes to a person past the window, and is never recorded", async () => {
+    const w = await flaky(0);
+    const update = w.r.deps.internal.update;
+    w.r.deps.internal.update = (id, change: RunUpdate) =>
+      change.recording?.firstRead ? lost["the save throws"]() : update(id, change);
+    w.r.say("fake_2", "merge");
+    await w.tick();
+    w.r.now.at += CI_WAIT_MS + 1;
+    await w.tick();
+    expect([w.r.action()?.outcome, w.r.merges().length]).toEqual(["human", 0]);
+    w.r.deps.internal.update = update;
+    await w.tick();
+    expect([w.appends(), w.state()]).toEqual([0, "never"]);
+  });
 });
 
 describe("saving a verdict record until it lands (#326)", () => {
-  test("a save that fails once is retried by the next sweep, after the review was acted on", async () => {
+  test("a save that fails once is retried before the review is claimed, and then merges", async () => {
     const w = await flaky(1);
     w.r.say("fake_2", "merge");
     await w.tick();
-    expect(w.r.action()).toMatchObject({ stage: "done", outcome: "merge" });
     // At most one try a tick.
-    expect([w.appends(), w.stored.length, w.state()]).toEqual([1, 0, "due"]);
+    expect([w.appends(), w.stored.length, w.state(), w.r.action()]).toEqual([1, 0, "due", undefined]);
     await w.tick();
     expect([w.appends(), w.stored.length, w.state()]).toEqual([2, 1, "saved"]);
+    expect(w.r.action()).toMatchObject({ stage: "done", outcome: "merge" });
     await w.tick();
     expect(w.appends()).toBe(2);
     expect(w.r.merges()).toHaveLength(1);
   });
 
   test("a retry that fails never stops the deploy check", async () => {
-    const w = await flaky(Infinity);
+    const w = await flaky(0);
+    const append = w.r.deps.internal.appendVerdict!;
+    // The record lands and the merge goes ahead, but it is never noted as saved, so it stays owed.
+    w.r.deps.internal.appendVerdict = async (record, context) => {
+      await append(record, context);
+      throw new Error("the answer was lost");
+    };
     w.r.say("fake_2", "merge");
     await w.tick();
+    expect([w.r.action()?.outcome, w.state()]).toEqual(["merge", "due"]);
+    w.r.deps.internal.verdicts = () => Promise.reject(new Error("registry down"));
     w.r.now.at += DEPLOY_SETTLE_MS;
     await w.tick();
     expect([w.r.action()?.deploy, w.state()]).toEqual(["passed", "due"]);

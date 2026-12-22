@@ -3,21 +3,13 @@ import type { ReviewPolicy } from "@/backend/review-policy/policy.ts";
 import type { GateSettlement } from "@/core/seal/gate-input.ts";
 import type { FailureReason } from "@/core/log/enums.ts";
 import type { VerdictRecord } from "@/core/verdict/record.ts";
+import { human, sealProblem, type SealWaiver } from "@/core/verdict/gate-seal.ts";
 import { type LiveState, type StaleReason, staleness } from "@/core/verdict/staleness.ts";
 import { CHECKS_NAME } from "@/core/verdict/reviewer-status.ts";
 import { statusOutcome } from "@/core/verdict/status-outcome.ts";
 import { type ValidationContext, validateVerdict } from "@/core/verdict/validate.ts";
 
-/** SealWaiver excuses unsettled scopes of one patch. It holds only with a reason, an approver and a future expiry. */
-export interface SealWaiver {
-  /** Repositories whose unsettled scopes it covers. */
-  repositories: string[];
-  /** The patch identity it was granted at. */
-  patchIdentity: string;
-  reason: string;
-  approver: string;
-  expiresAt: number;
-}
+export type { SealWaiver };
 
 /** VerdictFacts is a pull request's facts plus what the gate needs to judge a verdict against the live patch. */
 export interface VerdictFacts extends PullFacts {
@@ -43,12 +35,6 @@ export interface VerdictGateResult extends GateResult {
   sameFamily?: boolean | "unknown";
 }
 
-const human = (reason: string, failureReason?: FailureReason): VerdictGateResult => ({
-  outcome: "human",
-  reason,
-  ...(failureReason ? { failureReason } : {}),
-});
-
 const STALE_TEXT: Record<StaleReason, string> = {
   coverage_stale: "the covered files changed since the review",
   base_touched: "the base branch changed a covered file since the review",
@@ -63,54 +49,33 @@ const definitionOf = (verdict: VerdictRecord): "matched" | "unstamped" =>
 const sameSet = (a: readonly string[], b: readonly string[]): boolean =>
   a.length === b.length && a.every((p) => b.includes(p)) && b.every((p) => a.includes(p));
 
-const filled = (s: unknown): boolean => typeof s === "string" && s !== "";
-
-function waived(facts: VerdictFacts, repos: string[]): boolean {
-  const w = facts.waiver;
-  if (!w || !filled(w.reason) || !filled(w.approver) || !(w.expiresAt > facts.now)) return false;
-  if (w.patchIdentity !== facts.patchIdentity) return false;
-  return w.repositories.length > 0 && repos.every((repo) => w.repositories.includes(repo));
-}
-
-/**
- * unsealed is true for a run with no seal at all, which the merge gate also lets a waiver pass (#314). The caller
- * passes only a verified waiver whose sealId is null and whose run is this verdict's writer run, as waiverCovers
- * enforces on the merge gate.
- */
-function unsealed(verdict: VerdictRecord, facts: VerdictFacts): boolean {
-  return verdict.checkpointId === null && !facts.seal && facts.settlement?.state === "not_applicable";
-}
-
-/** sealProblem says why the seal does not settle the verdict, or undefined; a covering waiver settles it. */
-function sealProblem(verdict: VerdictRecord, facts: VerdictFacts): VerdictGateResult | undefined {
-  const unsettled = (reason: string) => human(`evidence_unsettled: ${reason}`, "evidence_unsettled");
-  if (unsealed(verdict, facts) && waived(facts, facts.settlement?.unsettled ?? [])) return undefined;
-  if (verdict.checkpointId === null) return unsettled("the verdict is provisional, with no checkpoint seal");
-  const { seal } = facts;
-  const mine = seal?.id === verdict.checkpointId && seal.patchIdentity !== null;
-  if (!seal || !mine || seal.patchIdentity !== verdict.patchIdentity) {
-    return unsettled("the settlement is not this verdict's seal at this patch");
-  }
-  const s = facts.settlement;
-  if (s?.state === "evidence_settled" && s.unsettled.length === 0) return undefined;
-  // A sealed verdict's waiver must excuse a named scope; a not_applicable settlement beside a seal is inconsistent.
-  if (s && s.state !== "not_applicable" && s.unsettled.length > 0 && waived(facts, s.unsettled)) return undefined;
-  const repos = s && s.unsettled.length > 0 ? ` (${s.unsettled.join(", ")})` : "";
-  return unsettled(`the seal is not settled${repos}`);
-}
-
 function definitionProblem(verdict: VerdictRecord, facts: VerdictFacts): VerdictGateResult | undefined {
   if (verdict.definitionHash === facts.definitionHash) return undefined;
   return human("definition_stale: the definition changed since the review", "definition_stale");
 }
 
-/** verdictProblem runs the checks specific to a verdict, in order; the first that fails goes to a person. */
-function verdictProblem(verdict: VerdictRecord, facts: VerdictFacts): VerdictGateResult | undefined {
-  // The definition is compared below against the delegation's, so validation reads it as the record's own.
+/** invalidVerdict is why the record itself may not be used. */
+function invalidVerdict(verdict: VerdictRecord, facts: VerdictFacts): VerdictGateResult | undefined {
+  // The definition is compared later against the delegation's, so validation reads it as the record's own.
   const invalid = validateVerdict(verdict, { ...facts.context, definitionHash: verdict.definitionHash });
-  if (invalid) return human(`invalid_verdict: ${invalid}`);
+  return invalid ? human(`invalid_verdict: ${invalid}`) : undefined;
+}
+
+/**
+ * fixProblem is what stops a fixer: findings about another patch or definition. Evidence and coverage gate only a
+ * merge, and at the reviewed head itself no patch identity is needed (#242).
+ */
+function fixProblem(verdict: VerdictRecord, facts: VerdictFacts): VerdictGateResult | undefined {
+  const same = verdict.patchIdentity !== null && verdict.patchIdentity === facts.patchIdentity;
+  if (verdict.headSha !== facts.head && !same) return human("verdict_stale: the patch changed since the review");
+  return definitionProblem(verdict, facts);
+}
+
+/** verdictProblem runs a merge's own checks, in order; the first that fails goes to a person. */
+function verdictProblem(verdict: VerdictRecord, facts: VerdictFacts): VerdictGateResult | undefined {
   const id = verdict.patchIdentity;
-  if (id === null || facts.patchIdentity === null || id !== facts.patchIdentity) {
+  if (id === null || facts.patchIdentity === null) return human("verdict_stale: the patch has no identity to compare");
+  if (id !== facts.patchIdentity) {
     return human("verdict_stale: the patch changed since the review");
   }
   const definition = definitionProblem(verdict, facts);
@@ -151,7 +116,12 @@ export function gateVerdict(verdict: VerdictRecord, facts: VerdictFacts, policy:
       return { ...human("a host verdict is advisory; a person merges"), sameFamily };
     }
     const problem =
-      verdictProblem(verdict, facts) ?? (outcome.verdict === "merge" ? checksProblem(verdict) : undefined);
+      invalidVerdict(verdict, facts) ??
+      (outcome.verdict === "merge"
+        ? (verdictProblem(verdict, facts) ?? checksProblem(verdict))
+        : outcome.verdict === "iterate"
+          ? fixProblem(verdict, facts)
+          : undefined);
     if (problem) return { ...problem, sameFamily };
     // Only a waiver that covers every unsettled scope reaches here with scopes unsettled; gate() reads them settled.
     const settled: GateSettlement = { state: "evidence_settled", unsettled: [], bound: true };

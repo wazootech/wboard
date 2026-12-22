@@ -36,7 +36,8 @@ const unsettled = (runId: string) => [
   seal({
     id: "seal_w",
     runId,
-    scopes: [scope({ status: "missing", failure: "github_unavailable", endRef: HEAD_SHA })],
+    // A failed capture has neither a head nor an identity, as scopeFor stores it.
+    scopes: [scope({ status: "missing", failure: "github_unavailable", endRef: null, patchIdentity: null })],
   }),
 ];
 const waiverFor = (runId: string, now: number, over: Partial<UnsignedWaiver> = {}) =>
