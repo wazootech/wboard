@@ -55,10 +55,10 @@ export function githubWriteSide(c: GitHubCredentials): Pick<ReviewSettings, "pro
   const reader: ReviewSettings["reader"] = async (repo, mergeOwner) => {
     if (app) {
       const { token } = await app.token({ org, repo, permissions: REVIEW_PERMISSIONS });
-      return githubRepoReader({ fetch: c.fetch, token });
+      return githubRepoReader({ fetch: c.fetch, token, directory });
     }
     const merge = mergeOwner?.toLowerCase() === org.toLowerCase() ? c.mergeToken : undefined;
-    return githubRepoReader({ fetch: c.fetch, token: merge ?? c.reviewToken });
+    return githubRepoReader({ fetch: c.fetch, token: merge ?? c.reviewToken, directory });
   };
   return { provider: { profile: GITHUB_PROFILE, write }, directory, reader };
 }

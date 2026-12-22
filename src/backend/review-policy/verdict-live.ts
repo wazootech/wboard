@@ -2,7 +2,7 @@ import { parseTask } from "@/backend/managed-agents-map.ts";
 import { readerFor } from "@/backend/review-policy/reader-for.ts";
 import type { ReviewFacts } from "@/backend/review-policy/facts.ts";
 import type { ReviewSettings } from "@/backend/review-policy/reviewer.ts";
-import { repoIn } from "@/core/scm/repo-reader.ts";
+import { known, repoIn } from "@/core/scm/repo-reader.ts";
 import type { VerdictRecord } from "@/core/verdict/record.ts";
 import type { LiveState } from "@/core/verdict/staleness.ts";
 
@@ -22,9 +22,7 @@ export async function liveState(
   const ref = parseTask(task)!;
   const read = await readerFor(settings, ref.repo, ref.owner);
   const repo = await repoIn(read, `${ref.owner}/${ref.repo}`);
-  const branch = await read.reader.readBranchTip(repo, facts.baseRef);
-  if (branch.state !== "present") throw new Error("GitHub gave no tip for the base branch");
-  const tip = branch.value.id;
-  const baseChanges = await read.reader.readBaseChanges({ repo, id: record.coverage.syncBase }, branch.value);
-  return { ...state, baseTip: tip, baseChanges };
+  const tip = known(await read.reader.readBranchTip(repo, facts.baseRef));
+  const baseChanges = await read.reader.readBaseChanges({ repo, id: record.coverage.syncBase }, tip);
+  return { ...state, baseTip: tip.id, baseChanges };
 }

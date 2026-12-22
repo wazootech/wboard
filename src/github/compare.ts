@@ -1,9 +1,9 @@
 import type { TaskRef } from "@/backend/managed-agents-map.ts";
+import { JSON_TYPE, treeModes } from "@/github/files.ts";
 import { type GitHubRead, GitHubStatusError, githubGet } from "@/github/rest.ts";
 import { isTransient, TransientError } from "@/core/scm/transient.ts";
 import type { ChangedFile, Comparison, PullEnd, ScopeSource } from "@/core/seal/source.ts";
 
-const JSON_TYPE = "application/vnd.github+json";
 const DIFF_TYPE = "application/vnd.github.diff";
 
 /** statusOf is a GitHub answer's HTTP status, or undefined when the failure was not an answer. */
@@ -117,21 +117,6 @@ export function githubSource(read: GitHubRead, ref: TaskRef): ScopeSource {
       }
       return { diff, files, expected: diff === undefined ? 0 : expectedIn(diff), mergeBase };
     },
-    async headModes(head, paths) {
-      try {
-        const json = (await get(read, ref, `/git/trees/${head}?recursive=1`, JSON_TYPE, "json")) as {
-          tree?: { path?: unknown; mode?: unknown }[];
-          truncated?: unknown;
-        };
-        if (json.truncated !== false || !Array.isArray(json.tree)) return {};
-        const wanted = new Set(paths);
-        const modes: Record<string, string> = {};
-        for (const e of json.tree)
-          if (typeof e.path === "string" && typeof e.mode === "string" && wanted.has(e.path)) modes[e.path] = e.mode;
-        return modes;
-      } catch {
-        return {};
-      }
-    },
+    headModes: async (head, paths) => (await treeModes(read, ref, head, paths)) ?? {},
   };
 }

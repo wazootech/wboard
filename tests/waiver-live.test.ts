@@ -42,3 +42,11 @@ test("a failed read of the pull request keeps GitHub's status in the refusal (#3
     "no live patch identity: GitHub returned HTTP 502 for /pulls/9",
   );
 });
+
+test("a waiver reads a renamed file's mode from the head's tree, not the base's (#365)", async () => {
+  const diff = "diff --git a/src/a.ts b/src/x.ts\nsimilarity index 100%\nrename from src/a.ts\nrename to src/x.ts\n";
+  const gh = fakeGitHub({ diff, tree: [{ path: "src/x.ts", mode: "100755" }] });
+  await livePatch(run, githubRepoReader({ fetch: gh.fetcher, token: "t" }));
+  const trees = gh.calls.map((call) => call.url).filter((url) => url.includes("/git/trees/"));
+  expect(trees).toEqual([`https://api.github.com/repos/acme/app/git/trees/${HEAD_SHA}?recursive=1`]);
+});
