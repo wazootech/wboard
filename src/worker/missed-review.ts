@@ -15,7 +15,7 @@ export function missedReview(store: RunStore, record: RunRecord): boolean {
   // A key another repository's review of this name holds is not this one's (#250).
   const taken = (key: string) => {
     const holder = store.byIntent(key);
-    return !!holder && sessions.some((session) => session.id === holder.id && !session.guessed);
+    return !!holder && !store.ofAnotherRepository(record.id, holder.id);
   };
   // A reviewer its host never took comes back once, until its restart is reserved (#374).
   const lost = noShowOf(record, done, sessions);

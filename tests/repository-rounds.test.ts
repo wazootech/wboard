@@ -127,11 +127,27 @@ describe("only runs that surely are a pull request's use up its rounds (#250)", 
     const fixes = { pullRequest: PR, round: 1, reviewer: "ws_theirs" };
     saveRun(w.sql, session({ id: "ws_fix", intentKey: key, state: "completed", fixes, startedAt: 1 }), true);
     see(w, "2", APP, "ws_fix");
+    see(w, "1", APP, w.reviewers()[0]!.id);
     w.say(w.reviewers()[0]!.nativeId, "iterate");
     await syncOrg(w.deps);
     const mine = w.fixers().filter((run) => run.id !== "ws_fix");
     expect(mine.map((run) => run.intentKey)).toEqual([`${key}|${w.reviewers()[0]!.id}`]);
   });
+
+  test.each([false, true])(
+    "writers of two work items share one pull request's review, as before (row: %p)",
+    async (rowed) => {
+      const w = await reported();
+      // A row on the review alone says nothing about the second writer.
+      if (rowed) see(w, "1", APP, w.reviewers()[0]!.id);
+      const base = { id: "ws_8", task: "acme/app#8", intentKey: "eight", state: "completed" as const };
+      const second = session({ ...base, done: PR, endedAt: w.now.at, delegation: SEEDED });
+      w.store.add(second);
+      const shared = await startReview(w.deps, second, PR);
+      expect(shared?.id).toBe(w.reviewers()[0]!.id);
+      expect(w.store.forTask("acme/app#8").map((run) => run.id)).toEqual(["ws_8"]);
+    },
+  );
 
   /** guessed is a writer with no row, on a name whose repository has two reviews under another name. */
   async function guessed(startedAt: number) {

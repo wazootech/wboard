@@ -6,7 +6,6 @@ import { newRecord } from "@/backend/records.ts";
 import { modelRefusal } from "@/backend/review-policy/allowlist.ts";
 import { delegationLeft } from "@/backend/review-policy/remaining.ts";
 import type { Internal } from "@/worker/internal.ts";
-import { reserveFix } from "@/backend/review-policy/reserve-review.ts";
 import { reviewKey } from "@/backend/review-policy/pull.ts";
 import type { FixRecord } from "@/backend/review-policy/record.ts";
 import type { ReviewDeps } from "@/backend/review-policy/reviewer.ts";
@@ -119,7 +118,7 @@ export async function startFixer(
   const fixes: FixRecord = { pullRequest, round, reviewer: reviewer.id };
   const carried = carriedRole(writer);
   const intentKey = fixKey(task, pullRequest, round);
-  const wanted = {
+  const reservation = await internal.reserve({
     ...newRecord(intent, adapter, deps.now()),
     ...carried.record,
     // The next round's verdict record names the person behind the pushed head (#326).
@@ -128,8 +127,7 @@ export async function startFixer(
     intentKey,
     fixes,
     ...(access.expiresAt !== undefined && { githubExpiresAt: access.expiresAt }),
-  };
-  const reservation = await reserveFix(internal, wanted, reviewer);
+  });
   if (reservation.kind === "existing") return reservation.session;
   if (reservation.kind === "refused") return reservation.reason;
   if (reservation.kind === "conflict") return "another run is live on the work item";
