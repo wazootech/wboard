@@ -50,7 +50,14 @@ const text = (value: unknown) => (typeof value === "string" ? value : undefined)
  */
 export function createTools(deps: ToolDeps): Tool[] {
   // A hint that cannot be read, such as from a server with no message API, never fails the claim.
-  const hint = async () => (deps.messages ? await Promise.try(deps.messages).then(waitingHint, () => "") : "");
+  // Not Promise.try, which Node 22 lacks.
+  const hint = async () => {
+    try {
+      return deps.messages ? await waitingHint(deps.messages()) : "";
+    } catch {
+      return "";
+    }
+  };
   const hold = (args: Record<string, unknown>, defaultActivity: "claimed" | "coding") => {
     const who = identify(deps.client(), deps.names);
     const fields: HoldFields = { ...who, session: deps.session, machine: deps.machine, note: text(args.note) };
