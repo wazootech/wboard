@@ -84,7 +84,10 @@ export interface ReviewRecord {
   syncHash?: string;
   /** syncBase is the base branch tip at review start. */
   syncBase?: string;
-  /** covered lists the paths inside the reviewer's cut diff; set only when the diff was cut. At most MAX_PATHS paths. */
+  /**
+   * covered lists the paths the reviewer's diff showed: every changed path when it was uncut, and at most MAX_PATHS
+   * paths inside the cut otherwise. It is absent when they could not be listed, and on an older uncut review.
+   */
   covered?: string[];
   /** verdict is what the reviewer's last line decided. It is absent until then, and when the reviewer gave none. */
   verdict?: Verdict;

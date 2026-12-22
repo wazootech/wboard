@@ -15,7 +15,9 @@ export function bindMaterial(review: ReviewRecord, material: Material): ReviewRe
     if (material.baseSha) bound.baseSha = material.baseSha;
     if (material.syncBase) bound.syncBase = material.syncBase;
     if (syncHash) bound.syncHash = syncHash;
-    if (material.covered) bound.covered = material.covered;
+    // An uncut diff covers every path. Kept now, so a later failed read never records that nothing was covered (#326).
+    const covered = material.covered ?? (diffCut ? undefined : material.paths);
+    if (covered) bound.covered = covered;
   } catch (error) {
     console.warn("wboard identity:", review.pullRequest, error instanceof Error ? error.name : "failed");
   }

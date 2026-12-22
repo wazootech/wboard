@@ -68,6 +68,16 @@ describe("a retry stores what the first try would have (#326)", () => {
       expect(w.r.gh.calls.slice(calls).filter((c) => c.url.includes("/pulls/9/files"))).toEqual([]);
     });
 
+  test("a pull request closed before the first read still records what an uncut review covered", async () => {
+    const w = await flaky(0);
+    w.r.say("fake_2", "merge");
+    Object.assign(w.r.gh.options, CLOSED);
+    await w.tick();
+    expect(w.stored).toHaveLength(1);
+    expect(w.stored[0]?.checks[0]).toEqual({ name: "required_checks", status: "not_checked" });
+    expect(w.stored[0]?.coverage.covers).toEqual(["src/x.ts"]);
+  });
+
   test("the seal is the first read's, even when a later capture supersedes it", async () => {
     const w = await flaky(1);
     const at = (id: string, over = {}) => seal({ id, scopes: [scope({ endRef: HEAD_SHA })], ...over });
