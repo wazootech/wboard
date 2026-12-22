@@ -23,11 +23,7 @@ export async function handleStartGrant(
   try {
     const key = env.SESSION_SECRET ? signingKey(env.SESSION_SECRET) : null;
     const asked = (await request.json()) as StartGrantRequest;
-    // Only the Start's own read and the run's own row prove a claim is of this repository (#250).
-    const sameRepository = (run: string) =>
-      asked.repo !== undefined && stores.sessions.repositoryOf(run) === asked.repo;
-    const held = () => stores.held().map((lease) => ({ ...lease, sameRepository: sameRepository(lease.session) }));
-    const result = startGrant({ ...stores, held, key, org, now: Date.now }, asked);
+    const result = startGrant({ ...stores, key, org, now: Date.now }, asked);
     const status = { new: 201, existing: 200, terms: 200, conflict: 409, changed: 409, refused: 403 }[result.kind];
     return Response.json(result, { status });
   } catch (error) {

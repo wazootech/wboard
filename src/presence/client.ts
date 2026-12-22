@@ -28,7 +28,8 @@ export class PresenceError extends Error {
 export interface PresenceClient {
   list(): Promise<PresenceRecord[]>;
   put(input: PresenceInput): Promise<PresenceRecord>;
-  release(task: string): Promise<void>;
+  /** release lets go of a task: the lease of `session` when it is given. */
+  release(task: string, session?: string): Promise<void>;
   /** whoami returns the login the server verified for this token. */
   whoami(): Promise<{ login: string }>;
   /** runners lists your own connected hosts (wire name: runners). */
@@ -68,7 +69,10 @@ export function createPresenceClient(base: string, token: string, fetcher: Fetch
       readRecord(
         (await (await call("PUT", taskPath(input.task), { ...input, phase: input.activity })).json()) as PresenceRecord,
       ),
-    release: async (task) => void (await call("DELETE", taskPath(task))),
+    release: async (task, session) => {
+      const query = session ? `?${new URLSearchParams({ session })}` : "";
+      await call("DELETE", taskPath(task) + query);
+    },
     whoami: async () => (await (await call("GET", "/v1/whoami")).json()) as { login: string },
     runners: async () => (await (await call("GET", "/v1/runners")).json()) as RunnerInfo[],
     start: async (request) => void (await call("POST", "/v1/start", request)),

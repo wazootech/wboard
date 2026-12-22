@@ -10,6 +10,7 @@ import { board, one } from "@/worker/message-board.ts";
 import { fieldError, normalizeKind } from "@/worker/message-fields.ts";
 import { labelled, type Profiles, stampOwners, type Viewer } from "@/worker/message-owners.ts";
 import type { MessageStore } from "@/worker/messages.ts";
+import { type InboxAddress, repoOfTask } from "@/worker/message-reach.ts";
 
 /**
  * MessagesApiDeps is what the public message API reads: the token check, which gives the caller's login and account
@@ -59,7 +60,7 @@ function normalize(to: Address, profiles: Profiles): Address | undefined {
   return task && { kind: to.kind, id: task.id };
 }
 
-type Stamp = (to: Address) => MessageOwners;
+type Stamp = (to: InboxAddress) => MessageOwners;
 
 /** Sender is who a send speaks for: the caller, whether its call sent SESSION_HEADER at all, and the registry. */
 interface Sender {
@@ -90,7 +91,8 @@ async function send(
   if (refusal) return json(refusal.status, { error: refusal.error });
   const { body, idempotencyKey, replyTo, thread, priority } = out;
   const draft = { from: sender.caller.from, to, kind, body, idempotencyKey, replyTo, thread, priority };
-  const sent = store.send(draft, stamp(to));
+  const repo = to.kind === "task" ? repoOfTask(sender.registry, to.id) : undefined;
+  const sent = store.send(draft, stamp({ ...to, repo }), repo);
   return json(sent.created ? 201 : 200, sent.message);
 }
 
@@ -113,7 +115,7 @@ function read(caller: Caller, store: MessageStore, name: Viewer["name"]): Respon
 
 function ack(id: string, caller: Caller, store: MessageStore, profile: string): Response {
   const message = store.get(id);
-  if (!message || !reaches(caller, message.to)) return json(404, { error: "no such message in your inbox" });
+  if (!message || !reaches(caller, message)) return json(404, { error: "no such message in your inbox" });
   const move = store.move(id, "acknowledged", "acknowledged by its recipient", { address: caller.from, profile });
   if (move?.kind === "illegal") return json(409, { error: `a ${message.state} message cannot be acknowledged` });
   return json(200, move?.message ?? message);
@@ -157,7 +159,7 @@ export async function handleMessagesApi(request: Request, deps: MessagesApiDeps)
   const store = deps.store();
   store.sweep();
   const viewer = { who, profile, caller, name: deps.profiles.name };
-  const stamp = (to: Address) => stampOwners(profile, to, registry, deps.profiles);
+  const stamp = (to: InboxAddress) => stampOwners(profile, to, registry, deps.profiles);
   if (path === "/v1/messages" && request.method === "POST") {
     return send(request, { caller, named, registry }, store, stamp, deps.profiles);
   }

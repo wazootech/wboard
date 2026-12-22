@@ -1,4 +1,6 @@
 import { type Address, isAddress, isMessageState, type MessageDraft, parseAddress } from "@/core/message.ts";
+import type { Registry } from "@/worker/mailbox.ts";
+import { withRepos } from "@/worker/message-reach.ts";
 import type { MessageStore } from "@/worker/messages.ts";
 
 /** MESSAGES_PATH is where the Worker sends and reads an org's messages. It is never routed from outside. */
@@ -39,14 +41,19 @@ const isDraft = (value: unknown): value is MessageDraft => {
  * - `POST` sends a MessageDraft: 201 with a new message, or 200 with the one its idempotency key already sent.
  * - `PATCH <id>` moves a message to `{ state, reason? }`: 200 when moved or already there, 409 when not allowed.
  */
-export async function handleMessages(request: Request, store: MessageStore): Promise<Response> {
+export async function handleMessages(
+  request: Request,
+  store: MessageStore,
+  registry?: () => Registry,
+): Promise<Response> {
   store.sweep();
   const url = new URL(request.url);
   const id = decodeURIComponent(url.pathname.slice(MESSAGES_PATH.length));
   if (request.method === "GET" && id === "") {
     const to = url.searchParams.getAll("to").map(parseAddress);
     if (to.length === 0 || to.includes(undefined)) return json(400, { error: "name each recipient as to=<kind>:<id>" });
-    return json(200, store.inbox(to as Address[], url.searchParams.has("all")));
+    const asked = registry ? withRepos(to as Address[], registry()) : (to as Address[]);
+    return json(200, store.inbox(asked, url.searchParams.has("all")));
   }
   if (request.method === "GET") {
     const message = store.get(id);

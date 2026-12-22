@@ -1,4 +1,5 @@
 import type { ProfileId } from "@/core/profile.ts";
+import type { RepoId } from "@/core/scm/types.ts";
 /**
  * MessageState is where a message is in its delivery (#102). `pushed` means a backend accepted it, `seen` that the
  * recipient read it, and `acknowledged` that the recipient answered for it. The last three are final.
@@ -69,6 +70,11 @@ export interface MessageRecord extends MessageDraft {
   updatedAt: number;
   /** Why the last move happened, such as a backend's error for `failed`, at most REASON_MAX characters. */
   reason?: string;
+  /**
+   * The repository of the work item it is addressed to, when the item's holders proved one as it was sent (#250).
+   * Absent otherwise, and on messages stored before.
+   */
+  toRepo?: RepoId;
   /** Who owned each side when it was sent. Messages stored before #160 have none, and their bodies fail closed. */
   owners?: MessageOwners;
 }

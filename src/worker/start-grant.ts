@@ -9,6 +9,7 @@ import type { ProfileId } from "@/core/profile.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { PresenceRecord } from "@/presence/types.ts";
 import type { RepoId } from "@/core/scm/types.ts";
+import { sameTask } from "@/core/task.ts";
 import type { DelegationStore } from "@/worker/delegations.ts";
 import { endsOf, supersedeRefusal } from "@/worker/delegation-supersede.ts";
 import { leaseRefusal } from "@/worker/lease-refusal.ts";
@@ -89,7 +90,16 @@ export function startGrant(deps: StartGrantDeps, request: StartGrantRequest): St
   // A preview offers no new terms that would then meet the run under the other name (#250).
   if (holder && renamed(holder.task, run.task)) throw new Error(liveRefusal(run.task, holder, "run", !!request.repo));
   // Refused before anything is granted or reserved: the claim would be, and its cleanup must not touch that lease.
-  const taken = leaseRefusal(deps.held?.() ?? [], run, (id) => deps.sessions.get(id));
+  // A lease of this repository under another name holds the item; another repository's under this name does not (#250).
+  const lease = deps.held?.().find((r) => sameTask(r.task, r.repo, run.task, request.repo));
+  // The lease's own name is the one a release of it takes. Its repository comes from its run's row.
+  const taken =
+    lease &&
+    leaseRefusal(
+      [{ ...lease, sameRepository: request.repo !== undefined && lease.repo === request.repo }],
+      { task: lease.task, pilot: run.pilot },
+      (id) => deps.sessions.get(id),
+    );
   if (taken) return { kind: "refused", reason: taken };
   const profile = profileFor(deps.kv, { login: run.pilot, userId: run.userId }, deps.now, { refreshLogin: false }).id;
   const all = deps.delegations.forTask(run.task, request.repo);

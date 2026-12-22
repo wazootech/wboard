@@ -153,9 +153,9 @@ export class PresenceObject {
     }
     if (path.startsWith(HOST_RUNS_PATH))
       return handleHostRuns(request, { sockets: () => this.ctx.getWebSockets().map(hubSocket), runs: this.hostRuns() });
-    if (path.startsWith(MESSAGES_PATH)) return handleMessages(request, this.messages());
     const delegations = delegationsRead(this.delegations.bind(this), this.sessions.bind(this));
     const registry = () => registryOf(this.hub, this.sessions(), delegations, this.ctx.storage, this.events());
+    if (path.startsWith(MESSAGES_PATH)) return handleMessages(request, this.messages(), registry);
     const store = this.messages.bind(this);
     const profiles = kvProfiles(this.ctx.storage.kv);
     const api = (identify: Identify) => ({ identify, registry, store, profiles, delegations });

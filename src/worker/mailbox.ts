@@ -1,7 +1,9 @@
 import { cloudDelivery, leaseDelivery } from "@/core/delivery.ts";
-import type { Address } from "@/core/message.ts";
+import type { Address, MessageRecord } from "@/core/message.ts";
 import type { ProfileId } from "@/core/profile.ts";
 import type { RunRecord } from "@/core/run.ts";
+import type { RepoId } from "@/core/scm/types.ts";
+import { delivers, type InboxAddress } from "@/worker/message-reach.ts";
 import type { EvidenceView } from "@/core/seal/view.ts";
 import type { LiveRun } from "@/presence/messages.ts";
 import type { PresenceRecord } from "@/presence/types.ts";
@@ -14,7 +16,7 @@ import type { PresenceRecord } from "@/presence/types.ts";
 export interface Caller {
   from: Address;
   /** The addresses whose messages the caller reads and may acknowledge. */
-  inbox: Address[];
+  inbox: InboxAddress[];
 }
 
 /** Registry is what identifying a caller reads: the held leases and the live registered runs. */
@@ -23,6 +25,8 @@ export interface Registry {
   live: RunRecord[];
   /** delegation reads a run's delegation status and spend, when the org's store is at hand. */
   delegation?: (id: string) => LiveRun["delegation"];
+  /** repoOf reads the repository of a run from its registry row (#250). */
+  repoOf?: (runId: string) => RepoId | undefined;
   /** evidence reads a run's evidence from the org's seals, when they are at hand (#313). */
   evidence?: (run: RunRecord) => EvidenceView | undefined;
 }
@@ -55,9 +59,16 @@ export function identifyCaller(
     const person: Address = { kind: "person", id: profile };
     return { from: person, inbox: [person] };
   }
-  const tasks = new Set([...leases, ...cloud].map((record) => record.task));
+  const held = [
+    ...leases.map(({ task, repo }) => ({ task, repo })),
+    ...cloud.map((record) => ({ task: record.task, repo: registry.repoOf?.(record.id) })),
+  ];
+  const tasks = new Map(held.map((one) => [`${one.task} ${one.repo ?? ""}`, one]));
   const from: Address = { kind: "session", id: session };
-  return { from, inbox: [from, ...[...tasks].map((task): Address => ({ kind: "task", id: task }))] };
+  const items = [...tasks.values()].map(({ task, repo }): InboxAddress => {
+    return { kind: "task", id: task, ...(repo && { repo }) };
+  });
+  return { from, inbox: [from, ...items] };
 }
 
 /** liveSessions lists the org's live sessions: registered cloud sessions, then lease holders not already listed. */
@@ -88,6 +99,6 @@ export function liveSessions(registry: Registry): LiveRun[] {
   return listed;
 }
 
-/** reaches says whether a caller reads messages sent to an address. */
-export const reaches = (caller: Caller, to: Address): boolean =>
-  caller.inbox.some((address) => address.kind === to.kind && address.id === to.id);
+/** reaches says whether a caller reads a message, by where it is addressed. */
+export const reaches = (caller: Caller, message: Pick<MessageRecord, "to" | "toRepo">): boolean =>
+  caller.inbox.some((address) => delivers(message, address));
