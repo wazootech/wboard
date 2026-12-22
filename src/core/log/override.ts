@@ -32,6 +32,9 @@ export const mergeMarkOf = ({ sha, byId }: MergedPull, userId: number): MergeMar
 /** UNCONFIRMED_MERGE is what wboard says when it asked GitHub to merge and could not learn whether it did. */
 export const UNCONFIRMED_MERGE = "GitHub did not confirm the merge";
 
+/** STOPPED_ACTING is what wboard says of a claim whose sync died, which may have merged first. */
+export const STOPPED_ACTING = "wboard stopped while acting on the review";
+
 /** GateOverride is a recorded override as a preview shows it. It never holds the reason text. */
 export interface GateOverride {
   seq: number;

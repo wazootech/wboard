@@ -27,13 +27,16 @@ import { settleRecord } from "@/worker/verdict-retry.ts";
 export const CI_WAIT_MS = 30 * 60_000;
 
 /** ActResult is what acting changed: the outcome, its reason, and what a merge or a fix left behind. */
-type ActResult = Pick<ReviewAction, "outcome" | "reason" | "mergeSha" | "deploy" | "fixer">;
+type ActResult = Pick<ReviewAction, "outcome" | "reason" | "mergeSha" | "mergeAttempted" | "deploy" | "fixer">;
 
 /** FixAccess is the credential a fixer would push with, none for a task outside the org, or why it could not be had. */
 type FixAccess = { access?: GitHubAccess } | { error: unknown };
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const human = (reason: string): GateResult => ({ outcome: "human", reason: reason.slice(0, 200) });
+
+/** unmerged is a merge claim that ends with a person, GitHub known not to have merged for it. */
+const unmerged = (reason: string): ActResult => ({ ...human(reason), mergeAttempted: false });
 
 async function merge(
   settings: ReviewSettings,
@@ -44,15 +47,15 @@ async function merge(
   // Only the gate's merge gets here: it read this pull request's facts, and checked that `head` is a full SHA.
   const pull = pullIn(reviewer.task, reviewer.review!.pullRequest)!;
   const repo = await repoOf(settings, reviewer.task);
-  if (!repo) return human("the policy allows the merge, but wboard has no merge credential for this org");
+  const ungranted = "the policy allows the merge, but wboard has no merge credential for this org";
+  if (!repo) return unmerged(ungranted);
   const result = await settings.provider.write.merge({
     change: { repo, id: String(pull) },
     expect: { repo, id: head },
   });
   if (result.ok) return { ...decision, mergeSha: result.value.id, deploy: "pending" };
-  if (result.refusal === "not_granted") {
-    return human("the policy allows the merge, but wboard has no merge credential for this org");
-  }
+  if (result.refusal === "not_granted") return unmerged(ungranted);
+  if (result.refusal === "refused") return unmerged(`acting on the review failed: ${result.detail}`);
   throw new Error(result.detail);
 }
 

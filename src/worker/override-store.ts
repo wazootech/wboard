@@ -32,6 +32,7 @@ export interface Decision {
   /** verdict is the verdict record the gate decided from, when it named one. */
   verdict?: { headSha: string; patchIdentity: string | null };
   reason: string;
+  mergeAttempted?: boolean;
 }
 
 /** Signing is one override to record, for the profile the object found for the signed-in account. */
@@ -83,7 +84,8 @@ export function decisionOf(log: EventLog, runs: RunsRead, runId: string): Decisi
   const reviewedHeads = [...new Set([...read, ...runs.verdictHeads(run)])];
   const id = event.subject.verdict_id;
   const verdict = id ? runs.verdict(id) : undefined;
-  return { run, event, outcome, reviewedHeads, ...(verdict && { verdict }), reason: run.review.action?.reason ?? "" };
+  const { reason = "", mergeAttempted } = run.review.action ?? {};
+  return { run, event, outcome, reviewedHeads, ...(verdict && { verdict }), reason, mergeAttempted };
 }
 
 const viewOf = (event: LogEvent): GateOverride => ({
