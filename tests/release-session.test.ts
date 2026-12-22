@@ -7,8 +7,13 @@ import { runHook } from "@/commands/hook.ts";
 import { holdWhile } from "@/commands/run.ts";
 import { createTools } from "@/mcp/tools.ts";
 import { createPresenceClient, type PresenceClient } from "@/presence/client.ts";
+import { handlePresence } from "@/presence/router.ts";
+import { RunnerRegistry } from "@/presence/runners.ts";
+import { PresenceStore } from "@/presence/store.ts";
 
 const APP = "acme/app#7";
+const APP_REPO = "repo_1f1f1f1f-1111-4222-8333-444444444444";
+const WEB_REPO = "repo_2f2f2f2f-1111-4222-8333-444444444444";
 const env = { ...process.env };
 afterEach(() => {
   mock.restore();
@@ -74,4 +79,23 @@ test("the hook, `run` and the MCP tool name the session they hold the item with"
   const tools = createTools({ presence: () => tool.client, session: "mcp" } as Parameters<typeof createTools>[0]);
   await tools.find((t) => t.name === "wboard_release")!.run({ task: APP });
   expect([hook.named, run.named, tool.named]).toEqual([["hooked"], ["ran", "ran"], ["mcp"]]);
+});
+
+test("wboard_release takes the run to release, as the refusal of an unclear one asks", async () => {
+  const tool = seen();
+  const tools = createTools({ presence: () => tool.client, session: "mcp" } as Parameters<typeof createTools>[0]);
+  const release = tools.find((t) => t.name === "wboard_release")!;
+  expect(release.inputSchema).toMatchObject({ properties: { session: { type: "string" } }, required: ["task"] });
+  await release.run({ task: APP, session: "other" });
+  expect(tool.named).toEqual(["other"]);
+  const store = new PresenceStore();
+  store.put("ada", { task: APP, harness: "human", session: "one", activity: "claimed" }, undefined, APP_REPO);
+  store.put("ada", { task: APP, harness: "human", session: "two", activity: "claimed" }, undefined, WEB_REPO);
+  const url = "https://p/v1/presence/acme/app/7";
+  const deps = { store, verify: async () => "ada", runners: new RunnerRegistry(), broadcast: () => {} };
+  const request = new Request(url, { method: "DELETE", headers: { authorization: "bearer t" } });
+  const refused = await handlePresence(request, deps);
+  expect(refused.status).toBe(409);
+  const { error } = (await refused.json()) as { error: string };
+  expect(error).toContain("with --session on the command line, or wboard_release's session argument");
 });
