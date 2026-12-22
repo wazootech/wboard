@@ -122,8 +122,12 @@ export async function dashboard(org: string, request: Request, path: string, dep
   const settings = settingsFor(org, current.session, deps, deps.app.vaultKey);
   const answer = await handleSettings(inner, path, settings);
   if (answer) return withCookies(answer, [current.setCookie]);
+  const { userId, csrf } = current.session;
   const report = await handleBackfill(inner, path, {
     org,
+    login,
+    userId,
+    csrf,
     presence: deps.presence(org),
     read: repositoryReader(current.session.accessToken, deps.fetch),
     isOwner: () => isOrgOwner(org, current.session.accessToken, deps.fetch),

@@ -56,6 +56,20 @@ export class RepositoryRegistry {
     });
   }
 
+  /**
+   * identify returns the ID of the repository a provider's ID names, minting one for a repository new here. It records
+   * no name: a person's approval is not a sighting.
+   */
+  identify(binding: BindingRef, providerCreatedAt: number | null): RepoId {
+    const problem = storableBindingProblem(binding, "repository link");
+    if (problem) throw new Error(problem);
+    const known = this.bound(binding);
+    if (known) return known;
+    const repo = this.mint(binding, this.now());
+    this.rows("UPDATE repositories SET provider_created_at = ? WHERE id = ?", providerCreatedAt, repo);
+    return repo;
+  }
+
   /** byRun returns the repository a run was started on, or undefined when none was recorded. */
   byRun(runId: string): RunRepository | undefined {
     return runRepository(this.sql, runId);

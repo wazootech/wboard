@@ -1,6 +1,8 @@
 import { WHY } from "@/core/scm/backfill-refusal.ts";
 import type { Flag, ReportEntry } from "@/core/scm/backfill.ts";
+import type { RepositoryLink } from "@/core/scm/link.ts";
 import type { Report } from "@/hosted/backfill.ts";
+import { approveControls, linksSection, SCRIPT } from "@/hosted/backfill-links-page.ts";
 import { escapeHtml } from "@/web/html.ts";
 
 const STYLE = `:root{color-scheme:light dark}
@@ -9,6 +11,7 @@ font:var(--wz-text-body)/var(--wz-leading-body) var(--wz-font-body)}
 main{max-width:36rem;overflow-wrap:anywhere}
 article{border-top:var(--wz-border-width) solid var(--wz-line);padding:var(--wz-space-2) 0}
 h1,h2,p{margin:0 0 var(--wz-space-1)}h1{font-size:var(--wz-text-h3)}h2{font-size:var(--wz-text-body)}
+label{display:block}#confirm{margin:var(--wz-space-2) 0}
 a,.muted{color:var(--wz-text-muted)}.warn{color:var(--wz-status-error);font-weight:600}`;
 
 const date = (at: number | null) =>
@@ -22,7 +25,7 @@ const CHECK: Partial<Record<Flag, string>> = {
 
 /** NOTES say that wboard's own evidence for a link does not reach its oldest record. */
 const NOTES: Partial<Record<Flag, string>> = {
-  unconfirmed: "No recorded repository ID for these runs.",
+  unconfirmed: "Not confirmed: approve only if this name always meant this repository.",
   confirmed_since: "Not confirmed: approve only if this name always meant this repository.",
 };
 
@@ -36,7 +39,14 @@ function records([kind, count]: [string, number]): string {
   return `${count} ${kind.replace("_", " ").replace(/s$/, "")} record${count === 1 ? "" : "s"}`;
 }
 
-function entry(e: ReportEntry): string {
+/** box is a link's checkbox: ticked unless a warning asks a person to look first. */
+function box(e: ReportEntry): string {
+  if (e.refusal) return "";
+  const state = risky(e) ? `data-flagged="1"` : "checked";
+  return `<label><input type="checkbox" name="link" value="${escapeHtml(e.name)}" ${state} /> Approve this link</label>`;
+}
+
+function entry(e: ReportEntry, approvable: boolean): string {
   const flags = e.flags.map((flag) => {
     const muted = NOTES[flag];
     return muted ? `<p class="muted">${muted}</p>` : `<p class="warn">${CHECK[flag]}</p>`;
@@ -46,39 +56,47 @@ function entry(e: ReportEntry): string {
     : `<p>Link to <strong>${escapeHtml(e.currentName!)}</strong>, GitHub ID ${escapeHtml(e.id!)}, created ${date(e.createdAt)}.</p>
 ${e.runs > 0 ? `<p class="muted">Recorded runs that agree: ${e.runs}</p>` : ""}
 ${flags.join("")}`;
-  return `<article><h2>${escapeHtml(e.name)}</h2>${verdict}
+  return `<article><h2>${escapeHtml(e.name)}</h2>${verdict}${approvable ? box(e) : ""}
 <p class="muted">${escapeHtml(Object.entries(e.uses).map(records).join(", "))}. Oldest ${date(e.oldest)}, newest ${date(e.newest)} (UTC).</p>${e.refusal ? "<p>Nothing to do: it stays unlinked.</p>" : ""}</article>`;
 }
 
-function shell(body: string): string {
+/** shell is the page around `body`, with the stored links and what drives the writes. */
+function shell(body: string, links: RepositoryLink[], csrf: string): string {
   return `<!doctype html><html lang="en" data-wz-density="compact"><head><meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" /><title>wboard · Repository names</title>
 <link rel="stylesheet" href="tokens.css" /><style>${STYLE}</style></head><body><main>
-<p><a href="settings">Back to settings</a></p>${body}</main></body></html>`;
+<p><a href="settings">Back to settings</a></p>${body}
+<p id="result" role="status"></p><section id="stored" data-token="${escapeHtml(csrf)}">${linksSection(links)}</section>
+</main><script>${SCRIPT}</script></body></html>`;
 }
 
 /** tooSoonPage says why there is no report yet. */
-export function tooSoonPage(message: string): string {
-  return shell(`<h1>Repository names</h1><p>${escapeHtml(message)}</p>`);
+export function tooSoonPage(message: string, links: RepositoryLink[], csrf: string): string {
+  return shell(`<h1>Repository names</h1><p>${escapeHtml(message)}</p>`, links, csrf);
 }
 
 /** backfillPage is the dry run as a plain page, which carries its own JSON so that saving it asks for nothing more. */
-export function backfillPage(org: string, report: Report): string {
+export function backfillPage(org: string, report: Report, links: RepositoryLink[], csrf: string): string {
   const unread = Object.entries(report.unreadable).map(
     ([kind, n]) => `${kind}: ${n} records hold a name wboard cannot read`,
   );
   const gaps = [...report.cut, ...unread];
-  const links = report.entries.filter((e) => e.decision === "link");
-  const older = links.filter((e) => e.flags.some((flag) => NOTES[flag] !== undefined)).length;
-  return shell(`<h1>Repository names in ${escapeHtml(org)}</h1>
-<p>A dry run: nothing is stored. ${links.length} to link, ${report.entries.length - links.length} refused.</p>
-<p><strong>${older} of ${links.length} links have no evidence for their older records, from before wboard's registry started. For those, you must know that the name has always meant this repository.</strong></p>
+  const proposed = report.entries.filter((e) => e.decision === "link");
+  const older = proposed.filter((e) => e.flags.some((flag) => NOTES[flag] !== undefined)).length;
+  return shell(
+    `<h1>Repository names in ${escapeHtml(org)}</h1>
+<p>Nothing is stored until you approve. ${proposed.length} to link, ${report.entries.length - proposed.length} refused.</p>
+<p><strong>${older} of ${proposed.length} links have no evidence for their older records, from before wboard's registry started. For those, you must know that the name has always meant this repository.</strong></p>
 ${report.complete ? "" : `<p class="warn">This list is not complete, so it cannot be approved.</p>`}${gaps.map((g) => `<p class="warn">${escapeHtml(g)}</p>`).join("")}
 <p class="muted">Not read: message bodies, sealed event text and the cached board, so a name only there is not listed.</p>
 <p class="muted">The digest fixes what you approve: storing is refused if any answer here has changed.</p>
 <p class="muted">Digest ${report.digest}. <a download="backfill.json" href="data:application/json;charset=utf-8,${encodeURIComponent(JSON.stringify(report))}">Download this report as JSON</a></p>
 ${report.entries
   .toSorted((a, b) => rank(a) - rank(b))
-  .map(entry)
-  .join("")}`);
+  .map((e) => entry(e, report.complete))
+  .join("")}
+${report.complete && proposed.length > 0 ? approveControls(report.cutoff, report.cutoff.at, report.digest) : ""}`,
+    links,
+    csrf,
+  );
 }

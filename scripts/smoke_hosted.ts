@@ -36,7 +36,8 @@ function expect(ok: boolean, what: string): void {
   if (!ok) throw new Error(`hosted: ${what}`);
 }
 
-async function signIn(base: string): Promise<string> {
+/** signIn signs ada in and returns the session cookie. */
+export async function signIn(base: string): Promise<string> {
   const login = await fetch(`${base}/auth/login?org=acme`, { redirect: "manual" });
   const state = new URL(login.headers.get("location") ?? "").searchParams.get("state");
   const headers = { cookie: cookieOf(login, "wboard_oauth") };
@@ -84,12 +85,5 @@ export async function driveHosted(base: string, within: <T>(promise: Promise<T>,
   const ada = createPresenceClient(`${base}/acme`, "t-ada");
   const claim = () => ada.put({ task: "acme/app#9", session: "s9", harness: "codex", activity: "claimed" });
   await within(waitForChange(events.body!, claim), "a live change on the hosted event stream");
-  // The backfill dry run reads the object's tables and leases in workerd's own SQLite.
-  const backfill = (await (await get("/api/backfill")).json()) as { entries?: { name: string; decision: string }[] };
-  expect(
-    backfill.entries?.some((e) => e.name === "acme/app" && e.decision === "link") === true,
-    `no backfill report: ${JSON.stringify(backfill)}`,
-  );
-  expect((await get("/api/backfill")).status === 429, "a second report within a minute was not refused");
   await ada.release("acme/app#9");
 }
