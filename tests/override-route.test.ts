@@ -57,7 +57,7 @@ describe("recording an override", () => {
   test("a new push ends an override, and a new one can be recorded for the new head", async () => {
     const w = await overrideWorld();
     await w.send("override-gate");
-    expect((await w.send("gate-override")).body.overrides).toMatchObject([{ applies: true }]);
+    expect((await w.send("gate-override")).body.overrides).toMatchObject([{ applies: true, yours: true }]);
     w.gh.head = "d".repeat(40);
     expect((await w.send("gate-override")).body.overrides).toMatchObject([{ applies: false }]);
     w.gh.line = "two";
@@ -118,6 +118,8 @@ describe("recording an override", () => {
     const got = await w.send("override-gate", { body: said(shown), cookie: await w.cookie(43) });
     expect(got).toMatchObject({ status: 200, body: { by: grace } });
     expect(w.events()).toHaveLength(2);
+    const listed = (await w.send("gate-override", { cookie: await w.cookie(43) })).body.overrides;
+    expect(listed).toMatchObject([{ yours: false }, { yours: true }]);
     // Grace did not start the run, so hers is not marked.
     expect(w.events().map((e) => e.detail.own_run)).toEqual<unknown[]>([true, undefined]);
   });

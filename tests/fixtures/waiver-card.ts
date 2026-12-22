@@ -14,6 +14,7 @@ const SOURCE = [
   cut(/let composing = false;\n {6}let deferred;\n/),
   cut(/const REVIEW_TEXT = \{[\s\S]*?\n {6}\};\n/),
   cut(/\/\/ waiverStart\n[\s\S]*?\/\/ waiverEnd/),
+  cut(/\/\/ overrideStart\n[\s\S]*?\/\/ overrideEnd/),
   cut(/function reviewLine[\s\S]*?\n {6}\}\n/),
   cut(/function card\(\{[\s\S]*?\n {6}\}\n/),
   cut(/function render\(columns, done\)[\s\S]*?\n {6}\}\n/),
@@ -33,6 +34,7 @@ export interface WaiverPage {
   reviewLine(review: object, waiver?: object): Node;
   card(shown: object): Node;
   render(columns: object[], done?: boolean): void;
+  overrideControl(review: object, head?: string): Node | undefined;
   composing(): boolean;
 }
 
@@ -95,7 +97,7 @@ export function waiverPage(answer: (sent: Sent) => Response | Promise<Response>,
       return section;
     },
   };
-  const source = `${SOURCE}\nreturn { waiverControl, reviewLine, card, render, composing: () => composing };`;
+  const source = `${SOURCE}\nreturn { waiverControl, overrideControl, reviewLine, card, render, composing: () => composing };`;
   Object.assign(made, new Function(...Object.keys(globals), source)(...Object.values(globals)));
   return { ...made, requests, rendered, focus, board, refreshes: () => refreshes, dropped: () => dropped };
 }

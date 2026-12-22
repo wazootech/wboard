@@ -146,15 +146,18 @@
         border-left: 2px dashed var(--wz-status-muted);
         color: var(--wz-text);
       }
-      .waiver label,
-      .waiver select,
-      .waiver textarea {
+      .panel {
+        overflow-wrap: anywhere;
+      }
+      .panel label,
+      .panel select,
+      .panel textarea {
         display: block;
         width: 100%;
       }
-      .waiver button,
-      .waiver select,
-      .waiver textarea,
+      .panel button,
+      .panel select,
+      .panel textarea,
       .evidence button {
         font: inherit;
         color: inherit;
@@ -163,11 +166,11 @@
         border-radius: var(--wz-radius);
         padding: var(--wz-space-0-5) var(--wz-space-2);
       }
-      .waiver button {
+      .panel button {
         margin: var(--wz-space-0-5) var(--wz-space-1) 0 0;
         cursor: pointer;
       }
-      .waiver button:disabled {
+      .panel button:disabled {
         cursor: default;
         border-style: dotted;
         opacity: 0.55;
@@ -981,40 +984,38 @@
         };
       }
       // One panel per run, kept across refreshes, so a rebuilt card keeps its preview, typed text and focus. It is
-      // replaced when the card's evidence changes; a late reply then lands in the old, detached panel.
-      const waiverPanels = new Map();
-      function waiverControl(evidence, head) {
-        if (!evidence || !["settlement_failed", "not_applicable"].includes(evidence.state)) return undefined;
-        const state = evidence.waiver && waiverState(evidence.waiver, head);
-        const { state: settlement, unsettled, ready, endRef, waiver } = evidence;
-        const key = JSON.stringify([settlement, unsettled, ready, endRef, head, waiver, state]);
-        const held = waiverPanels.get(evidence.runId);
+      // replaced when the card's facts change; a late reply then lands in the old, detached panel.
+      function keptPanel(panels, runId, key, note, build) {
+        const held = panels.get(runId);
         if (held && held.key === key) return held.node;
         const draft = held ? held.draft : { why: "", open: false };
         const changed = draft.open;
-        const panel = waiverPanel(evidence.runId, state, evidence.waiver, draft);
-        if (changed) panel.status.textContent = "The card's evidence changed: read what you would sign again.";
-        waiverPanels.set(evidence.runId, { key, ...panel });
+        const panel = build(draft);
+        if (changed) panel.status.textContent = note;
+        panels.set(runId, { key, ...panel });
         return panel.node;
       }
-      function waiverPanel(runId, state, waiver, draft) {
-        const node = el("div", { className: `meta waiver${state && state.live ? " waived" : ""}` });
-        node.dataset.waiver = runId;
+      // What every such panel does: one request at a time, focus that stays put, and waiting out composed text.
+      function panelShell(panels, runId, node, rest) {
+        node.dataset.panel = `${panels.name}:${runId}`;
         // Focus waits here during a request, since the button that started it is disabled or removed.
         const status = el("div", { tabIndex: -1 });
         status.setAttribute("role", "status");
         const body = el("div", {});
-        node.append(...(state ? state.lines.map((line) => el("div", {}, line)) : []), body, status);
         let busy = false;
         // Whether focus is still in this panel: a reply never takes it from anywhere else.
         const here = () => node.contains(document.activeElement);
-        const current = () => waiverPanels.get(runId);
+        const current = () => panels.get(runId);
         // A textarea removed mid-composition never ends it, which would leave the board waiting to refresh.
         let typing = false;
         const release = () => {
           if (!typing) return;
           typing = composing = false;
           if (deferred) render(...deferred);
+        };
+        const composes = (field) => {
+          field.addEventListener("compositionstart", () => (typing = composing = true));
+          field.addEventListener("compositionend", release);
         };
         const show = (...children) => {
           // Removing a focused box or button would drop focus off the card.
@@ -1043,6 +1044,29 @@
           }
           busy = false;
         };
+        const cancel = () => {
+          if (busy) return;
+          status.textContent = "";
+          rest().focus();
+        };
+        // Terms read for a panel the card has since replaced are dropped.
+        const stale = () => current().node !== node;
+        return { status, body, here, show, ask, cancel, composes, stale };
+      }
+      const waiverPanels = Object.assign(new Map(), { name: "waiver" });
+      function waiverControl(evidence, head) {
+        if (!evidence || !["settlement_failed", "not_applicable"].includes(evidence.state)) return undefined;
+        const state = evidence.waiver && waiverState(evidence.waiver, head);
+        const { state: settlement, unsettled, ready, endRef, waiver, runId } = evidence;
+        const key = JSON.stringify([settlement, unsettled, ready, endRef, head, waiver, state]);
+        const note = "The card's evidence changed: read what you would sign again.";
+        return keptPanel(waiverPanels, runId, key, note, (draft) => waiverPanel(runId, state, waiver, draft));
+      }
+      function waiverPanel(runId, state, waiver, draft) {
+        const node = el("div", { className: `meta panel waiver${state && state.live ? " waived" : ""}` });
+        const shell = panelShell(waiverPanels, runId, node, () => rest());
+        const { status, body, here, show, ask, cancel, composes } = shell;
+        node.append(...(state ? state.lines.map((line) => el("div", {}, line)) : []), body, status);
         const rest = () => {
           const offers = [];
           if (state && state.live) offers.push(button("Withdraw waiver", confirmWithdraw));
@@ -1050,11 +1074,6 @@
           show(...offers);
           draft.open = false;
           return offers[0];
-        };
-        const cancel = () => {
-          if (busy) return;
-          status.textContent = "";
-          rest().focus();
         };
         function confirmWithdraw() {
           const confirm = button("Confirm withdrawal", () =>
@@ -1072,8 +1091,7 @@
         function preview() {
           return ask("Reading what you would sign…", async () => {
             const terms = await waiverCall(runId, "settlement-waiver");
-            // Terms read for a panel the card has since replaced are dropped.
-            if (current().node !== node) return;
+            if (shell.stale()) return;
             status.textContent = "";
             showTerms(terms);
           });
@@ -1109,8 +1127,7 @@
           };
           category.addEventListener("change", edit);
           why.addEventListener("input", edit);
-          why.addEventListener("compositionstart", () => (typing = composing = true));
-          why.addEventListener("compositionend", release);
+          composes(why);
           const identity = String(terms.patchIdentity);
           show(
             el("div", {}, "You would waive evidence for this patch only, for at most 7 days:"),
@@ -1134,6 +1151,115 @@
       }
       const pullLink = (url) => (String(url).startsWith("https://github.com/") ? out(url, url.slice(19)) : String(url));
       // waiverEnd
+      // overrideStart
+      // A person's record that they override the gate (#439). It merges nothing: the page shows what would be recorded
+      // and echoes it back, and the server reads everything again.
+      const CATEGORIES = {
+        finding_wrong: "A finding is wrong",
+        risk_accepted: "I accept the risk",
+        verified_by_hand: "I checked it by hand",
+        urgent: "Urgent",
+        other: "Other",
+      };
+      const overridePanels = Object.assign(new Map(), { name: "override" });
+      function overrideControl(review, head) {
+        if (!review || !review.override) return undefined;
+        const runId = review.override;
+        const key = JSON.stringify([review.reason, review.head, head]);
+        const note = "The card changed: read what you would record again.";
+        return keptPanel(overridePanels, runId, key, note, (draft) => overridePanel(runId, draft));
+      }
+      function earlierLine(o, live) {
+        const moved = o.headSha === live.headSha ? "the patch changed" : "a new push";
+        const applies = o.applies ? "still applies" : `no longer applies: ${moved} since`;
+        const when = `${new Date(o.at).toLocaleString()}, ${o.merge ? "after" : "before"} the merge`;
+        const what = `${CATEGORIES[o.reasonCategory] || o.reasonCategory}, head ${o.headSha.slice(0, 12)}`;
+        return el("div", {}, `Earlier override by ${o.yours ? "you" : o.by}, ${when}: ${what}: ${applies}.`);
+      }
+      function mergedLine(merge) {
+        if (!merge) return "Not merged yet.";
+        const by =
+          { true: "you merged it", false: "someone else merged it" }[merge.bySelf] ?? "who merged it is unknown";
+        return `Already merged (${merge.sha.slice(0, 12)}): ${by}.`;
+      }
+      function overridePanel(runId, draft) {
+        const node = el("div", { className: "meta panel override" });
+        const shell = panelShell(overridePanels, runId, node, () => rest());
+        const { status, body, here, show, ask, cancel, composes } = shell;
+        node.append(body, status);
+        const rest = () => {
+          const offer = button("Override", preview);
+          show(offer);
+          draft.open = false;
+          return offer;
+        };
+        function preview() {
+          return ask("Reading what you would record…", async () => {
+            const terms = await waiverCall(runId, "gate-override");
+            if (shell.stale()) return;
+            status.textContent = "";
+            showTerms(terms);
+          });
+        }
+        function showTerms(terms) {
+          const category = el(
+            "select",
+            {},
+            el("option", { value: "" }, "Choose a reason"),
+            ...Object.entries(CATEGORIES).map(([value, text]) => el("option", { value }, text)),
+          );
+          category.value = draft.category || "";
+          const why = el("textarea", { maxLength: 200, rows: 3, value: draft.why });
+          const record = button("Record override", () =>
+            ask("Recording…", async () => {
+              record.disabled = true;
+              await waiverCall(runId, "override-gate", {
+                reasonCategory: category.value,
+                why: why.value,
+                decisionSeq: terms.decisionSeq,
+                headSha: terms.headSha,
+                patchIdentity: terms.patchIdentity,
+                mergeSha: terms.merge?.sha,
+              });
+              Object.assign(draft, { why: "", category: "" });
+              status.textContent = "Override recorded. Nothing was merged.";
+              const held = here();
+              const offer = rest();
+              if (held) offer.focus();
+            }),
+          );
+          const edit = () => {
+            Object.assign(draft, { why: why.value, category: category.value });
+            record.disabled = !category.value || !why.value.trim();
+          };
+          category.addEventListener("change", edit);
+          why.addEventListener("input", edit);
+          composes(why);
+          const identity = String(terms.patchIdentity);
+          const decided = terms.outcome === "iterate" ? "send it back to the writer" : "a person decides";
+          const reviewed = { false: "yes", true: "no" }[terms.unreviewedHead] ?? "unknown";
+          show(
+            el("div", {}, `The gate decided: ${decided}. ${terms.reason}`),
+            el("div", {}, "Pull request: ", pullLink(terms.pullRequest)),
+            el("div", { title: terms.headSha }, `Head ${terms.headSha.slice(0, 12)} · reviewed: ${reviewed}`),
+            el("div", { title: identity }, `Patch ${identity.slice(0, identity.lastIndexOf(":") + 13)}…`),
+            el("div", {}, terms.ownRun ? "This is your own run." : "This is not your own run."),
+            el("div", {}, mergedLine(terms.merge)),
+            ...terms.overrides.map((o) => earlierLine(o, terms)),
+            el("div", {}, "Recording merges nothing and can't be deleted."),
+            el("label", {}, "Reason", category),
+            el("label", {}, "Why (kept as metadata: no bodies, secrets or private content)", why),
+            record,
+            button("Cancel", cancel),
+          );
+          draft.open = true;
+          edit();
+          if (here()) category.focus();
+        }
+        rest();
+        return { node, draft, status };
+      }
+      // overrideEnd
       function reviewLine(review, waiver) {
         if (!review) return undefined;
         const merged =
@@ -1211,6 +1337,7 @@
           reviewLine(rest.review, rest.evidence && rest.evidence.waiver),
           evidenceControl(rest.evidence),
           signOut ? waiverControl(rest.evidence, task.pull && task.pull.head) : undefined,
+          signOut ? overrideControl(rest.review, task.pull && task.pull.head) : undefined,
           legacyLine(rest),
           column === "todo" && !holder ? startControl(task) : undefined,
           holder && !holder.stale ? messageControl(task) : undefined,
@@ -1268,17 +1395,17 @@
         if (composing) return;
         const shown = columns.filter((column) => column.cards.length > 0 && column.name !== "done");
         const active = document.activeElement;
-        const waiverRun = active && active.closest ? active.closest(".waiver")?.dataset.waiver : undefined;
+        const panelId = active && active.closest ? active.closest(".panel")?.dataset.panel : undefined;
         const typing = active && active.dataset ? active.dataset.messageTask : undefined;
         const caret = typing ? [active.selectionStart, active.selectionEnd] : undefined;
         composers.clear();
         document.getElementById("board").replaceChildren(...shown.map(columnSection));
-        // A kept Start block or waiver panel moved into the new board, and moving it drops focus. Restoring it does not
+        // A kept Start block or panel moved into the new board, and moving it drops focus. Restoring it does not
         // scroll the board.
         if (active && active.isConnected && document.activeElement !== active) active.focus({ preventScroll: true });
-        else if (waiverRun !== undefined && !active.isConnected) {
+        else if (panelId !== undefined && !active.isConnected) {
           // A panel replaced by new evidence hands focus to the run's new one.
-          const next = [...document.querySelectorAll(".waiver")].find((n) => n.dataset.waiver === waiverRun);
+          const next = [...document.querySelectorAll(".panel")].find((n) => n.dataset.panel === panelId);
           next?.querySelector("button")?.focus({ preventScroll: true });
         }
         // A partial view does not say which work items left todo.
