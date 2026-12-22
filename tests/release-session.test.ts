@@ -2,7 +2,7 @@ import { afterEach, expect, mock, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { release } from "@/commands/claim.ts";
+import { holdInput, release } from "@/commands/claim.ts";
 import { runHook } from "@/commands/hook.ts";
 import { holdWhile } from "@/commands/run.ts";
 import { createTools } from "@/mcp/tools.ts";
@@ -55,8 +55,14 @@ test("the command sends a session it was told, never the default of a claim", as
   process.env.WBOARD_SESSION = "from-env";
   await release(APP, { config });
   await release(APP, { config, session: "from-flag" });
+  await release(APP, { config, session: "" });
   rmSync(dir, { recursive: true, force: true });
-  expect(urls.map((url) => new URL(url).searchParams.get("session"))).toEqual([null, "from-env", "from-flag"]);
+  expect(urls.map((url) => new URL(url).searchParams.get("session"))).toEqual([
+    null,
+    "from-env",
+    "from-flag",
+    "from-env",
+  ]);
 });
 
 test("the hook, `run` and the MCP tool name the session they hold the item with", async () => {
@@ -98,4 +104,20 @@ test("wboard_release takes the run to release, as the refusal of an unclear one 
   expect(refused.status).toBe(409);
   const { error } = (await refused.json()) as { error: string };
   expect(error).toContain("with --session on the command line, or wboard_release's session argument");
+});
+
+test("an empty session counts as left out, from the tool, the option and the environment", async () => {
+  const tool = seen();
+  const tools = createTools({ presence: () => tool.client, session: "mcp" } as Parameters<typeof createTools>[0]);
+  await tools.find((t) => t.name === "wboard_release")!.run({ task: APP, session: "" });
+  expect(tool.named).toEqual(["mcp"]);
+  process.env.WBOARD_SESSION = "";
+  expect(holdInput(APP, { session: "", harness: "human" }, "claimed").session).toEndWith(":human");
+  process.env.WBOARD_SESSION = "from-env";
+  expect(holdInput(APP, { session: "" }, "claimed").session).toBe("from-env");
+  const hook = seen();
+  process.env.WBOARD_TASK = APP;
+  process.env.WBOARD_SESSION = "";
+  await runHook({ hook_event_name: "SessionEnd", session_id: "x" }, { presence: () => hook.client, now: () => 0 });
+  expect(hook.named[0]).not.toBe("");
 });
