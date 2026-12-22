@@ -1,3 +1,5 @@
+import type { WaiverSettings } from "@/config/waivers.ts";
+
 /** SearchSource is a GitHub issue and pull request search, written as on github.com. */
 export interface SearchSource {
   search: string;
@@ -33,6 +35,8 @@ export interface Config {
   hostFromAlias?: boolean;
   /** Which Claude models cloud sessions may use. Absent allows every model the paying key can use. */
   models?: ModelsConfig;
+  /** Who may waive unsettled evidence; parseConfig always sets it. Absent reads as invalid, so it refuses. */
+  waivers?: WaiverSettings;
 }
 
 /** ModelsConfig narrows the model picker. */

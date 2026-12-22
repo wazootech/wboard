@@ -15,8 +15,11 @@ export class WaiverEvents {
     return this.log.transactionSync(work);
   }
 
-  /** recorded logs a waiver: refs, a hash, and counts. Its `why` is only sensitive metadata; no path list is kept. */
-  recorded(waiver: SettlementWaiver, task: string, delegationId: string | null): void {
+  /**
+   * recorded logs a waiver: refs, a hash, and counts. Its `why` is only sensitive metadata; no path list is kept.
+   * `ownRun` marks one the person who started the run signed.
+   */
+  recorded(waiver: SettlementWaiver, task: string, delegationId: string | null, ownRun = false): void {
     this.log.append({
       kind: "verdict_waiver_recorded",
       actor: { kind: "human", profile_id: waiver.waivedBy, agent_profile_id: null },
@@ -43,6 +46,7 @@ export class WaiverEvents {
         scopes: waiver.scopes.length,
         reason_category: waiver.reasonCategory,
         waived_by: waiver.waivedBy,
+        ...(ownRun && { own_run: true }),
       },
       content_hashes: [],
       // The salt goes with the text, so redaction deletes both and the row's digest cannot be guessed back.

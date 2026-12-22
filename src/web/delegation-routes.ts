@@ -5,7 +5,7 @@ import type { SettlementView } from "@/core/seal/types.ts";
 /** Refused is a refusal that carries the HTTP status to answer with: 403 not allowed, 404 unknown, 409 not legal now. */
 export class Refused extends Error {
   constructor(
-    readonly status: 403 | 404 | 409,
+    readonly status: 400 | 403 | 404 | 409 | 422,
     message: string,
   ) {
     super(message);

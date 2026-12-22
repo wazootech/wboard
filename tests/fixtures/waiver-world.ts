@@ -1,0 +1,184 @@
+import type { DurableObjectState } from "@cloudflare/workers-types";
+import type { RunRecord } from "@/core/run.ts";
+import type { CheckpointSeal } from "@/core/seal/types.ts";
+import type { SettlementWaiver } from "@/core/seal/waiver.ts";
+import { readFacts } from "@/backend/review-policy/facts.ts";
+import { importKey } from "@/hosted/crypto.ts";
+import { dashboard } from "@/hosted/dashboard.ts";
+import { sessionCookie } from "@/hosted/session.ts";
+import { PresenceObject } from "@/worker/durable-object.ts";
+import { profileFor } from "@/worker/profile.ts";
+import { createRunTables, saveRun } from "@/worker/run-tables.ts";
+import { createSealTables, saveSeal } from "@/worker/seal-rows.ts";
+import { ORG_HEADER } from "@/worker/route.ts";
+import { createWaiverTables } from "@/worker/waiver-rows.ts";
+import { memorySql } from "./memory-sql.ts";
+import { session } from "./run-world.ts";
+import { scope, seal } from "./seal-fixtures.ts";
+
+export const BOARD = "https://board.test";
+export const CSRF = "csrf-token";
+export const BASE_SHA = "b".repeat(40);
+export const HEAD = "a".repeat(40);
+const APP = { clientId: "id", clientSecret: "secret", key: (await importKey("ab".repeat(32)))! };
+
+/** Github is what the fake GitHub answers, which a test changes between requests. */
+export interface Github {
+  head: string;
+  line: string;
+  permission: { permission: string; role_name: string };
+  permissionStatus: number;
+  orgRole: string;
+  yml: string;
+  pullState: string;
+  urls: string[];
+}
+
+const github = (): Github => ({
+  head: HEAD,
+  line: "one",
+  permission: { permission: "write", role_name: "write" },
+  permissionStatus: 200,
+  orgRole: "member",
+  yml: "sources:\n  - project: 1\n",
+  pullState: "open",
+  urls: [],
+});
+
+function answer(gh: Github, url: URL, accept: string): Response {
+  const path = url.pathname;
+  const repo = { full_name: "acme/app", default_branch: "main" };
+  if (path === "/repos/acme/.github/contents/wboard.yml") return new Response(gh.yml);
+  if (path.endsWith("/permission")) return Response.json(gh.permission, { status: gh.permissionStatus });
+  if (path === "/user/memberships/orgs/acme") return Response.json({ role: gh.orgRole, state: "active" });
+  if (path === "/repos/acme/app/pulls/5/files") return Response.json([{ filename: "a.ts", sha: "c".repeat(40) }]);
+  if (path === "/repos/acme/app/pulls/5")
+    return Response.json({
+      state: gh.pullState,
+      changed_files: 1,
+      mergeable: true,
+      mergeable_state: "clean",
+      html_url: "https://github.com/acme/app/pull/5",
+      base: { sha: BASE_SHA, ref: "main", repo },
+      head: { sha: gh.head, ref: "wboard-7", repo },
+    });
+  if (path.startsWith("/repos/acme/app/compare/") && accept.includes("diff"))
+    return new Response(
+      `diff --git a/a.ts b/a.ts\nindex 111..222 100644\n--- a/a.ts\n+++ b/a.ts\n@@ -1 +1 @@\n-zero\n+${gh.line}\n`,
+    );
+  return new Response("not found", { status: 404 });
+}
+
+/** Answer is the parts of a route's JSON body the tests read. */
+export interface Answer {
+  error: string;
+  unsettled: unknown[];
+  patchIdentity: string;
+  waiverId: string;
+}
+
+/** Options shape the run and its seals. */
+export interface Options {
+  run?: Partial<RunRecord>;
+  /** seals defaults to one failed seal; [] leaves the run with none. */
+  seals?: (runId: string) => CheckpointSeal[];
+  /** predates ends the run before the board began sealing. */
+  predates?: boolean;
+  profile?: boolean;
+}
+
+/** failedScope is a scope whose capture errored. */
+export const failedScope = (repository = "acme/app") =>
+  scope({ repository, status: "error", failure: "diff_incomplete", endRef: null, patchIdentity: null });
+
+/** waiverWorld is a real PresenceObject with one ended run, a fake GitHub, and a signed-in person. */
+export async function waiverWorld(options: Options = {}) {
+  const sql = memorySql();
+  const kv = new Map<string, unknown>();
+  const store = {
+    get: <T>(k: string) => kv.get(k) as T | undefined,
+    put: (k: string, v: unknown) => void kv.set(k, v),
+    delete: (k: string) => kv.delete(k),
+    list: () => [],
+  };
+  const state = {
+    storage: { sql, transactionSync: sql.transactionSync, kv: store, setAlarm() {}, deleteAlarm() {} },
+    getWebSockets: () => [],
+    acceptWebSocket() {},
+  } as unknown as DurableObjectState;
+  const object = new PresenceObject(state, { SESSION_SECRET: "ef".repeat(32) });
+  const internal = (path: string) =>
+    object.fetch(new Request(`https://presence.internal${path}`, { headers: { [ORG_HEADER]: "acme" } }));
+  createRunTables(sql);
+  createSealTables(sql, Date.now() - 1000);
+  createWaiverTables(sql);
+  const { since } = (await (await internal("/internal/seals/?since")).json()) as { since: number };
+  if (options.profile !== false) profileFor(store, { login: "ada", userId: 42 });
+  const record = session({
+    done: "https://github.com/acme/app/pull/5",
+    state: "completed",
+    endedAt: options.predates ? since - 1000 : since,
+    ...options.run,
+  });
+  saveRun(sql, record, true);
+  const seals = options.seals?.(record.id) ?? [seal({ runId: record.id, capturedAt: since, scopes: [failedScope()] })];
+  for (const s of options.predates ? [] : seals) saveSeal(sql, s);
+  const gh = github();
+  const fetch = (async (input: Parameters<typeof globalThis.fetch>[0], init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    gh.urls.push(url.pathname + url.search);
+    return answer(gh, url, new Headers(init?.headers).get("accept") ?? "");
+  }) as typeof globalThis.fetch;
+  const deps = {
+    app: { ...APP, vaultKey: APP.key, mcpKey: APP.key, sessionKey: APP.key },
+    verifier: () => async () => "ada",
+    presence: () => object,
+    boards: () => object,
+    fetch,
+    now: Date.now,
+  };
+  const cookie = async (userId: number | undefined = 42) => {
+    const value = { login: "ada", userId, accessToken: "gh-ada", csrf: CSRF };
+    return (await sessionCookie(new Request(BOARD), { app: deps.app, fetch, now: Date.now }, value)).split(";")[0]!;
+  };
+  const signedIn = await cookie();
+  const send = async (verb: string, over: { headers?: Record<string, string>; body?: unknown } = {}) => {
+    const post = verb !== "settlement-waiver";
+    const headers = {
+      cookie: signedIn,
+      origin: BOARD,
+      "content-type": "application/json",
+      "x-wboard-token": CSRF,
+      ...over.headers,
+    };
+    const body = over.body ?? { reasonCategory: "capture_unavailable", why: "checked the diff by hand" };
+    const path = `/api/runs/${record.id}/${verb}`;
+    const request = new Request(`${BOARD}${path}`, {
+      method: post ? "POST" : "GET",
+      headers,
+      body: post ? JSON.stringify(body) : undefined,
+    });
+    const response = await dashboard("acme", request, path, deps);
+    return { status: response.status, body: (await response.json()) as Answer };
+  };
+  const rows = () =>
+    sql
+      .exec("SELECT detail FROM seal_waivers")
+      .toArray()
+      .map((r) => JSON.parse(String(r.detail)) as SettlementWaiver);
+  const events = () => sql.exec("SELECT * FROM events WHERE kind = 'verdict_waiver_recorded'").toArray();
+  /** gateIdentity is what the merge gate computes for the same pull request. */
+  const gateIdentity = async (): Promise<string> => {
+    const review = { pullRequest: record.done!, round: 1, writer: record.id, head: gh.head };
+    const checks = (async (input: Parameters<typeof globalThis.fetch>[0], init?: RequestInit) => {
+      const url = String(input);
+      if (!url.includes("/commits/")) return fetch(input, init);
+      const empty = { total_count: 0, check_runs: [], statuses: [], check_suites: [] };
+      return Response.json(empty);
+    }) as typeof globalThis.fetch;
+    const { patchIdentity } = await readFacts({ fetch: checks }, record.task, review);
+    if (!patchIdentity) throw new Error("the gate computed no identity");
+    return patchIdentity;
+  };
+  return { gh, send, rows, events, record, since, cookie, kv, object, gateIdentity, seals };
+}

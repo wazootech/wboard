@@ -16,7 +16,7 @@ const json = (status: number, body: unknown) => Response.json(body, { status });
 
 /**
  * handleWaivers answers `/internal/waivers/`: `GET ?run=<id>` lists the run's waivers whose signature verifies, and
- * `POST` records a signed waiver. Nothing but tests posts one until the web action of slice H. A refusal is a 409.
+ * `POST` records a signed waiver. The web action signs through `waiver-sign.ts` instead. A refusal is a 409.
  */
 export async function handleWaivers(request: Request, store: WaiverStore): Promise<Response> {
   try {

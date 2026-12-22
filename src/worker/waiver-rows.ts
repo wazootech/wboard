@@ -33,6 +33,13 @@ export function isSettlementOf(sql: SpendSql, seq: number, runId: string): boole
   return rows.toArray().length > 0;
 }
 
+/** lastSettlement is the sequence of the run's latest `checkpoint_settlement_recorded` event, or 0 with none. */
+export function lastSettlement(sql: SpendSql, runId: string): number {
+  const kind = "checkpoint_settlement_recorded";
+  const rows = sql.exec("SELECT MAX(seq) AS seq FROM events WHERE kind = ? AND run_id = ?", kind, runId).toArray();
+  return Number(rows[0]?.seq ?? 0);
+}
+
 /** sealOfRun is true when seal `sealId` was captured for this run. A store with no seals table has none. */
 export function sealOfRun(sql: SpendSql, sealId: string, runId: string): boolean {
   const table = sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'seals'").toArray();

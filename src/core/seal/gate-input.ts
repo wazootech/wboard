@@ -23,6 +23,13 @@ export interface WaiverInput {
   patchIdentity: string | null;
 }
 
+/** sealAt is the seal the gate reads at a head: the one nothing supersedes that ends there, else the latest. */
+export function sealAt(seals: readonly CheckpointSeal[], head: string): CheckpointSeal | undefined {
+  const superseded = new Set(seals.map((s) => s.supersedesSealId));
+  const live = seals.filter((s) => !superseded.has(s.id)).sort((a, b) => b.capturedAt - a.capturedAt);
+  return live.find((s) => s.scopes.some((scope) => scope.endRef === head)) ?? live[0];
+}
+
 /**
  * settlementFor reads a run's seals for the gate against the reviewed head: the seal nothing supersedes whose scope
  * ends at the head, or, with none, the latest seal, unbound. No seals at all is not_applicable. A verified waiver that
@@ -34,16 +41,13 @@ export function settlementFor(
   now: number,
   waiverInput?: WaiverInput,
 ): GateSettlement {
-  const superseded = new Set(seals.map((s) => s.supersedesSealId));
-  const live = seals.filter((s) => !superseded.has(s.id)).sort((a, b) => b.capturedAt - a.capturedAt);
-  const atHead = live.find((s) => s.scopes.some((scope) => scope.endRef === head));
-  const seal = atHead ?? live[0];
+  const seal = sealAt(seals, head);
   const unsettled = seal ? seal.scopes.filter((s) => scopeStateNow(s, head) !== "ready").map((s) => s.repository) : [];
   const target = { sealId: seal?.id ?? null, unsettled, patchIdentity: waiverInput?.patchIdentity ?? null };
   const found = waiverInput?.waivers.find((w) => waiverCovers(w, target, now));
   const used = (settled: boolean) => (found && !settled ? { waiverId: found.id, waived: true } : {});
   if (!seal) return { state: "not_applicable", unsettled: [], bound: false, ...used(false) };
   const state = rollup(seal.scopes, { endedAt: seal.capturedAt, now });
-  const bound = atHead !== undefined;
+  const bound = seal.scopes.some((scope) => scope.endRef === head);
   return { state, unsettled, bound, ...used(state === "evidence_settled" && bound && unsettled.length === 0) };
 }

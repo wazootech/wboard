@@ -1,5 +1,6 @@
 import type { Fetch } from "@/github/client.ts";
 import { isOrgOwner } from "@/hosted/org-role.ts";
+import { waiverActions } from "@/hosted/waiver-action.ts";
 import { Refused } from "@/web/delegation-routes.ts";
 import type { RunActions } from "@/web/run-routes.ts";
 import { internalFor } from "@/worker/internal.ts";
@@ -14,10 +15,11 @@ export interface RunActionDeps {
   fetch: Fetch;
 }
 
-/** runActions are the web view's run changes for one signed-in person: asking to recapture a failed seal. */
+/** runActions are the web view's run changes for one signed-in person: asking to recapture a failed seal, and waiving one. */
 export function runActions(deps: RunActionDeps): RunActions {
   const internal = internalFor(deps.org, deps.presence);
   return {
+    waivers: waiverActions(deps),
     async recapture(runId) {
       const { userId, login } = deps.session;
       if (userId === undefined) throw new Refused(403, "sign out and in again to recapture evidence");
