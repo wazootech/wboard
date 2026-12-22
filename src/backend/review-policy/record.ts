@@ -1,7 +1,7 @@
 import type { NativeStatus } from "@/backend/contract.ts";
 import type { GateOutcome } from "@/backend/review-policy/gate.ts";
 import type { Verdict } from "@/backend/review-policy/verdict.ts";
-import { pullKey } from "@/backend/review-policy/pull.ts";
+import { samePull } from "@/backend/review-policy/pull.ts";
 import type { FirstRead } from "@/backend/review-policy/recording.ts";
 import type { MergeRefusal } from "@/core/delegation/types.ts";
 import type { FailureReason } from "@/core/log/enums.ts";
@@ -164,8 +164,7 @@ export interface FixRecord {
  * `sessions` are the task's.
  */
 export function roundAfter(writer: RunRecord, pullRequest: string, sessions: readonly RunRecord[]): number | undefined {
-  const key = pullKey(writer.task, pullRequest);
-  const reviews = sessions.flatMap((s) => (s.review && pullKey(writer.task, s.review.pullRequest) === key ? [s] : []));
+  const reviews = sessions.filter((s) => samePull(writer.task, pullRequest, s));
   if (reviews.some((s) => s.startedAt >= (writer.endedAt ?? writer.startedAt))) return undefined;
   return Math.max(0, ...reviews.filter((s) => isFinal(s.state)).map((s) => s.review?.round ?? 0)) + 1;
 }

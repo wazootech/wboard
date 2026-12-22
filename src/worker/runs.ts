@@ -8,7 +8,7 @@ import { delegationSpend } from "@/core/delegation/spend.ts";
 import type { DelegationId, DelegationSpend, PermissionBits } from "@/core/delegation/types.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { RepoId } from "@/core/scm/types.ts";
-import { idsOfItem } from "@/worker/item-rows.ts";
+import { idsOfItem, runsOfItem } from "@/worker/item-rows.ts";
 import { type MergeCheck, storable } from "@/worker/merge-grant.ts";
 import { noShowOf, restartKeyOf } from "@/worker/review-restart.ts";
 import type { RunUpdate } from "@/worker/run-update.ts";
@@ -67,9 +67,9 @@ export class RunStore {
     return this.rows("intent_key = ?", intentKey)[0];
   }
 
-  /** forTask returns every run that worked on a task, oldest first, ended ones included. */
+  /** forTask returns every run of a work item, oldest first, ended ones and earlier repository names included. */
   forTask(task: string): RunRecord[] {
-    return this.rows("task = ?", task);
+    return runsOfItem(this.sql, task);
   }
 
   /** liveOn returns a live run on a work item, one started under an earlier name of its repository included (#250). */

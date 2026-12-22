@@ -1,5 +1,5 @@
 import { nothingToOverride, objected } from "@/backend/review-policy/objection.ts";
-import { pullKey } from "@/backend/review-policy/pull.ts";
+import { samePull } from "@/backend/review-policy/pull.ts";
 import {
   type GateOverride,
   type MergeMark,
@@ -75,12 +75,12 @@ export function decisionOf(log: EventLog, runs: RunsRead, runId: string): Decisi
   if (outcome === "merge") throw new Error("nothing to override: the gate allowed the merge");
   const { action } = run.review;
   if (action && !objected(action)) throw new Error(nothingToOverride(action.reason));
-  const pull = pullKey(run.task, run.review.pullRequest);
+  const { pullRequest } = run.review;
   const newer = runs.forTask(run.task).some(
     (r) =>
       r.review &&
       r.startedAt > run.startedAt &&
-      pullKey(run.task, r.review.pullRequest) === pull &&
+      samePull(run.task, pullRequest, r) &&
       // One that ended without a verdict replaces nothing, and a person may still have to decide.
       (!isFinal(r.state) || r.review.verdict),
   );

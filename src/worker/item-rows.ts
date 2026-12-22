@@ -1,3 +1,5 @@
+import type { RunRecord } from "@/core/run.ts";
+import { readRuns } from "@/worker/run-tables.ts";
 import { belongs, type Label, type Meant, onlyOf } from "@/core/scm/belongs.ts";
 import { bareReference } from "@/core/scm/github.ts";
 import type { RepoId } from "@/core/scm/types.ts";
@@ -56,6 +58,8 @@ export interface Meaning {
   delegation?: string;
   /** live narrows a lookup of runs to those that have not ended. */
   live?: boolean;
+  /** recorded lets the rows under the very reference say which repository, when no one is known to hold it now. */
+  recorded?: boolean;
 }
 
 /** wantedBy is which repository the asker means: by its read, else by its delegation's runs, else by the name. */
@@ -75,7 +79,10 @@ export function idsOfItem(sql: SpendSql, table: ItemTable, task: string, meaning
   const asked = bareReference(task);
   if (!asked || !has(sql, "repository_runs")) return rowsOf(sql, table, `$item = ?${narrow}`, task).map((r) => r.id);
   const links = storedLinks(sql);
-  const wanted = wantedBy(sql, { provider: asked.provider, name: asked.name, at: Date.now() }, meaning);
+  let wanted = wantedBy(sql, { provider: asked.provider, name: asked.name, at: Date.now() }, meaning);
+  // Asked by a name the repository has left, its rows there still say which it is, and its later ones count.
+  if (meaning.recorded && wanted.repo === "none")
+    wanted = { ...wanted, repo: onlyOf(rowsOf(sql, table, "$item = ?", task).flatMap((r) => r.runs)) };
   const mine = rowsOf(sql, table, `$item LIKE ?${narrow}`, asked.stored).filter((row) => {
     const bare = bareReference(row.item);
     if (!bare) return false;
@@ -84,4 +91,10 @@ export function idsOfItem(sql: SpendSql, table: ItemTable, task: string, meaning
     return belongs({ label: stored, repo }, wanted);
   });
   return mine.map((row) => row.id);
+}
+
+/** runsOfItem returns every run of a work item, oldest first, earlier repository names included (#250). */
+export function runsOfItem(sql: SpendSql, task: string): RunRecord[] {
+  const ids = JSON.stringify(idsOfItem(sql, "sessions", task, { recorded: true }));
+  return readRuns(sql, "id IN (SELECT value FROM json_each(?))", [ids]);
 }
