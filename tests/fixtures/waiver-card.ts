@@ -16,7 +16,7 @@ const SOURCE = [
   cut(/\/\/ waiverStart\n[\s\S]*?\/\/ waiverEnd/),
   cut(/function reviewLine[\s\S]*?\n {6}\}\n/),
   cut(/function card\(\{[\s\S]*?\n {6}\}\n/),
-  cut(/function render\(columns\)[\s\S]*?\n {6}\}\n/),
+  cut(/function render\(columns, done\)[\s\S]*?\n {6}\}\n/),
 ].join("\n");
 
 /** Sent is one request the panel made. */
@@ -32,7 +32,7 @@ export interface WaiverPage {
   waiverControl(evidence: object, head?: string): Node | undefined;
   reviewLine(review: object, waiver?: object): Node;
   card(shown: object): Node;
-  render(columns: object[]): void;
+  render(columns: object[], done?: boolean): void;
   composing(): boolean;
 }
 
@@ -43,6 +43,7 @@ export function waiverPage(answer: (sent: Sent) => Response | Promise<Response>,
   const focus: Focus = {};
   const board = new Node("main", focus);
   let refreshes = 0;
+  let dropped = 0;
   const made = {} as WaiverPage;
   const nothing = () => undefined;
   const globals = {
@@ -73,6 +74,7 @@ export function waiverPage(answer: (sent: Sent) => Response | Promise<Response>,
     evidenceControl: nothing,
     legacyLine: nothing,
     startControl: nothing,
+    dropStarts: () => void dropped++,
     messageControl: nothing,
     composers: new Map(),
     showSpend: nothing,
@@ -86,5 +88,5 @@ export function waiverPage(answer: (sent: Sent) => Response | Promise<Response>,
   };
   const source = `${SOURCE}\nreturn { waiverControl, reviewLine, card, render, composing: () => composing };`;
   Object.assign(made, new Function(...Object.keys(globals), source)(...Object.values(globals)));
-  return { ...made, requests, rendered, focus, board, refreshes: () => refreshes };
+  return { ...made, requests, rendered, focus, board, refreshes: () => refreshes, dropped: () => dropped };
 }

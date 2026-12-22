@@ -67,3 +67,34 @@ test("a role the factory dropped is named and not sent", async () => {
     Date.now = realNow;
   }
 });
+
+const pickHost = (card: Card, choice: string) => {
+  card.host.value = choice;
+  card.host.fire("change");
+};
+
+test("cloud shows no role menu and sends no role, and the pick waits for a host", async () => {
+  const page = startPage(listed("coder"));
+  const card = await page.render();
+  pickRole(card, "coder");
+  pickHost(card, "cloud|m");
+  expect(card.role.hidden).toBe(true);
+  card.button.fire("click");
+  // A refresh keeps the cloud choice, so the menu stays hidden once the roles load.
+  const next = await page.render();
+  expect([next.host.value, next.role.hidden]).toEqual(["cloud|m", true]);
+  next.button.fire("click");
+  pickHost(next, "m1|claude-code");
+  expect([next.role.value, next.role.hidden]).toEqual(["coder", false]);
+  next.button.fire("click");
+  expect(page.sent).toEqual(["", "", "coder"]);
+});
+
+test("cloud hides the note about roles too", async () => {
+  const page = startPage(failed);
+  const card = await page.render();
+  pickHost(card, "cloud|m");
+  expect(card.message.hidden).toBe(true);
+  pickHost(card, "m1|claude-code");
+  expect(card.message.hidden).toBe(false);
+});

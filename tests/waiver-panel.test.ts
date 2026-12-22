@@ -127,13 +127,15 @@ test("the board waits while the reason is being composed, and not after its box 
   const why = fill(node);
   await click(node, "Sign waiver");
   why.fire("compositionstart");
-  page.render(columns({ ...failed, waiver }));
+  page.render(columns({ ...failed, waiver }), true);
   expect(page.rendered).toHaveLength(1);
   // The reply removes the box, which then never says composition ended.
   late.resolve(Response.json({}));
   await settle();
   expect(page.composing()).toBe(false);
   expect(page.rendered).toHaveLength(2);
+  // The held-back view still says it was whole, so Start blocks of departed work items go.
+  expect(page.dropped()).toBe(1);
 });
 
 test("the card passes its head and waiver on, and a local board offers no waiver", () => {
