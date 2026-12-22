@@ -132,7 +132,7 @@ for (const [name, provider] of [
       expect(r.action()).toMatchObject({ outcome: "human", reason });
     });
 
-    // Known gap (#250, S8 to S10): the reason names GitHub whichever provider answered (gate.ts).
+    // Known gap (no slice yet): the reason names GitHub whichever provider answered (gate.ts).
     test("a change the provider cannot merge goes to a person", async () => {
       const on = provider();
       const r = await start(on);
@@ -163,7 +163,7 @@ test("the claim route gives a work item to one person (#251)", async () => {
 
 // Each of these says what core does today with the fake's own shapes. When a slice closes one, its test fails: remove
 // it, and the workaround it names in fixtures/loop-providers.ts.
-describe("known gaps: core still assumes GitHub (#250 slices S8 to S10)", () => {
+describe("known gaps: core still assumes GitHub (#251; the PR body lists the slice for each)", () => {
   test("a change link that is not github.com's starts no review (pull.ts)", async () => {
     const r = await start(onForge({ link: "https://forge.test/acme/app/changes/9" }));
     expect(r.reviewer()).toMatchObject({ state: "failed", reason: expect.stringContaining("not in") });
