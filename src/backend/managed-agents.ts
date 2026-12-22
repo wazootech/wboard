@@ -8,11 +8,9 @@ import type {
   StartSpec,
   Usage,
 } from "@/backend/contract.ts";
-import { readReport, type SessionReport } from "@/backend/goal.ts";
 import { parseTask, sessionUrl, statusOf, usageOf } from "@/backend/managed-agents-map.ts";
+import { readFindings, readStatus } from "@/backend/managed-agents-read.ts";
 import { createSessionVault, rotateVaultGitHub } from "@/backend/managed-agents-vault.ts";
-import { readReview } from "@/backend/review-policy/read-review.ts";
-import { findingsOf, readVerdict } from "@/backend/review-policy/verdict.ts";
 import type { Fetch } from "@/core/fetch.ts";
 
 /** ManagedAgentsConfig is the paying account's key and the agent and environment it runs sessions in. */
@@ -90,39 +88,12 @@ export class ManagedAgentsAdapter implements BackendAdapter {
     return { nativeId: session.id, url: sessionUrl(session.id), status: statusOf(session), meta };
   }
 
-  /**
-   * status reads the session, and once a turn has ended, the report line of the agent's last message and, for a
-   * reviewer, the verdict line of its very last one. The message text itself is never kept.
-   */
   async status(nativeId: string): Promise<NativeStatus> {
-    const session = await this.client.beta.sessions.retrieve(nativeId);
-    if (session.status !== "idle") return statusOf(session);
-    let reason: string | undefined;
-    let report: SessionReport | undefined;
-    let last: string | undefined;
-    for await (const event of this.client.beta.sessions.events.list(nativeId, { order: "desc", limit: 50 })) {
-      if (event.type === "agent.message" && !report) {
-        const text = event.content.map((block) => (block.type === "text" ? block.text : "")).join("\n");
-        last ??= text;
-        report = readReport(text);
-      }
-      if (event.type === "session.status_idle") reason ??= event.stop_reason.type;
-      if (reason && (report || event.type === "agent.message")) break;
-    }
-    const status = statusOf(session, reason);
-    if (reason !== "end_turn") return status;
-    const review = last === undefined ? undefined : readReview(last);
-    return { ...status, ...(report && { report }), ...(review && { review }) };
+    return readStatus(this.client.beta, nativeId);
   }
 
-  /** findings reads a reviewer's last message again and returns its findings, when it ends in an ITERATE verdict. */
   async findings(nativeId: string): Promise<string | undefined> {
-    for await (const event of this.client.beta.sessions.events.list(nativeId, { order: "desc", limit: 50 })) {
-      if (event.type !== "agent.message") continue;
-      const text = event.content.map((block) => (block.type === "text" ? block.text : "")).join("\n");
-      return readVerdict(text)?.verdict === "iterate" ? findingsOf(text) : undefined;
-    }
-    return undefined;
+    return readFindings(this.client.beta, nativeId);
   }
 
   async send(nativeId: string, text: string): Promise<void> {

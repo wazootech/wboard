@@ -155,6 +155,19 @@ describe("the fixed MERGE form (#150)", () => {
       expect(readVerdict(merge(`Findings:\n${line}`))).toBeUndefined();
   });
 
+  test("a homoglyph spelling of a severity word still refuses the MERGE (#170)", () => {
+    for (const line of [
+      "BL\u041eCKING: drops the check",
+      "m\u0430jor: drops the check",
+      "\u03f2ritical: drops the check",
+      "bl\u00f3cker: drops the check",
+      "cr\u0131tical: drops the check",
+    ])
+      expect(readVerdict(merge(`Findings:\n${line}`))).toBeUndefined();
+    const ordinary = "- nit: src/x.ts:3 takes 5 \u00b5s in a na\u00efve loop; \u043f\u0440\u0438\u0432\u0435\u0442";
+    expect(readVerdict(merge(ordinary))).toEqual(MERGED);
+  });
+
   test("a well-formed MERGE over ordinary findings reads as merge", () => {
     const ordinary = [
       "Clean implementation with unit tests.",
