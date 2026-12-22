@@ -87,6 +87,8 @@ describe("DEFAULT_ALWAYS_HUMAN", () => {
     ["src/mcp/**", "src/mcp/protocol.ts"],
     ["src/presence/**", "src/presence/router.ts"],
     ["src/web/**", "src/web/view.ts"],
+    ["src/cli.ts", "src/cli.ts"],
+    ["src/cli/options.ts", "src/cli/options.ts"],
     ["src/commands/**", "src/commands/host.ts"],
     ["src/config/**", "src/config/parse.ts"],
     ["src/core/attempt.ts", "src/core/attempt.ts"],

@@ -14,6 +14,8 @@ export const WBOARD_ALWAYS_HUMAN: readonly string[] = Object.freeze([
   "src/presence/**",
   "src/web/**",
   // The commands and the config say who may start a session, where tokens go and what a host runs.
+  "src/cli.ts",
+  "src/cli/options.ts",
   "src/commands/**",
   "src/config/**",
   // Definitions, delegations, the event log, provider facts, evidence, verdicts and how the host starts processes.

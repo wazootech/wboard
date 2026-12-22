@@ -7,27 +7,16 @@ import { matchesGlob } from "@/backend/review-policy/glob.ts";
 const root = join(import.meta.dir, "..");
 const human = (path: string) => DEFAULT_ALWAYS_HUMAN.some((glob) => matchesGlob(path, glob));
 
-/** SAFE is every file in the folders below that may merge with no person: the board and task reads. */
-const SAFE = [
-  "activity",
-  "alias",
-  "board",
-  "column",
-  "delivery",
-  "fetch",
-  "merge",
-  "next",
-  "profile",
-  "task-cache",
-].map((name) => `src/core/${name}.ts`);
+/** SAFE is every source file that may merge with no person: the board and task shapes, and what prints them. */
+const SAFE = ["activity", "alias", "board", "column", "delivery", "fetch", "merge", "next", "profile", "task-cache"]
+  .map((name) => `src/core/${name}.ts`)
+  .concat(["src/cli/help.ts", "src/cli/tasks.ts"])
+  .concat(["events", "lines", "render", "text"].map((name) => `src/output/${name}.ts`));
 
-test("every file the gate could rely on is protected or listed as safe (#427)", () => {
-  const files = ["backend", "commands", "config", "core", "github", "mcp", "presence", "web", "worker"].flatMap(
-    (folder) =>
-      readdirSync(join(root, "src", folder), { recursive: true, withFileTypes: true })
-        .filter((entry) => entry.isFile())
-        .map((entry) => relative(root, join(entry.parentPath, entry.name)).replaceAll("\\", "/")),
-  );
+test("every source file is protected or listed as safe (#427)", () => {
+  const files = readdirSync(join(root, "src"), { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => relative(root, join(entry.parentPath, entry.name)).replaceAll("\\", "/"));
   expect(files.filter((path) => !human(path)).sort()).toEqual([...SAFE].sort());
 });
 
