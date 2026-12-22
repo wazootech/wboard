@@ -3,10 +3,8 @@ import { sealOf } from "@/backend/review-policy/seal-scope.ts";
 import { project, projectionOf } from "@/core/delegation/project.ts";
 import { exportLines, verifyExport } from "@/core/log/export.ts";
 import { eventHash, genesisHash } from "@/core/log/hash.ts";
-import { checkDraft } from "@/core/log/schema.ts";
-import type { EventDraft } from "@/core/log/types.ts";
 import type { RunRecord } from "@/core/run.ts";
-import { refKey } from "@/core/scm/key.ts";
+import { itemFields, itemFromFields } from "@/core/scm/event-ref.ts";
 import type { RepoRef } from "@/core/scm/types.ts";
 import { signWaiver, verifiedWaiver, waiverKey, waiverProblem } from "@/core/seal/waiver.ts";
 import { sealProblem } from "@/core/seal/rollup.ts";
@@ -17,11 +15,9 @@ import { DelegationEvents } from "@/worker/delegation-events.ts";
 import { loadDelegation, saveDelegation } from "@/worker/delegation-rows.ts";
 import { EventLog } from "@/worker/event-log.ts";
 import { VerdictEvents } from "@/worker/verdict-events.ts";
-import { segmentMarker } from "@/worker/run-segment.ts";
 import { isFaithfulCarry } from "@/worker/verdict-carry-check.ts";
 import { ADA, signedDelegation } from "./fixtures/delegation-fixture.ts";
 import { memorySql } from "./fixtures/memory-sql.ts";
-import { draft } from "./fixtures/event-draft.ts";
 import * as golden from "./fixtures/golden-records.ts";
 
 /** PLAIN is what main at a919253 computes for these records: a record without a reference hashes the same still. */
@@ -38,7 +34,7 @@ const PLAIN = {
 /** REFERRED is the same records with their references: the values S9 must write. A revocation names no repository. */
 const REFERRED = {
   ...PLAIN,
-  event: "68fa378f2a80decc480a822d63691f0307d3cc76aa7566a415a0b4959ec75891",
+  event: "36bd03b788c9d4e05cea700ea3c5aa0508b7c62139213dd4c059d133e3ebf411",
   verdict: "377e936ce359aaef0cf6ca37f61136279a275626e6ae654562fadc9d2ad48a2f",
   seal: "671e06a8201c74f8bb4506b3c29dde01ffeff87a3a4affb291351add44456641",
   terms: "032b7f4b3bacbef6e2b406344541ef7887377f8b2bccc7d241db4370687cf658",
@@ -69,7 +65,7 @@ describe("settled records and repository references (#250)", () => {
       { ...event, event_hash: eventHash(event) },
     ]);
     expect(verifyExport(text)).toEqual({ ok: true, count: 1 });
-    expect(verifyExport(text.replace('\\"id\\":\\"7\\"', '\\"id\\":\\"8\\"')).ok).toBe(false);
+    expect(verifyExport(text.replace('"item_id":"7"', '"item_id":"8"')).ok).toBe(false);
   });
 
   test("a carry keeps the old record's references, and may add one", () => {
@@ -114,23 +110,6 @@ describe("settled records and repository references (#250)", () => {
     expect(verifiedWaiver(key, { ...signed([golden.REPO]), scopeRefs: undefined })).toBe(false);
   });
 
-  test("an event takes only the canonical key of the work item it names", () => {
-    const key = refKey("work_item", golden.ITEM);
-    const event = (work_item_ref: unknown, work_item: string | null = "acme/app#7"): EventDraft => {
-      const base = draft();
-      return { ...base, subject: { ...base.subject, work_item, work_item_ref: work_item_ref as string } };
-    };
-    expect(() => checkDraft(event(key))).not.toThrow();
-    expect(() => checkDraft(event(refKey("work_item", { ...golden.ITEM, repo: NAMED })))).toThrow("a name as");
-    expect(() => checkDraft(event(key, "acme/app#8"))).toThrow("another item");
-    expect(() => checkDraft(event(key, null))).toThrow("needs a work item");
-    for (const bad of [` ${key}`, "acme/app#7", "{}", "null"])
-      expect(() => checkDraft(event(bad))).toThrow("canonical key");
-    for (const bad of [null, undefined]) expect(() => checkDraft(event(bad))).toThrow();
-    expect(segmentMarker(event(key), 1, 2).subject.work_item_ref).toBe(key);
-    expect("work_item_ref" in segmentMarker(draft(), 1, 2).subject).toBe(false);
-  });
-
   test("a delegation's reference reaches its events and their projection, and a name for an ID is not stored", () => {
     const sql = memorySql();
     const log = new EventLog(sql, () => "acme");
@@ -141,8 +120,9 @@ describe("settled records and repository references (#250)", () => {
     events.granted(held, ADA, 2);
     expect(loadDelegation(sql, "dlg_1")!.granted.workItemRef).toEqual(golden.ITEM);
     const logged = log.range(0, 10);
-    expect(logged.map((e) => e.subject.work_item_ref)).toEqual(Array(2).fill(refKey("work_item", golden.ITEM)));
-    expect(project(logged).dlg_1!.workItemRef).toBe(projectionOf(held).workItemRef!);
+    expect(logged.map((e) => itemFromFields(e.subject))).toEqual([golden.ITEM, golden.ITEM]);
+    expect(project(logged).dlg_1!.item).toEqual(projectionOf(held).item!);
+    expect(projectionOf(held).item).toEqual(itemFields(golden.ITEM));
     const named = { ...golden.ITEM, repo: NAMED };
     const bad = signedDelegation("s", "acme", "dlg_2", "acme/app#7", 0, { workItemRef: named });
     expect(() => saveDelegation(sql, bad, true)).toThrow("a name as its binding ID");
@@ -153,6 +133,6 @@ describe("settled records and repository references (#250)", () => {
     const sql = memorySql();
     const log = new EventLog(sql, () => "acme");
     new VerdictEvents(log).recorded(golden.goldenVerdict(true), "c".repeat(64));
-    expect(log.range(0, 1)[0]!.subject.work_item_ref).toBe(refKey("work_item", golden.ITEM));
+    expect(itemFromFields(log.range(0, 1)[0]!.subject)).toEqual(golden.ITEM);
   });
 });

@@ -7,7 +7,7 @@ import { signWaiver, type UnsignedWaiver, waiverKey } from "@/core/seal/waiver.t
 import { contentHashOf } from "@/core/seal/hash.ts";
 import type { CheckpointSeal } from "@/core/seal/types.ts";
 import type { ChangeRef, RepoRef, WorkItemRef } from "@/core/scm/types.ts";
-import { refKey } from "@/core/scm/key.ts";
+import { itemFields } from "@/core/scm/event-ref.ts";
 import { verdictContentHash } from "@/core/verdict/hash.ts";
 import type { VerdictRecord } from "@/core/verdict/record.ts";
 import { ADA, termsFor } from "./delegation-fixture.ts";
@@ -38,7 +38,7 @@ export function goldenEvent(refs: boolean): LogEvent {
       checkpoint_id: null,
       target_run_id: null,
       supersedes_seq: 3,
-      ...(refs && { work_item_ref: refKey("work_item", ITEM) }),
+      ...(refs && itemFields(ITEM)),
     },
     terminal_code: null,
     failure_reason: null,

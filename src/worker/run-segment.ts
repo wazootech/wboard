@@ -1,4 +1,5 @@
 import type { EventDraft } from "@/core/log/types.ts";
+import { pickItemFields } from "@/core/scm/event-ref.ts";
 
 /**
  * segmentMarker is the `run_segment_started` event that precedes a run's event when other events came after its last
@@ -6,8 +7,8 @@ import type { EventDraft } from "@/core/log/types.ts";
  * its terminal code, failure reason, activity, and definition hash are null, so it never reads as the event it precedes.
  */
 export function segmentMarker(draft: EventDraft, from_seq: number, to_seq: number): EventDraft {
-  const { work_item, work_item_ref, run_id } = draft.subject;
-  const item = { work_item, ...(work_item_ref !== undefined && { work_item_ref }) };
+  const { work_item, run_id } = draft.subject;
+  const item = { work_item, ...pickItemFields(draft.subject) };
   const none = { attempt_id: null, delegation_id: null, message_id: null, verdict_id: null, checkpoint_id: null };
   return {
     kind: "run_segment_started",

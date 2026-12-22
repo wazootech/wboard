@@ -1,7 +1,7 @@
 import { EVENT_KINDS, type EventKind } from "@/core/log/enums.ts";
 import type { EventDraft } from "@/core/log/types.ts";
 import { BODY_KEYS, checkValues } from "@/core/log/values.ts";
-import { workItemKeyProblem } from "@/core/scm/record-ref.ts";
+import { ITEM_KEYS, subjectItemProblem } from "@/core/scm/event-ref.ts";
 
 /** DELEGATION_TERM_KEYS are the keys a draft and a grant both log: who delegates and the terms as granted. */
 const DELEGATION_TERM_KEYS = [
@@ -145,7 +145,7 @@ const DRAFT_KEYS = [
 const ACTOR_KEYS = ["kind", "profile_id", "agent_profile_id"];
 const SUBJECT_KEYS = [
   "work_item",
-  "work_item_ref",
+  ...ITEM_KEYS,
   "run_id",
   "attempt_id",
   "delegation_id",
@@ -178,7 +178,6 @@ export function checkDraft(draft: EventDraft): void {
   only(draft.detail, DETAIL_KEYS[draft.kind] ?? [], `${draft.kind} detail`);
   if (draft.sensitive) only(draft.sensitive, SENSITIVE_KEYS, "sensitive");
   checkValues(draft);
-  if (!("work_item_ref" in draft.subject)) return;
-  const problem = workItemKeyProblem(draft.subject.work_item_ref, draft.subject.work_item);
+  const problem = subjectItemProblem(draft.subject, draft.subject.work_item);
   if (problem) throw new Error(problem);
 }

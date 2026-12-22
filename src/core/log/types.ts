@@ -18,8 +18,11 @@ export interface Actor {
 export interface SubjectRefs {
   /** Lower-case `owner/repo#123`. */
   work_item: string | null;
-  /** The work item's reference key (#250), once. Absent on records written before it: never null, never defaulted. */
-  work_item_ref?: string;
+  /** `work_item` by reference (#250), as ItemFields: all four or none, never null, never defaulted. */
+  repo_id?: string;
+  repo_binding?: string;
+  item_kind?: string;
+  item_id?: string;
   /** Today the registry record ID (`ws_…`), which #191 keeps as the run ID. */
   run_id: string | null;
   attempt_id: string | null; // reserved, #191

@@ -1,6 +1,6 @@
 import type { EventKind } from "@/core/log/enums.ts";
 import type { Actor, EventDraft } from "@/core/log/types.ts";
-import { workItemKey } from "@/core/scm/record-ref.ts";
+import { itemFields } from "@/core/scm/event-ref.ts";
 import type { VerdictRecord } from "@/core/verdict/record.ts";
 import type { EventLog } from "@/worker/event-log.ts";
 
@@ -51,7 +51,7 @@ export class VerdictEvents {
       actor: SYSTEM,
       subject: {
         work_item: r.workItem,
-        ...workItemKey(r.workItemRef),
+        ...itemFields(r.workItemRef),
         run_id: null,
         attempt_id: null,
         delegation_id: null,
