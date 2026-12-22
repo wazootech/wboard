@@ -55,7 +55,7 @@ export interface FakeGitHubOptions {
 }
 
 /** FILES is the fake pull request's one changed file. */
-export const FILES: Record<string, unknown>[] = [{ filename: "src/x.ts", status: "modified" }];
+export const FILES: Record<string, unknown>[] = [{ filename: "src/x.ts", status: "modified", sha: "e".repeat(40) }];
 
 /** DIFF is the diff the fake GitHub answers by default. */
 export const DIFF =

@@ -13,8 +13,11 @@ export interface DiffInput {
   changedFiles: number;
   /** maxFiles is the most files the caller accepts; callers pass MAX_PATHS (300). */
   maxFiles: number;
-  /** binaryShas maps a new path to its GitHub blob sha; for a deleted binary file, key it by the old path. */
-  binaryShas: Record<string, string>;
+  /**
+   * binaryShas maps a new path to its GitHub blob sha; for a deleted binary file, key it by the old path. Null means
+   * GitHub listed the file with none.
+   */
+  binaryShas: Record<string, string | null>;
   /** modes maps a new path to its head-tree mode, for a pure rename or copy whose header gives none. */
   modes?: Record<string, string>;
 }
@@ -27,13 +30,16 @@ function field(value: string): string {
   return `${TEXT.encode(value).length}:${value}`;
 }
 
-/** recordOf is a block's canonical record, or undefined when a mode or a binary sha is missing. */
-function recordOf(block: DiffBlock, binaryShas: Record<string, string>): string | undefined {
+/** recordOf is a block's canonical record, or undefined when a mode or a needed blob sha is missing. */
+function recordOf(block: DiffBlock, binaryShas: Record<string, string | null>): string | undefined {
   if (block.oldMode === undefined || block.newMode === undefined) return undefined;
   const head = [block.oldPath, block.newPath, block.change, block.oldMode, block.newMode].map(field);
+  const sha = ownValue(binaryShas, block.newPath === "/dev/null" ? block.oldPath : block.newPath);
+  // The coverage hash sees an edit only by its blob sha, and hunk offsets are not in this record: without the sha, a
+  // reviewed edit moved elsewhere in the file would read as the same patch over the same content.
+  if (sha === null && block.change !== "deleted" && block.lines.length > 0) return undefined;
   if (block.binary) {
-    const sha = ownValue(binaryShas, block.newPath === "/dev/null" ? block.oldPath : block.newPath);
-    return sha === undefined ? undefined : field([...head, field("binary"), field(sha)].join(""));
+    return !sha ? undefined : field([...head, field("binary"), field(sha)].join(""));
   }
   const lines = block.lines.map((line) => field(line.boundary ? "@@" : `L${line.text}`));
   return field([...head, field("text"), ...lines].join(""));
@@ -42,7 +48,7 @@ function recordOf(block: DiffBlock, binaryShas: Record<string, string>): string 
 /**
  * patchIdentityOf is the patch identity of a pull request: `wbdiff-v1:sha256:<hex>`, or undefined (no identity, which
  * never matches anything) when the diff is missing, too large, miscounted, or has a block with no mode, no binary sha,
- * or no parse, or the diff is not valid UTF-8 (a decoded response holds U+FFFD or a lone surrogate, so the bytes are
+ * hunks on a file listed without a sha, or no parse, or the diff is not valid UTF-8 (a decoded response holds U+FFFD or a lone surrogate, so the bytes are
  * lost and a person reviews it; a genuine U+FFFD goes to a person too). See ARCHITECTURE section 9 for the rule.
  *
  * Per `diff --git` block it records the old and new path (`/dev/null` for an add or delete), the change type, the old

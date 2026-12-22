@@ -119,7 +119,7 @@ describe("facts wboard cannot read or trust go to a person", () => {
     });
 
   const RENAME = "diff --git a/a b/b\nsimilarity index 100%\nrename from a\nrename to b\n";
-  const RENAMED = [{ filename: "b", previous_filename: "a", status: "renamed" }];
+  const RENAMED = [{ filename: "b", previous_filename: "a", sha: "e".repeat(40), status: "renamed" }];
 
   test("a pure rename takes its mode from the head tree: a plain file merges, a symlink goes to a person", async () => {
     const plain = await reviewed({ files: RENAMED, diff: RENAME, tree: [{ path: "b", mode: "100644" }] }, CREDENTIALS);
@@ -140,7 +140,9 @@ describe("facts wboard cannot read or trust go to a person", () => {
   });
 
   test("a rename lists both its paths, so moving a file out of an always-human folder needs a person", async () => {
-    const files = [{ filename: "src/ci.yml", previous_filename: ".github/workflows/ci.yml", status: "renamed" }];
+    const files = [
+      { filename: "src/ci.yml", previous_filename: ".github/workflows/ci.yml", sha: "e".repeat(40), status: "renamed" },
+    ];
     const diff = "diff --git a/.github/workflows/ci.yml b/src/ci.yml\nindex 1111111..2222222 100644\n";
     const r = await reviewed({ files, diff });
     r.say("fake_2", "merge");

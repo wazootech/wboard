@@ -13,6 +13,6 @@ export function compareBytes(a: string, b: string): number {
 }
 
 /** ownValue reads a map entry only if the map itself has it, never an inherited property such as `constructor`. */
-export function ownValue(map: Record<string, string> | undefined, key: string): string | undefined {
+export function ownValue<T = string>(map: Record<string, T> | undefined, key: string): T | undefined {
   return map !== undefined && Object.hasOwn(map, key) ? map[key] : undefined;
 }
