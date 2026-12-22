@@ -71,7 +71,7 @@ export function world(writer: Partial<RunRecord> = {}, settings: TestSettings = 
     update: async (id, change) => store.update(id, change),
     live: async () => store.live(),
     get: async (id) => store.get(id),
-    forTask: async (task) => store.forTask(task),
+    forTask: async (task, writer) => store.forTask(task, writer),
     unreviewed: async (adapter) => store.unreviewed(adapter),
     unacted: async (adapter) => store.unacted(adapter),
     lease: async () => true,

@@ -33,7 +33,7 @@ export interface Internal extends WaiverAccess {
   /** get reads one run by wboard's ID. */
   get(id: string): Promise<RunRecord | undefined>;
   /** forTask lists every run that worked on a task, oldest first. */
-  forTask(task: string): Promise<RunRecord[]>;
+  forTask(task: string, writer?: string): Promise<RunRecord[]>;
   /** unreviewed lists an adapter's recent writers that reported a pull request done but have no review (#150). */
   unreviewed(adapter: string): Promise<RunRecord[]>;
   /** unacted lists an adapter's reviewers with a verdict wboard has yet to act on, or whose deploy is pending (#158). */
@@ -76,6 +76,14 @@ export function internalFor(org: string, presence: PresenceStub): Internal {
     if (response.status >= 500) throw new Error(`${method} ${path}: HTTP ${response.status}`);
     return response;
   };
+  // found is the body of a successful response, and undefined otherwise.
+  const found = async <T>(response: Response) => (response.ok ? ((await response.json()) as T) : undefined);
+  // read is a GET that must succeed; `what` names it in the error without the query's values.
+  const read = async <T>(path: string, what: string): Promise<T> => {
+    const response = await call("GET", path);
+    if (!response.ok) throw new Error(`GET ${what}: HTTP ${response.status}`);
+    return (await response.json()) as T;
+  };
   return {
     org,
     async start(request) {
@@ -96,20 +104,14 @@ export function internalFor(org: string, presence: PresenceStub): Internal {
       const response = await call("PATCH", `${RUNS_PATH}${encodeURIComponent(id)}`, change);
       return response.ok ? ((await response.json()) as RunRecord) : undefined;
     },
-    live: async () => (await (await call("GET", `${RUNS_PATH}?live`)).json()) as RunRecord[],
-    async get(id) {
-      const response = await call("GET", `${RUNS_PATH}${encodeURIComponent(id)}`);
-      return response.ok ? ((await response.json()) as RunRecord) : undefined;
+    live: () => read<RunRecord[]>(`${RUNS_PATH}?live`, `${RUNS_PATH}?live`),
+    get: async (id) => found<RunRecord>(await call("GET", `${RUNS_PATH}${encodeURIComponent(id)}`)),
+    async forTask(task, writer) {
+      const query = `?task=${encodeURIComponent(task)}${writer ? `&for=${encodeURIComponent(writer)}` : ""}`;
+      return read<RunRecord[]>(`${RUNS_PATH}${query}`, `${RUNS_PATH}?task`);
     },
-    async forTask(task) {
-      const response = await call("GET", `${RUNS_PATH}?task=${encodeURIComponent(task)}`);
-      if (!response.ok) throw new Error(`GET ${RUNS_PATH}?task: HTTP ${response.status}`);
-      return (await response.json()) as RunRecord[];
-    },
-    unreviewed: async (adapter) =>
-      (await (await call("GET", `${RUNS_PATH}?unreviewed=${encodeURIComponent(adapter)}`)).json()) as RunRecord[],
-    unacted: async (adapter) =>
-      (await (await call("GET", `${RUNS_PATH}?unacted=${encodeURIComponent(adapter)}`)).json()) as RunRecord[],
+    unreviewed: (adapter) => read(`${RUNS_PATH}?unreviewed=${encodeURIComponent(adapter)}`, "unreviewed runs"),
+    unacted: (adapter) => read(`${RUNS_PATH}?unacted=${encodeURIComponent(adapter)}`, "unacted reviews"),
     async delegationSpend(id) {
       const response = await call("GET", `${RUNS_PATH}?spend=${encodeURIComponent(id)}`);
       return response.ok ? ((await response.json()) as DelegationSpend) : undefined;

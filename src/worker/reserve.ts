@@ -46,10 +46,11 @@ export function leaseRefusal(held: PresenceRecord[], task: string): string | und
  */
 export function reserveStart(
   store: RunStore,
-  wanted: RunRecord,
+  asked: RunRecord,
   delegations?: DelegationStore,
   repo?: RepoId,
 ): Reservation {
+  const wanted = ownKey(store, asked);
   const same = store.byIntent(wanted.intentKey);
   if (same) return { kind: "existing", session: same };
   if (!wanted.delegation) return { kind: "refused", reason: "a run needs a delegation" };
@@ -61,7 +62,11 @@ export function reserveStart(
   } catch (error) {
     return { kind: "refused", reason: error instanceof Error ? error.message : String(error) };
   }
-  const holder = store.liveOn(wanted.task, wanted.delegation, repo);
+  // A reviewer or fixer also meets the live runs of the repository it follows. That only adds to what blocks (#250).
+  const followed = store.followed(session);
+  const holder =
+    store.liveOn(wanted.task, wanted.delegation, repo) ??
+    (followed && store.liveOn(wanted.task, wanted.delegation, followed));
   if (holder) return { kind: "conflict", holder };
   const full = writeRunRefusal(store, delegations, session);
   if (full) return { kind: "refused", reason: full };
@@ -70,6 +75,17 @@ export function reserveStart(
   session = withPin(session, delegations);
   store.add(session, repo);
   return { kind: "new", session };
+}
+
+/**
+ * ownKey gives a review or fix a key of its own when a run of another repository that had this name holds the usual one
+ * (#250), the same on every try. Without a row on both sides it shares the key, as before repositories had IDs.
+ */
+function ownKey(store: RunStore, run: RunRecord): RunRecord {
+  const followed = run.fixes?.reviewer ?? run.review?.writer;
+  const holder = followed && store.byIntent(run.intentKey);
+  if (!followed || !holder || !store.ofAnotherRepository(followed, holder.id)) return run;
+  return { ...run, intentKey: `${run.intentKey}|${followed}` };
 }
 
 /** withPin copies the delegation's definition and envelope hashes onto the run; a null pin copies nothing (#304). */

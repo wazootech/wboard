@@ -73,6 +73,8 @@ export interface RunRecord {
   heartbeatAt: number;
   endedAt?: number;
   meta?: AdapterMeta;
+  /** guessed marks, on a lookup's result only, a run that only a guess puts on the work item (#250). Never stored. */
+  guessed?: true;
   /** review marks a reviewer run (#140): the pull request it reviews, the round, and its verdict once given. */
   review?: ReviewRecord;
   /** done is the pull request link a writer reported done with, so a review missed at its end can start later (#150). */
