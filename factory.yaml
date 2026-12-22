@@ -1,0 +1,7 @@
+schemaVersion: "0.2.0"
+name: wboard
+repositories:
+  - owner: wazootech
+    name: wboard
+workerDefaults:
+  model: claude-sonnet-5-5
