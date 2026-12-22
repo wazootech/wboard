@@ -20,7 +20,14 @@ import { MAX_FAILED_IDS, type Tally } from "@/worker/verify-route.ts";
 import { createWaiverTables, saveWaiver } from "@/worker/waiver-rows.ts";
 import { signedDelegation } from "./fixtures/delegation-fixture.ts";
 import { draft } from "./fixtures/event-draft.ts";
-import { goldenEvent, goldenSeal, goldenTerms, goldenVerdict, goldenWaiver } from "./fixtures/golden-records.ts";
+import {
+  goldenEvent,
+  goldenSeal,
+  goldenTerms,
+  goldenVerdict,
+  goldenWaiver,
+  registerGolden,
+} from "./fixtures/golden-records.ts";
 import { memorySql, SEEDED } from "./fixtures/memory-sql.ts";
 
 const SECRET = "ef".repeat(32);
@@ -39,6 +46,7 @@ afterEach(() => mock.restore());
 function stored() {
   const sql = memorySql();
   sql.exec("DELETE FROM delegations WHERE id = ?", SEEDED);
+  registerGolden(sql);
   const log = new EventLog(sql, () => "acme");
   log.append(draft({ subject: goldenEvent(true).subject }));
   log.append(draft({ sensitive: { why: "kept" } }));
