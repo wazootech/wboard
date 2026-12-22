@@ -47,7 +47,8 @@ export function roleResolver(read: FactoryReader, modelsAllow: () => Promise<rea
     const allow = await modelsAllow();
     if (allow.length > 0 && !allow.includes(wanted.model)) {
       const denied = [{ section: `workers/${wanted.name}`, reason: "model is not in models.allow" }];
-      throw new FactoryRefused(denied, repo, found.sha, factory.ignored);
+      const total = { refused: denied.length, ignored: parsed.ignoredTotal };
+      throw new FactoryRefused(denied, repo, found.sha, factory.ignored, total);
     }
     return { name: wanted.name, sha: found.sha, promptHash: wanted.promptHash, model: wanted.model };
   };

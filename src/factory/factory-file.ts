@@ -112,6 +112,7 @@ function parseAll(files: FactoryFiles, repo: string): FactoryParse {
   const coordinator = roles.find((role) => role.kind === "foreman")?.name ?? "";
   return {
     ok: true,
+    ignoredTotal: every.length,
     factory: {
       specVersion: SPEC_VERSION,
       name,

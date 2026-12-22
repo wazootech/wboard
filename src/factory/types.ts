@@ -50,7 +50,12 @@ export interface ParsedFactory {
 
 /** FactoryParse is the outcome of a parse: a factory, or every reason it is refused and the sections ignored so far. */
 export type FactoryParse =
-  | { ok: true; factory: ParsedFactory }
+  | {
+      ok: true;
+      factory: ParsedFactory;
+      /** ignoredTotal: how many names were ignored in all, though `factory.ignored` is cut to 20. */
+      ignoredTotal: number;
+    }
   | {
       ok: false;
       refusals: Refusal[];
