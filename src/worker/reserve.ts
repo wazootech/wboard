@@ -4,6 +4,7 @@ import type { RunRecord } from "@/core/run.ts";
 import type { RepoId } from "@/core/scm/types.ts";
 import type { DelegationId } from "@/core/delegation/types.ts";
 import { renamed } from "@/core/scm/github.ts";
+import type { PresenceRecord } from "@/presence/types.ts";
 import type { DelegationStore } from "@/worker/delegations.ts";
 import type { RunStore } from "@/worker/runs.ts";
 import { predecessorOf, writeRunRefusal } from "@/worker/write-runs.ts";
@@ -29,6 +30,14 @@ export function liveRefusal(task: string, holder: RunRecord, kind = "run", prove
   const name = proven ? "an earlier name" : "which may be an earlier name";
   const as = renamed(holder.task, task) ? `, started as ${holder.task}, ${name} of this repository` : "";
   return `${task} already has a ${kind} (${holder.state})${as}; stop run ${holder.id}, then start again`;
+}
+
+/** leaseRefusal says why a new run may not claim a work item another run or session holds, or undefined when none does. */
+export function leaseRefusal(held: PresenceRecord[], task: string): string | undefined {
+  const lease = held.find((record) => record.task === task);
+  if (!lease) return undefined;
+  const until = new Date(lease.expiresAt).toISOString();
+  return `${task} is held by ${lease.login} (${lease.session}) until ${until} unless renewed; stop it, then start again`;
 }
 
 /**

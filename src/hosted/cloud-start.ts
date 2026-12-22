@@ -90,7 +90,8 @@ export async function cloudStart(
   const record = reservation.session;
   const fail = async (reason: string) => {
     await internal.update(record.id, { move: { state: "failed", endedBy: "adapter", reason } });
-    await deps.presence.release(task).catch(() => {});
+    // Only a lease this run holds: by name it could be another run's.
+    await internal.lease("release", { task, session: record.id }).catch(() => {});
   };
   try {
     await deps.presence.put(lease(record));

@@ -12,7 +12,7 @@ import { idsOfItem } from "@/worker/item-rows.ts";
 import { type MergeCheck, storable } from "@/worker/merge-grant.ts";
 import { noShowOf, restartKeyOf } from "@/worker/review-restart.ts";
 import type { RunUpdate } from "@/worker/run-update.ts";
-import { LIVE, REVIEW_CARD_MS, REVIEW_SWEEP_MAX, REVIEW_SWEEP_MS } from "@/worker/run-windows.ts";
+import { LIVE, REVIEW_CARD_MS, REVIEW_SWEEP_MAX, REVIEW_SWEEP_MS, holdsLease } from "@/worker/run-windows.ts";
 import { quietLog, type RunLog } from "@/worker/run-log.ts";
 import { createRunTables, type DelegationGuard, readRuns, saveRun } from "@/worker/run-tables.ts";
 import type { SpendSql } from "@/worker/spend.ts";
@@ -185,12 +185,12 @@ export class RunStore {
    * endForTask ends the live runs on a task whose lease just ended, except reviewers (#140) and fixers (#158). A release means the
    * holder finished, so the run completed; a lapsed lease means nobody heard from it, so it is lost, never completed.
    */
-  endForTask(task: string, endedBy: Extract<EndedBy, "release" | "lease-expiry">): RunRecord[] {
+  endForTask(task: string, endedBy: Extract<EndedBy, "release" | "lease-expiry">, run?: string): RunRecord[] {
     const state = endedBy === "release" ? "completed" : "lost";
     const reason = endedBy === "release" ? "the work item was released" : "its lease lapsed without a heartbeat";
     // A reviewer holds no lease, so a lease ending is not its end: cloud sync ends it with its verdict and stops it.
     // A fixer holds none either (#158): sync ends it when its turn ends and stops its session, so its credential goes.
-    const holders = this.rows(`task = ? AND ${LIVE}`, task).filter((record) => !record.review && !record.fixes);
+    const holders = this.rows(`task = ? AND ${LIVE}`, task).filter(holdsLease(run));
     return holders.flatMap((record) => this.update(record.id, { move: { state, endedBy, reason } }) ?? []);
   }
 }

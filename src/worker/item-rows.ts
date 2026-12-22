@@ -81,7 +81,8 @@ export function idsOfItem(sql: SpendSql, table: ItemTable, task: string, meaning
     if (!bare) return false;
     const stored = { provider: bare.provider, name: bare.name, at: row.at };
     const repo = resolveRecord(row.runs, links, stored, { table, row: row.n });
-    return belongs({ label: stored, repo }, wanted);
+    // Only the run's own registry row may set it aside: a link adds, and never excludes.
+    return belongs({ label: stored, repo, proven: row.runs.length > 0 }, wanted);
   });
   return mine.map((row) => row.id);
 }

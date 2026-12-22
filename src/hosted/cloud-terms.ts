@@ -35,11 +35,14 @@ export async function cloudTerms(
     const pilot = { userId: deps.session.userId, login: deps.session.login };
     const run = newRecord({ pilot, task: request.task, model: request.harness, payer }, deps.adapter, deps.now());
     const models = (await deps.models()).models.map((model) => model.id);
+    // The preview reads the repository too, so it offers what the click can prove; the click reads again (#250).
+    const repo = await deps.note?.(request.task);
     const result = await deps.internal.start({
       run,
       models,
       payerReason: reason,
       preview: true,
+      repo,
       supersedes: request.supersedes,
       definition: await deps.stamp?.(request.task),
     });
