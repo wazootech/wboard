@@ -300,7 +300,8 @@ delegation with a read-only lease, and no run holds write authority under that e
 recorded release and a later writer acquiring a higher token. Claim release never restores the
 author lease, and further author work is a new run (#191). The fixer acquires the exclusive write
 lease with a higher token after the writer settles or is fenced and writes as holder of the branch
-and pull request class. The reviewer read-only lease coexists and grants no write authority. The
+and pull request class. The reviewer read-only lease coexists and grants no write authority. Section 13
+defers both leases, and says what must wait for them. The
 merger merges only after the author settles or is fenced (#191, #192, #140).
 
 Hold fences writes for the held run and descendants at once, preserves resumable state, and records
@@ -778,8 +779,8 @@ nullable fields, and enters when its trigger fires.
   provenance gap. Trigger: the first work that needs a run on a local claim, such as the checkpoint
   seal or write fencing.
 - Lease fencing for the fixer and reviewer runs (#286, #338), which take no lease until then. A person merges
-  every pull request meanwhile. Trigger: per-write-class credentials, or turning autoMerge on for any org, whichever
-  comes first. It is required before autoMerge, as the third precondition in section 9.
+  every pull request meanwhile. Trigger: per-write-class credentials (#286), which the fencing needs. So autoMerge
+  waits for both, as the third precondition in section 9.
 - Imported or adopted session history. Trigger: onboarding a user with sessions they refuse to
   abandon, with prospective accountability only.
 - Formal checking as a grant gate. Trigger: the first definition too complex to eyeball for orphan
