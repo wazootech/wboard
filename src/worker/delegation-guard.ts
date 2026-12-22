@@ -1,5 +1,6 @@
 import type { DelegationId } from "@/core/delegation/types.ts";
 import { createSealTables } from "@/worker/seal-rows.ts";
+import { mergeCheckFor } from "@/worker/merge-grant.ts";
 import type { RunLog } from "@/worker/run-log.ts";
 import { RunStore } from "@/worker/runs.ts";
 import type { SpendSql } from "@/worker/spend.ts";
@@ -10,7 +11,7 @@ import type { DelegationGuard } from "@/worker/run-tables.ts";
 export function openRuns(sql: SpendSql, log: RunLog, delegations: () => DelegationStore): RunStore {
   // The seals cutoff is when runs could first end under it, so set it here, not at the first seal call.
   createSealTables(sql, Date.now());
-  return new RunStore(sql, Date.now, log, guardFor(delegations));
+  return new RunStore(sql, Date.now, log, guardFor(delegations), mergeCheckFor(delegations));
 }
 
 /**

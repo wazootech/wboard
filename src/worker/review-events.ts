@@ -37,7 +37,11 @@ export function reviewEvents(before: RunRecord, after: RunRecord): ReviewEvent[]
     events.push({
       kind: "gate_decided",
       over: {
-        detail: { outcome: acted.outcome, ...(acted.waiverId && { waiver_id: acted.waiverId }) },
+        detail: {
+          outcome: acted.outcome,
+          ...(acted.waiverId && { waiver_id: acted.waiverId }),
+          ...(acted.mergeRefused && { merge_refused: acted.mergeRefused }),
+        },
         failure_reason,
       },
     });

@@ -116,7 +116,8 @@ Worker's caller sees an error, not an HTTP 500), and a retried cron call finds n
 - `RunStore.update`: `verdict_recorded` (verdict, round and the reviewed head SHA, with no `verdict_id`: the merge gate decides from the stored record,
   whose own event below has it) whenever
   `review.verdict` changes; `gate_decided` (outcome; `merge_gate_blocked` when the outcome is `human` (not for an `evidence_unsettled` reason),
-  `review_send_back` when it is `iterate`; `waiver_id` when a signed waiver let the merge through) when `act.stage`
+  `review_send_back` when it is `iterate`; `waiver_id` when a signed waiver let the merge through;
+  `merge_refused`, a code, when the writer's delegation turned a merge into a person's call) when `act.stage`
   becomes `done`; `merge_recorded` (merge SHA) when
   `act.mergeSha` first appears. These are `system` events on the reviewer's run, stamped when the update happened, not
   when the reviewer ended. A repeated reading, or a deploy check settling, adds nothing.
