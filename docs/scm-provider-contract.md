@@ -15,6 +15,41 @@ Types live in `src/core/scm/`. A provider lists every capability in `has` or `la
 | review          | `reviewDecision`; absent with no rule                      | review score or approval if mapped, else absent                           |
 | mergeable       | `mergeable` and `mergeable_state`; unknown while computing | absent                                                                    |
 
+## GitHub
+
+`src/github/` is the reference provider. `githubProvider` (`provider.ts`) composes its reads and writes; nothing calls
+it yet. Today `githubWriteSide` (`review-settings.ts`) gives the review loop its writes, and `githubRepoReader`
+(`repo-reader.ts`) its reads. `tests/github-boundary.test.ts` says which files may import `@/github/` or name GitHub's
+hosts.
+
+`GITHUB_PROFILE` has every capability. A credential's limits show in an answer, never as a changed profile:
+
+| Write                                                                 | Credential                                                           | Without it    |
+| --------------------------------------------------------------------- | -------------------------------------------------------------------- | ------------- |
+| `assign`                                                              | the person's token                                                   | `not_granted` |
+| `merge`, pinned to the head the gate checked                          | the org's merge secret, kept in the adapter                          | `not_granted` |
+| `access` for `push_branch`, `open_change`, `update_change`, `comment` | a fresh App token for one repository; asking for one grants all four | `not_granted` |
+
+`access` refuses `merge` and `assign`. Reads use an App token, the merge secret, a read-only token or none.
+
+| Fact or failure              | From GitHub                                                              |
+| ---------------------------- | ------------------------------------------------------------------------ |
+| checks                       | no checks, or all cancelled: absent; unreadable: unknown                 |
+| required checks              | a count; unknown when unreadable                                         |
+| review                       | not read with a single change: unknown; a listed one with none: absent   |
+| mergeable                    | unknown while GitHub computes it; true only for a state wboard may merge |
+| head modes                   | unknown unless the tree is read in full                                  |
+| changed count, changed files | unknown when GitHub leaves it out or does not list every file            |
+| 403, 429, 5xx, timeout       | usually thrown as `TransientError`, which callers retry                  |
+
+Limits:
+
+- A directory's refs are process-local and never stored; #250's registry replaces `transitionalDirectory`.
+- `pollEvents` reads project sources only; a search source throws `CapabilityError`.
+- `listWorkItems` pages by offset, so a list that changes between pages can skip an item.
+- Listed changes have empty `messages`.
+- Sign-in, org membership, teams, board config, App tokens and the board's own list reads stay GitHub-only.
+
 ## GitLab (from memory, not re-read)
 
 - A merge request has a project-scoped `iid`; `WorkItemKind` and `ChangeRef.id` cover it.

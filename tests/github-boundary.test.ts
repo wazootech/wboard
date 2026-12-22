@@ -19,12 +19,11 @@ const API_ALLOWED: Allowance[] = [
   "src/hosted/oauth.ts",
   "src/hosted/board-config.ts",
   "src/backend/managed-agents-vault.ts",
-  // Temporary: these move behind the source-control contract in the later slices of #249.
-  "src/backend/managed-agents.ts",
 ];
 
 const IMPORT = /from\s*["']@\/github\/|import\s*\(\s*["']@\/github\/|import\s+["']@\/github\//;
-const API = /api\.github\.com|github\.com\/login/;
+// A link to wboard's own repository is help text, not a way into GitHub.
+const API = /api\.github\.com|github\.com\/(?!wazootech\/wboard)/;
 
 function matches(path: string, allowance: Allowance): boolean {
   if (allowance.endsWith("*")) return path.startsWith(allowance.slice(0, -1));
@@ -66,6 +65,11 @@ test("core and presence input import nothing from @/github/", () => {
 
 test("only allowed files name GitHub's API hosts", () => {
   expect(check(API, API_ALLOWED).stray).toEqual([]);
+});
+
+test("a GitHub web address counts, and a link to wboard's own repository does not (#365)", () => {
+  expect(API.test("https://github.com/${owner}/${repo}")).toBe(true);
+  expect(API.test("see https://github.com/wazootech/wboard#get-started")).toBe(false);
 });
 
 test("every API allowance is still needed", () => {

@@ -24,7 +24,9 @@ function projectOf(source: Source, what: string): ProjectSource {
 
 /**
  * githubListWorkItems lists one configured source: `scope` is its index in `config.sources`, as a string. The cursor
- * is an offset into the source's items, in scope first and then (on a changed-since read) those that left it.
+ * is an offset into the source's items, in scope first and then (on a changed-since read) those that left it. Each page
+ * reads the source again, so a list that changes between pages can skip or repeat an item. Nothing lists through this
+ * yet; a caller that needs every item needs a cursor that names an item (#365).
  */
 export function githubListWorkItems(deps: ListDeps): SourceReader["listWorkItems"] {
   return async (query, after) => {
@@ -54,10 +56,10 @@ const OVERLAP = 60_000;
 
 /**
  * githubPollEvents reports project items changed since the cursor, which is a time in ms as a string (null reads from
- * the start). Every changed item is read. A page ends after the last time it reaches, so tied times are never split,
- * and the next cursor is one past it, held back by the overlap when recent. `next` is never null: it is always a
- * resume point, and a caller stops on an empty page. A caught-up cursor trails the clock by a minute; the stable `source` key lets the
- * caller drop the repeats.
+ * the start). Every changed item is read. A search source has no changed-since read, so it throws CapabilityError.
+ * `next` is never null: it is always a resume point, and it trails the clock by a minute, so a caught-up caller sees
+ * the last minute again: it drops repeats by the stable `source` key and stops on a page with nothing new. A page
+ * goes over `limit` rather than end inside the last minute or between tied times, so the cursor can always resume it.
  */
 export function githubPollEvents(deps: ListDeps): SourceReader["pollEvents"] {
   return async (after, limit) => {
@@ -91,14 +93,14 @@ export function githubPollEvents(deps: ListDeps): SourceReader["pollEvents"] {
       events.push({ source: `${task.id}@${at}`, at, subject, removed: !kept });
     }
     events.sort((a, b) => a.at - b.at || (a.source < b.source ? -1 : 1));
+    // The cursor cannot pass `floor`, and tied times cannot be split, so such a page takes the rest too.
+    const floor = started - OVERLAP;
     let end = Math.min(limit, events.length);
-    while (end < events.length && events[end]?.at === events[end - 1]?.at) end++;
+    while (end < events.length && (events[end]?.at === events[end - 1]?.at || (events[end - 1]?.at ?? 0) >= floor))
+      end++;
     const page = events.slice(0, end);
     const last = page.at(-1);
-    const next =
-      end < events.length && last
-        ? Math.max(since, Math.min(last.at + 1, started - OVERLAP))
-        : Math.max(since, started - OVERLAP);
+    const next = end < events.length && last ? Math.max(since, last.at + 1) : Math.max(since, floor);
     return { items: page, next: String(next) };
   };
 }
