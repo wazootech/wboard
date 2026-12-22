@@ -9,7 +9,7 @@ import type { Fetch } from "@/github/client.ts";
 import { reviewSettingsFor } from "@/github/review-settings.ts";
 import { syncOrg } from "@/worker/cloud-sync.ts";
 import { type HubHost, PresenceHub } from "@/worker/hub.ts";
-import { DIFF, fakeGitHub, HEAD_SHA } from "./fixtures/fake-github.ts";
+import { DIFF, fakeGitHub, HEAD_SHA, isFileList } from "./fixtures/fake-github.ts";
 import type { TestSettings } from "./fixtures/review-settings.ts";
 import { PR, TASK, world } from "./fixtures/review-world.ts";
 
@@ -58,9 +58,7 @@ describe("starting a reviewer", () => {
   test("with the file-list read failing, the reviewer still starts and has no identity", async () => {
     const github = fakeGitHub();
     const fetch: Fetch = (url, init) =>
-      new URL(url).pathname.endsWith("/pulls/9/files")
-        ? Promise.resolve(new Response("no", { status: 500 }))
-        : github.fetcher(url, init);
+      isFileList(url) ? Promise.resolve(new Response("no", { status: 500 })) : github.fetcher(url, init);
     const warn = spyOn(console, "warn").mockImplementation(() => {});
     const { deps, finish, reviewers } = world({}, { fetch });
     finish();

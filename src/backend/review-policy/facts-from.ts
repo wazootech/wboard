@@ -34,10 +34,10 @@ export function factsFrom(
   patch: PatchFacts,
   checks: Fact<CheckResult>,
   required: Fact<number>,
-): ReviewFacts {
+): Omit<ReviewFacts, "files" | "baseRef" | "baseSha"> {
   const ci = ciOf(checks);
   const { mergeable } = view.evaluation;
-  const facts: ReviewFacts = {
+  const facts: Omit<ReviewFacts, "files" | "baseRef" | "baseSha"> = {
     mergeable: mergeable.state === "present" && mergeable.value,
     mergeKnown: mergeable.state !== "unknown",
     paths: patch.paths,

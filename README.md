@@ -317,8 +317,9 @@ with none required, wboard cannot tell the set of checks is complete, so a passe
 reason `checks_unavailable`, while a request for changes still starts a fixer. Before a merge it waits up to 30
 minutes for running, missing or unavailable checks and for GitHub to work out mergeability; past that, a person
 decides, with the reason `checks_unavailable`, and cancelled checks never start a fixer. For any verdict it retries
-GitHub rate limits, server errors and timeouts in that window. Then it asks the review gate. A merge takes only the
-reviewed head commit, squashed, and the Worker then watches the merge commit's checks and suites for up to 60 minutes.
+GitHub rate limits, server errors and timeouts in that window. Then it asks the review gate, which decides from the
+stored verdict record: a rebase that keeps the patch carries the verdict, and a changed patch needs a person. A review
+whose record cannot be saved goes to a person. A merge takes only the head commit the gate checked, squashed, and the Worker then watches the merge commit's checks and suites for up to 60 minutes.
 Green counts as `passed` only once the merge is 2 minutes old, so a late App's check is not missed; a failure is
 `failed`, and checks that never all ran and passed are `unavailable`. A request
 for changes, within the round cap, starts a fixer run on the same work item, branch, payer, and writer's model, with the

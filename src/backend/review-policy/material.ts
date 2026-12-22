@@ -88,7 +88,7 @@ export async function readMaterialFrom(
   try {
     const base = view.pin.base.id;
     const id = await identify({ pull, base, head: material.headSha, baseRef: view.target, count, diff: patch.text });
-    // The files are listed by pull request number, so a push since the diff was read could describe another commit.
+    // Every read is pinned to the head; after a push there is a newer commit, so keep no identity for this one.
     const after = await source.reader.readChange({ repo, id: String(pull) });
     if (after.pin.head.id !== material.headSha) return material;
     const listed = material.diffCut ? coveredBy(diff) : undefined;
@@ -114,7 +114,7 @@ export function readMaterial(task: string, pull: number, read: GitHubRead): Prom
         return undefined;
       });
     const [{ paths, files }, syncBase, modes] = await Promise.all([
-      readFiles(read, ref, n, count),
+      readFiles(read, ref, base, head, count),
       branch,
       headModes(read, ref, head, diff),
     ]);

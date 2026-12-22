@@ -5,7 +5,7 @@ import type { RevisionRef } from "@/core/scm/types.ts";
 import { GITHUB_TIMEOUT_MS } from "@/backend/review-policy/pull.ts";
 
 /**
- * Merging a pull request the gate passed (#158), with the Worker's merge credential, pinned to the reviewed head. A
+ * Merging a pull request the gate passed (#158), with the Worker's merge credential, pinned to the head the gate checked. A
  * merge whose answer is lost, as on a timeout, is checked by reading the pull request again before wboard concludes.
  */
 
@@ -55,7 +55,7 @@ async function put(deps: MergeDeps, headers: Record<string, string>, url: string
 }
 
 /**
- * githubMerge squash-merges a pull request at exactly the reviewed head. GitHub's refusal (a moved head, a branch
+ * githubMerge squash-merges a pull request at exactly the head the caller names. GitHub's refusal (a moved head, a branch
  * rule, a credential that cannot merge) is `refused`; no secret or another org's repository is `not_granted`; an
  * answer that is lost and cannot be confirmed by reading the pull request again is `unavailable`.
  */

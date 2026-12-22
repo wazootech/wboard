@@ -40,7 +40,7 @@ async function world(real = false) {
       return real ? store.append(record, context) : record;
     },
   });
-  r.say("fake_2", "merge");
+  r.say("fake_2", "merge", "", 50, null);
   await syncOrg(r.deps);
   // Every record's reviewer run is in the registry, as in production: a later record reads its round there.
   const runs = new Map<string, RunRecord>();

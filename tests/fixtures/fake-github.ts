@@ -20,9 +20,13 @@ export interface FakeGitHubOptions {
   pull?: Record<string, unknown>;
   /** files is the pull request's file list; one plain file by default. */
   files?: Record<string, unknown>[];
+  /** commitFiles is the file list of a comparison ending at a commit, when it differs from `files`. */
+  commitFiles?: Record<string, Record<string, unknown>[]>;
   /** runs are the check runs on the head, and deployRuns those on the merge commit; one passed run by default. */
   runs?: CheckRun[];
   deployRuns?: CheckRun[];
+  /** commitRuns are one commit's check runs, or the HTTP status its check runs answer. */
+  commitRuns?: Record<string, CheckRun[] | number>;
   /** checksStatus answers the check runs with this HTTP status instead. */
   checksStatus?: number;
   /** statuses are the commit statuses on every commit; none by default. */
@@ -44,6 +48,10 @@ export interface FakeGitHubOptions {
   treeStatus?: number;
   /** mergeStatus answers a merge with this HTTP status instead of merging. */
   mergeStatus?: number;
+  /** baseCompare answers the comparison of the base branch with its earlier tip. */
+  baseCompare?: Record<string, unknown>;
+  /** during runs as a request for that part is answered, such as a push that lands meanwhile. */
+  during?: { files?: () => void; merge?: () => void };
 }
 
 /** FILES is the fake pull request's one changed file. */
@@ -83,6 +91,9 @@ export interface CheckSuite {
 /** GREEN is one passed check run, `ci` from GitHub Actions. */
 export const GREEN: CheckRun[] = [{ status: "completed", conclusion: "success", name: "ci", app: { id: 15368 } }];
 
+/** isFileList says whether a request is for the files changed between two commits, not for their diff. */
+export const isFileList = (url: string) => url.includes(`...${HEAD_SHA}?per_page=1`);
+
 /**
  * fakeGitHub answers the issue, the pull request, its files and checks, the diff between its commits, and merges, and
  * records every request. It reads `options` on each request, so a test can change them between syncs.
@@ -109,15 +120,22 @@ export function fakeGitHub(options: FakeGitHubOptions = {}) {
     if (path.endsWith("/pulls/9")) return Response.json(pull());
     if (path.endsWith("/pulls/9/files")) {
       const start = (Number(page ?? 1) - 1) * 100;
-      return Response.json((options.files ?? FILES).slice(start, start + 100));
+      const listed = (options.files ?? FILES).slice(start, start + 100);
+      options.during?.files?.();
+      return Response.json(listed);
     }
     if (path.endsWith("/pulls/9/merge")) {
-      const status = options.mergeStatus ?? 200;
+      options.during?.merge?.();
+      // As GitHub does: a merge pinned to a commit that is no longer the head is refused.
+      const moved = body !== undefined && JSON.parse(body).sha !== (pull().head as { sha: string }).sha;
+      const status = options.mergeStatus ?? (moved ? 409 : 200);
       return status === 200 ? Response.json({ merged: true, sha: MERGE_SHA }) : new Response("no", { status });
     }
     if (path.endsWith("/check-runs")) {
       if (options.checksStatus) return new Response("no", { status: options.checksStatus });
-      const runs = (path.includes(MERGE_SHA) ? options.deployRuns : options.runs) ?? GREEN;
+      const own = Object.entries(options.commitRuns ?? {}).find(([sha]) => path.includes(sha))?.[1];
+      if (typeof own === "number") return new Response("no", { status: own });
+      const runs = own ?? (path.includes(MERGE_SHA) ? options.deployRuns : options.runs) ?? GREEN;
       return Response.json({ total_count: runs.length, check_runs: runs });
     }
     if (path.endsWith("/status")) {
@@ -139,6 +157,15 @@ export function fakeGitHub(options: FakeGitHubOptions = {}) {
       if (options.treeStatus) return new Response("no", { status: options.treeStatus });
       return Response.json({ tree: options.tree ?? [], truncated: false });
     }
+    const head = (pull().head as { sha?: string }).sha;
+    const range = /\/compare\/[0-9a-z]+\.\.\.([0-9a-z]+)$/.exec(path)?.[1];
+    const listing = range !== undefined && (range === head || options.commitFiles?.[range] !== undefined);
+    if (listing && new URL(url).searchParams.has("per_page")) {
+      options.during?.files?.();
+      return Response.json({ files: options.commitFiles?.[range] ?? options.files ?? FILES });
+    }
+    if (path.includes("/compare/") && new URL(url).searchParams.has("per_page"))
+      return Response.json(options.baseCompare ?? { status: "ahead", total_commits: 0, files: [] });
     if (path.includes("/compare/")) return new Response(options.diff ?? DIFF);
     return new Response("not found", { status: 404 });
   };

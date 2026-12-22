@@ -72,11 +72,11 @@ export interface ReviewRecord {
   round: number;
   /** writer is wboard's ID for the session that opened the pull request. */
   writer: string;
-  /** head is the commit the reviewer was given. A merge may take only this commit; a later push needs a new review. */
+  /** head is the commit the reviewer was given. A later head is merged only if it keeps the same patch (#326). */
   head?: string;
   /** truncated says the reviewer saw only part of the issue or the diff, so a person should decide. */
   truncated?: boolean;
-  /** patchIdentity is the identity of the patch the reviewer saw (#321, shadow); absent when it could not be computed. */
+  /** patchIdentity is the identity of the patch the reviewer saw (#321); absent when it could not be computed. */
   patchIdentity?: string;
   /** baseSha is the pull request's `base.sha` at review start; for display only. */
   baseSha?: string;
@@ -103,9 +103,11 @@ export interface ReviewRecord {
   /**
    * verdictRecord is where the review's verdict record (#326) stands. It is stamped `due` with the verdict, so a review
    * without it ended before the stamp existed. `saved` means the record is stored; `never`, that none can be made. The
-   * gate does not read it yet.
+   * gate judges a stamped review from its record.
    */
   verdictRecord?: "due" | "saved" | "never";
+  /** recordRefusal says why none can be made, when wboard knows. */
+  recordRefusal?: string;
   /** firstRead is what a due record is built from, and recordTriedAt when the sweep last retried it. */
   firstRead?: FirstRead;
   recordTriedAt?: number;

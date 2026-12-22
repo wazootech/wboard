@@ -3,9 +3,7 @@ import { type GitHubRead, githubGet } from "@/backend/review-policy/pull.ts";
 import { modeless } from "@/backend/review-policy/modes.ts";
 import type { SyncFile } from "@/core/verdict/sync-hash.ts";
 
-/** The changed-file list and the head tree's modes, read once for a review's material and again for its facts. */
-
-const FILES_PAGE = 100;
+/** The changed-file list and the head tree's modes, both pinned to commit SHAs, read once for a review's material and again for its facts. */
 
 /** JSON_TYPE is GitHub's JSON media type. */
 export const JSON_TYPE = "application/vnd.github+json";
@@ -22,22 +20,30 @@ export interface ChangedFiles {
   files: SyncFile[];
 }
 
-/** readFiles lists every path the pull request touches, and each file's blob sha, in `ceil(count / 100)` reads. */
-export async function readFiles(read: GitHubRead, ref: TaskRef, pull: number, count: number): Promise<ChangedFiles> {
+/**
+ * readFiles lists every path changed between two commits, and each file's blob sha. It compares the commits by SHA,
+ * never by pull request number, so a branch that moves meanwhile cannot lend another commit's blobs to the head being
+ * judged. GitHub lists a comparison's files on its first page, at most 300 (MAX_PATHS); a list that is not exactly
+ * `count` long is refused.
+ */
+export async function readFiles(
+  read: GitHubRead,
+  ref: TaskRef,
+  base: string,
+  head: string,
+  count: number,
+): Promise<ChangedFiles> {
+  const range = `/compare/${base}...${head}?per_page=1`;
+  const listed = ((await (await githubGet(read, ref, range, JSON_TYPE)).json()) as { files?: unknown }).files;
+  if (!Array.isArray(listed) || listed.length !== count) throw new Error("GitHub did not list every changed file");
   const paths: string[] = [];
   const files: SyncFile[] = [];
-  for (let page = 1; files.length < count; page++) {
-    const path = `/pulls/${pull}/files?per_page=${FILES_PAGE}&page=${page}`;
-    const batch: unknown = await (await githubGet(read, ref, path, JSON_TYPE)).json();
-    if (!Array.isArray(batch) || batch.length === 0) break;
-    for (const file of batch as FileJson[]) {
-      if (typeof file.filename !== "string") throw new Error("GitHub listed a file without a name");
-      paths.push(file.filename);
-      if (typeof file.previous_filename === "string") paths.push(file.previous_filename);
-      files.push({ path: file.filename, sha: typeof file.sha === "string" ? file.sha : null });
-    }
+  for (const file of listed as FileJson[]) {
+    if (typeof file.filename !== "string") throw new Error("GitHub listed a file without a name");
+    paths.push(file.filename);
+    if (typeof file.previous_filename === "string") paths.push(file.previous_filename);
+    files.push({ path: file.filename, sha: typeof file.sha === "string" ? file.sha : null });
   }
-  if (files.length !== count) throw new Error("GitHub did not list every changed file");
   return { paths, files };
 }
 

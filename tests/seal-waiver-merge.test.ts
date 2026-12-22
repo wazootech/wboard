@@ -37,7 +37,8 @@ const unsettled = (runId: string) => [
   seal({
     id: "seal_w",
     runId,
-    scopes: [scope({ status: "missing", failure: "github_unavailable", endRef: HEAD_SHA })],
+    // A failed capture has neither a head nor an identity, as scopeFor stores it.
+    scopes: [scope({ status: "missing", failure: "github_unavailable", endRef: null, patchIdentity: null })],
   }),
 ];
 const waiverFor = (runId: string, now: number, over: Partial<UnsignedWaiver> = {}) =>
@@ -101,9 +102,11 @@ describe("a waiver opens the merge gate end to end (#314)", () => {
     saveSeal(r.sql, unsettled(id)[0]!);
     const store = new WaiverStore(r.sql, new WaiverEvents(r.log), SECRET, () => r.now.at);
     const waiver = store.record(waiverFor(id, r.now.at));
+    // The gate reads the waivers twice: first with the seals, then for the stored verdict. Withdraw on the last read.
+    let reads = 0;
     r.deps.internal.waiversFor = async (run) => {
       const read = store.verifiedForRun(run);
-      store.withdraw(run, waiver.id, PERSON);
+      if (++reads === 2) store.withdraw(run, waiver.id, PERSON);
       return read;
     };
     r.say("fake_2", "merge");

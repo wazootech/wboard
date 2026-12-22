@@ -41,12 +41,12 @@ describe("recording the verdict object (#323)", () => {
       expect(stored).toHaveLength(1);
       expect(stored[0]?.verifier.placement).toBe("cloud");
       expect(JSON.stringify(stored)).not.toContain(SENTINEL);
-      const status = { merge: "pass_with_notes", iterate: "fail", human: "inconclusive" } as const;
+      const status = { merge: "pass", iterate: "fail", human: "inconclusive" } as const;
       expect(stored[0]?.status).toBe(status[verdict]);
     });
   }
 
-  test("a failing append is logged and the action still happens", async () => {
+  test("a failing append is logged, waits, and goes to a person past the window", async () => {
     const { r, stored, appends } = await recording({ fail: true });
     const log = console.error;
     const lines: unknown[][] = [];
@@ -54,18 +54,24 @@ describe("recording the verdict object (#323)", () => {
     try {
       r.say("fake_2", "merge");
       await syncOrg(r.deps);
+      expect([appends(), r.action()]).toEqual([1, undefined]);
+      r.now.at += CI_WAIT_MS + 1;
+      await syncOrg(r.deps);
     } finally {
       console.error = log;
     }
-    expect(appends()).toBe(1);
     expect(stored).toEqual([]);
     expect(lines.some((l) => l[0] === "wboard verdict:")).toBe(true);
-    expect(r.action()).toMatchObject({ stage: "done", outcome: "merge" });
+    expect(r.action()).toMatchObject({
+      outcome: "human",
+      reason: "there is no saved verdict record: none was saved for this review",
+    });
+    expect(r.merges()).toEqual([]);
   });
 
   test("an unreadable pull request records not_checked CI, never holds", async () => {
     const { r, stored } = await recording();
-    r.gh.options.pull = { head: { sha: "e".repeat(40), ref: "wboard-7", repo: { full_name: "acme/app" } } };
+    r.gh.options.pull = { state: "closed" };
     r.say("fake_2", "merge");
     r.now.at += CI_WAIT_MS + 1;
     await syncOrg(r.deps);
@@ -75,7 +81,7 @@ describe("recording the verdict object (#323)", () => {
 
   test("a run from before findings and outputHash records notes_unknown for a MERGE", async () => {
     const { r, stored } = await recording();
-    r.say("fake_2", "merge");
+    r.say("fake_2", "merge", "", 50, null);
     await syncOrg(r.deps);
     const review: ReviewRecord | undefined = r.reviewers()[0]?.review;
     expect(review?.findings).toBeUndefined();

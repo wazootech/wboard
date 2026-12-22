@@ -4,7 +4,7 @@ import { readFacts } from "@/backend/review-policy/facts.ts";
 import { DIFF_MAX, readMaterial } from "@/backend/review-policy/material.ts";
 import type { ReviewRecord } from "@/backend/review-policy/record.ts";
 import type { Fetch } from "@/github/client.ts";
-import { fakeGitHub, HEAD_SHA } from "./fixtures/fake-github.ts";
+import { fakeGitHub, HEAD_SHA, isFileList } from "./fixtures/fake-github.ts";
 import { PR, TASK } from "./fixtures/review-world.ts";
 
 const SENTINEL = "SENTINEL-DIFF-TEXT";
@@ -23,7 +23,7 @@ function worldOf(n: number, line = "x", pad = 0) {
 }
 
 const review: ReviewRecord = { pullRequest: PR, round: 1, writer: "ws_1", head: HEAD_SHA, truncated: false };
-const filesCalls = (calls: { url: string }[]) => calls.filter((c) => new URL(c.url).pathname.endsWith("/files")).length;
+const filesCalls = (calls: { url: string }[]) => calls.filter((c) => isFileList(c.url)).length;
 
 describe("patch identity on reviews (shadow)", () => {
   test("material and facts agree for an unchanged pull request, and differ after a one-line push", async () => {
@@ -45,7 +45,7 @@ describe("patch identity on reviews (shadow)", () => {
     const moved: Fetch = async (input, init) => {
       const response = await fetcher(input, init);
       const path = new URL(String(input)).pathname;
-      if (path.endsWith("/files")) listed = true;
+      if (isFileList(String(input))) listed = true;
       if (!listed || !path.endsWith("/pulls/9")) return response;
       const pull = (await response.json()) as { head: { sha: string } };
       return Response.json({ ...pull, head: { ...pull.head, sha: "e".repeat(40) } });
@@ -53,6 +53,15 @@ describe("patch identity on reviews (shadow)", () => {
     const material = await readMaterial(TASK, 9, { fetch: moved });
     expect(material.headSha).toBe(HEAD_SHA);
     expect([material.patchIdentity, material.files, material.syncBase]).toEqual([undefined, undefined, undefined]);
+  });
+
+  test("review start takes blob shas from the head's own commit, not the pull request's list (#326)", async () => {
+    const world = worldOf(1);
+    const atHead = [{ ...world.files[0]!, sha: "9".repeat(40) }];
+    const { fetcher } = fakeGitHub({ ...world, commitFiles: { [HEAD_SHA]: atHead } });
+    expect((await readMaterial(TASK, 9, { fetch: fetcher })).files).toEqual([
+      { path: atHead[0]!.filename, sha: atHead[0]!.sha },
+    ]);
   });
 
   test("the identity comes from the full diff, while the reviewer's diff and covered are cut", async () => {
@@ -77,12 +86,18 @@ describe("patch identity on reviews (shadow)", () => {
     expect(bindMaterial(review, material).patchIdentity).toBeUndefined();
   });
 
+  test("a review with no changed-file list is bound without a sync hash, and without a failure (#326)", () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    const material = { title: "", body: "", diff: "", headSha: HEAD_SHA, issueCut: false, diffCut: false };
+    expect(bindMaterial(review, material).syncHash).toBeUndefined();
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
   test("a failing file list leaves the identity off and the material readable", async () => {
     const { fetcher } = fakeGitHub(worldOf(1));
     const broken: Fetch = (url, init) =>
-      new URL(url).pathname.endsWith("/files")
-        ? Promise.resolve(new Response("no", { status: 500 }))
-        : fetcher(url, init);
+      isFileList(url) ? Promise.resolve(new Response("no", { status: 500 })) : fetcher(url, init);
     const warn = spyOn(console, "warn").mockImplementation(() => {});
     const material = await readMaterial(TASK, 9, { fetch: broken });
     const bound = bindMaterial(review, material);
@@ -92,18 +107,13 @@ describe("patch identity on reviews (shadow)", () => {
     warn.mockRestore();
   });
 
-  test("review start reads the file list in ceil(n / 100) requests, and the base branch once", async () => {
-    for (const [n, pages] of [
-      [1, 1],
-      [100, 1],
-      [101, 2],
-      [300, 3],
-    ] as const) {
+  test("review start reads the file list in one comparison, and the base branch once", async () => {
+    for (const n of [1, 101, 300]) {
       const { fetcher, calls } = fakeGitHub(worldOf(n));
       const material = await readMaterial(TASK, 9, { fetch: fetcher });
-      expect(filesCalls(calls)).toBe(pages);
-      // The pull request is read twice: again after the file list, to see that its head did not move (#326).
-      expect(calls.length).toBe(4 + pages + 1);
+      expect(filesCalls(calls)).toBe(1);
+      // The pull request is read twice: again after the reads, to see that its head did not move (#326).
+      expect(calls.length).toBe(6);
       expect(material.patchIdentity).toBeDefined();
     }
   });
@@ -157,9 +167,7 @@ describe("patch identity on reviews (shadow)", () => {
     const warn = spyOn(console, "warn").mockImplementation(() => {});
     const failing = fakeGitHub(worldOf(2, SENTINEL));
     const broken: Fetch = (url, init) =>
-      new URL(url).pathname.endsWith("/files")
-        ? Promise.resolve(new Response("no", { status: 500 }))
-        : failing.fetcher(url, init);
+      isFileList(url) ? Promise.resolve(new Response("no", { status: 500 })) : failing.fetcher(url, init);
     await readMaterial(TASK, 9, { fetch: broken });
     expect(warn).toHaveBeenCalled();
     expect(JSON.stringify(warn.mock.calls)).not.toContain(SENTINEL);
