@@ -5,6 +5,9 @@ import { parseTaskId } from "@/core/task.ts";
 /** GITHUB is the provider every v1 record uses. */
 export const GITHUB: ProviderRef = { kind: "github", instance: "github.com" };
 
+/** githubUrl is the web address of `path` on GitHub, such as `owner/repo`. */
+export const githubUrl = (path: string): string => `https://${GITHUB.instance}/${path}`;
+
 /** RepoLookup finds the RepoRef bound to a lower-case `owner/repo` locator, or undefined when this board has none. */
 export type RepoLookup = (locator: string) => RepoRef | undefined;
 

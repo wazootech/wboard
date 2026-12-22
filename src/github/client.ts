@@ -47,7 +47,10 @@ export function createGitHub(token: string, fetcher: Fetch = fetch): GitHub {
       body: JSON.stringify({ query, variables }),
     });
     if (!response.ok) throw new GitHubError(`GitHub GraphQL returned HTTP ${response.status}`);
-    const body: unknown = await response.json();
+    const body: unknown = await response.json().catch((cause: unknown) => {
+      if (cause instanceof SyntaxError) throw new GitHubError("GitHub GraphQL returned an unreadable reply");
+      throw cause;
+    });
     if (typeof body !== "object" || body === null) throw new GitHubError("GitHub GraphQL returned no JSON object");
     const { data, errors } = body as { data?: unknown; errors?: { message?: unknown; type?: unknown }[] };
     // A classic token without `read:org` makes GitHub reject team fields. Ask again without them, so team review

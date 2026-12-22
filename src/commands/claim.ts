@@ -6,7 +6,7 @@ import type { Activity } from "@/core/activity.ts";
 import { parseTaskId } from "@/core/task.ts";
 import type { WorkItemRef } from "@/core/scm/types.ts";
 import { githubAssign } from "@/github/assign.ts";
-import { githubToken } from "@/github/client.ts";
+import { GitHubError, githubToken } from "@/github/client.ts";
 import { transitionalDirectory } from "@/github/directory.ts";
 import { createPresenceClient, type PresenceClient } from "@/presence/client.ts";
 import type { PresenceInput } from "@/presence/types.ts";
@@ -55,7 +55,9 @@ export async function assignIfFree(token: string, task: string, login: string): 
     repo = await directory.resolve(`${parsed.owner}/${parsed.repo}`);
   } catch (error) {
     const status = error instanceof Error ? /HTTP (\d+)/.exec(error.message)?.[1] : undefined;
-    return `could not read ${task} to assign it (${status ? `HTTP ${status}` : "network error or timeout"})`;
+    // A GitHubError with no status is an answer wboard cannot read, not a lost one.
+    const why = error instanceof GitHubError ? "an unreadable reply" : "network error or timeout";
+    return `could not read ${task} to assign it (${status ? `HTTP ${status}` : why})`;
   }
   if (!repo) return `could not read ${task} to assign it (HTTP 404)`;
   const item: WorkItemRef = { repo, kind: "issue", id: String(parsed.number) };
