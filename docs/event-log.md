@@ -221,3 +221,8 @@ item, and `supersedes_seq` is the grant's event. It has no sensitive fields.
   checks the header against what the file holds (the first `seq` is `from_seq` and the count is
   `to_seq - from_seq + 1`, so an empty or tail-cut file breaks with `range`), then runs `verifyRange` from
   `anchor_prev_hash`. `verifyRange` also treats a `seq` below 1 as malformed. It prints the first broken `seq`.
+- **Stored hashes.** `GET /<org>/v1/events/verify`, for a GitHub org owner, recomputes every stored hash and signature:
+  events (with their chain and sensitive digests), verdicts, seals, delegations, waivers, and withdrawals. It writes
+  nothing and answers counts and failed IDs only, at most 100 per type, with how many records carry a repository
+  reference. One request checks at most 1,000 records; repeat with `?cursor=<next>` until `next` is null. It cannot
+  see records cut from the end of a table.

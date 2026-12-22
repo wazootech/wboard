@@ -25,21 +25,24 @@ function scopeFields(s: SealScope) {
   };
 }
 
+/** sealFields names every hashed field of a seal, copied by name. */
+export function sealFields(seal: CheckpointSeal) {
+  return {
+    org: seal.org,
+    delegationId: seal.delegationId,
+    runId: seal.runId,
+    attemptId: seal.attemptId,
+    parentSealId: seal.parentSealId,
+    supersedesSealId: seal.supersedesSealId,
+    definitionHash: seal.definitionHash,
+    providerEnd: seal.providerEnd,
+    scopes: seal.scopes.map(scopeFields),
+    noScopeReason: seal.noScopeReason,
+    capturedAt: seal.capturedAt,
+  };
+}
+
 /** contentHashOf is the hash of a seal's fields other than `id` and `contentHash`, copied by name. A scope's `baselineRef` is audit only and is not hashed. */
 export function contentHashOf(seal: CheckpointSeal): string {
-  return sha256Hex(
-    canonicalize({
-      org: seal.org,
-      delegationId: seal.delegationId,
-      runId: seal.runId,
-      attemptId: seal.attemptId,
-      parentSealId: seal.parentSealId,
-      supersedesSealId: seal.supersedesSealId,
-      definitionHash: seal.definitionHash,
-      providerEnd: seal.providerEnd,
-      scopes: seal.scopes.map(scopeFields),
-      noScopeReason: seal.noScopeReason,
-      capturedAt: seal.capturedAt,
-    }),
-  );
+  return sha256Hex(canonicalize(sealFields(seal)));
 }
