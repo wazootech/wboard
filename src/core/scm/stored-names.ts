@@ -43,6 +43,8 @@ export interface KnownName {
   name: string;
   first: number;
   last: number;
+  /** from is when the start of the run that recorded it vouches for the name, a little before `first`. */
+  from?: number;
 }
 
 /**

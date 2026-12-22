@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { RepositoryRegistry } from "@/worker/repository-registry.ts";
 import { storedNames } from "@/worker/stored-names.ts";
+import { decideAll } from "@/core/scm/backfill.ts";
 import { GITHUB } from "@/core/scm/github.ts";
 import { memorySql } from "./fixtures/memory-sql.ts";
 
@@ -222,5 +223,28 @@ describe("collecting stored names (#250)", () => {
     const { cut, names } = await storedNames(w.sql, w.store);
     expect(cut).toEqual(["spend: 1 records are dated in the future and were not read"]);
     expect(names.map((n) => n.name)).toEqual(["acme/one"]);
+  });
+
+  test("the registry vouches from the start of the run it recorded, or else 10 seconds before its row", async () => {
+    const w = world();
+    let at = 0;
+    const registry = new RepositoryRegistry(w.sql, () => at);
+    const see = (id: string, name: string, runId: string, when: number) => {
+      at = when;
+      const sighting = { provider: GITHUB, id, name, askedName: name, runId, readAt: when };
+      registry.record({ ...sighting, providerCreatedAt: null });
+    };
+    see("7", "acme/one", "ws_none", 50_000);
+    w.sql.exec("CREATE TABLE sessions (id TEXT PRIMARY KEY, task TEXT, started_at INTEGER, detail TEXT)");
+    w.sql.exec("INSERT INTO sessions VALUES ('ws_1', 'acme/two#1', 20000, '{}')");
+    see("8", "acme/two", "ws_1", 23_000);
+    const { names, known } = await storedNames(w.sql, w.store);
+    const from = (id: string) => known[id]!.flatMap((k) => (k.from === undefined ? [] : [[k.first, k.from]]));
+    expect(from("7")).toEqual([[50_000, 40_000]]);
+    expect(from("8")).toEqual([[23_000, 20_000]]);
+    // So a name first used by that run is confirmed back to it.
+    const read = { ok: true as const, id: "8", name: "acme/two", providerCreatedAt: 0 };
+    const two = names.filter((n) => n.name === "acme/two");
+    expect(decideAll({ names: two, known }, [read])[0]).toMatchObject({ flags: [], confirmedSince: 20_000 });
   });
 });

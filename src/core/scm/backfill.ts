@@ -38,7 +38,7 @@ function decide(record: NamedRecords, read: Read, seen: Seen): ReportEntry {
   if (link && seen.stored.get(link.id)!.length > 1) flags.push("shared");
   // A record older than the first evidence may have meant another repository: the evidence says nothing about it.
   const spans = link ? (seen.known[link.id] ?? []).filter((k) => k.name === name) : [];
-  const confirmedSince = spans.length > 0 ? Math.min(...spans.map((k) => k.first)) : null;
+  const confirmedSince = spans.length > 0 ? Math.min(...spans.map((k) => k.from ?? k.first)) : null;
   if (link && confirmedSince === null) flags.push("unconfirmed");
   else if (link && confirmedSince! > oldest!) flags.push("confirmed_since");
   return {

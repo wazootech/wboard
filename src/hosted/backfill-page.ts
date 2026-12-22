@@ -1,4 +1,4 @@
-import { day, WHY } from "@/core/scm/backfill-refusal.ts";
+import { WHY } from "@/core/scm/backfill-refusal.ts";
 import type { Flag, ReportEntry } from "@/core/scm/backfill.ts";
 import type { Report } from "@/hosted/backfill.ts";
 import { escapeHtml } from "@/web/html.ts";
@@ -20,12 +20,11 @@ const CHECK: Partial<Record<Flag, string>> = {
   shared: "Check this: another stored name leads to this repository too.",
 };
 
-/** note says how far back wboard's own evidence for a link goes, when not as far as its oldest record. */
-function note(flag: Flag, since: number | null): string | undefined {
-  if (flag === "unconfirmed") return "No recorded repository ID for these runs.";
-  if (flag !== "confirmed_since") return undefined;
-  return `wboard has recorded this repository under this name only since ${day(since)}; older records are not confirmed.`;
-}
+/** NOTES say that wboard's own evidence for a link does not reach its oldest record. */
+const NOTES: Partial<Record<Flag, string>> = {
+  unconfirmed: "No recorded repository ID for these runs.",
+  confirmed_since: "Not confirmed: approve only if this name always meant this repository.",
+};
 
 const risky = (e: ReportEntry) => e.flags.some((flag) => CHECK[flag] !== undefined);
 
@@ -39,7 +38,7 @@ function records([kind, count]: [string, number]): string {
 
 function entry(e: ReportEntry): string {
   const flags = e.flags.map((flag) => {
-    const muted = note(flag, e.confirmedSince);
+    const muted = NOTES[flag];
     return muted ? `<p class="muted">${muted}</p>` : `<p class="warn">${CHECK[flag]}</p>`;
   });
   const verdict = e.refusal
@@ -48,7 +47,7 @@ function entry(e: ReportEntry): string {
 ${e.runs > 0 ? `<p class="muted">Recorded runs that agree: ${e.runs}</p>` : ""}
 ${flags.join("")}`;
   return `<article><h2>${escapeHtml(e.name)}</h2>${verdict}
-<p class="muted">${escapeHtml(Object.entries(e.uses).map(records).join(", "))}. Oldest ${date(e.oldest)}, newest ${date(e.newest)} (UTC).</p></article>`;
+<p class="muted">${escapeHtml(Object.entries(e.uses).map(records).join(", "))}. Oldest ${date(e.oldest)}, newest ${date(e.newest)} (UTC).</p>${e.refusal ? "<p>Nothing to do: it stays unlinked.</p>" : ""}</article>`;
 }
 
 function shell(body: string): string {
@@ -70,7 +69,7 @@ export function backfillPage(org: string, report: Report): string {
   );
   const gaps = [...report.cut, ...unread];
   const links = report.entries.filter((e) => e.decision === "link");
-  const older = links.filter((e) => e.flags.some((flag) => note(flag, null) !== undefined)).length;
+  const older = links.filter((e) => e.flags.some((flag) => NOTES[flag] !== undefined)).length;
   return shell(`<h1>Repository names in ${escapeHtml(org)}</h1>
 <p>A dry run: nothing is stored. ${links.length} to link, ${report.entries.length - links.length} refused.</p>
 <p><strong>${older} of ${links.length} links have no evidence for their older records, from before wboard's registry started. For those, you must know that the name has always meant this repository.</strong></p>

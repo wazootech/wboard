@@ -10,6 +10,9 @@ export interface Registry {
   known: Record<string, KnownName[]>;
 }
 
+/** START_GAP_MS is how long after a run's start its registry row may be written, for a run with no record of its own. */
+const START_GAP_MS = 10_000;
+
 type Row = Record<string, string | number>;
 
 /** eachRow hands `take` every row of a registry table, a page at a time, so other requests get a turn. */
@@ -37,18 +40,23 @@ export async function readRegistry(sql: SpendSql, at: number): Promise<Registry>
   const ids = new Map((sql.exec(bound).toArray() as Row[]).map((row) => [row.repo_id, String(row.binding_id)]));
   /** spans is each repository's time under each name it was asked for or seen as. */
   const spans = new Map<string, KnownName & { id: string }>();
-  const know = (key: string, id: string, name: string, first: number, last: number) => {
-    const span = spans.get(key) ?? { id, name, first, last };
-    spans.set(key, { ...span, first: Math.min(span.first, first), last: Math.max(span.last, last) });
+  const know = (key: string, { id, name, first, last, from }: KnownName & { id: string }) => {
+    const span = spans.get(key) ?? { id, name, first, last, from };
+    const vouched = from === undefined ? undefined : Math.min(span.from ?? from, from);
+    spans.set(key, { id, name, first: Math.min(span.first, first), last: Math.max(span.last, last), from: vouched });
   };
+  // A run is recorded just after it starts, so its own start is when its row vouches from.
+  const runs = sql.exec("SELECT 1 FROM sqlite_master WHERE name = 'sessions'").toArray().length > 0;
+  const started = runs ? "(SELECT started_at FROM sessions WHERE id = run_id)" : "NULL";
   const counts = new Map<string, Map<string, KnownRepository & { count: number }>>();
-  await eachRow(sql, "repository_runs", "run_id", "repo_id, asked_name, at", (row) => {
+  await eachRow(sql, "repository_runs", "run_id", `repo_id, asked_name, at, ${started} AS started`, (row) => {
     const id = ids.get(row.repo_id!);
     if (id === undefined || Number(row.at) > at) return;
     const [repo, name, when] = [row.repo_id as RepoId, String(row.asked_name).toLowerCase(), Number(row.at)];
     const under = counts.get(name) ?? new Map();
     counts.set(name, under.set(repo, { repo, id, count: (under.get(repo)?.count ?? 0) + 1 }));
-    know(`${repo} ${name}`, id, name, when, when);
+    const from = Math.min(Number(row.started ?? when - START_GAP_MS), when);
+    know(`${repo} ${name}`, { id, name, first: when, last: when, from });
   });
   // Each period keeps its own span: a repository that left a name and came back did not hold it in between.
   await eachRow(sql, "repository_names", "seq", "repo_id, name_key, first_seen, last_seen", (row) => {
@@ -58,12 +66,13 @@ export async function readRegistry(sql: SpendSql, at: number): Promise<Registry>
     const seen = registry.seen.get(name) ?? [];
     if (!seen.some((known) => known.id === id)) registry.seen.set(name, [...seen, { repo, id }]);
     // A period seen again after the cutoff ends at the cutoff here.
-    know(`period ${row.k}`, id, name, Number(row.first_seen), Math.min(Number(row.last_seen), at));
+    const [first, last] = [Number(row.first_seen), Math.min(Number(row.last_seen), at)];
+    know(`period ${row.k}`, { id, name, first, last });
   });
   for (const [name, under] of counts) {
     const runs = [...under.values()].sort((a, b) => (a.repo < b.repo ? -1 : 1));
     registry.runs.set(name, runs);
   }
-  for (const { id, name, first, last } of spans.values()) (registry.known[id] ??= []).push({ name, first, last });
+  for (const { id, ...span } of spans.values()) (registry.known[id] ??= []).push(span);
   return registry;
 }

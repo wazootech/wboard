@@ -187,8 +187,9 @@ describe("the backfill dry run route (#250)", () => {
     // The notes are muted and do not move a link up; only a warning does.
     expect(page).toContain('<p class="muted">No recorded repository ID for these runs.</p>');
     expect(page).toContain(
-      '<p class="muted">wboard has recorded this repository under this name only since 1970-01-02;',
+      '<p class="muted">Not confirmed: approve only if this name always meant this repository.</p>',
     );
+    expect(page.match(/Nothing to do: it stays unlinked\.<\/p><\/article>/g)).toHaveLength(1);
     expect(page).toContain("2 of 4 links have no evidence for their older records");
     expect(page).toContain("5 run records.");
     const at = ["&lt;risky&gt;", "unconfirmed", "late", "clean", "refused"].map((n) => page.indexOf(`<h2>a/${n}</h2>`));
@@ -280,6 +281,22 @@ describe("the backfill dry run route (#250)", () => {
       const w = await owners(() => new Response("{}", { status, headers }));
       expect([status, (await report(w)).complete]).toEqual([status, complete]);
     }
+  });
+
+  test("a secondary rate limit says so only in its message, and leaves the list incomplete", async () => {
+    const logged = [spyOn(console, "error"), spyOn(console, "warn"), spyOn(console, "log")];
+    const headers = { "x-ratelimit-remaining": "4000" };
+    const body = { message: "You have exceeded a secondary RATE limit. acme/secret" };
+    const limited = await owners(() => Response.json(body, { status: 403, headers }));
+    const answer = await ask(limited);
+    expect(JSON.parse(answer.text)).toMatchObject({ complete: false, entries: [{ refusal: "rate_limited" }] });
+    expect(answer.text).not.toContain("secondary");
+    const plain = () => Response.json({ message: "Resource not accessible" }, { status: 403 });
+    for (const read of [plain, () => new Response("rate limit, not JSON", { status: 403 })]) {
+      const w = await owners(read);
+      expect(await report(w)).toMatchObject({ complete: true, entries: [{ refusal: "forbidden" }] });
+    }
+    for (const spy of logged) expect(spy).not.toHaveBeenCalled();
   });
 
   test("the settings page links to the report for owners only", async () => {
