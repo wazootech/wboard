@@ -1,11 +1,5 @@
-import {
-  collectNames,
-  type Cutoff,
-  type Found,
-  referenceName,
-  type StoredName,
-  type StoredNames,
-} from "@/core/scm/stored-names.ts";
+import { collectNames, type Cutoff, type Found, type StoredName, type StoredNames } from "@/core/scm/stored-names.ts";
+import { GITHUB_RULES, referenceName } from "@/core/scm/github.ts";
 import type { SpendSql } from "@/worker/spend.ts";
 import { eachRecord, type ReportKv, type StoredRecord, takeCutoff } from "@/worker/stored-records.ts";
 import { readRegistry } from "@/worker/stored-registry.ts";
@@ -72,7 +66,7 @@ export async function storedNames(
   });
   const sorted = [...names.values()].sort((a, b) => (a.name < b.name ? -1 : 1));
   if (sorted.length > limits.names) cut.push(`names: only the first ${limits.names} of ${sorted.length} are listed`);
-  const { runs, seen, known } = await readRegistry(sql, cutoff.at);
+  const { runs, seen, known } = await readRegistry(sql, cutoff.at, GITHUB_RULES);
   const listed = sorted
     .slice(0, limits.names)
     .map((n) => ({ ...n, runs: runs.get(n.name) ?? [], seen: seen.get(n.name) ?? [] }));

@@ -1,4 +1,5 @@
 import { workItemRefProblem } from "@/core/scm/check.ts";
+import type { ProviderRules } from "@/core/scm/naming.ts";
 import type { ProviderRef, RepoRef, WorkItemKind, WorkItemRef } from "@/core/scm/types.ts";
 import { parseTaskId } from "@/core/task.ts";
 
@@ -7,6 +8,40 @@ export const GITHUB: ProviderRef = { kind: "github", instance: "github.com" };
 
 /** githubUrl is the web address of `path` on GitHub, such as `owner/repo`. */
 export const githubUrl = (path: string): string => `https://${GITHUB.instance}/${path}`;
+
+/** githubNameKey is the form GitHub compares names in: it ignores case. */
+const githubNameKey = (name: string): string => name.toLowerCase();
+
+/** GITHUB_RULES are GitHub's rules for names and dates. It states a creation time in whole seconds. */
+export const GITHUB_RULES: ProviderRules = {
+  provider: GITHUB,
+  label: "GitHub",
+  isName: (name) => typeof name === "string" && name.length <= 200 && /^[^/\s]+\/[^/\s]+$/.test(name),
+  nameKey: githubNameKey,
+  latestCreation: (stated) => Math.floor(stated / 1000) * 1000 + 999,
+};
+
+const OWNER_REPO = String.raw`([a-z0-9][a-z0-9-]*\/(?!\.{1,2}(?![a-z0-9._-]))[a-z0-9._-]+)`;
+const BARE = new RegExp(`^${OWNER_REPO}$`, "i");
+const REFERENCE = [
+  new RegExp(String.raw`^(?:[a-z]+:)?${OWNER_REPO}#\d+(?:@\d+)?$`, "i"),
+  new RegExp(String.raw`^https://github\.com/${OWNER_REPO}/(?:pull|issues)/\d+(?:[/?#].*)?$`, "i"),
+];
+
+/** referenceName is the name key of the `owner/repo` in an old record's work item or pull request reference. */
+export function referenceName(text: string): string | undefined {
+  for (const form of REFERENCE) {
+    const name = form.exec(text)?.[1];
+    if (name) return githubNameKey(name);
+  }
+  return undefined;
+}
+
+/** repositoryName is the name key of a field that holds a bare `owner/repo`, or undefined when it holds none. */
+export function repositoryName(text: string): string | undefined {
+  const name = BARE.exec(text)?.[1];
+  return name === undefined ? undefined : githubNameKey(name);
+}
 
 /** RepoLookup finds the RepoRef bound to a lower-case `owner/repo` locator, or undefined when this board has none. */
 export type RepoLookup = (locator: string) => RepoRef | undefined;

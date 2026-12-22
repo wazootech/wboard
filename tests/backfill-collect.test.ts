@@ -2,8 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { RepositoryRegistry } from "@/worker/repository-registry.ts";
 import { storedNames } from "@/worker/stored-names.ts";
 import { decideAll } from "@/core/scm/backfill.ts";
-import { GITHUB } from "@/core/scm/github.ts";
+import { GITHUB, GITHUB_RULES } from "@/core/scm/github.ts";
+import { bindingKey } from "@/core/scm/repository.ts";
 import { memorySql } from "./fixtures/memory-sql.ts";
+
+/** key is how the registry files a GitHub ID. */
+const key = (id: string) => bindingKey({ provider: GITHUB, id });
 
 /** world holds one record of every kind, and a key-value part with a lease and a host run. */
 function world() {
@@ -123,8 +127,8 @@ describe("collecting stored names (#250)", () => {
       { repo: a.repo, id: "7" },
       { repo: b.repo, id: "8" },
     ]);
-    expect(Object.keys(known).sort()).toEqual(["7", "8"]);
-    expect(known["8"]).toContainEqual({ name: "acme/one", first: 10, last: 10 });
+    expect(Object.keys(known).sort()).toEqual([key("7"), key("8")]);
+    expect(known[key("8")]).toContainEqual({ name: "acme/one", first: 10, last: 10 });
   });
 
   test("records past one page are all counted, and other requests get a turn between pages", async () => {
@@ -187,7 +191,7 @@ describe("collecting stored names (#250)", () => {
     // The records here fit one page each, so these turns are the registry's.
     expect(turns).toBeGreaterThanOrEqual(4);
     expect(names[0]!.runs).toMatchObject([{ id: "7", count: 450 }]);
-    const spans = (name: string) => known["7"]!.filter((k) => k.name === name).map((k) => [k.first, k.last]);
+    const spans = (name: string) => known[key("7")]!.filter((k) => k.name === name).map((k) => [k.first, k.last]);
     expect(spans("acme/c")).toEqual([[1000, 1000]]);
     expect(spans("acme/asked")).toEqual([[1000, 1000]]);
     // The run rows give one span, and each of the 225 times it was seen as acme/b is its own.
@@ -211,8 +215,8 @@ describe("collecting stored names (#250)", () => {
     see("acme/one", 30);
     see("acme/two", 40);
     const after = await storedNames(w.sql, w.store, { cutoff: { ...cutoff, at: 20 } });
-    expect(after.known["7"]).toContainEqual({ name: "acme/one", first: 10, last: 20 });
-    expect(after.known["7"]!.map((k) => k.name)).toEqual(["acme/one", "acme/one"]);
+    expect(after.known[key("7")]).toContainEqual({ name: "acme/one", first: 10, last: 20 });
+    expect(after.known[key("7")]!.map((k) => k.name)).toEqual(["acme/one", "acme/one"]);
     expect(after.names[0]!.runs).toEqual(before.names[0]!.runs);
   });
 
@@ -239,12 +243,15 @@ describe("collecting stored names (#250)", () => {
     w.sql.exec("INSERT INTO sessions VALUES ('ws_1', 'acme/two#1', 20000, '{}')");
     see("8", "acme/two", "ws_1", 23_000);
     const { names, known } = await storedNames(w.sql, w.store);
-    const from = (id: string) => known[id]!.flatMap((k) => (k.from === undefined ? [] : [[k.first, k.from]]));
+    const from = (id: string) => known[key(id)]!.flatMap((k) => (k.from === undefined ? [] : [[k.first, k.from]]));
     expect(from("7")).toEqual([[50_000, 40_000]]);
     expect(from("8")).toEqual([[23_000, 20_000]]);
     // So a name first used by that run is confirmed back to it.
     const read = { ok: true as const, id: "8", name: "acme/two", providerCreatedAt: 0 };
     const two = names.filter((n) => n.name === "acme/two");
-    expect(decideAll({ names: two, known }, [read])[0]).toMatchObject({ flags: [], confirmedSince: 20_000 });
+    expect(decideAll({ names: two, known }, [read], GITHUB_RULES)[0]).toMatchObject({
+      flags: [],
+      confirmedSince: 20_000,
+    });
   });
 });
