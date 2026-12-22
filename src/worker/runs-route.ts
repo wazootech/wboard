@@ -1,12 +1,10 @@
-import type { CardReview } from "@/backend/review-policy/card.ts";
-import type { Inputs, Projected } from "@/core/log/inputs.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { CardEvidence } from "@/core/seal/view.ts";
-import { type CardRecord, verdictPull } from "@/core/verdict/card-record.ts";
-import { cursorOf } from "@/worker/cursor.ts";
+import { evidenceParts, reviewParts } from "@/worker/card-parts.ts";
+import { type CardRepos, UNREGISTERED } from "@/worker/card-repos.ts";
+import { projected, type RecordFor, shownReviews } from "@/worker/card-shown.ts";
 import type { DelegationStore } from "@/worker/delegations.ts";
 import type { EventLog } from "@/worker/event-log.ts";
-import { recordedAfterMerge } from "@/worker/override-checks.ts";
 import { reservationResponse, reserveStart } from "@/worker/reserve.ts";
 import type { RunUpdate } from "@/worker/run-update.ts";
 import type { RunStore } from "@/worker/runs.ts";
@@ -36,58 +34,6 @@ const isRecord = (value: unknown): value is RunRecord => {
 };
 
 /**
- * evidenceByTask is each task's evidence: the settlement of its latest run that is not a reviewer (#313). It needs no
- * review, so a lone writer whose seal failed still shows it.
- */
-function evidenceByTask(
-  store: RunStore,
-  evidenceFor: (run: RunRecord) => CardEvidence | undefined,
-): Record<string, CardEvidence> {
-  const latest = new Map<string, RunRecord>();
-  for (const run of store.writers()) {
-    const seen = latest.get(run.task);
-    if (!seen || run.startedAt > seen.startedAt) latest.set(run.task, run);
-  }
-  const out: Record<string, CardEvidence> = {};
-  for (const [task, run] of latest) {
-    const evidence = evidenceFor(run);
-    if (evidence) out[task] = evidence;
-  }
-  return out;
-}
-
-/** RecordFor reads the latest verdict record of a task's pull request (`owner/repo#n`), as the card shows it. */
-type RecordFor = (task: string, pullRequest: string, runExists: boolean) => CardRecord | undefined;
-
-/** withRecords joins each task's review with its pull request's latest verdict record (#323). */
-function withRecords(
-  reviews: Record<string, CardReview>,
-  has: (runId: string) => boolean,
-  recordFor?: RecordFor,
-): Record<string, CardReview> {
-  if (!recordFor) return reviews;
-  const out: Record<string, CardReview> = {};
-  for (const [task, review] of Object.entries(reviews)) {
-    const pull = verdictPull(task, review.pullRequest);
-    // Only the record of the run the card was built from shows: another round's result is not this card's.
-    const id = review.runId;
-    const record = pull === undefined || id === undefined ? undefined : recordFor(task, pull, has(id));
-    const { stale } = review;
-    out[task] = record?.reviewerRunId === id ? { ...review, record: { ...record!, ...(stale && { stale }) } } : review;
-  }
-  return out;
-}
-
-/** withoutRecorded drops whom to offer an override off the board, once that person recorded it after the merge. */
-function withoutRecorded(reviews: Record<string, CardReview>, log?: EventLog): Record<string, CardReview> {
-  if (!log) return reviews;
-  const recorded = recordedAfterMerge(log);
-  for (const review of Object.values(reviews))
-    if (review.override && recorded.has(review.override)) delete review.overrideFor;
-  return reviews;
-}
-
-/**
  * handleRuns answers `/internal/runs/` (and `/internal/sessions/`, its alias):
  *
  * - `GET ?task=<task>` lists a task's runs, `GET ?live` the runs that have not ended, and
@@ -107,6 +53,7 @@ export async function handleRuns(
   delegations?: DelegationStore,
   evidenceFor?: (run: RunRecord) => CardEvidence | undefined,
   recordFor?: RecordFor,
+  repos: CardRepos = UNREGISTERED,
 ): Promise<Response> {
   const url = new URL(request.url);
   const prefix = url.pathname.startsWith(OLD_RUNS_PATH) ? OLD_RUNS_PATH : RUNS_PATH;
@@ -126,17 +73,13 @@ export async function handleRuns(
     const acting = url.searchParams.get("unacted");
     if (acting) return json(200, store.unacted(acting));
     if (url.searchParams.has("reviews")) {
-      const reviews = withoutRecorded(store.reviews(), log);
-      const data = withRecords(reviews, (id) => store.get(id) !== undefined, recordFor);
-      const inputs: Inputs = { registry: { evaluatedAt: Date.now(), tasks: Object.keys(data).length } };
-      const body: Projected<Record<string, CardReview>> = { cursor: cursorOf(log), inputs, data };
-      return json(200, body);
+      const placed = reviewParts(store.reviewRuns(), repos);
+      const shown = shownReviews(placed, (id) => store.get(id), log, recordFor);
+      return json(200, projected(shown, log));
     }
     if (url.searchParams.has("evidence")) {
-      const data = evidenceFor ? evidenceByTask(store, evidenceFor) : {};
-      const inputs: Inputs = { registry: { evaluatedAt: Date.now(), tasks: Object.keys(data).length } };
-      const body: Projected<Record<string, CardEvidence>> = { cursor: cursorOf(log), inputs, data };
-      return json(200, body);
+      const placed = evidenceFor ? evidenceParts(store.writers(), repos, evidenceFor) : { data: {}, at: {}, parts: [] };
+      return json(200, projected(placed, log));
     }
     return url.searchParams.has("live")
       ? json(200, store.live())

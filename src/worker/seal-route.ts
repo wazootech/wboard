@@ -16,6 +16,7 @@ import type { CheckpointSeal } from "@/core/seal/types.ts";
 import type { DelegationStore } from "@/worker/delegations.ts";
 import type { Registry } from "@/worker/mailbox.ts";
 import type { EventLog } from "@/worker/event-log.ts";
+import { cardRepos } from "@/worker/card-repos.ts";
 import { repositoryInRow } from "@/worker/repository-runs.ts";
 import { cardRecord } from "@/core/verdict/card-record.ts";
 import { verdictsAt } from "@/worker/verdict-route.ts";
@@ -67,7 +68,7 @@ export function runsAt(
     const waiver = read && waiverOf?.(run, storeAt(storage.sql, log).forRun(run.id));
     return waiver ? { ...read, waiver } : read;
   };
-  return handleRuns(request, store, log, delegations, waived, recordFor);
+  return handleRuns(request, store, log, delegations, waived, recordFor, cardRepos(storage.sql));
 }
 
 function storeAt(sql: SpendSql, log: EventLog): SealStore {

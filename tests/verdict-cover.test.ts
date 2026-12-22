@@ -216,15 +216,15 @@ describe("rounds through the real store and the card", () => {
     expect(card?.record).toMatchObject({ reviewerRunId: first.verifier.runId, notes: "run" });
     expect(card?.record?.producer).toBe(first.verifier.agentProfile);
     // Round 2 is running: the card was built from another run, so round 1's record must not show on it.
-    const { record: _, ...bare } = card!;
-    const running = { ...bare, runId: "ws_round2", status: "reviewing" } as CardReview;
-    const runs = { reviews: () => ({ [TASK]: running }), get: () => undefined } as unknown as RunStore;
+    const review = { pullRequest: card!.pullRequest, round: 2 };
+    const running = { id: "ws_round2", task: TASK, state: "running", startedAt: 1, pilot: "ada", review };
+    const runs = { reviewRuns: () => [running], get: () => undefined } as unknown as RunStore;
     expect((await board(w.r, w.store, runs))?.record).toBeUndefined();
     await later(w, "ws_round2", { round: 2 });
     expect(w.store.latest(TASK, first.pullRequest)).toMatchObject({ supersedes: first.id });
     // Once recorded, round 2's card shows its record, and notes are unavailable when the run is gone.
-    const done = { ...running, status: "merged" } as CardReview;
-    const gone = { reviews: () => ({ [TASK]: done }), get: () => undefined } as unknown as RunStore;
+    const done = { ...running, state: "completed" };
+    const gone = { reviewRuns: () => [done], get: () => undefined } as unknown as RunStore;
     expect((await board(w.r, w.store, gone))?.record).toMatchObject({
       reviewerRunId: "ws_round2",
       notes: "unavailable",

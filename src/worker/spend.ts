@@ -1,5 +1,7 @@
 import type { Inputs, Projected } from "@/core/log/inputs.ts";
-import { groupByTask, parseSpend, type SessionSpend, type TaskSpend } from "@/core/spend.ts";
+import type { Placed } from "@/worker/placed.ts";
+import { parseSpend, type SessionSpend, type TaskSpend } from "@/core/spend.ts";
+import { spendParts } from "@/worker/card-spend.ts";
 import { cursorOf } from "@/worker/cursor.ts";
 import type { EventLog } from "@/worker/event-log.ts";
 import { quietLog, type RunLog } from "@/worker/run-log.ts";
@@ -29,6 +31,11 @@ export class SpendStore {
       session TEXT PRIMARY KEY, task TEXT NOT NULL, user_id INTEGER NOT NULL, payer TEXT NOT NULL,
       cents INTEGER NOT NULL, cap_cents INTEGER, started_at INTEGER NOT NULL, ended_at INTEGER, detail TEXT NOT NULL)`);
     sql.exec("CREATE INDEX IF NOT EXISTS spend_started ON spend (started_at)");
+  }
+
+  /** parts sums spend by name, and apart by the repository that spent it, so it can follow a rename (#250). */
+  parts(sessions: SessionSpend[]) {
+    return spendParts(this.sql, sessions);
   }
 
   /**
@@ -70,10 +77,10 @@ export async function handleSpend(request: Request, store: SpendStore, log?: Eve
     const unknown = recent.filter((spend) => spend.unknown).length;
     const knownCents = recent.reduce((sum, spend) => sum + (spend.unknown ? 0 : spend.cents), 0);
     const inputs: Inputs = { spend: { sessions: recent.length, unknown, knownCents } };
-    const body: Projected<Record<string, TaskSpend>> = {
+    const body: Projected<Record<string, TaskSpend>> & Placed<TaskSpend> = {
       cursor: cursorOf(log),
       inputs,
-      data: Object.fromEntries(groupByTask(recent)),
+      ...store.parts(recent),
     };
     return Response.json(body);
   }
