@@ -20,7 +20,9 @@ export function loadConfig(explicit?: string): { config: Config; path: string } 
   if (!path) throw new ConfigError(`no config found; looked in ${paths.join(", ")}`);
   let document: unknown;
   try {
-    document = parseYaml(readFileSync(path, "utf8"));
+    // As 0.1.1 read it: `<<:` merges, and a repeated key keeps its last value. Only your own commands read this file, and
+    // none of them uses `waivers:` or `models:`. The hosted board has its own reader, which refuses repeats.
+    document = parseYaml(readFileSync(path, "utf8"), { merge: true, uniqueKeys: false });
   } catch (error) {
     throw new ConfigError(`${path}: not valid YAML: ${error instanceof Error ? error.message : String(error)}`);
   }
