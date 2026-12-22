@@ -52,7 +52,7 @@ describe("gate_decided names what it decided from (#326)", () => {
     const [record] = r.records();
     const [event] = r.gates();
     expect(event?.subject.verdict_id).toBe(record!.id);
-    expect(event?.detail).toEqual({ outcome: "merge", definition: "unstamped", same_family: record!.sameFamily });
+    expect(event?.detail).toEqual({ outcome: "merge", definition: "matched", same_family: record!.sameFamily });
     expect(event?.failure_reason).toBeNull();
     expect(verifyRange(r.all(), genesisHash("acme"))).toMatchObject({ ok: true });
   });
@@ -99,6 +99,18 @@ describe("gate_decided names what it decided from (#326)", () => {
       expect([r.gates()[0]?.failure_reason, r.merged()]).toEqual([code, []]);
       expect(r.gates()[0]?.subject.verdict_id).toBe(r.records()[0]!.id);
     }
+  });
+
+  test("a refused merge is logged with the record it was decided from and the refusal (#438)", async () => {
+    const r = await logged();
+    const bits = { edit: true, shell: true, network: true, externalWrite: true, merge: false };
+    r.grant({ bits: { value: bits, layer: "one-run" } });
+    await r.tick();
+    const [event] = r.gates();
+    expect(event?.detail).toMatchObject({ outcome: "human", merge_refused: "no_merge" });
+    expect([event?.failure_reason, r.merged()]).toEqual(["merge_gate_blocked", []]);
+    expect(event?.subject.verdict_id).toBe(r.records()[0]!.id);
+    expect(r.action()?.failureReason).toBeNull();
   });
 
   test("a carried verdict is the one named, and the card says it was carried", async () => {

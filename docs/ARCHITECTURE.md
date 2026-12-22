@@ -490,6 +490,12 @@ bit, since merge requires that bit plus a passing verdict. Fifth, the verdict co
 run and agent profile from the writer. Missing any precondition sends the pull request to a person
 by design (#157, #170, #140).
 
+wboard merges only under the delegation of the run whose work was reviewed (#438). A fixer's run carries the delegation
+of the writer it fixes, so its push is judged by that one. The run registry checks it as it stores the merge claim: the
+delegation verifies, is granted (not parked, expired, retracted or superseded), is for the same work item, has not been
+narrowed, grants the merge bit, and records the definition hash the run records. Otherwise a person merges. A
+retraction after the claim does not cancel a GitHub merge in flight. No Start grants the merge bit yet.
+
 A MERGE also needs the writer's evidence seal settled. The gate binds the seal by patch identity: it
 reads the seal the verdict names and requires that seal's patch identity to equal the verdict's. It
 refuses with `evidence_unsettled` unless that seal is settled or a settlement waiver above covers it

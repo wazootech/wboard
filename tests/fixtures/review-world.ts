@@ -1,5 +1,5 @@
 import type { NativeStatus } from "@/backend/contract.ts";
-import type { DelegationId } from "@/core/delegation/types.ts";
+import type { DelegationId, DelegationTerms } from "@/core/delegation/types.ts";
 import type { ReviewSettings } from "@/backend/review-policy/reviewer.ts";
 import { type TestSettings, testSettings } from "./review-settings.ts";
 import { newRecord } from "@/backend/records.ts";
@@ -17,8 +17,9 @@ import { signingKey } from "@/core/delegation/sign.ts";
 import { DelegationEvents } from "@/worker/delegation-events.ts";
 import { DelegationStore } from "@/worker/delegations.ts";
 import { EventLog } from "@/worker/event-log.ts";
+import { mergeCheckFor } from "@/worker/merge-grant.ts";
 import { openVerdicts } from "@/worker/verdict-route.ts";
-import { ADA, signedDelegation } from "./delegation-fixture.ts";
+import { ADA, MERGE_TERMS, signedDelegation } from "./delegation-fixture.ts";
 import { memorySql, SEEDED } from "./memory-sql.ts";
 
 /** GRANTED is the id of the real delegation a world holds when it is given a write-run maximum. */
@@ -32,7 +33,8 @@ export const PR = "https://github.com/acme/app/pull/9";
 export function world(writer: Partial<RunRecord> = {}, settings: TestSettings = {}, limits?: { maxWriteRuns: number }) {
   const now = { at: 1_000_000 };
   const sql = memorySql();
-  const store = new RunStore(sql, () => now.at);
+  const merging = mergeCheckFor(() => delegations);
+  const store = new RunStore(sql, () => now.at, undefined, undefined, merging);
   // With limits, runs sit under a real granted delegation, so reserving checks the write-run maximum (#299).
   const log = new EventLog(
     sql,
@@ -40,11 +42,17 @@ export function world(writer: Partial<RunRecord> = {}, settings: TestSettings = 
     () => now.at,
   );
   const delegations = new DelegationStore(sql, new DelegationEvents(log), signingKey("s"), () => now.at);
-  if (limits) {
-    delegations.grant(signedDelegation("s", "acme", GRANTED, TASK, now.at), ADA);
-    delegations.narrow(GRANTED, { term: "maxWriteRuns", to: limits.maxWriteRuns, by: ADA as never });
-  }
   const under = limits ? GRANTED : SEEDED;
+  /** grant replaces the world's delegation with a real signed one, which by default allows merging. */
+  const grant = (over: Partial<DelegationTerms> = {}) => {
+    sql.exec("DELETE FROM delegations WHERE id = ?", under);
+    const terms = { ...MERGE_TERMS, ...over };
+    delegations.grant(signedDelegation("s", "acme", under, TASK, now.at, terms), ADA);
+  };
+  // A write-run maximum is a term of the grant itself: a narrowed delegation never merges.
+  grant(limits && { maxWriteRuns: { value: limits.maxWriteRuns, layer: "one-run" } });
+  /** pin is the definition a reservation copies from the delegation onto its run. */
+  const pin = { definition: { hash: "def-1", envelope: "env-1" } };
   const checked = limits && delegations;
   const adapter = new FakeAdapter();
   const spend: SessionSpend[] = [];
@@ -58,7 +66,7 @@ export function world(writer: Partial<RunRecord> = {}, settings: TestSettings = 
     verdicts: async (task) => verdicts.forWorkItem(task),
     appendVerdict: async (record, context) => verdicts.append(record, context),
     start: async ({ run }) => reserveStart(store, { ...run, delegation: under }, checked),
-    reserve: async (record) => reserveStart(store, { delegation: under, ...record }, checked),
+    reserve: async (record) => reserveStart(store, { delegation: under, ...pin, ...record }, checked),
     delegationSpend: async (id) => store.spendFor(id as DelegationId, ceiling.cents),
     update: async (id, change) => store.update(id, change),
     live: async () => store.live(),
@@ -81,7 +89,7 @@ export function world(writer: Partial<RunRecord> = {}, settings: TestSettings = 
     now.at,
   );
   // Every run a Start makes names its pilot's profile; a verdict record needs it.
-  const record = { ...base, profile: "prof_ada", nativeId: "w_1", state: "running" as const, ...writer };
+  const record = { ...base, ...pin, profile: "prof_ada", nativeId: "w_1", state: "running" as const, ...writer };
   store.add(record);
   adapter.sessions.set("w_1", {
     spec: { task: TASK, goal: "write", model: record.model, budgetCents: 500, idempotencyKey: record.intentKey },
@@ -107,5 +115,8 @@ export function world(writer: Partial<RunRecord> = {}, settings: TestSettings = 
     reviewers,
     writer: record,
     now,
+    delegations,
+    delegation: under,
+    grant,
   };
 }

@@ -27,12 +27,13 @@ function failureOf({ outcome, reason, failureReason }: ReviewAction): FailureRea
 
 /** decidedEvent is the `gate_decided` of a finished action. Its subject names the verdict record it decided from. */
 function decidedEvent(acted: ReviewAction): ReviewEvent {
-  const { outcome, waiverId, verdictId, definition, sameFamily } = acted;
+  const { outcome, waiverId, verdictId, definition, sameFamily, mergeRefused } = acted;
   const detail = {
     outcome,
     ...(waiverId && { waiver_id: waiverId }),
     ...(definition && { definition }),
     ...(sameFamily !== undefined && { same_family: sameFamily }),
+    ...(mergeRefused && { merge_refused: mergeRefused }),
   };
   const subject = { verdict_id: verdictId ?? null };
   return { kind: "gate_decided", over: { detail, subject, failure_reason: failureOf(acted) } };

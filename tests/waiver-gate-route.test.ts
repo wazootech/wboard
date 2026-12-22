@@ -6,6 +6,7 @@ import { actOnReview } from "@/worker/review-act.ts";
 import type { SyncDeps } from "@/worker/cloud-sync.ts";
 import { internalFor } from "@/worker/internal.ts";
 import { saveRun } from "@/worker/run-tables.ts";
+import { grantThrough, MERGE_TERMS } from "./fixtures/delegation-fixture.ts";
 import { fakeGitHub } from "./fixtures/fake-github.ts";
 import { MERGING } from "./fixtures/review-acting.ts";
 import { testSettings } from "./fixtures/review-settings.ts";
@@ -16,7 +17,11 @@ import { BASE_SHA, HEAD, waiverWorld } from "./fixtures/waiver-world.ts";
 // reads it from there. Auto-merge is on in this test only, and GitHub is fake.
 async function gateWorld(stamped = false) {
   const profile = "prof_00000000-0000-4000-8000-000000000001";
-  const w = await waiverWorld({ run: { profile } });
+  const w = await waiverWorld({ run: { profile, definition: { hash: "def-1", envelope: "env-1" } } });
+  // The writer's delegation grants merge (#438), which no Start does yet.
+  w.sql.exec("DELETE FROM delegations");
+  const { delegation, task } = w.record;
+  await grantThrough(w.object, "acme", "ef".repeat(32), delegation!, task, MERGE_TERMS);
   const merges: string[] = [];
   const checks = fakeGitHub();
   const github = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {

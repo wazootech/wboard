@@ -10,6 +10,7 @@ import type { RunRecord } from "@/core/run.ts";
 import { type Reading, readFor, withSeals } from "@/worker/review-seals.ts";
 import type { SyncDeps } from "@/worker/cloud-sync.ts";
 import { decide } from "@/worker/review-decide.ts";
+import { claimReview } from "@/worker/merge-grant.ts";
 import { writeFinal } from "@/worker/review-write.ts";
 import { settleRecord } from "@/worker/verdict-retry.ts";
 
@@ -157,13 +158,14 @@ export async function actOnReview(deps: SyncDeps, reviewer: RunRecord): Promise<
     ...relied,
     at: deps.now(),
   };
-  const claimed = await deps.internal.update(reviewer.id, { act: action });
-  if (claimed?.review?.action?.claim !== action.claim) return;
-  const result = await carryOut(deps, claimed, decision, fix, head).catch((error: unknown) =>
+  // The registry may store a merge claim as a person's call, when the writer's delegation refuses it (#438).
+  const won = await claimReview(deps.internal, reviewer.id, action);
+  if (!won) return;
+  const result = await carryOut(deps, won.claimed, won.decision, fix, head).catch((error: unknown) =>
     human(`acting on the review failed: ${errorText(error)}`),
   );
   // The waiver ID names the waiver a merge relied on: a refused merge ends as `human` and drops it.
-  const { waiverId: used, ...rest } = action;
+  const { waiverId: used, ...rest } = won.held;
   const final = { ...rest, stage: "done" as const, ...result };
   await writeFinal(deps.internal, reviewer.id, final, used);
 }

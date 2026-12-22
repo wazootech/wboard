@@ -3,6 +3,7 @@ import type { GateOutcome } from "@/backend/review-policy/gate.ts";
 import type { Verdict } from "@/backend/review-policy/verdict.ts";
 import { pullKey } from "@/backend/review-policy/pull.ts";
 import type { FirstRead } from "@/backend/review-policy/recording.ts";
+import type { MergeRefusal } from "@/core/delegation/types.ts";
 import type { FailureReason } from "@/core/log/enums.ts";
 import type { FindingsReport } from "@/core/verdict/finding-meta.ts";
 import { causeOf, isFinal, type Transition, transitionFor } from "@/core/lifecycle.ts";
@@ -38,6 +39,8 @@ export interface ReviewAction {
   mergeSha?: string;
   /** deploy is how the merge commit's checks went, once merged. */
   deploy?: DeployCheck;
+  /** mergeRefused is why the writer's delegation turned the gate's merge into a person's call (#438). */
+  mergeRefused?: MergeRefusal;
   /** waiverId is the waiver whose cover let the evidence gate pass, when one did. */
   waiverId?: string;
   /** verdictId is the verdict record the gate decided from; absent when it decided without one. */

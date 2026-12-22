@@ -28,6 +28,16 @@ export function termsFor(workItem: string, now = Date.now()): DelegationTerms {
   };
 }
 
+/** MERGE_TERMS are what a merge needs of a delegation (#438): the merge bit and a definition stamp. No Start grants it yet. */
+export const MERGE_TERMS: Partial<DelegationTerms> = {
+  bits: {
+    value: { edit: true, shell: true, network: true, externalWrite: true, merge: true },
+    layer: "one-run",
+  },
+  definitionHash: "def-1",
+  envelopeHash: "env-1",
+};
+
 /** grantThrough grants a delegation for a work item in an org's PresenceObject, as its route does, and says if it did. */
 export async function grantThrough(
   stub: { fetch(request: Request): Promise<Response> },
@@ -35,8 +45,9 @@ export async function grantThrough(
   secret: string,
   id: string,
   workItem: string,
+  over: Partial<DelegationTerms> = {},
 ): Promise<boolean> {
-  const delegation = signedDelegation(secret, org, id, workItem);
+  const delegation = signedDelegation(secret, org, id, workItem, undefined, over);
   const request = new Request("https://presence.internal/internal/delegations/", {
     method: "POST",
     headers: { [ORG_HEADER]: org },
@@ -46,8 +57,15 @@ export async function grantThrough(
 }
 
 /** signedDelegation is a draft delegation for a work item, signed under the key derived from `secret`. */
-export function signedDelegation(secret: string, org: string, id: string, workItem: string, now?: number): Delegation {
-  const terms = termsFor(workItem, now);
+export function signedDelegation(
+  secret: string,
+  org: string,
+  id: string,
+  workItem: string,
+  now?: number,
+  over: Partial<DelegationTerms> = {},
+): Delegation {
+  const terms = { ...termsFor(workItem, now), ...over };
   const base = { org, id: id as DelegationId, delegator: ADA, termsHash: termsHash(terms) };
   return {
     ...base,

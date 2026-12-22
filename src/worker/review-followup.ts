@@ -61,7 +61,9 @@ async function followUp(deps: SyncDeps, reviewer: RunRecord): Promise<void> {
   await retryRecord(deps, reviewer).catch((error) => console.error("wboard verdict:", errorText(error)));
   if (action.stage === "acting") {
     if (deps.now() - action.at <= ACT_STALE_MS) return;
-    const reason = "wboard stopped while acting on the review; check the pull request";
+    // A claim the delegation refused (#438) was already a person's: its reason stands.
+    const stopped = "wboard stopped while acting on the review; check the pull request";
+    const reason = action.mergeRefused ? action.reason : stopped;
     return void (await finish(deps, reviewer, action, { outcome: "human", reason }));
   }
   if (action.deploy === "pending") await checkDeploy(deps, reviewer, action);

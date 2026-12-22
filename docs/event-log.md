@@ -124,7 +124,8 @@ Worker's caller sees an error, not an HTTP 500), and a retried cron call finds n
 - **Record.** `subject.verdict_id` is the verdict record the gate decided from: the carried one after a rebase. It is
   null when the gate decided without one: a review from before records, no saved record, a superseded or altered one,
   a failure to read, today's gate refusing before the record was read, or a claim written before this field.
-- **Detail.** `outcome`; `waiver_id` when a signed waiver let the merge through; `same_family`, the record's `true`,
+- **Detail.** `outcome`; `waiver_id` when a signed waiver let the merge through; `merge_refused`, a code, when the
+  writer's delegation turned a merge into a person's call; `same_family`, the record's `true`,
   `false` or `"unknown"`, absent with no record; `definition`, `matched` or `unstamped`, absent when the gate did not
   get as far as agreeing the definition. Events written before these keys are still valid.
 - **Failure reason.** `evidence_unsettled`, `definition_stale` or `checks_unavailable` when the gate gave that code with the
