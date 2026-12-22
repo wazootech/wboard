@@ -128,6 +128,7 @@ export async function dashboard(org: string, request: Request, path: string, dep
     login,
     userId,
     csrf,
+    listKey: deps.app.listKey,
     presence: deps.presence(org),
     read: repositoryReader(current.session.accessToken, deps.fetch),
     isOwner: () => isOrgOwner(org, current.session.accessToken, deps.fetch),

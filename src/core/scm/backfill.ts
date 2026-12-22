@@ -1,5 +1,7 @@
 import { type Read, type Refusal, refusalOf, type Seen } from "@/core/scm/backfill-refusal.ts";
 import type { NamedRecords, StoredNames } from "@/core/scm/stored-names.ts";
+import { GITHUB } from "@/core/scm/github.ts";
+import type { ProviderRef } from "@/core/scm/types.ts";
 
 /**
  * Flag marks a link: "renamed" and "shared" are for a person to check. "unconfirmed" and "confirmed_since" say how far
@@ -9,6 +11,8 @@ export type Flag = "renamed" | "shared" | "unconfirmed" | "confirmed_since";
 
 /** ReportEntry is one name's line: a proposed link with what a person needs to judge it, or a refusal. */
 export interface ReportEntry {
+  /** provider is the instance the name belongs to. */
+  provider: ProviderRef;
   name: string;
   uses: NamedRecords["uses"];
   oldest: number | null;
@@ -42,6 +46,7 @@ function decide(record: NamedRecords, read: Read, seen: Seen): ReportEntry {
   if (link && confirmedSince === null) flags.push("unconfirmed");
   else if (link && confirmedSince! > oldest!) flags.push("confirmed_since");
   return {
+    provider: GITHUB,
     name,
     uses,
     oldest,

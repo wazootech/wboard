@@ -5,7 +5,7 @@
 
 import { signIn } from "./smoke_hosted.ts";
 
-type Report = { entries: { name: string; decision: string }[]; cutoff: unknown; digest: string; complete: boolean };
+type Report = { entries: { name: string; decision: string }[]; list: string; complete: boolean };
 
 function expect(ok: boolean, what: string): void {
   if (!ok) throw new Error(`links: ${what}`);
@@ -29,8 +29,12 @@ export async function driveLinks(base: string): Promise<void> {
     const response = await fetch(`${base}/acme/api/backfill/${path}`, sent);
     return `${response.status} ${await response.text()}`;
   };
-  const approved = await post("approve", { cutoff: report.cutoff, digest: report.digest, names: ["acme/app"] });
+  const names = ["acme/app"];
+  const approved = await post("approve", { list: report.list, names, acknowledged: names });
   expect(approved.startsWith("200") && approved.includes("New links: 1"), `no approval: ${approved}`);
   const withdrawn = await post("withdraw", { id: 1 });
-  expect(withdrawn.startsWith("200") && withdrawn.includes("Withdrawn by"), `no withdrawal: ${withdrawn}`);
+  expect(
+    withdrawn.startsWith("200") && withdrawn.includes("Withdrawn by") && withdrawn.includes("Links withdrawn: 1"),
+    `no withdrawal: ${withdrawn}`,
+  );
 }

@@ -12,6 +12,8 @@ export interface OAuthApp {
   mcpKey: CryptoKey;
   /** sessionKey seals cloud sessions' wboard tokens (#131). It is derived from the same secret, for that use only. */
   sessionKey: CryptoKey;
+  /** listKey seals the handle of a backfill list a person was shown (#250), for that use only. */
+  listKey: CryptoKey;
 }
 
 /** Grant is a GitHub App user token and, when tokens expire, how to renew it. Times are ms since the epoch. */

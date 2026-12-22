@@ -1,3 +1,4 @@
+import { GITHUB } from "@/core/scm/github.ts";
 import { describe, expect, test } from "bun:test";
 import { type Approved, reportDigest } from "@/core/scm/backfill-digest.ts";
 import { type Read, WHY } from "@/core/scm/backfill-refusal.ts";
@@ -28,6 +29,7 @@ const since = (first: number, name = "acme/app") => ({ "7": [{ name, first, last
 describe("what the backfill dry run proposes (#250)", () => {
   test("an older repository with nothing against it is linked, with what a person needs to judge it", () => {
     expect(judge(confirmed, found, since(1000))).toEqual({
+      provider: GITHUB,
       name: "acme/app",
       uses: { runs: 2 },
       oldest: 1000,

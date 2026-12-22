@@ -1,9 +1,9 @@
-import { GITHUB } from "@/core/scm/github.ts";
 import { type Approval, type ProposedLink, type RepositoryLink } from "@/core/scm/link.ts";
 import type { EventDraft } from "@/core/log/types.ts";
 import type { EventLog } from "@/worker/event-log.ts";
 import { createLinkTables, LINKS_TABLE } from "@/worker/link-tables.ts";
 import { RepositoryRegistry } from "@/worker/repository-registry.ts";
+import type { SpendSql } from "@/worker/spend.ts";
 
 type Row = Record<string, string | number | null>;
 
@@ -17,6 +17,8 @@ const linkOf = (r: Row) =>
     instance: r.instance,
     name: r.name,
     repo: r.repo_id,
+    providerId: r.provider_id,
+    repoName: r.repo_name,
     from: r.from_at,
     to: r.to_at,
     rows: JSON.parse(String(r.rows)),
@@ -31,10 +33,14 @@ const linkOf = (r: Row) =>
   }) as RepositoryLink;
 
 /** storedLinks is every link, newest first. It only reads: it makes no table. */
-export function storedLinks(log: EventLog): RepositoryLink[] {
-  if (log.sql.exec("SELECT 1 FROM sqlite_master WHERE name = ?", LINKS_TABLE).toArray().length === 0) return [];
-  return (log.sql.exec(`SELECT * FROM ${LINKS_TABLE} ORDER BY id DESC`).toArray() as Row[]).map(linkOf);
+export function storedLinks(sql: SpendSql): RepositoryLink[] {
+  if (sql.exec("SELECT 1 FROM sqlite_master WHERE name = ?", LINKS_TABLE).toArray().length === 0) return [];
+  return (sql.exec(`SELECT * FROM ${LINKS_TABLE} ORDER BY id DESC`).toArray() as Row[]).map(linkOf);
 }
+
+/** sameName says whether two links or proposals are of one name on one provider instance. */
+const sameName = (a: RepositoryLink, b: { name: string; kind: string; instance: string }) =>
+  a.name === b.name && a.kind === b.kind && a.instance === b.instance;
 
 /** event is a decision about links, made by a person. It names no repository, only counts, a digest and wboard's IDs. */
 function event(profile: string, at: number, detail: EventDraft["detail"]): EventDraft {
@@ -57,24 +63,31 @@ function event(profile: string, at: number, detail: EventDraft["detail"]): Event
 /** add stores one link unless one for the same repository already covers it, and says whether it did. */
 function add(log: EventLog, approval: Approval, link: ProposedLink, at: number): boolean {
   const registry = new RepositoryRegistry(log.sql, () => at);
-  const binding = { provider: GITHUB, id: link.providerId };
+  const { provider, name } = link;
+  const binding = { provider, id: link.providerId };
   const to = approval.cutoff.at;
-  const overlapping = storedLinks(log).filter(
-    (l) => l.name === link.name && l.withdrawnAt === null && l.from <= to && link.from <= l.to,
-  );
+  const mine = storedLinks(log.sql).filter((l) => sameName(l, { name, ...provider }));
+  // The list was made at its cutoff: whoever saw it had not seen a later withdrawal.
+  if (mine.some((l) => l.withdrawnAt !== null && l.withdrawnAt >= to))
+    throw new LinkConflict(`${name} was withdrawn after this list was made. Load the page again.`);
+  const overlapping = mine.filter((l) => l.withdrawnAt === null && l.from <= to && link.from <= l.to);
   const known = registry.byBinding(binding)?.id;
   if (overlapping.some((l) => l.repo !== known))
-    throw new LinkConflict(`${link.name} is already linked to another repository for part of this time`);
+    throw new LinkConflict(
+      `${name} is already linked to another repository for part of this time. Withdraw that link first, or leave this name out.`,
+    );
   if (overlapping.some((l) => l.from <= link.from && to <= l.to)) return false;
   const repo = registry.identify(binding, link.providerCreatedAt);
   const { userId, login } = approval.by;
   log.sql.exec(
-    `INSERT INTO ${LINKS_TABLE} (kind, instance, name, repo_id, from_at, to_at, rows, flags, approved_by,
-     approved_login, approved_at, digest) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    GITHUB.kind,
-    GITHUB.instance,
-    link.name,
+    `INSERT INTO ${LINKS_TABLE} (kind, instance, name, repo_id, provider_id, repo_name, from_at, to_at, rows, flags,
+     approved_by, approved_login, approved_at, digest) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    provider.kind,
+    provider.instance,
+    name,
     repo,
+    link.providerId,
+    link.currentName,
     link.from,
     to,
     JSON.stringify(approval.cutoff.rows),
@@ -99,23 +112,33 @@ export function approveLinks(log: EventLog, approval: Approval, profile: string,
 }
 
 /**
- * withdrawLink marks a link withdrawn, keeping the row, and returns false when there is no such link. Withdrawing twice
- * changes nothing. Nothing hashed depends on a link yet, so it can be taken back; a slice that writes one into a hash
- * has to settle that first (#250, S9).
+ * withdrawLink ends every active link for the name and repository of link `id`, keeping the rows, and returns how many;
+ * undefined when there is no such link. A link already withdrawn changes nothing. Nothing hashed depends on a link yet,
+ * so it can be taken back; a slice that writes one into a hash has to settle that first (#250, S9).
  */
-export function withdrawLink(log: EventLog, id: number, by: Approval["by"], profile: string, at = Date.now()): boolean {
+export function withdrawLink(
+  log: EventLog,
+  id: number,
+  by: Approval["by"],
+  profile: string,
+  at = Date.now(),
+): number | undefined {
   return log.transactionSync(() => {
-    const link = storedLinks(log).find((l) => l.id === id);
-    if (!link) return false;
-    if (link.withdrawnAt !== null) return true;
-    log.sql.exec(
-      `UPDATE ${LINKS_TABLE} SET withdrawn_by = ?, withdrawn_login = ?, withdrawn_at = ? WHERE id = ?`,
-      by.userId,
-      by.login,
-      at,
-      id,
-    );
-    log.append(event(profile, at, { decision: "repository_link_withdrawn", repository_id: link.repo }));
-    return true;
+    const links = storedLinks(log.sql);
+    const link = links.find((l) => l.id === id);
+    if (!link) return undefined;
+    if (link.withdrawnAt !== null) return 0;
+    const same = links.filter((l) => sameName(l, link) && l.repo === link.repo && l.withdrawnAt === null);
+    for (const each of same)
+      log.sql.exec(
+        `UPDATE ${LINKS_TABLE} SET withdrawn_by = ?, withdrawn_login = ?, withdrawn_at = ? WHERE id = ?`,
+        by.userId,
+        by.login,
+        at,
+        each.id,
+      );
+    const detail = { decision: "repository_link_withdrawn", repository_id: link.repo, links: same.length };
+    log.append(event(profile, at, detail));
+    return same.length;
   });
 }

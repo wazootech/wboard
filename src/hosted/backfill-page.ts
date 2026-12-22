@@ -39,14 +39,46 @@ function records([kind, count]: [string, number]): string {
   return `${count} ${kind.replace("_", " ").replace(/s$/, "")} record${count === 1 ? "" : "s"}`;
 }
 
-/** box is a link's checkbox: ticked unless a warning asks a person to look first. */
-function box(e: ReportEntry): string {
+const unconfirmed = (e: ReportEntry) => e.flags.some((flag) => NOTES[flag] !== undefined);
+
+/** storedFor is the stored links of an entry's name on its provider instance. */
+const storedFor = (e: ReportEntry, links: RepositoryLink[]) =>
+  links.filter((l) => l.name === e.name && l.kind === e.provider.kind && l.instance === e.provider.instance);
+const linked = (e: ReportEntry, links: RepositoryLink[]) => storedFor(e, links).find((l) => l.withdrawnAt === null);
+
+/**
+ * box is a link's checkbox, ticked only when nothing is in doubt. A name with a stored link shows that instead, and one
+ * withdrawn before starts unticked.
+ */
+function box(e: ReportEntry, approvable: boolean, links: RepositoryLink[]): string {
   if (e.refusal) return "";
-  const state = risky(e) ? `data-flagged="1"` : "checked";
-  return `<label><input type="checkbox" name="link" value="${escapeHtml(e.name)}" ${state} /> Approve this link</label>`;
+  const active = linked(e, links);
+  if (active) {
+    const other = active.providerId === e.id ? "" : " For another repository than this: withdraw that link first.";
+    return `<p><strong>Already stored</strong>, for records up to ${date(active.to)} (UTC).${other}</p>`;
+  }
+  if (!approvable) return "";
+  const withdrawn = storedFor(e, links).length > 0;
+  const marks = [
+    risky(e) ? "data-flagged" : "",
+    unconfirmed(e) ? "data-unconfirmed" : "",
+    withdrawn ? "data-withdrawn" : "",
+  ].filter(Boolean);
+  const state = marks.length > 0 ? marks.map((mark) => `${mark}="1"`).join(" ") : "checked";
+  const before = withdrawn ? `<p class="warn">Withdrawn before. Tick it only to link it again.</p>` : "";
+  return `${before}<label><input type="checkbox" name="link" value="${escapeHtml(e.name)}" ${state} /> Approve this link</label>`;
 }
 
-function entry(e: ReportEntry, approvable: boolean): string {
+/** controls are the approval buttons, when anything on the page can be ticked. */
+function controls(report: Report, links: RepositoryLink[], list: string | undefined): string {
+  if (list === undefined) return "";
+  const open = report.entries.filter((e) => !e.refusal && !linked(e, links));
+  if (open.length === 0) return "";
+  const bulk = open.filter((e) => unconfirmed(e) && !risky(e) && storedFor(e, links).length === 0);
+  return approveControls(list, report.cutoff.at, bulk.length);
+}
+
+function entry(e: ReportEntry, approvable: boolean, links: RepositoryLink[]): string {
   const flags = e.flags.map((flag) => {
     const muted = NOTES[flag];
     return muted ? `<p class="muted">${muted}</p>` : `<p class="warn">${CHECK[flag]}</p>`;
@@ -56,7 +88,7 @@ function entry(e: ReportEntry, approvable: boolean): string {
     : `<p>Link to <strong>${escapeHtml(e.currentName!)}</strong>, GitHub ID ${escapeHtml(e.id!)}, created ${date(e.createdAt)}.</p>
 ${e.runs > 0 ? `<p class="muted">Recorded runs that agree: ${e.runs}</p>` : ""}
 ${flags.join("")}`;
-  return `<article><h2>${escapeHtml(e.name)}</h2>${verdict}${approvable ? box(e) : ""}
+  return `<article><h2>${escapeHtml(e.name)}</h2>${verdict}${box(e, approvable, links)}
 <p class="muted">${escapeHtml(Object.entries(e.uses).map(records).join(", "))}. Oldest ${date(e.oldest)}, newest ${date(e.newest)} (UTC).</p>${e.refusal ? "<p>Nothing to do: it stays unlinked.</p>" : ""}</article>`;
 }
 
@@ -76,7 +108,13 @@ export function tooSoonPage(message: string, links: RepositoryLink[], csrf: stri
 }
 
 /** backfillPage is the dry run as a plain page, which carries its own JSON so that saving it asks for nothing more. */
-export function backfillPage(org: string, report: Report, links: RepositoryLink[], csrf: string): string {
+export function backfillPage(
+  org: string,
+  report: Report,
+  links: RepositoryLink[],
+  csrf: string,
+  list?: string,
+): string {
   const unread = Object.entries(report.unreadable).map(
     ([kind, n]) => `${kind}: ${n} records hold a name wboard cannot read`,
   );
@@ -93,9 +131,9 @@ ${report.complete ? "" : `<p class="warn">This list is not complete, so it canno
 <p class="muted">Digest ${report.digest}. <a download="backfill.json" href="data:application/json;charset=utf-8,${encodeURIComponent(JSON.stringify(report))}">Download this report as JSON</a></p>
 ${report.entries
   .toSorted((a, b) => rank(a) - rank(b))
-  .map((e) => entry(e, report.complete))
+  .map((e) => entry(e, report.complete, links))
   .join("")}
-${report.complete && proposed.length > 0 ? approveControls(report.cutoff, report.cutoff.at, report.digest) : ""}`,
+${controls(report, links, report.complete ? list : undefined)}`,
     links,
     csrf,
   );
