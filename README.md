@@ -85,6 +85,8 @@ Runs on [Node](https://nodejs.org) 22 or newer, Bun or Deno, and needs a GitHub 
 | Bun  | `bun add -g @wazootech/wboard`           | `bunx --bun @wazootech/wboard ls`                                                                                                      |
 | Deno | below                                    | `deno run --minimum-dependency-age=0 --allow-env --allow-read --allow-net --allow-sys=homedir --allow-run=gh npm:@wazootech/wboard ls` |
 
+With Bun and no Node (Linux, macOS), run `bun ~/.bun/bin/wboard`: the installed command asks for `node`.
+
 On Deno, these permissions cover every command:
 
 ```sh
@@ -102,6 +104,26 @@ To work on it, clone it, then set up, check, and test with one command (`bun run
 git clone https://github.com/wazootech/wboard && cd wboard
 bun install --frozen-lockfile && bun run ci
 ```
+
+### Upgrading from 0.1.1
+
+| Where                        | 0.1.1           | 0.1.2             |
+| ---------------------------- | --------------- | ----------------- |
+| `ls --json`, a column        | `stage`         | `name`            |
+| `ls --json`, a card          | `stage`         | `column`          |
+| `ls --json`, a holder        | `phase`         | `activity`        |
+| `watch --json`               | `record.phase`  | `record.activity` |
+| Command (old works too)      | `wboard runner` | `wboard host`     |
+| `wboard.yml` (old works too) | `runner:`       | `host:`           |
+| Flag (old works too)         | `--phase`       | `--activity`      |
+
+The old names that still work do so for one release. If you run your own `wboard serve`, upgrade it with your
+`wboard host`: a 0.1.2 host reconnects to a 0.1.1 server every minute.
+
+With Bun and no Node on Linux or macOS, `wboard` no longer starts, so `wboard hook` and `wboard mcp` entries in agent
+settings stop too. Install Node, or change them to `bun ~/.bun/bin/wboard hook` and `bun ~/.bun/bin/wboard mcp`, with the
+full path where `~` is not expanded, as in Codex's `config.toml` and `notify`. On Windows plain `wboard` still works
+without Node, and `bun ~/.bun/bin/wboard` does not.
 
 ### Releasing
 

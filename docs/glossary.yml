@@ -161,6 +161,10 @@
     - name: statements of the rename
       removal: none
       pattern: "replacing stage|replaces stage"
+    - name: the `stage` key of 0.1.1, in the upgrade notes
+      removal: none
+      files: [README.md]
+      pattern: "`stage`"
   source: "#189"
 
 - term: Activity
@@ -172,6 +176,10 @@
     - name: "`phase`, `--phase`, and the MCP `phase` argument, old names kept for one release"
       removal: "#189"
       pattern: '--phase\b|`phase`|phase is now activity|phase still works'
+    - name: the `record.phase` key of 0.1.1, in the upgrade notes
+      removal: none
+      files: [README.md]
+      pattern: 'record\.phase'
     - name: statements of the rename
       removal: none
       pattern: "replacing phase|replaces phase|never phase"
