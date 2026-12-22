@@ -19,6 +19,18 @@ export function pullKey(task: string, pullRequest: string): string {
   return pull === undefined ? pullRequest.toLowerCase() : `${task.split("#")[0]}/pull/${pull}`;
 }
 
+/**
+ * samePull says whether a run of the work item reviewed `pullRequest`, under any spelling of its link. A run stored
+ * under another name of the repository counts by number, in its own repository's link (#250): it only adds to what
+ * holds a review or an override back.
+ */
+export function samePull(task: string, pullRequest: string, run: { task: string; review?: { pullRequest: string } }) {
+  if (!run.review) return false;
+  if (pullKey(task, run.review.pullRequest) === pullKey(task, pullRequest)) return true;
+  const number = pullIn(task, pullRequest);
+  return number !== undefined && pullIn(run.task, run.review.pullRequest) === number;
+}
+
 /** reviewKey is a review's intent key, the same for every spelling of one pull request's link. */
 export function reviewKey(task: string, pullRequest: string, round: number): string {
   return `review|${pullKey(task, pullRequest)}|${round}`;

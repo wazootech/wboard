@@ -1,3 +1,5 @@
+import type { RunRecord } from "@/core/run.ts";
+import { readRuns } from "@/worker/run-tables.ts";
 import { belongs, type Label, type Meant, onlyOf } from "@/core/scm/belongs.ts";
 import { bareReference } from "@/core/scm/github.ts";
 import type { RepoId } from "@/core/scm/types.ts";
@@ -32,14 +34,14 @@ const has = (sql: SpendSql, table: string) =>
 type Found = { n: number; id: string; item: string; at: number; runs: RepoId[] };
 
 /** rowsOf reads the rows a condition selects, oldest first, each with its runs' repositories. */
-function rowsOf(sql: SpendSql, table: ItemTable, where: string, binding: string): Found[] {
+function rowsOf(sql: SpendSql, table: ItemTable, where: string, ...bindings: string[]): Found[] {
   const { item, at, join } = SHAPES[table];
   const runs = has(sql, "repository_runs") && has(sql, "sessions");
   const query =
     `SELECT t.rowid AS n, t.id AS id, t.${item} AS item, ${at} AS at, ${runs ? "r.repo_id" : "NULL"} AS repo ` +
     `FROM ${table} t ${runs ? join : ""} WHERE ${where.replace("$item", `t.${item}`)} ORDER BY t.rowid`;
   const found = new Map<string, Found>();
-  for (const row of sql.exec(query, binding).toArray()) {
+  for (const row of sql.exec(query, ...bindings).toArray()) {
     const id = String(row.id);
     const one = found.get(id) ?? { n: Number(row.n), id, item: String(row.item), at: Number(row.at), runs: [] };
     if (row.repo !== null) one.runs.push(row.repo as RepoId);
@@ -56,6 +58,8 @@ export interface Meaning {
   delegation?: string;
   /** live narrows a lookup of runs to those that have not ended. */
   live?: boolean;
+  /** recorded lets the rows under the very reference say which repository, when no one is known to hold it now. */
+  recorded?: boolean;
 }
 
 /** wantedBy is which repository the asker means: by its read, else by its delegation's runs, else by the name. */
@@ -75,8 +79,15 @@ export function idsOfItem(sql: SpendSql, table: ItemTable, task: string, meaning
   const asked = bareReference(task);
   if (!asked || !has(sql, "repository_runs")) return rowsOf(sql, table, `$item = ?${narrow}`, task).map((r) => r.id);
   const links = storedLinks(sql);
-  const wanted = wantedBy(sql, { provider: asked.provider, name: asked.name, at: Date.now() }, meaning);
-  const mine = rowsOf(sql, table, `$item LIKE ?${narrow}`, asked.stored).filter((row) => {
+  let wanted = wantedBy(sql, { provider: asked.provider, name: asked.name, at: Date.now() }, meaning);
+  // Asked by a name the repository has left, its rows there still say which it is, and its later ones count.
+  if (meaning.recorded && wanted.repo === "none")
+    wanted = { ...wanted, repo: onlyOf(rowsOf(sql, table, "$item = ?", task).flatMap((r) => r.runs)) };
+  // Runs are read by item number, through its index, so a sweep does not scan them all for each writer.
+  const number = asked.stored.slice(1);
+  const byNumber = table === "sessions" ? " AND substr(t.task, instr(t.task, '#')) = ?" : "";
+  const found = rowsOf(sql, table, `$item LIKE ?${byNumber}${narrow}`, asked.stored, ...(byNumber ? [number] : []));
+  const mine = found.filter((row) => {
     const bare = bareReference(row.item);
     if (!bare) return false;
     const stored = { provider: bare.provider, name: bare.name, at: row.at };
@@ -85,4 +96,10 @@ export function idsOfItem(sql: SpendSql, table: ItemTable, task: string, meaning
     return belongs({ label: stored, repo, proven: row.runs.length > 0 }, wanted);
   });
   return mine.map((row) => row.id);
+}
+
+/** runsOfItem returns every run of a work item, oldest first, earlier repository names included (#250). */
+export function runsOfItem(sql: SpendSql, task: string, repo?: RepoId): RunRecord[] {
+  const ids = JSON.stringify(idsOfItem(sql, "sessions", task, { recorded: true, repo }));
+  return readRuns(sql, "id IN (SELECT value FROM json_each(?))", [ids]);
 }

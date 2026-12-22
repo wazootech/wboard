@@ -13,7 +13,8 @@ import { MIN_REVIEW_CENTS, refusal } from "@/backend/review-policy/refusal.ts";
 import type { ReviewPolicy } from "@/core/definition/policy.ts";
 import { againKey, pullIn, reviewKey } from "@/backend/review-policy/pull.ts";
 import { placedAfter } from "@/backend/review-policy/placement.ts";
-import { type ReviewRecord, roundAfter } from "@/backend/review-policy/record.ts";
+import type { ReviewRecord } from "@/backend/review-policy/record.ts";
+import { doubtAfter, roundAfter } from "@/backend/review-policy/rounds.ts";
 import { reviewGoalFor } from "@/backend/review-policy/verdict.ts";
 import { stateFromNative } from "@/core/lifecycle.ts";
 import type { RunRecord } from "@/core/run.ts";
@@ -82,7 +83,8 @@ export async function startReview(
   const { adapter, internal } = deps;
   const evidence = await evidenceStart(internal, writer, deps.now());
   // A restart of a review its host never took (#374) has the same round, and its own key and link to that review.
-  const round = again?.review?.round ?? roundAfter(writer, pullRequest, await internal.forTask(writer.task));
+  const known = await internal.forTask(writer.task, writer.id);
+  const round = again?.review?.round ?? roundAfter(writer, pullRequest, known);
   if (round === undefined || evidence.wait) return undefined;
   const model = reviewerFor(writer.model, settings.policy);
   const intent = {
@@ -92,12 +94,15 @@ export async function startReview(
     payer: writer.payer,
     delegation: writer.delegation,
   };
-  const review: ReviewRecord = { pullRequest, round, writer: writer.id };
+  const doubt = again ? undefined : doubtAfter(writer, pullRequest, known, settings.policy.maxRounds);
+  const review: ReviewRecord = { pullRequest, round, writer: writer.id, ...(doubt && { unused: true }) };
   // The cap is what the delegation has left, not what the writer left (#268).
   const budgetCents = (await delegationLeft(internal, writer)) ?? 0;
-  const intentKey = again ? againKey(writer.task, pullRequest, round) : reviewKey(writer.task, pullRequest, round);
+  const usual = again ? againKey(writer.task, pullRequest, round) : reviewKey(writer.task, pullRequest, round);
+  // A held review takes a key of its own, so it never stands where a later review of the round would.
+  const intentKey = doubt ? `${usual}|held|${writer.id}` : usual;
   const pull = pullIn(writer.task, pullRequest);
-  const refused = evidence.failed || refusal(settings, writer, round, model, pull, budgetCents);
+  const refused = evidence.failed || doubt || refusal(settings, writer, round, model, pull, budgetCents);
   // Read the allowlist and get a read token before reserving: a transient failure then leaves nothing reserved, and the
   // sweep tries again.
   const now = deps.now();
