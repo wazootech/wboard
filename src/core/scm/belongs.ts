@@ -18,6 +18,8 @@ export interface Label {
 export interface Meant {
   label: Label;
   repo: Resolved;
+  /** proven is set when the repository is known and not guessed: a sighting covering the time, or a fresh read. */
+  proven?: boolean;
 }
 
 /** onlyOf is the one repository that all of `said` name. */
@@ -33,10 +35,14 @@ export const sameLabel = (a: Label, b: Label): boolean =>
   a.provider.kind === b.provider.kind && a.provider.instance === b.provider.instance && a.name === b.name;
 
 /**
- * belongs is the one answer to whether a stored record is of the wanted repository (#250). Where both IDs are known,
- * they alone decide. Otherwise the record counts only under the very label wanted, as before there were IDs.
+ * belongs is the one answer to whether a stored record is of the wanted repository (#250). One ID on both sides makes
+ * it so. A guess may add a record, never set one aside: under the very label wanted, only a proven other repository
+ * does. Where an ID is unknown, the record counts only under that label, as before there were IDs.
  */
 export function belongs(record: Meant, wanted: Meant): boolean {
-  if (isId(record.repo) && isId(wanted.repo)) return record.repo === wanted.repo;
+  if (isId(record.repo) && isId(wanted.repo)) {
+    if (record.repo === wanted.repo) return true;
+    if (wanted.proven) return false;
+  }
   return sameLabel(record.label, wanted.label);
 }

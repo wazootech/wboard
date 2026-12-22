@@ -73,8 +73,8 @@ export class RunStore {
 
   /** liveOn returns a live run on a work item, one started under an earlier name of its repository included (#250). */
   liveOn(task: string, delegation?: string): RunRecord | undefined {
-    const ids = new Set(idsOfItem(this.sql, "sessions", task, delegation));
-    return this.live().find((record) => ids.has(record.id));
+    const ids = new Set(idsOfItem(this.sql, "sessions", task, { delegation, live: true }));
+    return ids.size > 0 ? this.live().find((record) => ids.has(record.id)) : undefined;
   }
 
   /** live returns the runs that have not ended. */
