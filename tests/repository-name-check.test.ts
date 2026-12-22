@@ -8,6 +8,7 @@ import { saveDelegation } from "@/worker/delegation-rows.ts";
 import { EventLog } from "@/worker/event-log.ts";
 import { namesProblem } from "@/worker/repository-name-check.ts";
 import { RepositoryRegistry } from "@/worker/repository-registry.ts";
+import { keepRunRepository } from "@/worker/repository-runs.ts";
 import { saveRun } from "@/worker/run-tables.ts";
 import { SealEvents } from "@/worker/seal-events.ts";
 import { SealStore } from "@/worker/seal-store.ts";
@@ -150,39 +151,42 @@ describe("a recapture's repository reference", () => {
     });
     return { ...made, contentHash: contentHashOf(made) };
   };
-  const world = (first: SealScope) => {
+  /** world seals run_1 once, with or without a repository row. */
+  const world = (first: SealScope, row?: "first" | "second") => {
     const made = registry();
     const store = new SealStore(made.sql, new SealEvents(new EventLog(made.sql, () => "acme")), () => 0);
-    saveRun(
-      made.sql,
-      session({
-        id: "run_1",
-        delegation: "dlg_seeded",
-        state: "completed",
-        endedAt: 1,
-      }),
-      true,
-    );
-    store.capture(make(first));
+    const run = session({ id: "run_1", delegation: "dlg_seeded", state: "completed", endedAt: 1 });
+    saveRun(made.sql, run, true);
+    const keep = (which: "first" | "second") =>
+      keepRunRepository(made.sql, "run_1", { repo: made[which].repo, askedName: "acme/app", at: 1 });
+    if (row) keep(row);
+    const sealed = store.capture(make(first)).scopes[0]!.repositoryRef;
     const again = (one: SealScope) => store.capture(make(one), true).scopes[0]!.repositoryRef;
-    return { ...made, again };
+    return { ...made, sealed, again, keep };
   };
 
-  test("is the scope's own, and one that differs from the replaced seal's is refused", () => {
-    const w = world(app());
-    expect(w.again(app(w.first))).toEqual(w.first);
-    expect(w.again(app(w.first))).toEqual(w.first);
-    expect(() => w.again(app(w.second))).toThrow("is not the replaced seal's");
-    const plain = world(app());
-    expect(plain.again(app(plain.second))).toEqual(plain.second);
+  test("is the run's row's on a first seal, never the scope's own", () => {
+    const w = world(app(), "first");
+    expect(w.sealed).toEqual(w.first);
+    expect(world(app(w.second), "first").sealed).toMatchObject({ binding: w.first.binding });
+    expect(world(app(w.first)).sealed).toBeUndefined();
   });
 
-  test("is carried to a scope with none only when the registry agrees", () => {
-    const kept = world(app(undefined));
-    kept.again(app(kept.first));
-    expect(kept.again(app())).toEqual(kept.first);
-    const stranger = world(app(undefined, "acme/nothing"));
-    stranger.again(app(stranger.first, "acme/nothing"));
-    expect(stranger.again(app(undefined, "acme/nothing"))).toBeUndefined();
+  test("a later seal keeps the replaced one's, and refuses a scope of another repository", () => {
+    const w = world(app(), "first");
+    expect(w.again(app())).toEqual(w.first);
+    expect(w.again(app(w.first))).toEqual(w.first);
+    expect(() => w.again(app(w.second))).toThrow("is not the replaced seal's");
+  });
+
+  test("a later seal adds none, though the run has a row by then", () => {
+    const w = world(app());
+    w.keep("first");
+    expect(w.again(app())).toBeUndefined();
+    expect(w.again(app(w.second))).toBeUndefined();
+  });
+
+  test("none is written for a name the registry never recorded", () => {
+    expect(world(app(undefined, "acme/nothing"), "first").sealed).toBeUndefined();
   });
 });

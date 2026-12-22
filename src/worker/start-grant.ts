@@ -3,7 +3,7 @@ import { checked } from "@/worker/start-check.ts";
 import { signatureOf } from "@/core/delegation/sign.ts";
 import { openFor } from "@/core/delegation/transitions.ts";
 import { renamed } from "@/core/scm/github.ts";
-import { startTerms, type StartTermsView } from "@/core/delegation/start-terms.ts";
+import type { StartTermsView } from "@/core/delegation/start-terms.ts";
 import type { Delegation, DelegationId } from "@/core/delegation/types.ts";
 import type { ProfileId } from "@/core/profile.ts";
 import type { RunRecord } from "@/core/run.ts";
@@ -14,6 +14,7 @@ import type { DelegationStore } from "@/worker/delegations.ts";
 import { endsOf, supersedeRefusal } from "@/worker/delegation-supersede.ts";
 import { leaseRefusal } from "@/worker/lease-refusal.ts";
 import { liveRefusal, type Reservation, reserveStart } from "@/worker/reserve.ts";
+import { shownTerms } from "@/worker/start-refs.ts";
 import { continueUnder } from "@/worker/start-continue.ts";
 import type { RunStore } from "@/worker/runs.ts";
 import { profileFor } from "@/worker/profile.ts";
@@ -111,7 +112,8 @@ export function startGrant(deps: StartGrantDeps, request: StartGrantRequest): St
   const exact = all.filter((d) => d.granted.workItem === run.task);
   const open = request.supersedes ? undefined : (openFor(exact) ?? openFor(all));
   if (open) return continueUnder(deps, request, open, profile);
-  const shown = startTerms({
+  const item = deps.delegations.events.itemRef(request.repo, run.task);
+  const input = {
     task: run.task,
     model: run.model,
     models: request.models,
@@ -121,7 +123,8 @@ export function startGrant(deps: StartGrantDeps, request: StartGrantRequest): St
     profile,
     now: deps.now(),
     definition: request.definition,
-  });
+  };
+  const shown = shownTerms(input, item, request.termsHash);
   if (!shown.ok) throw new Error(`org policy refuses ${shown.refusal.term}: ${shown.refusal.reason}`);
   const view = { ...shown.view, ...(id && { ends: endsOf(all, id, run.task) }) };
   if (request.preview) return { kind: "terms", ...view };
