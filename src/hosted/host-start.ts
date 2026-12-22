@@ -9,6 +9,7 @@ import { stateFromNative } from "@/core/lifecycle.ts";
 import type { DefinitionStamp } from "@/core/definition/types.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { RolePick, RoleResolver } from "@/hosted/factory-role.ts";
+import type { NoteRepository } from "@/hosted/note-repository.ts";
 import type { Session } from "@/hosted/session.ts";
 import { FactoryRefused } from "@/hosted/factory-stamp.ts";
 import { recordRefusal, reserveRun, TermsChanged, withStamp } from "@/hosted/start-reserve.ts";
@@ -33,6 +34,8 @@ export interface HostStartDeps {
   stamp?: (task?: string, commit?: string) => Promise<DefinitionStamp | undefined>;
   /** role resolves a factory role of the task's repository; absent while `WBOARD_FACTORY` is off. */
   role?: RoleResolver;
+  /** note records the reserved run's repository (#250). */
+  note?: NoteRepository;
 }
 
 const lease = (record: RunRecord, place: HostPlace): PresenceInput => ({
@@ -79,6 +82,7 @@ export async function hostStart(
   if (reservation.kind === "refused") throw new Error(`not started: ${reservation.reason}`);
   if (reservation.kind === "conflict") throw new Error(`${task} already has a run (${reservation.holder.state})`);
   const record = reservation.session;
+  await deps.note?.(record);
   try {
     await deps.presence.put(lease(record, place));
     const { budgetCents, intentKey: idempotencyKey } = record;

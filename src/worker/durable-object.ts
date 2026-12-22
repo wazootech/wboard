@@ -39,6 +39,7 @@ import type { WaiverStore } from "@/worker/waiver-store.ts";
 import { handleWaiverSign, isWaiverSignPath } from "@/worker/waiver-sign.ts";
 import { handleEvidenceAt, isEvidencePath } from "@/worker/evidence-route.ts";
 import { runsAt, registryOf } from "@/worker/seal-route.ts";
+import { handleRepositories, REPOSITORIES_PATH } from "@/worker/repository-route.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { CheckpointSeal } from "@/core/seal/types.ts";
 
@@ -118,14 +119,15 @@ export class PresenceObject {
     return (this.waiverStore ??= openWaivers(this.ctx.storage.sql, this.events(), this.env.SESSION_SECRET));
   }
 
-  private events(): EventLog {
-    return (this.eventLog ??= new EventLog(durableLogSql(this.ctx.storage), () => this.org || this.ctx.id.name || ""));
-  }
+  private events = (): EventLog =>
+    (this.eventLog ??= new EventLog(durableLogSql(this.ctx.storage), () => this.org || this.ctx.id.name || ""));
 
   /** fetch serves a request the Worker routed here, which names the org in a header. */
   fetch(request: Request): Promise<Response> {
     this.org = request.headers.get(ORG_HEADER) ?? this.org;
     const path = new URL(request.url).pathname;
+    // The repository registry of #250. Nothing reads it yet.
+    if (path === REPOSITORIES_PATH) return handleRepositories(request, durableLogSql(this.ctx.storage));
     if (path.startsWith(PROFILE_PATH)) return Promise.resolve(handleProfile(request, this.ctx.storage.kv));
     if (path.startsWith(VAULT_PATH)) return handleVault(request, this.ctx.storage.kv);
     if (path.startsWith(CONNECTED_PATH)) return Promise.resolve(handleConnected(request, this.ctx.storage.kv));
