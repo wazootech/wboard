@@ -87,7 +87,7 @@ interface HookTarget {
 function hookTarget(payload: HookPayload, deps: HookDeps): HookTarget | undefined {
   const id = hookSessionId(payload);
   const task = process.env.WBOARD_TASK;
-  if (task) return { task, session: process.env.WBOARD_SESSION ?? hookSession(id) };
+  if (task) return { task, session: process.env.WBOARD_SESSION || hookSession(id) };
   const attached = id === "unknown" ? undefined : (deps.attached ?? attachedTask)(id);
   return attached ? { task: attached, session: hookSession(id) } : undefined;
 }
@@ -123,7 +123,7 @@ async function readPayload(arg: string | undefined): Promise<HookPayload> {
 /** waitingFor counts the messages for the session a hook speaks for, the one its heartbeats hold a task as. */
 async function waitingFor(payload: HookPayload, config: string | undefined): Promise<Waiting> {
   const { server, token } = presenceFor(config);
-  const session = process.env.WBOARD_SESSION ?? hookSession(hookSessionId(payload));
+  const session = process.env.WBOARD_SESSION || hookSession(hookSessionId(payload));
   return createMessageClient(server, token, session).waiting();
 }
 
