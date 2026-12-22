@@ -84,7 +84,7 @@ async function prepare(deps: WaiverActionDeps, runId: string) {
   return { terms, seals, userId };
 }
 
-/** reasonOf takes the two things a person says, and nothing else from the request body. */
+/** reasonOf takes the two things a person says; nothing else in the body is ever signed. */
 function reasonOf(body: unknown): { reasonCategory: ReasonCategory; why: string } {
   const { reasonCategory, why } = (body ?? {}) as { reasonCategory?: unknown; why?: unknown };
   const category = REASON_CATEGORIES.find((name) => name === reasonCategory);
@@ -94,6 +94,22 @@ function reasonOf(body: unknown): { reasonCategory: ReasonCategory; why: string 
   return { reasonCategory: category, why: text };
 }
 
+/**
+ * sameAsShown refuses a signature unless the body repeats what the preview showed. The values are only compared: what
+ * is signed is always what the server read.
+ */
+function sameAsShown(body: unknown, terms: WaiverTerms): void {
+  const { patchIdentity, sealId, unsettled } = (body ?? {}) as Record<string, unknown>;
+  const again = "; read the preview again";
+  if (patchIdentity === undefined || sealId === undefined || !Array.isArray(unsettled))
+    throw new Refused(409, `send patchIdentity, sealId and unsettled from the preview${again}`);
+  if (patchIdentity !== terms.patchIdentity) throw new Refused(409, `the patch changed since the preview${again}`);
+  if (sealId !== terms.sealId) throw new Refused(409, `the evidence seal changed since the preview${again}`);
+  const now = terms.unsettled.map((s) => s.repository).sort();
+  if (JSON.stringify([...unsettled].sort()) !== JSON.stringify(now))
+    throw new Refused(409, `the unsettled repositories changed since the preview${again}`);
+}
+
 /** waiverActions are the web view's waiver preview and signing for one signed-in person (#315). */
 export function waiverActions(deps: WaiverActionDeps): WaiverActions {
   return {
@@ -101,6 +117,7 @@ export function waiverActions(deps: WaiverActionDeps): WaiverActions {
     async waive(runId, body) {
       const said = reasonOf(body);
       const { terms, seals, userId } = await prepare(deps, runId);
+      sameAsShown(body, terms);
       const internal = internalFor(deps.org, deps.presence);
       if (!internal.signWaiver) throw new Refused(409, "this board cannot sign waivers");
       const waiver = await internal.signWaiver(terms.runId, {

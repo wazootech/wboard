@@ -3,12 +3,13 @@ import { serveSessionApi } from "@/hosted/session-api.ts";
 import { issueSessionToken, sessionTokenKey } from "@/worker/session-token.ts";
 import { routeToOrg } from "@/worker/route.ts";
 import { waiverKey, verifiedWaiver, MAX_WAIVER_MS } from "@/core/seal/waiver.ts";
-import { BOARD, CSRF, failedScope, waiverWorld, type Options } from "./fixtures/waiver-world.ts";
+import { BOARD, CSRF, echo, failedScope, waiverWorld, type Options } from "./fixtures/waiver-world.ts";
 import { session } from "./fixtures/run-world.ts";
 import { seal, scope } from "./fixtures/seal-fixtures.ts";
 
 const yml = (waivers: string) => `sources:\n  - project: 1\nwaivers:\n${waivers}`;
-const role = (name: string, permission = name) => ({ permission, role_name: name });
+const BASE: Record<string, string> = { maintain: "write", triage: "read" };
+const role = (name: string, permission = BASE[name] ?? name) => ({ permission, role_name: name });
 
 /** refused checks that both routes answer `status` and that nothing was recorded. */
 async function refused(w: Awaited<ReturnType<typeof waiverWorld>>, status: number, says?: string) {
@@ -45,11 +46,9 @@ describe("signing a waiver", () => {
   test("the identity, scopes and signer in a request body are ignored", async () => {
     const w = await waiverWorld();
     const forged = {
-      reasonCategory: "other",
-      why: "because",
-      patchIdentity: "wbdiff-v1:sha256:ff",
+      ...echo((await w.send("settlement-waiver")).body),
+      headSha: "f".repeat(40),
       scopes: ["acme/other"],
-      sealId: "seal_9",
       waivedBy: "prof_00000000-0000-4000-8000-000000000009",
       userId: 9,
       whySalt: "0".repeat(32),
@@ -62,19 +61,43 @@ describe("signing a waiver", () => {
     expect(row.expiresAt - row.signedAt).toBe(MAX_WAIVER_MS);
   });
 
-  test("a head that moves after the preview binds the new patch, or is refused when none can be computed", async () => {
+  test("a head that moves after the preview refuses the signature until it is previewed again", async () => {
     const w = await waiverWorld();
-    const before = (await w.send("settlement-waiver")).body.patchIdentity;
+    const shown = (await w.send("settlement-waiver")).body;
     w.gh.head = "d".repeat(40);
     w.gh.line = "two";
+    const stale = await w.send("waive-settlement", { body: echo(shown) });
+    expect(stale.status).toBe(409);
+    expect(stale.body.error).toContain("the patch changed");
+    expect(w.rows()).toEqual([]);
     expect((await w.send("waive-settlement")).status).toBe(200);
     expect(w.rows()[0]!.headSha).toBe(w.gh.head);
-    expect(w.rows()[0]!.patchIdentity).not.toBe(before);
+    expect(w.rows()[0]!.patchIdentity).not.toBe(shown.patchIdentity);
     const gone = await waiverWorld();
-    await gone.send("settlement-waiver");
+    const before = (await gone.send("settlement-waiver")).body;
     gone.gh.pullState = "closed";
-    expect((await gone.send("waive-settlement")).status).toBe(422);
+    expect((await gone.send("waive-settlement", { body: echo(before) })).status).toBe(422);
     expect(gone.rows()).toEqual([]);
+  });
+
+  test("a POST that does not repeat what was shown is a 409", async () => {
+    const w = await waiverWorld();
+    const good = echo((await w.send("settlement-waiver")).body);
+    for (const [key, wrong, says] of [
+      ["patchIdentity", "wbdiff-v1:sha256:ff", "patch changed"],
+      ["sealId", "seal_9", "seal changed"],
+      ["sealId", null, "seal changed"],
+      ["unsettled", ["acme/other"], "repositories changed"],
+      ["unsettled", [], "repositories changed"],
+      ["patchIdentity", undefined, "from the preview"],
+      ["sealId", undefined, "from the preview"],
+      ["unsettled", undefined, "from the preview"],
+    ] as const) {
+      const got = await w.send("waive-settlement", { body: { ...good, [key]: wrong } });
+      expect(got.status).toBe(409);
+      expect(got.body.error).toContain(says);
+    }
+    expect(w.rows()).toEqual([]);
   });
 
   test("a bad reason is a 400", async () => {
@@ -125,8 +148,16 @@ describe("who may call", () => {
 
   test("a session with no account, and a person with no profile, are refused", async () => {
     const w = await waiverWorld();
-    const cookie = await w.cookie(undefined as never);
-    expect(cookie).toBeTruthy();
+    const headers = { cookie: await w.cookie(null) };
+    const asked = { reasonCategory: "other", why: "because" };
+    for (const got of [
+      await w.send("settlement-waiver", { headers }),
+      await w.send("waive-settlement", { headers, body: asked }),
+    ]) {
+      expect(got.status).toBe(403);
+      expect(got.body.error).toContain("sign out and in again");
+    }
+    expect(w.rows()).toEqual([]);
     await refused(await waiverWorld({ profile: false }), 403, "profile");
   });
 
@@ -150,9 +181,9 @@ describe("who may call", () => {
 
   test("permission lost after the preview refuses the signature", async () => {
     const w = await waiverWorld();
-    expect((await w.send("settlement-waiver")).status).toBe(200);
+    const shown = await w.send("settlement-waiver");
     w.gh.permission = role("read");
-    expect((await w.send("waive-settlement")).status).toBe(403);
+    expect((await w.send("waive-settlement", { body: echo(shown.body) })).status).toBe(403);
     expect(w.rows()).toEqual([]);
   });
 });
@@ -209,9 +240,9 @@ describe("the org's settings", () => {
 
   test("settings are read again at signing, uncached, from the default branch", async () => {
     const w = await waiverWorld();
-    expect((await w.send("settlement-waiver")).status).toBe(200);
+    const shown = await w.send("settlement-waiver");
     w.gh.yml = yml("  minimumRole: admin\n");
-    expect((await w.send("waive-settlement")).status).toBe(403);
+    expect((await w.send("waive-settlement", { body: echo(shown.body) })).status).toBe(403);
     const reads = w.gh.urls.filter((u) => u.includes("wboard.yml"));
     expect(reads).toEqual(Array(2).fill("/repos/acme/.github/contents/wboard.yml"));
   });
@@ -220,7 +251,7 @@ describe("the org's settings", () => {
 describe("what there is to waive", () => {
   const settled = (runId: string) => [seal({ runId, scopes: [scope({ repository: "acme/app" })] })];
 
-  test("settled evidence, a reviewer, a live run, and a legacy run are a 409", async () => {
+  test("settled evidence, a reviewer, and a live run are a 409", async () => {
     const cases: Options[] = [
       { seals: settled },
       { run: { review: { pullRequest: "https://github.com/acme/app/pull/5", round: 1, writer: "ws_0" } } },
@@ -238,7 +269,9 @@ describe("what there is to waive", () => {
   test("two unsettled repositories are both named, and both need permission", async () => {
     const two = (runId: string) => [seal({ runId, scopes: [failedScope(), failedScope("acme/lib")] })];
     const w = await waiverWorld({ seals: two });
-    expect((await w.send("waive-settlement")).status).toBe(200);
+    const shown = await w.send("settlement-waiver");
+    w.gh.urls.length = 0;
+    expect((await w.send("waive-settlement", { body: echo(shown.body) })).status).toBe(200);
     expect(w.rows()[0]!.scopes).toEqual(["acme/app", "acme/lib"]);
     expect(w.gh.urls.filter((u) => u.endsWith("/permission")).length).toBe(2);
   });
@@ -253,5 +286,15 @@ describe("what there is to waive", () => {
 
   test("a run that reported no pull request has no live identity", async () => {
     await refused(await waiverWorld({ run: { done: undefined } }), 422, "identity");
+  });
+});
+
+describe("runs that can have no waiver", () => {
+  test("a legacy run and a run with no delegation are a 409", async () => {
+    for (const run of [{ legacy: true }, { delegation: undefined }]) {
+      const w = await waiverWorld();
+      w.sql.exec("UPDATE sessions SET detail = ? WHERE id = ?", JSON.stringify({ ...w.record, ...run }), w.record.id);
+      await refused(w, 409, "nothing to waive");
+    }
   });
 });

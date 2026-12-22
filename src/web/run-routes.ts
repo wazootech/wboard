@@ -4,7 +4,10 @@ import { Refused } from "@/web/delegation-routes.ts";
 export interface WaiverActions {
   /** preview reads what the person would sign, and refuses one they may not. */
   preview(runId: string): Promise<object>;
-  /** waive reads everything again, then signs. Only `reasonCategory` and `why` are taken from the body. */
+  /**
+   * waive reads everything again, then signs. The body gives `reasonCategory` and `why`, and repeats the preview's
+   * `patchIdentity`, `sealId` and `unsettled` repositories, which are only compared.
+   */
   waive(runId: string, body: unknown): Promise<object>;
 }
 

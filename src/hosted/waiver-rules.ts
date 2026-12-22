@@ -9,7 +9,7 @@ import { Refused } from "@/web/delegation-routes.ts";
 /** SignerContext is who asks to waive, and on which board. */
 export interface SignerContext {
   org: string;
-  session: { login: string; accessToken: string };
+  session: { login: string; userId?: number; accessToken: string };
   fetch: Fetch;
 }
 
@@ -37,9 +37,9 @@ async function settingsNow(who: SignerContext) {
 export async function boardMayWaive(who: SignerContext, repositories: string[], ownRun: boolean): Promise<void> {
   const { minimumRole, ownRuns } = await settingsNow(who);
   if (ownRun && !ownRuns) throw new Refused(403, "waivers.ownRuns is false: someone else must waive a run you started");
-  const { login, accessToken } = who.session;
+  const { login, userId, accessToken } = who.session;
   for (const repository of repositories) {
-    const role = await repoPermission(login, repository, accessToken, who.fetch);
+    const role = await repoPermission(login, repository, accessToken, who.fetch, userId);
     if (!roleAtLeast(role, minimumRole === "owner" ? "admin" : minimumRole))
       throw new Refused(403, `waiving needs ${minimumRole} on ${repository}`);
   }

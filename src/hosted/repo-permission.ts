@@ -9,16 +9,22 @@ export type RepoRole = (typeof REPO_ROLES)[number];
 
 const roleOf = (value: unknown): RepoRole | undefined => REPO_ROLES.find((role) => role === value);
 
+/** CEILING is the highest role each of GitHub's `permission` values allows: maintain reads as write. */
+const CEILING: Record<string, RepoRole> = { admin: "admin", write: "maintain", read: "triage" };
+
+const rank = (role: RepoRole) => REPO_ROLES.indexOf(role);
+
 /**
  * repoPermission asks GitHub, with the person's own token, what role `login` has on `repo` (`owner/name`). The
- * built-in `role_name` counts; a custom role counts as the `permission` value of the same answer. Any error, or no
- * permission, answers false, so a failed check refuses rather than allows.
+ * built-in `role_name` counts, but never above what the answer's `permission` allows; a custom role counts as that
+ * `permission`. Any error, no permission, or an answer about another account than `userId` answers false.
  */
 export async function repoPermission(
   login: string,
   repo: string,
   token: string,
   fetcher: Fetch,
+  userId: number | undefined,
 ): Promise<RepoRole | false> {
   try {
     const [owner, name, ...rest] = repo.split("/");
@@ -26,8 +32,14 @@ export async function repoPermission(
     const path = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/collaborators/${encodeURIComponent(login)}/permission`;
     const response = await githubGet(token, path, fetcher);
     if (!response.ok) return false;
-    const body = (await response.json()) as { permission?: unknown; role_name?: unknown };
-    return roleOf(body.role_name) ?? roleOf(body.permission) ?? false;
+    const body = (await response.json()) as { permission?: unknown; role_name?: unknown; user?: { id?: unknown } };
+    // A login can be renamed and taken by another account, so the answer must name this one.
+    if (userId === undefined || body.user?.id !== userId) return false;
+    const base = roleOf(body.permission);
+    const ceiling = base && CEILING[base];
+    if (!base || !ceiling) return false;
+    const named = roleOf(body.role_name) ?? base;
+    return rank(named) > rank(ceiling) ? base : named;
   } catch {
     return false;
   }
@@ -35,4 +47,4 @@ export async function repoPermission(
 
 /** roleAtLeast says whether a role is `minimum` or above. */
 export const roleAtLeast = (role: RepoRole | false, minimum: RepoRole): boolean =>
-  role !== false && REPO_ROLES.indexOf(role) >= REPO_ROLES.indexOf(minimum);
+  role !== false && rank(role) >= rank(minimum);

@@ -6,35 +6,60 @@ const answering = (body: unknown, status = 200) => {
   const calls: { url: string; auth: string | null }[] = [];
   const fetch = async (input: Parameters<typeof globalThis.fetch>[0], init?: RequestInit) => {
     calls.push({ url: String(input), auth: new Headers(init?.headers).get("authorization") });
-    return Response.json(body, { status });
+    return Response.json({ user: { id: 42 }, ...(body as object) }, { status });
   };
   return { fetch: fetch as typeof globalThis.fetch, calls };
 };
 
 test("asks with the person's own token and reads role_name", async () => {
   const g = answering({ permission: "write", role_name: "maintain" });
-  expect(await repoPermission("ada", "o/r", "tok", g.fetch)).toBe("maintain");
+  expect(await repoPermission("ada", "o/r", "tok", g.fetch, 42)).toBe("maintain");
   expect(g.calls[0]?.url).toBe("https://api.github.com/repos/o/r/collaborators/ada/permission");
   expect(g.calls[0]?.auth).toContain("tok");
 });
 
 test("a custom role counts as its permission value", async () => {
   const g = answering({ permission: "write", role_name: "release-captain" });
-  expect(await repoPermission("ada", "o/r", "t", g.fetch)).toBe("write");
+  expect(await repoPermission("ada", "o/r", "t", g.fetch, 42)).toBe("write");
 });
 
 test("no permission, an error status, a network error, or a bad repo answers false", async () => {
   const none = answering({ permission: "none", role_name: "" });
-  expect(await repoPermission("ada", "o/r", "t", none.fetch)).toBe(false);
+  expect(await repoPermission("ada", "o/r", "t", none.fetch, 42)).toBe(false);
   for (const status of [403, 404, 500]) {
     const g = answering({ permission: "admin", role_name: "admin" }, status);
-    expect(await repoPermission("ada", "o/r", "t", g.fetch)).toBe(false);
+    expect(await repoPermission("ada", "o/r", "t", g.fetch, 42)).toBe(false);
   }
   const down = (async () => {
     throw new TypeError("offline");
   }) as unknown as typeof globalThis.fetch;
-  expect(await repoPermission("ada", "o/r", "t", down)).toBe(false);
-  expect(await repoPermission("ada", "o", "t", answering({ role_name: "admin" }).fetch)).toBe(false);
+  expect(await repoPermission("ada", "o/r", "t", down, 42)).toBe(false);
+  expect(await repoPermission("ada", "o", "t", answering({ permission: "admin", role_name: "admin" }).fetch, 42)).toBe(
+    false,
+  );
+});
+
+test("an answer that names another account, or none, is refused", async () => {
+  const body = { permission: "admin", role_name: "admin" };
+  for (const user of [{ id: 43 }, {}, undefined])
+    expect(await repoPermission("ada", "o/r", "t", answering({ ...body, user }).fetch, 42)).toBe(false);
+  const nameless = answering({ ...body, user: undefined }).fetch;
+  expect(await repoPermission("ada", "o/r", "t", nameless, undefined)).toBe(false);
+});
+
+test("the role never exceeds what permission allows", async () => {
+  for (const [permission, roleName, role] of [
+    ["read", "admin", "read"],
+    ["read", "write", "read"],
+    ["write", "admin", "write"],
+    ["write", "maintain", "maintain"],
+    ["read", "triage", "triage"],
+  ]) {
+    const g = answering({ permission, role_name: roleName });
+    expect(await repoPermission("ada", "o/r", "t", g.fetch, 42)).toBe(role as never);
+  }
+  const unsaid = answering({ role_name: "admin" });
+  expect(await repoPermission("ada", "o/r", "t", unsaid.fetch, 42)).toBe(false);
 });
 
 test("roles rank read < triage < write < maintain < admin", () => {

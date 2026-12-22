@@ -2,6 +2,8 @@ import type { DurableObjectState } from "@cloudflare/workers-types";
 import type { RunRecord } from "@/core/run.ts";
 import type { CheckpointSeal } from "@/core/seal/types.ts";
 import type { SettlementWaiver } from "@/core/seal/waiver.ts";
+import { contentHashOf } from "@/core/seal/hash.ts";
+import type { WaiverRequest } from "@/worker/waiver-sign.ts";
 import { readFacts } from "@/backend/review-policy/facts.ts";
 import { importKey } from "@/hosted/crypto.ts";
 import { dashboard } from "@/hosted/dashboard.ts";
@@ -28,6 +30,10 @@ export interface Github {
   line: string;
   permission: { permission: string; role_name: string };
   permissionStatus: number;
+  /** userId is the account the permission answer names. */
+  userId: number | undefined;
+  /** onPermission runs as the permission is read: after the Worker read the seals, before it signs. */
+  onPermission?: () => void;
   orgRole: string;
   yml: string;
   pullState: string;
@@ -39,6 +45,7 @@ const github = (): Github => ({
   line: "one",
   permission: { permission: "write", role_name: "write" },
   permissionStatus: 200,
+  userId: 42,
   orgRole: "member",
   yml: "sources:\n  - project: 1\n",
   pullState: "open",
@@ -49,7 +56,10 @@ function answer(gh: Github, url: URL, accept: string): Response {
   const path = url.pathname;
   const repo = { full_name: "acme/app", default_branch: "main" };
   if (path === "/repos/acme/.github/contents/wboard.yml") return new Response(gh.yml);
-  if (path.endsWith("/permission")) return Response.json(gh.permission, { status: gh.permissionStatus });
+  if (path.endsWith("/permission")) {
+    gh.onPermission?.();
+    return Response.json({ user: { id: gh.userId }, ...gh.permission }, { status: gh.permissionStatus });
+  }
   if (path === "/user/memberships/orgs/acme") return Response.json({ role: gh.orgRole, state: "active" });
   if (path === "/repos/acme/app/pulls/5/files") return Response.json([{ filename: "a.ts", sha: "c".repeat(40) }]);
   if (path === "/repos/acme/app/pulls/5")
@@ -75,6 +85,14 @@ export interface Answer {
   unsettled: unknown[];
   patchIdentity: string;
   waiverId: string;
+  sealId: string | null;
+}
+
+/** echo is a POST body that repeats what a preview showed. */
+export function echo(shown: Partial<Answer>) {
+  const unsettled = (shown.unsettled as { repository: string }[] | undefined)?.map((s) => s.repository);
+  const { patchIdentity, sealId } = shown;
+  return { reasonCategory: "capture_unavailable", why: "checked the diff by hand", patchIdentity, sealId, unsettled };
 }
 
 /** Options shape the run and its seals. */
@@ -137,11 +155,12 @@ export async function waiverWorld(options: Options = {}) {
     fetch,
     now: Date.now,
   };
-  const cookie = async (userId: number | undefined = 42) => {
-    const value = { login: "ada", userId, accessToken: "gh-ada", csrf: CSRF };
+  const cookie = async (userId: number | null = 42) => {
+    const value = { login: "ada", userId: userId ?? undefined, accessToken: "gh-ada", csrf: CSRF };
     return (await sessionCookie(new Request(BOARD), { app: deps.app, fetch, now: Date.now }, value)).split(";")[0]!;
   };
   const signedIn = await cookie();
+  // A POST with no body previews first, as the page does, and repeats what it was shown.
   const send = async (verb: string, over: { headers?: Record<string, string>; body?: unknown } = {}) => {
     const post = verb !== "settlement-waiver";
     const headers = {
@@ -151,7 +170,7 @@ export async function waiverWorld(options: Options = {}) {
       "x-wboard-token": CSRF,
       ...over.headers,
     };
-    const body = over.body ?? { reasonCategory: "capture_unavailable", why: "checked the diff by hand" };
+    const body = post ? (over.body ?? echo((await send("settlement-waiver")).body)) : undefined;
     const path = `/api/runs/${record.id}/${verb}`;
     const request = new Request(`${BOARD}${path}`, {
       method: post ? "POST" : "GET",
@@ -161,6 +180,31 @@ export async function waiverWorld(options: Options = {}) {
     const response = await dashboard("acme", request, path, deps);
     return { status: response.status, body: (await response.json()) as Answer };
   };
+  /** sign asks the object to sign directly, as only the Worker can. */
+  const sign = async (over: Partial<WaiverRequest> = {}) => {
+    const request: WaiverRequest = {
+      userId: 42,
+      sealId: seals[0]?.id ?? null,
+      patchIdentity: "wbdiff-v1:sha256:aa",
+      headSha: gh.head,
+      scopes: ["acme/app"],
+      reasonCategory: "other",
+      why: "because",
+      ...over,
+    };
+    const url = `https://presence.internal/internal/seals/${record.id}/waiver`;
+    const headers = { [ORG_HEADER]: "acme" };
+    const response = await object.fetch(new Request(url, { method: "POST", headers, body: JSON.stringify(request) }));
+    return { status: response.status, body: (await response.json()) as SettlementWaiver & { error?: string } };
+  };
+  /** capture stores a seal through the object, which logs its settlement as a real capture does. */
+  const capture = async (s: CheckpointSeal) => {
+    const body = JSON.stringify({ ...s, contentHash: contentHashOf(s) });
+    const headers = { [ORG_HEADER]: "acme" };
+    const url = "https://presence.internal/internal/seals/";
+    await object.fetch(new Request(url, { method: "POST", headers, body }));
+  };
+  const supersede = (s: CheckpointSeal) => saveSeal(sql, s);
   const rows = () =>
     sql
       .exec("SELECT detail FROM seal_waivers")
@@ -180,5 +224,21 @@ export async function waiverWorld(options: Options = {}) {
     if (!patchIdentity) throw new Error("the gate computed no identity");
     return patchIdentity;
   };
-  return { gh, send, rows, events, record, since, cookie, kv, object, gateIdentity, seals };
+  return {
+    gh,
+    send,
+    sign,
+    capture,
+    supersede,
+    sql,
+    rows,
+    events,
+    record,
+    since,
+    cookie,
+    kv,
+    object,
+    gateIdentity,
+    seals,
+  };
 }

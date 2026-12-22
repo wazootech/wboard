@@ -398,7 +398,9 @@ waivers:
 ```
 
 A missing key takes the default shown. An invalid value or an unknown key refuses every waiver and names the key. The
-role is read from GitHub with the person's own token, and a custom role counts as the permission it grants.
+role is read from GitHub with the person's own token. A custom role counts as the legacy permission it is based on,
+so one based on maintain counts as `write`. Signing repeats what the preview showed, and is refused if the patch, the
+seal or the unsettled repositories have changed.
 
 #### Spend
 
