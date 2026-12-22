@@ -180,6 +180,14 @@ describe("the repository registry (#250)", () => {
     expect([w.holder("acme/app", 30), w.holder("acme/app", 20)]).toEqual([taken.repo, undefined]);
   });
 
+  test("a read time ahead of the object's clock counts as now, so later sightings are not skipped", () => {
+    const w = world();
+    const ref = w.registry.record(w.sighting("7", "acme/app", { readAt: 1_000 }));
+    expect(w.periods(ref)).toEqual([["acme/app", 10, 10]]);
+    w.see("7", "acme/app", 20);
+    expect(w.periods(ref)).toEqual([["acme/app", 10, 20]]);
+  });
+
   test("the provider's creation time is kept once, and is null until one is given", () => {
     const w = world();
     const ref = w.see("7", "acme/app", 10);

@@ -61,8 +61,46 @@ describe("writing to the registry (#250)", () => {
   test.each<[string, PresenceStub["fetch"], string]>([
     ["refuses", async () => new Response(null, { status: 400 }), "the registry gave HTTP 400"],
     ["throws", () => Promise.reject(new Error("acme/app")), "the registry did not answer"],
-    ["hangs", () => new Promise<Response>(() => {}), "the registry did not answer"],
+    ["hangs", () => new Promise<Response>(() => {}), "no answer in time"],
   ])("goes on when the registry %s", async (_, fetch, why) => {
     expect(await note({ fetch })).toEqual([`repository not recorded: ${why}`]);
+  });
+
+  test("a slow read and a slow registry share one limit", async () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    const slowly = <T>(value: T) => new Promise<T>((done) => setTimeout(() => done(value), 60));
+    const presence = { fetch: () => slowly(Response.json({})) };
+    await repositoryNoter(
+      "acme",
+      async (task) => slowly(await read(task)),
+      presence,
+      100,
+    )({ id: "ws_1", task: "a/b#1" });
+    expect(warn.mock.calls.flat()).toEqual(["repository not recorded: no answer in time"]);
+  });
+
+  test("a read that ends after the limit writes nothing", async () => {
+    spyOn(console, "warn").mockImplementation(() => {});
+    let sent = 0;
+    let answered: Promise<unknown> = Promise.resolve();
+    const slow: RepositoryIdReader = (task) => {
+      const late = new Promise((done) => setTimeout(done, 20)).then(() => read(task));
+      answered = late;
+      return late;
+    };
+    const presence = { fetch: async () => (sent++, Response.json({})) };
+    await repositoryNoter("acme", slow, presence, 5)({ id: "ws_1", task: "a/b#1" });
+    await answered;
+    expect(sent).toBe(0);
+  });
+
+  test("the sighting is timed from before the read", async () => {
+    let time = 100;
+    spyOn(Date, "now").mockImplementation(() => time);
+    const taking: RepositoryIdReader = async (task) => ((time = 200), read(task));
+    const sent: unknown[] = [];
+    const presence = { fetch: async (r: Request) => (sent.push(await r.json()), Response.json({})) };
+    await repositoryNoter("acme", taking, presence)({ id: "ws_1", task: "a/b#1" });
+    expect(sent).toMatchObject([{ readAt: 100 }]);
   });
 });

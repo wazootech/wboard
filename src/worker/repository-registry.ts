@@ -49,7 +49,8 @@ export class RepositoryRegistry {
         made,
         repo,
       );
-      this.see(binding.provider, repo, name, readAt);
+      // The Worker's clock may run ahead. A time later than now would hold the name against later sightings.
+      this.see(binding.provider, repo, name, Math.min(readAt, at));
       keepRunRepository(this.sql, runId, { repo, askedName, at });
       return { repo, binding };
     });
