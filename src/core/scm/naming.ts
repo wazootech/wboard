@@ -12,6 +12,8 @@ export interface ProviderRules {
   nameKey(name: string): string;
   /** latestCreation is the latest a repository may have been created when the provider states `stated`, in ms. */
   latestCreation(stated: number): number;
+  /** namesItem says whether a record's name for a work item or change is the item with this ID. Absent: unknown. */
+  namesItem?(name: string, id: string): boolean;
 }
 
 /**

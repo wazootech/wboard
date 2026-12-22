@@ -1,4 +1,5 @@
 import type { ProfileId } from "@/core/profile.ts";
+import type { ChangeRef, WorkItemRef } from "@/core/scm/types.ts";
 import type { AgentProfileId, RunId, VerdictId } from "@/core/verdict/ids.ts";
 import type { FindingTotals } from "@/core/verdict/finding-meta.ts";
 import type { Producer } from "@/core/verdict/producer.ts";
@@ -46,6 +47,10 @@ export interface VerdictRecord extends PatchBinding, DefinitionBinding, SealBind
   /** `owner/repo#n` */
   workItem: string;
   pullRequest?: string;
+  /** `workItem` by reference (#250). Hashed only when present. */
+  workItemRef?: WorkItemRef;
+  /** `pullRequest` by reference (#250). Hashed only when present. */
+  changeRef?: ChangeRef;
   /** Null only for a legacy run. */
   delegationId: string | null;
   authorRunId: RunId;

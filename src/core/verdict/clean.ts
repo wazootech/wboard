@@ -38,6 +38,8 @@ export function cleanVerdict(r: VerdictRecord): VerdictRecord {
     org: r.org,
     workItem: r.workItem,
     pullRequest: r.pullRequest,
+    workItemRef: r.workItemRef,
+    changeRef: r.changeRef,
     delegationId: r.delegationId,
     patchIdentity: r.patchIdentity,
     headSha: r.headSha,

@@ -1,12 +1,9 @@
-import { bindingProblem, repoIdProblem, repoRefProblem } from "@/core/scm/check.ts";
+import { bindingKey, bindingProblem, repoIdProblem, repoRefProblem } from "@/core/scm/check.ts";
 import type { BindingRef, GovernedArea, RepoId, RepoRef, Repository } from "@/core/scm/types.ts";
 
-const AREAS: GovernedArea[] = ["work_items", "changes", "definition"];
+export { bindingKey };
 
-/** bindingKey is one text for a binding, so that a map can be keyed by it. */
-export function bindingKey(b: BindingRef): string {
-  return JSON.stringify([b.provider.kind, b.provider.instance, b.id]);
-}
+const AREAS: GovernedArea[] = ["work_items", "changes", "definition"];
 
 /** ReadFailure is why a provider did not give a repository, in terms any provider has. */
 export type ReadFailure = "signed_out" | "forbidden" | "rate_limited" | "not_visible" | "legal" | "read_failed";

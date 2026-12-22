@@ -3,6 +3,8 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { type Canonical, canonicalize } from "@/core/log/canonical.ts";
 import { PROFILE } from "@/core/log/values.ts";
+import { recordScopesProblem } from "@/core/scm/record-ref.ts";
+import type { RepoRef } from "@/core/scm/types.ts";
 import type { SealWaiver } from "@/core/verdict/gate.ts";
 
 const TEXT = new TextEncoder();
@@ -42,6 +44,8 @@ export interface SettlementWaiver {
   headSha: string;
   /** scopes are the repositories waived; they must name every unsettled one. */
   scopes: string[];
+  /** scopeRefs is `scopes` by reference (#250), in the same order. Signed only when present. */
+  scopeRefs?: RepoRef[];
   /** supersedes is the sequence of the settlement event it overrides; 0 when there is none. */
   supersedes: number;
   /** waivedBy is the person's profile, `prof_<uuid>`. */
@@ -148,6 +152,8 @@ export function waiverProblem(waiver: SettlementWaiver, now: number): string | u
     return "a waiver supersedes a whole event sequence, or 0";
   if (!waiver.patchIdentity.startsWith("wbdiff-v1:sha256:")) return "a waiver binds to a live patch identity";
   if (waiver.scopes.length === 0) return "a waiver names the scopes it waives";
+  const refs = waiver.scopeRefs === undefined ? undefined : recordScopesProblem(waiver.scopeRefs, waiver.scopes);
+  if (refs) return refs;
   if (typeof waiver.whySalt !== "string" || waiver.whySalt.length < 16) return "a waiver carries a salt for its why";
   const why = waiver.why ?? "";
   if (why === "" || why.length > MAX_WHY) return `a waiver's why is 1 to ${MAX_WHY} characters`;
