@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { Fetch } from "@/core/fetch.ts";
 import type { RepoRef } from "@/core/scm/types.ts";
 import { offlineDirectory } from "@/github/review-source.ts";
 import { githubProvider, type GitHubProviderDeps } from "@/github/provider.ts";
@@ -74,6 +75,7 @@ describe("githubProvider reads", () => {
     const w = await world({ baseCompare: { status: "diverged", files: [{ filename: "a" }] } });
     const changes = await w.read.readBaseChanges(w.rev("1".repeat(40)), w.rev("2".repeat(40)));
     expect(changes).toEqual({ paths: ["a"], cut: true });
+    expect(w.paths()).toEqual([`/compare/${"1".repeat(40)}...${"2".repeat(40)}?per_page=1&page=1`]);
   });
 
   test("without a token it reads anonymously, names no actor and lists nothing", async () => {
@@ -82,6 +84,36 @@ describe("githubProvider reads", () => {
     expect(w.gh.calls[0]?.headers.authorization).toBeUndefined();
     expect((await w.read.readActor()).state).toBe("unknown");
     await expect(w.read.pollEvents(null, 1)).rejects.toThrow("without a token and a board config");
+  });
+});
+
+/** answering is a provider whose every read gets `body`. */
+const answering = (body: unknown) => world({}, { fetch: (async () => Response.json(body)) as Fetch });
+
+describe("githubProvider bad answers", () => {
+  test("a changed file without a blob ID is unknown, unless it was removed", async () => {
+    for (const sha of [undefined, null, ""]) {
+      const w = await world({ files: [{ filename: "a", status: "modified", sha }] });
+      expect((await w.read.readChangedFiles(w.pin, 1)).state).toBe("unknown");
+    }
+    const gone = await world({ files: [{ filename: "a", status: "removed" }] });
+    expect(await gone.read.readChangedFiles(gone.pin, 1)).toMatchObject({ value: { files: [{ sha: null }] } });
+  });
+
+  test("a null body or entry is unknown", async () => {
+    for (const body of [null, { files: [null] }]) {
+      const w = await answering(body);
+      expect((await w.read.readChangedFiles(w.pin, 1)).state).toBe("unknown");
+    }
+    for (const body of [null, { commit: null }, { commit: { sha: "" } }]) {
+      const w = await answering(body);
+      expect((await w.read.readBranchTip(w.repo, "main")).state).toBe("unknown");
+    }
+  });
+
+  test("a truncated tree gives no modes, even for a path it lists", async () => {
+    const w = await answering({ truncated: true, tree: [{ path: "a", mode: "100644" }] });
+    expect((await w.read.readHeadModes(w.rev(HEAD_SHA), ["a"])).state).toBe("unknown");
   });
 });
 
@@ -94,6 +126,14 @@ describe("githubProvider writes", () => {
     expect(w.gh.calls.map((c) => c.headers.authorization)).toEqual(["bearer read-secret", "bearer merge-secret"]);
     expect(JSON.parse(w.gh.calls[1]?.body ?? "{}").sha).toBe(HEAD_SHA);
     expect(JSON.stringify(merged)).not.toContain("merge-secret");
+  });
+
+  test("assigns with the assign credential, never the read token", async () => {
+    const w = await world({}, { assignToken: "assign-secret" });
+    const item = { repo: w.repo, kind: "issue", id: "7" } as const;
+    await w.write.assign({ item, account: "1", handle: "ada", onlyIfFree: false });
+    expect(w.gh.calls.length).toBeGreaterThan(0);
+    for (const call of w.gh.calls) expect(call.headers.authorization).toBe("bearer assign-secret");
   });
 
   test("a write with no credential is not granted and asks GitHub nothing", async () => {

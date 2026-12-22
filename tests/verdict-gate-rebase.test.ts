@@ -120,7 +120,7 @@ describe("a rebase (#326)", () => {
     await off.tick();
     expect(off.action()).toMatchObject({ outcome: "human", reason: "the reviewer passed it; auto-merge is off" });
     const path = ".github/workflows/ci.yml";
-    const files = [{ filename: path, status: "modified" }];
+    const files = [{ filename: path, sha: "e".repeat(40), status: "modified" }];
     const guarded = await ready(
       { files, diff: DIFF.replaceAll("src/x.ts", path) },
       { policy: MERGING, ...CREDENTIALS },
