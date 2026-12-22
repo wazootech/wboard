@@ -1,6 +1,7 @@
 import type { FactoryStamp } from "@/core/definition/types.ts";
 import type { FailureReason } from "@/core/log/enums.ts";
 import type { ProfileId } from "@/core/profile.ts";
+import type { WorkItemRef } from "@/core/scm/types.ts";
 import type { Payer } from "@/core/spend.ts";
 
 export type { ProfileId };
@@ -47,6 +48,8 @@ export interface ModelTerm {
 export interface DelegationTerms {
   /** workItem is lower-case owner/repo#n; exactly one. */
   workItem: string;
+  /** workItemRef is `workItem`, and so `repo`, by reference (#250). In the terms hash only when present. */
+  workItemRef?: WorkItemRef;
   /** repo is the write scope: the work item's repository, nothing else. */
   repo: string;
   payer: Resolved<PayerTerm>;

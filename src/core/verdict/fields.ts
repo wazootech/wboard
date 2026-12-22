@@ -1,3 +1,4 @@
+import { verdictRefsHold } from "@/core/scm/record-ref.ts";
 import { safePath } from "@/core/verdict/finding-meta.ts";
 import { coveredPath, pointerShape, workItemShape } from "@/core/verdict/shape.ts";
 import type { VerdictRecord } from "@/core/verdict/record.ts";
@@ -133,6 +134,6 @@ export function fieldsRefusal(r: VerdictRecord): VerdictRefusal | undefined {
     if (f.path !== undefined && !safePath(f.path)) return "field_not_metadata";
     if (f.textHash !== undefined && !HEX_DIGEST.test(f.textHash)) return "field_not_metadata";
   }
-  if (!workItemShape(r.workItem)) return "field_not_metadata";
+  if (!workItemShape(r.workItem) || !verdictRefsHold(r)) return "field_not_metadata";
   return r.coverage.covers.every(coveredPath) ? undefined : "field_not_metadata";
 }

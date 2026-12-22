@@ -19,6 +19,7 @@ export const GITHUB_RULES: ProviderRules = {
   isName: (name) => typeof name === "string" && name.length <= 200 && /^[^/\s]+\/[^/\s]+$/.test(name),
   nameKey: githubNameKey,
   latestCreation: (stated) => Math.floor(stated / 1000) * 1000 + 999,
+  namesItem: (name, id) => name.endsWith(`#${id}`),
 };
 
 const OWNER_REPO = String.raw`([a-z0-9][a-z0-9-]*\/(?!\.{1,2}(?![a-z0-9._-]))[a-z0-9._-]+)`;

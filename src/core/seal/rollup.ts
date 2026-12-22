@@ -1,3 +1,4 @@
+import { storableRepoRefProblem } from "@/core/scm/check.ts";
 import type {
   CheckpointSeal,
   ScopeState,
@@ -66,6 +67,8 @@ export function sealProblem(seal: CheckpointSeal): string | undefined {
   if (seal.scopes.length === 0 && !seal.noScopeReason) return "empty scopes need a noScopeReason";
   for (const s of seal.scopes) {
     const at = s.repository;
+    const ref = s.repositoryRef === undefined ? undefined : storableRepoRefProblem(s.repositoryRef);
+    if (ref) return `${at}: ${ref}`;
     if (s.status === "ready" && s.failure) return `${at}: a ready scope has no failure`;
     if (s.status !== "ready" && !s.failure) return `${at}: a ${s.status} scope needs a failure`;
     if ((s.endRef === null) !== (s.patchIdentity === null)) return `${at}: endRef and patchIdentity go together`;

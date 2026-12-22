@@ -25,6 +25,11 @@ export function idProblem(v: unknown): string | undefined {
   return undefined;
 }
 
+/** bindingKey is one text for a binding, so that a map can be keyed by it. */
+export function bindingKey(b: BindingRef): string {
+  return JSON.stringify([b.provider.kind, b.provider.instance, b.id]);
+}
+
 /** providerProblem refuses a provider reference that is missing, malformed, or holds an extra key. */
 export function providerProblem(v: unknown): string | undefined {
   if (!plain(v)) return "provider is missing";
@@ -61,7 +66,10 @@ export function storableBindingProblem(v: unknown, subject: string): string | un
   if (problem) return problem;
   const { provider, id } = v as BindingRef;
   const named = provider.kind === "github" ? !/^[1-9][0-9]{0,19}$/.test(id) : /\/|%2f/i.test(id);
-  return named ? `${subject} has a name as its binding ID` : undefined;
+  if (named) return `${subject} has a name as its binding ID`;
+  // Refused here, at first registration, rather than when an event that holds the key cannot be appended.
+  const long = bindingKey(v as BindingRef).length > MAX_TEXT;
+  return long ? `${subject} has a binding over ${MAX_TEXT} characters as a key` : undefined;
 }
 
 /** storableRepoRefProblem is repoRefProblem for a reference that will be written down on a record. */
