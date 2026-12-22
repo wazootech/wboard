@@ -71,7 +71,8 @@ describe("a Start never touches another run's lease (#250)", () => {
     const [old] = w.runs();
     w.github.id = "8";
     w.later();
-    await expect(w[how]()).rejects.toThrow(`${APP} is held by ada (${old!.id}) until `);
+    await expect(w[how]()).rejects.toThrow(`${APP} is held by ada's run ${old!.id} until `);
+    await expect(w[how]()).rejects.toThrow(`retract its delegation ${old!.delegation}`);
     await expect(w[how]()).rejects.toThrow(/until \d{4}-\d\d-\d\dT[\d:.]+Z unless renewed/);
     expect(w.runs().map((run) => [run.id, run.state])).toEqual([[old!.id, "running"]]);
     expect(await w.holders()).toEqual([old!.id]);
@@ -88,6 +89,17 @@ describe("a Start never touches another run's lease (#250)", () => {
     await expect(w[how]()).rejects.toThrow("already held");
     expect(w.runs().map((run) => run.state)).toEqual(["failed"]);
     expect(await w.holders()).toEqual(["other"]);
+  });
+
+  test.each(["cloud", "host"] as const)("a %s Start meets your own claim before reserving anything", async (how) => {
+    const w = world(`lease-own-${how}`);
+    await w.real.put({ task: APP, session: "box:human", harness: "human", activity: "coding" });
+    await expect(w[how]()).rejects.toThrow(`you hold ${APP} from box:human; run \`wboard release ${APP}\``);
+    expect(w.runs()).toEqual([]);
+    await w.real.release(APP);
+    // The world connects no host, so only what happens up to the reservation counts.
+    await w[how]().catch(() => {});
+    expect(w.runs()).toHaveLength(1);
   });
 
   test("releasing a run's lease by its ID ends no other run on the name", async () => {
@@ -117,8 +129,8 @@ test("a preview reads the repository once, so an earlier name's delegation can b
   expect(offered.reason).toContain("an earlier name");
   const terms = await w.actions.terms!({ ...ask, supersedes: first!.delegation });
   expect(terms.ends).toEqual([{ delegation: first!.delegation!, workItem: APP }]);
-  expect(w.github.reads).toBe(before + 2);
+  expect(w.github.reads).toBe(before + 1);
   await w.actions.start({ ...ask, supersedes: first!.delegation, termsHash: terms.termsHash });
-  expect(w.github.reads).toBe(before + 3);
+  expect(w.github.reads).toBe(before + 2);
   expect(w.runs().filter((run) => run.task === "acme/web#7")).toHaveLength(1);
 });
