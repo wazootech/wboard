@@ -25,6 +25,8 @@ export interface CardReview {
   /** pilot is the login of the person the task's sessions act for; the card needs them. */
   pilot: string;
   deploy?: DeployCheck;
+  /** waiverId is the settlement waiver a merge relied on (#315). */
+  waiverId?: string;
   /** head is the commit the reviewer read. A pull request whose head has moved since was updated after the review. */
   head?: string;
   /** runId is the reviewer run the card was built from; a verdict record shows only when it is that run's. */
@@ -68,7 +70,13 @@ export function cardReview(record: RunRecord): CardReview | undefined {
   if (record.state !== "completed") return needsYou(base, record.reason ?? "the review did not finish");
   const action = review.action;
   if (!action || action.stage === "acting") return { ...base, status: "deciding" };
-  const shown = { ...base, reason: action.reason, ...(action.deploy && { deploy: action.deploy }) };
+  const waived = action.outcome === "merge" && action.waiverId;
+  const shown = {
+    ...base,
+    reason: action.reason,
+    ...(waived && { waiverId: waived }),
+    ...(action.deploy && { deploy: action.deploy }),
+  };
   if (action.outcome === "human") return needsYou(shown, action.reason);
   if (action.outcome === "iterate") return { ...shown, status: "fixing" };
   if (action.deploy === "failed") return needsYou(shown, "merged, but the checks on the merge commit failed");

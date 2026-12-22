@@ -446,6 +446,11 @@ A preview lists the run's withdrawn waivers, and signing repeats them. A withdra
 refuses the signature in the same transaction as the write, so a request in flight or sent again
 signs nothing; the person previews again.
 
+The card is the one surface (#315). It shows what would be signed and echoes it back, drops the preview on any
+refusal or change of the card's evidence, and never styles waived evidence as settled. A merge that relied on a waiver
+says so on the card, and its reason ends with "evidence waived by waiver_...". The card shows the button to everyone:
+the server decides who may act.
+
 A person signs or withdraws a waiver only in a browser signed in to the board, with the page's CSRF token (#315),
 never from a message, the MCP tools, the CLI, a run's token (`wbs_...`), or a run. Signing takes merge authority on
 each waived repository, which the org sets in `wboard.yml` on the default branch of its `.github`

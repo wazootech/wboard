@@ -387,10 +387,12 @@ another browser.
 
 #### Waivers
 
-A run whose evidence cannot settle can be waived by a person, for one exact patch and at most 7 days. The server routes
-to sign and to withdraw one are in place; the card's buttons are not built yet
-([#315](https://github.com/wazootech/wboard/issues/315)). Only a person signed in to the board in a browser can sign, never an
-agent, a run's token (`wbs_...`), the MCP tools or the CLI. `<org>/.github/wboard.yml` on its default branch says who may:
+A run whose evidence cannot settle can be waived by a person, for one exact patch and at most 7 days. On the hosted
+board, a card with failed or missing evidence has **Waive evidence**: it shows what you would sign (the repositories, the
+pull request, head, patch identity, and whether you started the run), then asks for a reason and a second click. A waived
+card names who waived it, why and until when, and has **Withdraw waiver**; a merge that relied on it says so. After the head moves, the card also offers **Waive evidence** again. Only a
+person signed in to the board in a browser can sign, never an agent, a run's token (`wbs_...`), the MCP tools or the CLI.
+`<org>/.github/wboard.yml` on its default branch says who may:
 
 ```yaml
 waivers:

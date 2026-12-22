@@ -244,5 +244,6 @@ export async function waiverWorld(options: Options = {}) {
     object,
     gateIdentity,
     seals,
+    githubFetch: fetch,
   };
 }

@@ -140,6 +140,38 @@
       .meta {
         color: var(--wz-text-muted);
       }
+      /* Waived evidence is never styled as settled: a dashed edge and the words say a person excused it. */
+      .waiver.waived {
+        padding-left: var(--wz-space-1-5);
+        border-left: 2px dashed var(--wz-status-muted);
+        color: var(--wz-text);
+      }
+      .waiver label,
+      .waiver select,
+      .waiver textarea {
+        display: block;
+        width: 100%;
+      }
+      .waiver button,
+      .waiver select,
+      .waiver textarea,
+      .evidence button {
+        font: inherit;
+        color: inherit;
+        background: var(--wz-surface);
+        border: var(--wz-border-width) solid var(--wz-status-muted);
+        border-radius: var(--wz-radius);
+        padding: var(--wz-space-0-5) var(--wz-space-2);
+      }
+      .waiver button {
+        margin: var(--wz-space-0-5) var(--wz-space-1) 0 0;
+        cursor: pointer;
+      }
+      .waiver button:disabled {
+        cursor: default;
+        border-style: dotted;
+        opacity: 0.55;
+      }
       .card .sessions a,
       .card .meta a {
         color: var(--wz-text-muted);
@@ -899,8 +931,216 @@
         button.addEventListener("click", () => recapture(evidence.runId, button, line));
         return el("div", { className: "meta evidence" }, line, " ", button);
       }
-      function reviewLine(review) {
+      // waiverStart
+      // A person's waiver of unsettled evidence (#315). The server decides who may sign or withdraw; the page shows what
+      // would be signed and echoes it back, and every refusal drops the preview.
+      const REASONS = {
+        capture_unavailable: "capture unavailable",
+        verified_out_of_band: "verified out of band",
+        other: "other",
+      };
+      async function waiverCall(runId, verb, body) {
+        const response = await fetch(`api/runs/${encodeURIComponent(runId)}/${verb}`, {
+          method: body ? "POST" : "GET",
+          headers: { "content-type": "application/json", "x-wboard-token": token },
+          body: body && JSON.stringify(body),
+        }).catch(() => undefined);
+        const got = response ? await response.json().catch(() => ({})) : {};
+        if (response && response.ok) return got;
+        throw new Error(got.error || (response ? `HTTP ${response.status}` : "no answer"));
+      }
+      const button = (text, onClick) => {
+        const node = el("button", { type: "button" }, text);
+        node.addEventListener("click", onClick);
+        return node;
+      };
+      // What the card says of its waiver, and whether the gate could still count it.
+      function waiverState(waiver, head, now = Date.now()) {
+        const by = `by ${waiver.signerLogin || waiver.signer}: ${REASONS[waiver.reasonCategory] || waiver.reasonCategory}`;
+        const own = waiver.ownRun ? " · waived by the person who started it" : "";
+        const ended = waiver.unverified
+          ? "Waiver withdrawn (unverified: the withdrawal record does not check out)"
+          : waiver.withdrawn
+            ? "Waiver withdrawn"
+            : waiver.expiresAt <= now
+              ? "Waiver expired"
+              : waiver.replaced
+                ? "Waiver no longer applies (the evidence was captured again)"
+                : "";
+        if (ended) return { live: false, lines: [`${ended} · ${by}${own}`] };
+        // The card knows the head moved, not whether the patch did, so it says both and offers a new waiver.
+        const moved = Boolean(head) && waiver.headSha !== head;
+        const what = moved ? "Waiver for an earlier head, evidence not settled" : "Evidence waived, not settled";
+        return {
+          live: true,
+          moved,
+          lines: [
+            `${what} · ${by}${own} · until ${new Date(waiver.expiresAt).toLocaleString()}`,
+            ...(moved ? ["It counts only if the patch is unchanged. If the push changed the patch, waive again."] : []),
+          ],
+        };
+      }
+      // One panel per run, kept across refreshes, so a rebuilt card keeps its preview, typed text and focus. It is
+      // replaced when the card's evidence changes; a late reply then lands in the old, detached panel.
+      const waiverPanels = new Map();
+      function waiverControl(evidence, head) {
+        if (!evidence || !["settlement_failed", "not_applicable"].includes(evidence.state)) return undefined;
+        const state = evidence.waiver && waiverState(evidence.waiver, head);
+        const { state: settlement, unsettled, ready, endRef, waiver } = evidence;
+        const key = JSON.stringify([settlement, unsettled, ready, endRef, head, waiver, state]);
+        const held = waiverPanels.get(evidence.runId);
+        if (held && held.key === key) return held.node;
+        const draft = held ? held.draft : { why: "", open: false };
+        const changed = draft.open;
+        const panel = waiverPanel(evidence.runId, state, evidence.waiver, draft);
+        if (changed) panel.status.textContent = "The card's evidence changed: read what you would sign again.";
+        waiverPanels.set(evidence.runId, { key, ...panel });
+        return panel.node;
+      }
+      function waiverPanel(runId, state, waiver, draft) {
+        const node = el("div", { className: `meta waiver${state && state.live ? " waived" : ""}` });
+        node.dataset.waiver = runId;
+        // Focus waits here during a request, since the button that started it is disabled or removed.
+        const status = el("div", { tabIndex: -1 });
+        status.setAttribute("role", "status");
+        const body = el("div", {});
+        node.append(...(state ? state.lines.map((line) => el("div", {}, line)) : []), body, status);
+        let busy = false;
+        // Whether focus is still in this panel: a reply never takes it from anywhere else.
+        const here = () => node.contains(document.activeElement);
+        const current = () => waiverPanels.get(runId);
+        // A textarea removed mid-composition never ends it, which would leave the board waiting to refresh.
+        let typing = false;
+        const release = () => {
+          if (!typing) return;
+          typing = composing = false;
+          if (deferred) render(...deferred);
+        };
+        const show = (...children) => {
+          // Removing a focused box or button would drop focus off the card.
+          if (body.contains(document.activeElement)) status.focus();
+          body.replaceChildren(...children);
+          release();
+        };
+        // Runs one request; a refusal shows its reason and returns to the start, so nobody acts on stale terms.
+        const ask = async (note, work) => {
+          if (busy) return;
+          busy = true;
+          status.textContent = note;
+          if (here()) status.focus();
+          try {
+            await work();
+          } catch (error) {
+            const refused = `Refused: ${error.message}`;
+            // The card may have changed meanwhile: say it on the panel now showing.
+            if (current().node !== node) current().status.textContent = refused;
+            else {
+              status.textContent = refused;
+              const held = here();
+              const first = rest();
+              if (held) first.focus();
+            }
+          }
+          busy = false;
+        };
+        const rest = () => {
+          const offers = [];
+          if (state && state.live) offers.push(button("Withdraw waiver", confirmWithdraw));
+          if (!state || !state.live || state.moved) offers.push(button("Waive evidence", preview));
+          show(...offers);
+          draft.open = false;
+          return offers[0];
+        };
+        const cancel = () => {
+          if (busy) return;
+          status.textContent = "";
+          rest().focus();
+        };
+        function confirmWithdraw() {
+          const confirm = button("Confirm withdrawal", () =>
+            ask("Withdrawing…", async () => {
+              await waiverCall(runId, "withdraw-waiver", { waiverId: waiver.id });
+              status.textContent = "Waiver withdrawn";
+              show();
+              soon();
+            }),
+          );
+          const keep = button("Keep it", cancel);
+          show(el("div", {}, "Withdraw it? The evidence counts as unsettled again."), confirm, keep);
+          keep.focus();
+        }
+        function preview() {
+          return ask("Reading what you would sign…", async () => {
+            const terms = await waiverCall(runId, "settlement-waiver");
+            // Terms read for a panel the card has since replaced are dropped.
+            if (current().node !== node) return;
+            status.textContent = "";
+            showTerms(terms);
+          });
+        }
+        function showTerms(terms) {
+          const category = el(
+            "select",
+            {},
+            el("option", { value: "" }, "Choose a reason"),
+            ...Object.entries(REASONS).map(([value, text]) => el("option", { value }, text)),
+          );
+          const why = el("textarea", { maxLength: 200, rows: 3, value: draft.why });
+          const sign = button("Sign waiver", () =>
+            ask("Signing…", async () => {
+              sign.disabled = true;
+              await waiverCall(runId, "waive-settlement", {
+                reasonCategory: category.value,
+                why: why.value,
+                patchIdentity: terms.patchIdentity,
+                sealId: terms.sealId,
+                unsettled: terms.unsettled.map((s) => s.repository),
+                withdrawn: terms.withdrawn,
+              });
+              Object.assign(draft, { why: "", open: false });
+              status.textContent = "Waiver signed";
+              show();
+              soon();
+            }),
+          );
+          const edit = () => {
+            draft.why = why.value;
+            sign.disabled = !category.value || !why.value.trim();
+          };
+          category.addEventListener("change", edit);
+          why.addEventListener("input", edit);
+          why.addEventListener("compositionstart", () => (typing = composing = true));
+          why.addEventListener("compositionend", release);
+          const identity = String(terms.patchIdentity);
+          show(
+            el("div", {}, "You would waive evidence for this patch only, for at most 7 days:"),
+            ...terms.unsettled.map((s) => el("div", {}, `${s.repository}: ${s.failure.replace(/_/g, " ")}`)),
+            el("div", {}, "Pull request: ", pullLink(terms.pullRequest)),
+            el("div", { title: terms.headSha }, `Head ${terms.headSha.slice(0, 12)}`),
+            el("div", { title: identity }, `Patch ${identity.slice(0, identity.lastIndexOf(":") + 13)}…`),
+            el("div", { title: runId }, `Run ${runId}`),
+            ...(terms.ownRun ? [el("div", {}, "You started this run.")] : []),
+            el("label", {}, "Reason", category),
+            el("label", {}, "Why (kept as metadata: no bodies, secrets or private content)", why),
+            sign,
+            button("Cancel", cancel),
+          );
+          draft.open = true;
+          edit();
+          if (here()) category.focus();
+        }
+        rest();
+        return { node, draft, status };
+      }
+      const pullLink = (url) => (String(url).startsWith("https://github.com/") ? out(url, url.slice(19)) : String(url));
+      // waiverEnd
+      function reviewLine(review, waiver) {
         if (!review) return undefined;
+        const merged =
+          review.waiverId &&
+          (waiver && waiver.id === review.waiverId
+            ? ` · merged on waived evidence, by ${waiver.signerLogin || waiver.signer}: ${REASONS[waiver.reasonCategory] || waiver.reasonCategory}`
+            : ` · merged on waived evidence (${review.waiverId})`);
         const deploy = review.deploy ? ` · deploy ${review.deploy}` : "";
         const label = `review round ${review.round}: ${REVIEW_TEXT[review.status] || review.status}${deploy}`;
         const why = review.status === "needs-you" ? review.reason : review.summary;
@@ -919,7 +1159,7 @@
             ].filter(Boolean)
           : [];
         const recordText = marks.length ? ` · ${marks.join(" · ")}` : "";
-        return el("div", { className: "meta review", title }, label, recordText, why ? ` — ${why}` : "");
+        return el("div", { className: "meta review", title }, label, merged, recordText, why ? ` — ${why}` : "");
       }
 
       const out = (href, text) => el("a", { href, target: "_blank", rel: "noopener" }, text);
@@ -965,8 +1205,9 @@
           holding,
           sessions(task),
           spend(rest),
-          reviewLine(rest.review),
+          reviewLine(rest.review, rest.evidence && rest.evidence.waiver),
           evidenceControl(rest.evidence),
+          signOut ? waiverControl(rest.evidence, task.pull && task.pull.head) : undefined,
           legacyLine(rest),
           column === "todo" && !holder ? startControl(task) : undefined,
           holder && !holder.stale ? messageControl(task) : undefined,
@@ -1024,17 +1265,24 @@
         if (composing) return;
         const shown = columns.filter((column) => column.cards.length > 0 && column.name !== "done");
         const active = document.activeElement;
+        const waiverRun = active && active.closest ? active.closest(".waiver")?.dataset.waiver : undefined;
         const typing = active && active.dataset ? active.dataset.messageTask : undefined;
         const caret = typing ? [active.selectionStart, active.selectionEnd] : undefined;
         composers.clear();
         document.getElementById("board").replaceChildren(...shown.map(columnSection));
-        // A kept Start block moved into the new board, and moving it drops focus. Restoring it does not scroll the board.
+        // A kept Start block or waiver panel moved into the new board, and moving it drops focus. Restoring it does not
+        // scroll the board.
         if (active && active.isConnected && document.activeElement !== active) active.focus({ preventScroll: true });
+        else if (waiverRun !== undefined && !active.isConnected) {
+          // A panel replaced by new evidence hands focus to the run's new one.
+          const next = [...document.querySelectorAll(".waiver")].find((n) => n.dataset.waiver === waiverRun);
+          next?.querySelector("button")?.focus({ preventScroll: true });
+        }
         // A partial view does not say which work items left todo.
         if (done) dropStarts(columns);
         const box = typing && composers.get(typing);
         if (box) {
-          box.input.focus();
+          box.input.focus({ preventScroll: true });
           box.input.setSelectionRange(...caret);
         }
         showSpend(columns);

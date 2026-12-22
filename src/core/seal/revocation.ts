@@ -28,6 +28,12 @@ export interface WaiverView {
   signerLogin?: string;
   reasonCategory: ReasonCategory;
   expiresAt: number;
+  /** headSha is the head it was signed at, for display: the waiver binds to the patch. */
+  headSha: string;
+  /** ownRun is true when the signer started the run: "waived by the person who started it". */
+  ownRun: boolean;
+  /** replaced is true when the run's evidence was captured again, so the waiver covers no current seal. */
+  replaced?: true;
   /** withdrawn is true once the waiver no longer counts because a withdrawal is stored for it. */
   withdrawn: boolean;
   /** unverified is true when that stored withdrawal does not verify: the waiver still does not count. */

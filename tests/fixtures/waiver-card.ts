@@ -1,0 +1,101 @@
+import { PAGE as page } from "@/web/assets.ts";
+import { type Focus, Node } from "./waiver-dom.ts";
+
+// The page's script is plain browser code, so the waiver panel, the card and the board's render run here over a small
+// stand-in for the DOM.
+const cut = (pattern: RegExp): string => {
+  const found = pattern.exec(page.replaceAll("\r\n", "\n"))?.[0];
+  if (!found) throw new Error(`the page no longer has ${pattern}`);
+  return found;
+};
+const SOURCE = [
+  cut(/const el = \(tag[\s\S]*?\n {6}\};\n/),
+  cut(/const out = \(href, text\)[^\n]*\n/),
+  cut(/let composing = false;\n {6}let deferred;\n/),
+  cut(/const REVIEW_TEXT = \{[\s\S]*?\n {6}\};\n/),
+  cut(/\/\/ waiverStart\n[\s\S]*?\/\/ waiverEnd/),
+  cut(/function reviewLine[\s\S]*?\n {6}\}\n/),
+  cut(/function card\(\{[\s\S]*?\n {6}\}\n/),
+  cut(/function render\(columns, done\)[\s\S]*?\n {6}\}\n/),
+].join("\n");
+
+/** Sent is one request the panel made. */
+export interface Sent {
+  url: string;
+  method: string;
+  token?: string;
+  body?: Record<string, unknown>;
+}
+
+/** WaiverPage is the page's waiver code as a test drives it. */
+export interface WaiverPage {
+  waiverControl(evidence: object, head?: string): Node | undefined;
+  reviewLine(review: object, waiver?: object): Node;
+  card(shown: object): Node;
+  render(columns: object[], done?: boolean): void;
+  composing(): boolean;
+}
+
+/** waiverPage loads the page; `answer` replies to each request, and `signOut` is empty on a local board. */
+export function waiverPage(answer: (sent: Sent) => Response | Promise<Response>, signOut = "/signout") {
+  const requests: Sent[] = [];
+  const rendered: object[][] = [];
+  const focus: Focus = {};
+  const board = new Node("main", focus);
+  let refreshes = 0;
+  let dropped = 0;
+  const made = {} as WaiverPage;
+  const composers = new Map<string, { input: Node }>();
+  const nothing = () => undefined;
+  const globals = {
+    document: {
+      createElement: (tag: string) => new Node(tag, focus),
+      getElementById: () => board,
+      querySelectorAll: (selector: string) => board.querySelectorAll(selector),
+      get activeElement() {
+        return focus.node;
+      },
+    },
+    fetch: async (url: string, init: { method: string; headers: Record<string, string>; body?: string }) => {
+      const token = init.headers["x-wboard-token"];
+      const sent = { url, method: init.method, token, ...(init.body && { body: JSON.parse(init.body) }) };
+      requests.push(sent);
+      return answer(sent);
+    },
+    token: "tok",
+    signOut,
+    soon: () => void refreshes++,
+    ROLES: {},
+    role: () => "quiet",
+    mark: nothing,
+    metaLine: nothing,
+    people: nothing,
+    sessions: nothing,
+    spend: nothing,
+    evidenceControl: nothing,
+    legacyLine: nothing,
+    startControl: nothing,
+    dropStarts: () => void dropped++,
+    // A card held by someone has a message box, registered for render to hand focus back to.
+    messageControl: (task: { id: string }) => {
+      const input = new Node("input", focus);
+      input.dataset.messageTask = task.id;
+      composers.set(task.id, { input });
+      return input;
+    },
+    composers,
+    who: () => "bea",
+    live: nothing,
+    showSpend: nothing,
+    // A column here is just its cards, drawn by the page's own card().
+    columnSection: (column: { cards: object[] }) => {
+      rendered.push(column.cards);
+      const section = new Node("section", focus);
+      section.append(...column.cards.map((shown) => made.card(shown)));
+      return section;
+    },
+  };
+  const source = `${SOURCE}\nreturn { waiverControl, reviewLine, card, render, composing: () => composing };`;
+  Object.assign(made, new Function(...Object.keys(globals), source)(...Object.values(globals)));
+  return { ...made, requests, rendered, focus, board, refreshes: () => refreshes, dropped: () => dropped };
+}
