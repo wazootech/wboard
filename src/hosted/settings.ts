@@ -95,12 +95,16 @@ async function connect(request: Request, deps: SettingsDeps, bindings: PersonBin
   return json(200, { connected: true });
 }
 
-/** settingsPage is the settings page, with the CSRF token and login filled in. */
-function settingsPage(deps: SettingsDeps): Response {
-  const html = SETTINGS.replace("__WBOARD_TOKEN__", escapeHtml(deps.csrf)).replace(
-    "__WBOARD_LOGIN__",
-    escapeHtml(deps.login),
-  );
+const OWNERS = `<section aria-labelledby="owners"><h2 id="owners">Org owners</h2>
+<p class="muted">Every repository name in old records, and what each would link to. It stores nothing.</p>
+<div class="row"><a class="button" href="backfill">Repository names report</a></div></section>`;
+
+/** settingsPage is the settings page, with the CSRF token and login filled in, and for org owners their links. */
+async function settingsPage(deps: SettingsDeps): Promise<Response> {
+  const owner = await deps.policy?.isOwner();
+  const html = SETTINGS.replace("__WBOARD_TOKEN__", escapeHtml(deps.csrf))
+    .replace("__WBOARD_LOGIN__", escapeHtml(deps.login))
+    .replace("<!--__WBOARD_OWNERS__-->", owner ? OWNERS : "");
   return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
 }
 

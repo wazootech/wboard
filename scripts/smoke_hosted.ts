@@ -19,6 +19,9 @@ export function fakeOAuth(url: URL): Response | undefined {
   }
   if (url.pathname === "/repos/acme/.github/contents/wboard.yml")
     return new Response("sources:\n  - search: org:acme\n");
+  if (url.pathname === "/user/memberships/orgs/acme") return Response.json({ role: "admin", state: "active" });
+  if (url.pathname === "/repos/acme/app")
+    return Response.json({ id: 1, full_name: "acme/app", created_at: "2020-01-01T00:00:00Z" });
   if (url.pathname === "/graphql") return Response.json({ data: { search: { nodes: [], pageInfo: {} } } });
   return undefined;
 }
@@ -81,5 +84,12 @@ export async function driveHosted(base: string, within: <T>(promise: Promise<T>,
   const ada = createPresenceClient(`${base}/acme`, "t-ada");
   const claim = () => ada.put({ task: "acme/app#9", session: "s9", harness: "codex", activity: "claimed" });
   await within(waitForChange(events.body!, claim), "a live change on the hosted event stream");
+  // The backfill dry run reads the object's tables and leases in workerd's own SQLite.
+  const backfill = (await (await get("/api/backfill")).json()) as { entries?: { name: string; decision: string }[] };
+  expect(
+    backfill.entries?.some((e) => e.name === "acme/app" && e.decision === "link") === true,
+    `no backfill report: ${JSON.stringify(backfill)}`,
+  );
+  expect((await get("/api/backfill")).status === 429, "a second report within a minute was not refused");
   await ada.release("acme/app#9");
 }

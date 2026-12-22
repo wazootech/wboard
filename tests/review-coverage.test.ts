@@ -36,6 +36,8 @@ test("the sensitive files outside those folders are protected (#427)", () => {
     "src/config/host.ts",
     "tests/fixtures/fake-github.ts",
     "tests/github.test.ts",
+    "tests/backfill.test.ts",
+    "tests/backfill-route.test.ts",
     "tests/teams.test.ts",
     "tests/app-review.test.ts",
     "src/host/run-prep.ts",

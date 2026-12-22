@@ -45,7 +45,7 @@ export const rootNote = (): Response =>
   new Response(ROOT_NOTE, { headers: { "content-type": "text/plain; charset=utf-8" } });
 
 const ORG_PATH = /^\/([A-Za-z0-9][A-Za-z0-9-]{0,38})(\/.*)?$/;
-const DASHBOARD_PATH = /^\/(?:tokens\.css$|favicon\.svg$|settings$|api\/|$)/;
+const DASHBOARD_PATH = /^\/(?:tokens\.css$|favicon\.svg$|settings$|backfill$|api\/|$)/;
 
 /** parseOrgs reads the allowed orgs from a comma-separated list, lower-cased. */
 export function parseOrgs(list: string | undefined): Set<string> {

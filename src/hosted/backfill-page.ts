@@ -1,0 +1,84 @@
+import { WHY } from "@/core/scm/backfill-refusal.ts";
+import type { Flag, ReportEntry } from "@/core/scm/backfill.ts";
+import type { Report } from "@/hosted/backfill.ts";
+import { escapeHtml } from "@/web/html.ts";
+
+const STYLE = `:root{color-scheme:light dark}
+body{margin:0;padding:var(--wz-space-3);background:var(--wz-bg);color:var(--wz-text);
+font:var(--wz-text-body)/var(--wz-leading-body) var(--wz-font-body)}
+main{max-width:36rem;overflow-wrap:anywhere}
+article{border-top:var(--wz-border-width) solid var(--wz-line);padding:var(--wz-space-2) 0}
+h1,h2,p{margin:0 0 var(--wz-space-1)}h1{font-size:var(--wz-text-h3)}h2{font-size:var(--wz-text-body)}
+a,.muted{color:var(--wz-text-muted)}.warn{color:var(--wz-status-error);font-weight:600}`;
+
+const date = (at: number | null) =>
+  at === null ? "unknown" : new Date(at).toISOString().slice(0, 16).replace("T", " ");
+
+/** CHECK are the warnings a person should act on. */
+const CHECK: Partial<Record<Flag, string>> = {
+  renamed: "Check this: GitHub redirects the stored name, so it was renamed or moved.",
+  shared: "Check this: another stored name leads to this repository too.",
+};
+
+/** NOTES say that wboard's own evidence for a link does not reach its oldest record. */
+const NOTES: Partial<Record<Flag, string>> = {
+  unconfirmed: "No recorded repository ID for these runs.",
+  confirmed_since: "Not confirmed: approve only if this name always meant this repository.",
+};
+
+const risky = (e: ReportEntry) => e.flags.some((flag) => CHECK[flag] !== undefined);
+
+/** rank orders the list: links to check, then other links, then refused names. */
+const rank = (e: ReportEntry) => (e.refusal ? 2 : risky(e) ? 0 : 1);
+
+/** records says how many records of a kind use a name, such as "5 run records". */
+function records([kind, count]: [string, number]): string {
+  return `${count} ${kind.replace("_", " ").replace(/s$/, "")} record${count === 1 ? "" : "s"}`;
+}
+
+function entry(e: ReportEntry): string {
+  const flags = e.flags.map((flag) => {
+    const muted = NOTES[flag];
+    return muted ? `<p class="muted">${muted}</p>` : `<p class="warn">${CHECK[flag]}</p>`;
+  });
+  const verdict = e.refusal
+    ? `<p class="warn">Refused: ${escapeHtml(WHY[e.refusal])}</p>${e.detail ? `<p>${escapeHtml(e.detail)}</p>` : ""}`
+    : `<p>Link to <strong>${escapeHtml(e.currentName!)}</strong>, GitHub ID ${escapeHtml(e.id!)}, created ${date(e.createdAt)}.</p>
+${e.runs > 0 ? `<p class="muted">Recorded runs that agree: ${e.runs}</p>` : ""}
+${flags.join("")}`;
+  return `<article><h2>${escapeHtml(e.name)}</h2>${verdict}
+<p class="muted">${escapeHtml(Object.entries(e.uses).map(records).join(", "))}. Oldest ${date(e.oldest)}, newest ${date(e.newest)} (UTC).</p>${e.refusal ? "<p>Nothing to do: it stays unlinked.</p>" : ""}</article>`;
+}
+
+function shell(body: string): string {
+  return `<!doctype html><html lang="en" data-wz-density="compact"><head><meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" /><title>wboard · Repository names</title>
+<link rel="stylesheet" href="tokens.css" /><style>${STYLE}</style></head><body><main>
+<p><a href="settings">Back to settings</a></p>${body}</main></body></html>`;
+}
+
+/** tooSoonPage says why there is no report yet. */
+export function tooSoonPage(message: string): string {
+  return shell(`<h1>Repository names</h1><p>${escapeHtml(message)}</p>`);
+}
+
+/** backfillPage is the dry run as a plain page, which carries its own JSON so that saving it asks for nothing more. */
+export function backfillPage(org: string, report: Report): string {
+  const unread = Object.entries(report.unreadable).map(
+    ([kind, n]) => `${kind}: ${n} records hold a name wboard cannot read`,
+  );
+  const gaps = [...report.cut, ...unread];
+  const links = report.entries.filter((e) => e.decision === "link");
+  const older = links.filter((e) => e.flags.some((flag) => NOTES[flag] !== undefined)).length;
+  return shell(`<h1>Repository names in ${escapeHtml(org)}</h1>
+<p>A dry run: nothing is stored. ${links.length} to link, ${report.entries.length - links.length} refused.</p>
+<p><strong>${older} of ${links.length} links have no evidence for their older records, from before wboard's registry started. For those, you must know that the name has always meant this repository.</strong></p>
+${report.complete ? "" : `<p class="warn">This list is not complete, so it cannot be approved.</p>`}${gaps.map((g) => `<p class="warn">${escapeHtml(g)}</p>`).join("")}
+<p class="muted">Not read: message bodies, sealed event text and the cached board, so a name only there is not listed.</p>
+<p class="muted">The digest fixes what you approve: storing is refused if any answer here has changed.</p>
+<p class="muted">Digest ${report.digest}. <a download="backfill.json" href="data:application/json;charset=utf-8,${encodeURIComponent(JSON.stringify(report))}">Download this report as JSON</a></p>
+${report.entries
+  .toSorted((a, b) => rank(a) - rank(b))
+  .map(entry)
+  .join("")}`);
+}

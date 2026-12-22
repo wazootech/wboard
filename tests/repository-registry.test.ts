@@ -12,6 +12,13 @@ import { memorySql } from "./fixtures/memory-sql.ts";
 
 const GITLAB: ProviderRef = { kind: "gitlab", instance: "gitlab.com" };
 
+/** storageOf is a Durable Object's storage over `sql`, with nothing in its key-value part. */
+const storageOf = (sql: ReturnType<typeof memorySql>) => ({
+  sql,
+  transactionSync: sql.transactionSync,
+  kv: { get: () => undefined, list: () => [] },
+});
+
 function world() {
   const clock = { at: 10 };
   const sql = memorySql();
@@ -114,7 +121,7 @@ describe("the repository registry (#250)", () => {
     const w = world();
     const post = () => {
       const body = JSON.stringify(w.sighting("7", "acme/app"));
-      return handleRepositories(new Request("https://presence.internal/x", { method: "POST", body }), w.sql);
+      return handleRepositories(new Request("https://presence.internal/x", { method: "POST", body }), storageOf(w.sql));
     };
     const [a, b] = (await Promise.all((await Promise.all([post(), post()])).map((r) => r.json()))) as RepoRef[];
     expect(a).toEqual(b!);
@@ -215,12 +222,12 @@ describe("the repository registry (#250)", () => {
     expect(w.sql.exec("SELECT id FROM repositories").toArray()).toEqual([]);
   });
 
-  test("no public path reaches the registry, and its route has no read", async () => {
+  test("no public path reaches the registry", async () => {
     let forwarded = 0;
     const request = new Request("https://board.test/acme/internal/repositories", { method: "POST" });
     const response = await routeToOrg(request, new Set(["acme"]), async () => (forwarded++, new Response()));
     expect([response.status, forwarded]).toEqual([404, 0]);
-    const read = new Request("https://presence.internal/internal/repositories");
-    expect((await handleRepositories(read, world().sql)).status).toBe(405);
+    const read = new Request("https://presence.internal/internal/repositories", { method: "PUT" });
+    expect((await handleRepositories(read, storageOf(world().sql))).status).toBe(405);
   });
 });
