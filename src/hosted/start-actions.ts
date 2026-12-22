@@ -5,6 +5,8 @@ import { CLOUD_RUNNER, type CloudDeps, cloudRunner } from "@/hosted/cloud-start.
 import { cloudStartWithTerms, cloudTerms } from "@/hosted/cloud-terms.ts";
 import { type HostStartDeps, startOnHost } from "@/hosted/host-start.ts";
 import { hostedRoles, hostedStamp, type StampDeps } from "@/hosted/hosted-stamp.ts";
+import type { RepositoryIdReader } from "@/core/scm/repository.ts";
+import { repositoryNoter } from "@/hosted/note-repository.ts";
 import { askingOwner, isOrgOwner } from "@/hosted/org-role.ts";
 import type { PresenceClient } from "@/presence/client.ts";
 import type { Actions, StartRequest } from "@/web/actions.ts";
@@ -16,7 +18,7 @@ import { internalFor } from "@/worker/internal.ts";
  * paidStart has settled who pays (#93). It also lists a repository's factory roles, which only a host Start takes (#382).
  */
 export function cloudActions(
-  deps: BoardDeps & Pick<StampDeps, "readFactory">,
+  deps: BoardDeps & Pick<StampDeps, "readFactory"> & { readRepositoryId: RepositoryIdReader },
   presence: PresenceClient,
 ): Pick<Actions, "runners" | "start" | "terms" | "roles"> {
   const { cloud, session, org } = deps;
@@ -26,6 +28,7 @@ export function cloudActions(
   // A Start on a host that can run headless enters the review loop (#256); otherwise it opens the harness as before.
   const stamp = hostedStamp(deps);
   const found = hostedRoles(deps);
+  const note = repositoryNoter(org, deps.readRepositoryId, deps.presence);
   const hosts: HostStartDeps = {
     session,
     adapter: hostAdapter(hostLinkFor(org, deps.presence)),
@@ -34,6 +37,7 @@ export function cloudActions(
     now: Date.now,
     stamp,
     role: found?.role,
+    note,
   };
   const local = {
     runners: () => presence.runners(),
@@ -43,7 +47,7 @@ export function cloudActions(
   if (!cloud) return local;
   const models = async () => cloud.models(await boardConfig(org, session.accessToken, deps.fetch));
   const { adapter, tools } = cloud;
-  const cloudDeps: CloudDeps = { session, adapter, internal, presence, models, now: Date.now, tools, stamp };
+  const cloudDeps: CloudDeps = { session, adapter, internal, presence, models, now: Date.now, tools, stamp, note };
   return {
     ...local,
     runners: async () => {

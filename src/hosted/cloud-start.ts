@@ -7,6 +7,7 @@ import { stateFromNative } from "@/core/lifecycle.ts";
 import type { RunRecord } from "@/core/run.ts";
 import { CLOUD_HARNESS, newRecord, openingSpend } from "@/backend/records.ts";
 import type { ModelList } from "@/hosted/models.ts";
+import type { NoteRepository } from "@/hosted/note-repository.ts";
 import { reserveRun, type ShownTerms, withStamp } from "@/hosted/start-reserve.ts";
 import type { Session } from "@/hosted/session.ts";
 import type { PresenceClient } from "@/presence/client.ts";
@@ -34,6 +35,8 @@ export interface CloudDeps {
   tools?: { url: string; issue: IssueSessionToken };
   /** stamp reads the definition identity a new delegation is granted under (#303). */
   stamp?: (task?: string) => Promise<DefinitionStamp | undefined>;
+  /** note records the work item's repository once a run is reserved on it (#250). */
+  note?: NoteRepository;
 }
 
 /** cloudRunner is the cloud as an entry on the Start menu, offering each allowed model. */
@@ -82,6 +85,7 @@ export async function cloudStart(
   if (reservation.kind === "refused") throw new Error(`not started: ${reservation.reason}`);
   if (reservation.kind === "conflict") throw new Error(`${task} already has a cloud run (${reservation.holder.state})`);
   const record = reservation.session;
+  await deps.note?.(task);
   const fail = async (reason: string) => {
     await internal.update(record.id, { move: { state: "failed", endedBy: "adapter", reason } });
     await deps.presence.release(task).catch(() => {});

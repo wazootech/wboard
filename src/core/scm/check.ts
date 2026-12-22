@@ -1,4 +1,5 @@
 import { MAX_TEXT, PROFILE } from "@/core/log/values.ts";
+import type { BindingRef } from "@/core/scm/types.ts";
 
 const KIND = /^[a-z][a-z0-9-]{0,31}$/;
 const INSTANCE = /^[a-z0-9][a-z0-9.:-]{0,99}$/;
@@ -48,6 +49,23 @@ export function bindingProblem(v: unknown, subject: string): string | undefined 
   const id = idProblem(v.id);
   if (id) return `${subject} has a bad binding ID: ${id}`;
   return extraKey(v, ["provider", "id"]) === undefined ? undefined : `${subject} holds a locator`;
+}
+
+/**
+ * storableBindingProblem is bindingProblem for a binding that will be written down: its ID must be the provider's own,
+ * never a name, such as the refs `fixedDirectory` makes for one process. A GitHub ID is a number; no ID holds a "/".
+ */
+export function storableBindingProblem(v: unknown, subject: string): string | undefined {
+  const problem = bindingProblem(v, subject);
+  if (problem) return problem;
+  const { provider, id } = v as BindingRef;
+  const named = provider.kind === "github" ? !/^[1-9][0-9]{0,19}$/.test(id) : id.includes("/");
+  return named ? `${subject} has a name as its binding ID` : undefined;
+}
+
+/** storableRepoRefProblem is repoRefProblem for a reference that will be written down on a record. */
+export function storableRepoRefProblem(v: unknown): string | undefined {
+  return repoRefProblem(v) ?? storableBindingProblem((v as { binding: unknown }).binding, "repository reference");
 }
 
 /** repoIdProblem refuses a canonical repository ID that is missing or not repo_<uuid>. */
