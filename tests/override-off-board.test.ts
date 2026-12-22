@@ -3,12 +3,13 @@ import type { CardReview } from "@/backend/review-policy/card.ts";
 import { buildBoard } from "@/core/board.ts";
 import type { Task } from "@/core/task.ts";
 import { hostedBoard } from "@/hosted/board.ts";
-import { cardReviews, OFF_BOARD_MAX, offBoardOf } from "@/hosted/off-board.ts";
+import { cardReviews, MOVED_NOTE, OFF_BOARD_MAX, offBoard, offBoardOf } from "@/hosted/off-board.ts";
 import type { BoardView } from "@/web/server.ts";
 import { ORG_HEADER } from "@/worker/route.ts";
 import { saveRun } from "@/worker/run-tables.ts";
 import { overrideWorld, said } from "./fixtures/override-world.ts";
 import { CSRF, HEAD, MERGE_SHA, waiverWorld } from "./fixtures/waiver-world.ts";
+import { waiverPage } from "./fixtures/waiver-card.ts";
 
 const identity = await (await waiverWorld()).gateIdentity();
 const task = (state: Task["state"], id = "acme/app#7"): Task => ({
@@ -126,4 +127,59 @@ test("the list is bounded, newest first", () => {
   expect([...cardReviews(reviews).values()][0]).not.toHaveProperty("overrideFor");
   // A viewer with no account ID matches nothing, not even a review that names nobody.
   expect(offBoardOf(cardReviews(reviews), buildBoard([]), undefined)).toEqual([]);
+});
+
+describe("records their card no longer shows (#250)", () => {
+  const spent = { cents: 5, sessions: [] };
+  const review = { pullRequest: "p", round: 1, status: "needs-you", pilot: "ada", override: "ws_r" } as CardReview;
+  const reads = {
+    spend: { moved: [{ task: "acme/app#7", value: spent }] },
+    reviews: {
+      data: new Map(),
+      moved: [{ task: "acme/app#7", value: { ...review, overrideFor: { userId: 42, at: 1 } } }],
+    },
+    evidence: { moved: [] },
+  };
+  const columns = (...ids: string[]) =>
+    buildBoard(
+      ids.map((id) => task("open", id)),
+      new Map(),
+    );
+
+  test("they are listed with a note where the viewer's board has that name, and say whom no run acted for", () => {
+    const items = offBoard(reads, columns("acme/app#7"), 42);
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ task: "acme/app#7", note: MOVED_NOTE, spend: spent, review: { round: 1 } });
+    expect(JSON.stringify(items)).not.toContain("overrideFor");
+  });
+
+  test("a viewer without that name is sent nothing, apart from their own decision to override", () => {
+    expect(offBoard(reads, columns("acme/other#1"), 43)).toEqual([]);
+    expect(offBoard(reads, columns(), 42)).toEqual([
+      { task: "acme/app#7", url: "https://github.com/acme/app/issues/7", review: { override: "ws_r" } },
+    ] as never);
+  });
+
+  test("what another shown card says is not listed again", () => {
+    const moved = { spend: { moved: [{ task: "acme/app#7", on: "acme/web#7", value: spent }] } };
+    const both = { ...reads, ...moved, reviews: { data: new Map(), moved: [] } };
+    expect(offBoard(both, columns("acme/app#7", "acme/web#7"), 42)).toEqual([]);
+    expect(offBoard(both, columns("acme/app#7"), 42)).toHaveLength(1);
+  });
+
+  test("a decision that moved to a name with no card is offered once", () => {
+    const value = { ...review, overrideFor: { userId: 42, at: 1 } };
+    const data = new Map([["acme/web#7", value]]);
+    const moved = [{ task: "acme/app#7", on: "acme/web#7", value }];
+    const items = offBoard({ ...reads, reviews: { data, moved } }, columns("acme/app#7"), 42);
+    expect(items.map((item) => item.task)).toEqual(["acme/app#7"]);
+  });
+
+  test("the page draws them under a heading of their own, with the note", () => {
+    const page = waiverPage(() => Response.json({}));
+    page.render([], true, offBoard(reads, columns("acme/app#7"), 42));
+    expect(page.section.textContent).toContain("Not on a card");
+    expect(page.section.textContent).toContain(MOVED_NOTE);
+    expect(page.section.textContent).toContain("review round 1");
+  });
 });

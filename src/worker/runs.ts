@@ -7,7 +7,6 @@ import { delegationSpend } from "@/core/delegation/spend.ts";
 import type { DelegationId, DelegationSpend, PermissionBits } from "@/core/delegation/types.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { RepoId } from "@/core/scm/types.ts";
-import { type CardKey, onKeys } from "@/worker/card-key.ts";
 import { idsOfItem, runsOfItem } from "@/worker/item-rows.ts";
 import { followedRepository, ofAnotherRepository } from "@/worker/repository-runs.ts";
 import { runsForWriter } from "@/worker/writer-runs.ts";
@@ -133,10 +132,15 @@ export class RunStore {
   }
 
   /** reviews returns each task's latest review or fix as its card shows it (#158). */
-  reviews(keyOf: CardKey = (_, task) => task): Record<string, CardReview> {
+  reviews(): Record<string, CardReview> {
+    return reviewsByTask(this.reviewRuns());
+  }
+
+  /** reviewRuns returns the recent reviewers and fixers, which the cards' reviews are read from. */
+  reviewRuns(): RunRecord[] {
     const where =
       "started_at >= ? AND (json_extract(detail, '$.review') IS NOT NULL OR json_extract(detail, '$.fixes') IS NOT NULL)";
-    return reviewsByTask(onKeys(this.rows(where, this.now() - REVIEW_CARD_MS), keyOf));
+    return this.rows(where, this.now() - REVIEW_CARD_MS);
   }
 
   /**

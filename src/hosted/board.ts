@@ -16,7 +16,7 @@ import { buildBoard } from "@/core/board.ts";
 import type { RepositoryIdReader } from "@/core/scm/repository.ts";
 import type { Fetch } from "@/core/fetch.ts";
 import { boardConfig } from "@/hosted/board-config.ts";
-import { cardReviews, offBoardOf } from "@/hosted/off-board.ts";
+import { cardReviews, offBoard } from "@/hosted/off-board.ts";
 import type { Session } from "@/hosted/session.ts";
 import { provenance, readTaskEvidence, readTaskReviews, readTaskSpend } from "@/hosted/spend.ts";
 import { readSnapshots, requestTasks } from "@/hosted/tasks.ts";
@@ -123,7 +123,7 @@ export function hostedBoard(deps: BoardDeps): WebDeps {
         columns,
         readAt,
         done,
-        ...(listed && { offBoard: offBoardOf(reviews.data, columns, session.userId) }),
+        ...(listed && { offBoard: offBoard({ spend, reviews, evidence }, columns, session.userId) }),
         ...provenance([spend, reviews, evidence], { records: records.length, evaluatedAt }, readAt),
       });
     });

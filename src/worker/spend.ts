@@ -1,6 +1,7 @@
 import type { Inputs, Projected } from "@/core/log/inputs.ts";
-import { groupByTask, parseSpend, type SessionSpend, type TaskSpend } from "@/core/spend.ts";
-import { spendOnCards } from "@/worker/card-key.ts";
+import type { Placed } from "@/worker/placed.ts";
+import { parseSpend, type SessionSpend, type TaskSpend } from "@/core/spend.ts";
+import { spendOnCards } from "@/worker/card-spend.ts";
 import { cursorOf } from "@/worker/cursor.ts";
 import type { EventLog } from "@/worker/event-log.ts";
 import { quietLog, type RunLog } from "@/worker/run-log.ts";
@@ -33,7 +34,7 @@ export class SpendStore {
   }
 
   /** onCards puts each session's spend under its run's card, which follows a renamed repository (#250). */
-  onCards(sessions: SessionSpend[]): SessionSpend[] {
+  onCards(sessions: SessionSpend[]) {
     return spendOnCards(this.sql, sessions);
   }
 
@@ -76,10 +77,10 @@ export async function handleSpend(request: Request, store: SpendStore, log?: Eve
     const unknown = recent.filter((spend) => spend.unknown).length;
     const knownCents = recent.reduce((sum, spend) => sum + (spend.unknown ? 0 : spend.cents), 0);
     const inputs: Inputs = { spend: { sessions: recent.length, unknown, knownCents } };
-    const body: Projected<Record<string, TaskSpend>> = {
+    const body: Projected<Record<string, TaskSpend>> & Placed<TaskSpend> = {
       cursor: cursorOf(log),
       inputs,
-      data: Object.fromEntries(groupByTask(store.onCards(recent))),
+      ...store.onCards(recent),
     };
     return Response.json(body);
   }

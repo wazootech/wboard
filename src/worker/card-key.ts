@@ -1,50 +1,61 @@
-import type { RunRecord } from "@/core/run.ts";
-import type { SessionSpend } from "@/core/spend.ts";
-import { repoOfRun } from "@/worker/run-repo.ts";
-import { createRunTables } from "@/worker/run-tables.ts";
 import type { SpendSql } from "@/worker/spend.ts";
 
-/** CardKey names the card a run's records show on, or undefined when no card can be told to be theirs. */
-export type CardKey = (runId: string, task: string) => string | undefined;
+/** Cards says which name's card a run's records show on. */
+export interface Cards {
+  /** key is that name, or undefined when no name is certainly its repository's. */
+  key(runId: string, task: string): string | undefined;
+  /** proven says whether the run has a registry row, so its repository is known. */
+  proven(runId: string): boolean;
+}
 
-const LATEST = `SELECT kind, instance, name, name_key, last_seen FROM repository_names WHERE repo_id = ?
-  ORDER BY last_seen DESC, seq DESC LIMIT 1`;
-const TAKEN = `SELECT 1 FROM repository_names
-  WHERE kind = ? AND instance = ? AND name_key = ? AND repo_id <> ? AND last_seen > ?`;
+/** UNMOVED leaves every record on the name it was made under. */
+export const UNMOVED: Cards = { key: (_, task) => task, proven: () => false };
+
+interface Sighting {
+  /** at is the provider and name compared by, so one name at one provider. */
+  at: string;
+  name: string;
+  seen: number;
+}
+
+/** load reads the whole registry in a fixed number of queries. */
+function load(sql: SpendSql) {
+  const runs = new Map<string, string>();
+  const latest = new Map<string, Sighting>();
+  const holder = new Map<string, { repo: string; seen: number }>();
+  const tables = sql.exec("SELECT 1 FROM sqlite_master WHERE name = 'repository_runs'").toArray();
+  if (tables.length === 0) return { runs, latest, holder };
+  for (const row of sql.exec("SELECT run_id, repo_id FROM repository_runs").toArray())
+    runs.set(String(row.run_id), String(row.repo_id));
+  if (runs.size === 0) return { runs, latest, holder };
+  const names = "SELECT repo_id, kind, instance, name_key, last_seen FROM repository_names";
+  for (const row of sql.exec(`${names} ORDER BY last_seen, seq`).toArray()) {
+    const [repo, seen] = [String(row.repo_id), Number(row.last_seen)];
+    const at = JSON.stringify([row.kind, row.instance, row.name_key]);
+    latest.set(repo, { at, name: String(row.name_key), seen });
+    holder.set(at, { repo, seen });
+  }
+  return { runs, latest, holder };
+}
 
 /**
- * cardKeys puts a run's records under the name its repository was last seen with (#250), so they follow a rename. A
- * repository whose last name another has been seen under since has no card: that name's card is the other's. A run
- * with no registry row stays under its own name.
+ * cardKeys puts a run's records under the name its repository was last seen with (#250), so they follow a rename. There
+ * is no certain name once another repository has been seen under that one since. A run with no registry row stays
+ * under its own name. The registry is read once, when first asked.
  */
-export function cardKeys(sql: SpendSql): CardKey {
-  return (runId, task) => {
-    const repo = repoOfRun(sql, runId);
-    const row = repo && sql.exec(LATEST, repo).toArray()[0];
-    if (!repo || !row) return task;
-    const [kind, instance, key] = [String(row.kind), String(row.instance), String(row.name_key)];
-    if (sql.exec(TAKEN, kind, instance, key, repo, Number(row.last_seen)).toArray().length > 0) return undefined;
-    return `${String(row.name).toLowerCase()}#${task.split("#")[1]}`;
+export function cardKeys(sql: SpendSql): Cards {
+  let read: ReturnType<typeof load> | undefined;
+  const registry = () => (read ??= load(sql));
+  return {
+    proven: (runId) => registry().runs.has(runId),
+    key(runId, task) {
+      const { runs, latest, holder } = registry();
+      const repo = runs.get(runId);
+      const last = repo === undefined ? undefined : latest.get(repo);
+      if (!last) return task;
+      const now = holder.get(last.at)!;
+      if (now.repo !== repo && now.seen > last.seen) return undefined;
+      return `${last.name}#${task.split("#")[1]}`;
+    },
   };
-}
-
-/** onKeys gives each run the card it shows on as its work item, leaving out a run that has none. */
-export function onKeys(runs: RunRecord[], keyOf: CardKey): RunRecord[] {
-  return runs.flatMap((run) => {
-    const task = keyOf(run.id, run.task);
-    return task === undefined ? [] : [{ ...run, task }];
-  });
-}
-
-/** spendOnCards moves each session's spend to its run's card. A session that is no run's stays where it says. */
-export function spendOnCards(sql: SpendSql, sessions: SessionSpend[]): SessionSpend[] {
-  createRunTables(sql);
-  const keyOf = cardKeys(sql);
-  const run = `SELECT id FROM sessions WHERE json_extract(detail, '$.nativeId') = ? AND task = ?`;
-  return sessions.flatMap((spend) => {
-    const found = sql.exec(run, spend.session, spend.task).toArray()[0];
-    if (!found) return [spend];
-    const task = keyOf(String(found.id), spend.task);
-    return task === undefined ? [] : [{ ...spend, task }];
-  });
 }
