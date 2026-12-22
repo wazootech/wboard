@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { type Node, type Sent, waiverPage } from "./fixtures/waiver-card.ts";
+import { type Sent, waiverPage } from "./fixtures/waiver-card.ts";
+import type { Node } from "./fixtures/waiver-dom.ts";
 
 const HEAD = "a".repeat(40);
 const failed = { runId: "ws_1", state: "settlement_failed", unsettled: ["diff_incomplete (acme/app)"] };
@@ -40,9 +41,15 @@ test("the preview shows what is signed, and signing echoes it back only after a 
     "Patch wbdiff-v1:sha256:ffffffffffff…",
     "at most 7 days",
     "You started this run.",
+    "Run ws_1",
   ])
     expect(shown).toContain(part);
   const sign = node.find("button", "Sign waiver");
+  expect(sign.disabled).toBe(true);
+  // A reason text alone is not enough: the person chooses the category too.
+  expect(node.find("select").value).toBe("");
+  node.find("textarea").value = "checked";
+  node.find("textarea").fire("input");
   expect(sign.disabled).toBe(true);
   fill(node, "   ");
   expect(sign.disabled).toBe(true);
@@ -50,9 +57,11 @@ test("the preview shows what is signed, and signing echoes it back only after a 
   expect(sign.disabled).toBe(false);
   expect(page.requests).toHaveLength(1);
   await click(node, "Sign waiver");
+  expect(page.requests.map((r) => r.token)).toEqual(["tok", "tok"]);
   expect(page.requests[1]).toEqual({
     url: "api/runs/ws_1/waive-settlement",
     method: "POST",
+    token: "tok",
     body: {
       reasonCategory: "other",
       why: "checked by hand",
@@ -105,6 +114,9 @@ test("a late preview never applies to a card whose evidence changed", async () =
   late.resolve(Response.json(terms));
   await settle();
   expect(moved.has("button", "Sign waiver")).toBe(false);
+  // Nobody saw those terms, so the next change does not say they were replaced.
+  const next = page.waiverControl({ ...failed, unsettled: ["third"] }, HEAD)!;
+  expect(next.textContent).not.toContain("changed");
 });
 
 const waiver = {
@@ -129,7 +141,7 @@ test("a waived card says who, why and until when, and withdraws only after a con
   expect(page.requests).toHaveLength(0);
   await click(node, "Confirm withdrawal");
   expect(page.requests).toEqual([
-    { url: "api/runs/ws_1/withdraw-waiver", method: "POST", body: { waiverId: "waiver_1" } },
+    { url: "api/runs/ws_1/withdraw-waiver", method: "POST", token: "tok", body: { waiverId: "waiver_1" } },
   ]);
 });
 
@@ -146,8 +158,17 @@ test("a waiver that no longer counts is labelled, and the run can be waived agai
     expect(node.className).not.toContain("waived");
     expect(node.has("button", "Waive evidence")).toBe(true);
   }
-  const moved = waiverPage(serve).waiverControl({ ...failed, waiver }, "b".repeat(40))!;
-  expect(moved.textContent).toContain("only if the patch is unchanged");
+});
+
+test("after the head moves, the card says so and offers a new waiver beside the withdrawal", async () => {
+  const page = waiverPage(serve);
+  const node = page.waiverControl({ ...failed, waiver }, "b".repeat(40))!;
+  expect(node.textContent).toContain("Waiver for an earlier head, evidence not settled");
+  expect(node.textContent).toContain("If the push changed the patch, waive again.");
+  expect(node.textContent).not.toContain("Evidence waived,");
+  expect(node.has("button", "Withdraw waiver")).toBe(true);
+  await click(node, "Waive evidence");
+  expect(node.has("button", "Sign waiver")).toBe(true);
 });
 
 test("only failed or impossible evidence offers a waiver, and a waived merge says who", () => {

@@ -883,12 +883,15 @@
                 ? "Waiver no longer applies (the evidence was captured again)"
                 : "";
         if (ended) return { live: false, lines: [`${ended} · ${by}${own}`] };
-        const moved = head && waiver.headSha !== head;
+        // The card knows the head moved, not whether the patch did, so it says both and offers a new waiver.
+        const moved = Boolean(head) && waiver.headSha !== head;
+        const what = moved ? "Waiver for an earlier head, evidence not settled" : "Evidence waived, not settled";
         return {
           live: true,
+          moved,
           lines: [
-            `Evidence waived, not settled · ${by}${own} · until ${new Date(waiver.expiresAt).toLocaleString()}`,
-            ...(moved ? ["The head moved since it was signed: it counts only if the patch is unchanged"] : []),
+            `${what} · ${by}${own} · until ${new Date(waiver.expiresAt).toLocaleString()}`,
+            ...(moved ? ["It counts only if the patch is unchanged. If the push changed the patch, waive again."] : []),
           ],
         };
       }
@@ -902,7 +905,7 @@
         const key = JSON.stringify([settlement, unsettled, ready, endRef, head, waiver, state]);
         const held = waiverPanels.get(evidence.runId);
         if (held && held.key === key) return held.node;
-        const draft = held ? held.draft : { category: "", why: "", open: false };
+        const draft = held ? held.draft : { why: "", open: false };
         const changed = draft.open;
         const panel = waiverPanel(evidence.runId, state, evidence.waiver, draft);
         if (changed) panel.status.textContent = "The card's evidence changed: read what you would sign again.";
@@ -912,30 +915,54 @@
       function waiverPanel(runId, state, waiver, draft) {
         const node = el("div", { className: `meta waiver${state && state.live ? " waived" : ""}` });
         node.dataset.waiver = runId;
-        const status = el("div", {});
+        // Focus waits here during a request, since the button that started it is disabled or removed.
+        const status = el("div", { tabIndex: -1 });
         status.setAttribute("role", "status");
         const body = el("div", {});
         node.append(...(state ? state.lines.map((line) => el("div", {}, line)) : []), body, status);
         let busy = false;
+        // Whether focus is still in this panel: a reply never takes it from anywhere else.
+        const here = () => node.contains(document.activeElement);
+        const current = () => waiverPanels.get(runId);
+        // A textarea removed mid-composition never ends it, which would leave the board waiting to refresh.
+        let typing = false;
+        const release = () => {
+          if (!typing) return;
+          typing = composing = false;
+          if (deferred) render(deferred);
+        };
+        const show = (...children) => {
+          body.replaceChildren(...children);
+          release();
+        };
         // Runs one request; a refusal shows its reason and returns to the start, so nobody acts on stale terms.
         const ask = async (note, work) => {
           if (busy) return;
           busy = true;
           status.textContent = note;
+          if (here()) status.focus();
           try {
             await work();
           } catch (error) {
-            status.textContent = `Refused: ${error.message}`;
-            rest().focus();
+            const refused = `Refused: ${error.message}`;
+            // The card may have changed meanwhile: say it on the panel now showing.
+            if (current().node !== node) current().status.textContent = refused;
+            else {
+              status.textContent = refused;
+              const held = here();
+              const first = rest();
+              if (held) first.focus();
+            }
           }
           busy = false;
         };
         const rest = () => {
-          const first =
-            state && state.live ? button("Withdraw waiver", confirmWithdraw) : button("Waive evidence", preview);
-          body.replaceChildren(first);
+          const offers = [];
+          if (state && state.live) offers.push(button("Withdraw waiver", confirmWithdraw));
+          if (!state || !state.live || state.moved) offers.push(button("Waive evidence", preview));
+          show(...offers);
           draft.open = false;
-          return first;
+          return offers[0];
         };
         const cancel = () => {
           if (busy) return;
@@ -947,17 +974,19 @@
             ask("Withdrawing…", async () => {
               await waiverCall(runId, "withdraw-waiver", { waiverId: waiver.id });
               status.textContent = "Waiver withdrawn";
-              body.replaceChildren();
+              show();
               soon();
             }),
           );
           const keep = button("Keep it", cancel);
-          body.replaceChildren(el("div", {}, "Withdraw it? The evidence counts as unsettled again."), confirm, keep);
+          show(el("div", {}, "Withdraw it? The evidence counts as unsettled again."), confirm, keep);
           keep.focus();
         }
         function preview() {
           return ask("Reading what you would sign…", async () => {
             const terms = await waiverCall(runId, "settlement-waiver");
+            // Terms read for a panel the card has since replaced are dropped.
+            if (current().node !== node) return;
             status.textContent = "";
             showTerms(terms);
           });
@@ -969,7 +998,6 @@
             el("option", { value: "" }, "Choose a reason"),
             ...Object.entries(REASONS).map(([value, text]) => el("option", { value }, text)),
           );
-          category.value = draft.category;
           const why = el("textarea", { maxLength: 200, rows: 3, value: draft.why });
           const sign = button("Sign waiver", () =>
             ask("Signing…", async () => {
@@ -982,32 +1010,29 @@
                 unsettled: terms.unsettled.map((s) => s.repository),
                 withdrawn: terms.withdrawn,
               });
-              Object.assign(draft, { category: "", why: "", open: false });
+              Object.assign(draft, { why: "", open: false });
               status.textContent = "Waiver signed";
-              body.replaceChildren();
+              show();
               soon();
             }),
           );
           const edit = () => {
-            Object.assign(draft, { category: category.value, why: why.value });
+            draft.why = why.value;
             sign.disabled = !category.value || !why.value.trim();
           };
           category.addEventListener("change", edit);
           why.addEventListener("input", edit);
-          why.addEventListener("compositionstart", () => (composing = true));
-          why.addEventListener("compositionend", () => {
-            composing = false;
-            if (deferred) render(deferred);
-          });
+          why.addEventListener("compositionstart", () => (typing = composing = true));
+          why.addEventListener("compositionend", release);
           const identity = String(terms.patchIdentity);
-          body.replaceChildren(
+          show(
             el("div", {}, "You would waive evidence for this patch only, for at most 7 days:"),
             ...terms.unsettled.map((s) => el("div", {}, `${s.repository}: ${s.failure.replace(/_/g, " ")}`)),
             el("div", {}, "Pull request: ", pullLink(terms.pullRequest)),
             el("div", { title: terms.headSha }, `Head ${terms.headSha.slice(0, 12)}`),
             el("div", { title: identity }, `Patch ${identity.slice(0, identity.lastIndexOf(":") + 13)}…`),
             el("div", { title: runId }, `Run ${runId}`),
-            terms.ownRun ? el("div", {}, "You started this run.") : undefined,
+            ...(terms.ownRun ? [el("div", {}, "You started this run.")] : []),
             el("label", {}, "Reason", category),
             el("label", {}, "Why (kept as metadata: no bodies, secrets or private content)", why),
             sign,
@@ -1015,7 +1040,7 @@
           );
           draft.open = true;
           edit();
-          category.focus();
+          if (here()) category.focus();
         }
         rest();
         return { node, draft, status };
