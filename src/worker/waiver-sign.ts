@@ -14,25 +14,38 @@ export interface WaiverRequest {
   scopes: string[];
   reasonCategory: ReasonCategory;
   why: string;
+  /** withdrawn is the withdrawn waivers the preview showed. */
+  withdrawn: string[];
 }
 
-/** isWaiverSignPath is true for `/internal/seals/<run>/waiver`, which only the Worker reaches. */
-export const isWaiverSignPath = (path: string): boolean => path.startsWith(SEALS_PATH) && path.endsWith("/waiver");
+/** WithdrawRequest is a withdrawal the Worker asks the object to sign, after it has checked the person. */
+export interface WithdrawRequest {
+  userId: number;
+  waiverId: string;
+}
+
+const VERBS = ["/waiver", "/withdraw-waiver"];
+
+/** isWaiverSignPath is true for `/internal/seals/<run>/waiver` and `.../withdraw-waiver`, which only the Worker reaches. */
+export const isWaiverSignPath = (path: string): boolean =>
+  path.startsWith(SEALS_PATH) && VERBS.some((verb) => path.endsWith(verb));
 
 const hex = (bytes: Uint8Array) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 
 /**
  * handleWaiverSign answers `POST /internal/seals/<run>/waiver`: it builds the waiver with a server-made id, salt and
- * times, for the person's own profile, signs it and records it. A refusal is a 409 with its reason.
+ * times, for the person's own profile, signs it and records it. `.../withdraw-waiver` signs a withdrawal the same way.
+ * A refusal is a 409 with its reason.
  */
 export async function handleWaiverSign(request: Request, store: WaiverStore, kv: VaultStorage): Promise<Response> {
   if (request.method !== "POST") return Response.json({ error: "method not allowed" }, { status: 405 });
   try {
     const path = new URL(request.url).pathname;
-    const runId = decodeURIComponent(path.slice(SEALS_PATH.length, -"/waiver".length));
-    const asked = (await request.json()) as WaiverRequest;
+    const runId = decodeURIComponent(path.slice(SEALS_PATH.length, path.lastIndexOf("/")));
+    const asked = (await request.json()) as WaiverRequest & WithdrawRequest;
     const person = profileOfAccount(kv, asked.userId);
     if (!person || !profileHas(kv, person)) throw new Error("waiver refused: no person profile signs it");
+    if (path.endsWith("/withdraw-waiver")) return Response.json(store.withdraw(runId, asked.waiverId, person));
     const now = Date.now();
     const waiver: Omit<UnsignedWaiver, "org" | "supersedes"> = {
       id: `waiver_${crypto.randomUUID()}`,
@@ -48,7 +61,7 @@ export async function handleWaiverSign(request: Request, store: WaiverStore, kv:
       signedAt: now,
       expiresAt: now + MAX_WAIVER_MS,
     };
-    return Response.json(store.sign(waiver, asked.userId));
+    return Response.json(store.sign(waiver, asked.userId, asked.withdrawn ?? []));
   } catch (error) {
     return Response.json({ error: error instanceof Error ? error.message : String(error) }, { status: 409 });
   }

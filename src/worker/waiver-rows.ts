@@ -59,8 +59,15 @@ export function sealOfRun(sql: SpendSql, sealId: string, runId: string): boolean
   return sql.exec("SELECT 1 FROM seals WHERE id = ? AND run_id = ?", sealId, runId).toArray().length > 0;
 }
 
-/** loadWaivers reads a run's waivers, oldest first. */
+/** loadWaivers reads a run's waivers, oldest first. A row that cannot be read is logged and left out. */
 export function loadWaivers(sql: SpendSql, runId: string): SettlementWaiver[] {
   const rows = sql.exec("SELECT detail FROM seal_waivers WHERE run_id = ? ORDER BY rowid", runId).toArray();
-  return rows.map((row) => JSON.parse(String(row.detail)) as SettlementWaiver);
+  return rows.flatMap((row) => {
+    try {
+      return [JSON.parse(String(row.detail)) as SettlementWaiver];
+    } catch {
+      console.error(`wboard: a stored waiver of ${runId} cannot be read; it does not count`);
+      return [];
+    }
+  });
 }

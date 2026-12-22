@@ -417,11 +417,34 @@ profile (#199).
 A settlement waiver lasts at most 7 days, binds to one patch identity and one seal, or to no seal
 where the run has none, and is signed by a person profile. It stores a salted digest of `why`, so
 redaction removes the text. It never covers a blocking finding, a failing check, or missing
-migration proof. A waiver is withdrawn by a signed revoking record that supersedes it (#315);
-otherwise it lapses at expiry. A waiver does not release the reviewer-start hold (`evidenceStart`)
-(#314).
+migration proof. A waiver does not release the reviewer-start hold (`evidenceStart`) (#314).
 
-A person signs a waiver only in a browser signed in to the board, with the page's CSRF token (#315),
+A waiver is withdrawn by a signed revoking record that supersedes it (#315); otherwise it lapses at
+expiry. The waiver is never edited. The record is append-only, at most one per waiver, signed under
+its own key, and logged as `verdict_waiver_recorded` with `waiver_kind: settlement_withdrawn`, which
+supersedes the waiver's event. Its signer may withdraw it, and so may anyone who now meets
+`waivers.minimumRole` on every waived repository; `ownRuns` does not apply, because withdrawing only
+closes the gate. The caller rules are those of signing. A second withdrawal returns the first, and the
+same person may then sign a new waiver. Each waiver is withdrawn by itself, so another person's waiver
+of the same patch still counts.
+
+A withdrawn waiver stops counting at once. The registry also drops a review's claim to merge on it,
+in the same write, so one the gate read before the withdrawal merges nothing and a later sweep
+decides again. A merge whose claim was written first still goes ahead: a withdrawal does not cancel a
+GitHub merge in flight or undo a merge.
+
+A revoking record that does not verify, or names another org, run or waiver, never revives a waiver:
+a waiver with any stored record does not count. It is not silent either: the run shows the waiver as
+withdrawn and unverified, the Worker logs it, and withdrawing again is refused. Only wboard writes
+these records, so this means the store was damaged; the person signs a new waiver. A withdrawal the
+event log holds counts the same way when its record is gone. Losing both revives the waiver until it
+expires.
+
+A preview lists the run's withdrawn waivers, and signing repeats them. A withdrawal after the preview
+refuses the signature in the same transaction as the write, so a request in flight or sent again
+signs nothing; the person previews again.
+
+A person signs or withdraws a waiver only in a browser signed in to the board, with the page's CSRF token (#315),
 never from a message, the MCP tools, the CLI, a run's token (`wbs_...`), or a run. Signing takes merge authority on
 each waived repository, which the org sets in `wboard.yml` on the default branch of its `.github`
 repository: `waivers.minimumRole` (`write` by default, `maintain`, `admin`, or `owner`) and

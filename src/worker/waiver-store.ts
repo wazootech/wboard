@@ -1,3 +1,4 @@
+import { revocationKey, verifiedRevocation, type WaiverRevocation } from "@/core/seal/revocation.ts";
 import {
   type SettlementWaiver,
   signWaiver,
@@ -7,6 +8,8 @@ import {
   waiverProblem,
 } from "@/core/seal/waiver.ts";
 import { createRunTables, readRuns } from "@/worker/run-tables.ts";
+import { createRevocationTable, loadRevocation, loggedWithdrawal } from "@/worker/revocation-rows.ts";
+import { withdrawWaiver } from "@/worker/waiver-withdraw.ts";
 import { changedSince } from "@/worker/waiver-current.ts";
 import type { SpendSql } from "@/worker/spend.ts";
 import type { WaiverEvents } from "@/worker/waiver-events.ts";
@@ -22,10 +25,12 @@ import {
 
 /**
  * WaiverStore is the org's signed settlement waivers in its PresenceObject. The `seal_waivers` table is insert-only. A
- * waiver supersedes a settlement and never edits it. With no secret the store refuses to record and verifies nothing.
+ * waiver supersedes a settlement and never edits it, and a signed withdrawal supersedes a waiver the same way. With no
+ * secret the store refuses to record and verifies nothing.
  */
 export class WaiverStore {
   private readonly key: Uint8Array | null;
+  private readonly revoking: Uint8Array | null;
 
   constructor(
     private readonly sql: SpendSql,
@@ -34,6 +39,8 @@ export class WaiverStore {
     private readonly now: () => number = Date.now,
   ) {
     this.key = secret === "" ? null : waiverKey(secret);
+    this.revoking = secret === "" ? null : revocationKey(secret);
+    createRevocationTable(sql);
     createRunTables(sql);
     createWaiverTables(sql);
   }
@@ -43,22 +50,59 @@ export class WaiverStore {
     return loadWaivers(this.sql, runId);
   }
 
-  /** verifiedForRun returns only the waivers whose signature verifies. The gate reads these. */
-  verifiedForRun(runId: string): SettlementWaiver[] {
+  /** signedForRun returns the waivers whose signature verifies, withdrawn ones included. */
+  signedForRun(runId: string): SettlementWaiver[] {
     const key = this.key;
     return key ? this.forRun(runId).filter((w) => verifiedWaiver(key, w)) : [];
+  }
+
+  /**
+   * verifiedForRun returns the waivers that count: verified and not withdrawn. The gate reads these. Any stored
+   * withdrawal, verified or not, stops a waiver counting: a damaged one must not revive it.
+   */
+  verifiedForRun(runId: string): SettlementWaiver[] {
+    return this.signedForRun(runId).filter((w) => this.withdrawalOf(w) === "none");
+  }
+
+  /** withdrawalOf says how a waiver's stored withdrawal stands; an unverified one is logged, never ignored. */
+  withdrawalOf(waiver: SettlementWaiver): "none" | "withdrawn" | "unverified" {
+    const held = loadRevocation(this.sql, waiver.id);
+    if (held && this.revoking && verifiedRevocation(this.revoking, held, waiver)) return "withdrawn";
+    if (!held && !loggedWithdrawal(this.sql, waiver.runId, waiver.id)) return "none";
+    console.error(`wboard: the withdrawal of ${waiver.id} does not verify; the waiver does not count`);
+    return "unverified";
+  }
+
+  /** withdrawnOf lists the ids of a run's waivers that a withdrawal stops, sorted. */
+  withdrawnOf(runId: string): string[] {
+    const stopped = this.signedForRun(runId).filter((w) => this.withdrawalOf(w) !== "none");
+    return stopped.map((w) => w.id).sort();
+  }
+
+  /** withdraw records that a person withdrew a run's waiver; the Worker has already checked that they may. */
+  withdraw(runId: string, waiverId: string, person: string): WaiverRevocation {
+    if (!this.revoking) throw new Error("withdrawal refused: no signing key");
+    const waiver = this.signedForRun(runId).find((w) => w.id === waiverId);
+    if (!waiver) throw new Error("withdrawal refused: the run has no such waiver");
+    const run = readRuns(this.sql, "id = ?", [runId])[0];
+    if (!run) throw new Error(`withdrawal refused: no run ${runId}`);
+    const deps = { sql: this.sql, events: this.events, key: this.revoking, now: this.now() };
+    return withdrawWaiver(deps, waiver, person, run);
   }
 
   /**
    * sign fills in the org and the settlement it supersedes, signs for account `userId`, and records the waiver. It
    * refuses one the run's stored evidence no longer matches. Where the signer already holds an unexpired waiver of the
    * same run, seal and patch, it answers that one if the category and reason match, and refuses if they do not.
+   * `seen` is the withdrawn waivers the person's preview showed: a withdrawal since then refuses the signature.
    */
-  sign(asked: Omit<UnsignedWaiver, "org" | "supersedes">, userId: number): SettlementWaiver {
+  sign(asked: Omit<UnsignedWaiver, "org" | "supersedes">, userId: number, seen: string[]): SettlementWaiver {
     if (!this.key) throw new Error("waiver refused: no signing key");
     const supersedes = lastSettlement(this.sql, asked.runId);
     const waiver = signWaiver(this.key, { ...asked, org: this.events.org(), supersedes });
     const current = () => {
+      if (this.withdrawnOf(waiver.runId).some((id) => !seen.includes(id)))
+        return "a waiver was withdrawn since the preview; read it again";
       const run = readRuns(this.sql, "id = ?", [waiver.runId])[0];
       return run ? changedSince(this.sql, run, waiver, this.now()) : `no run ${waiver.runId}`;
     };

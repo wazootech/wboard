@@ -42,6 +42,7 @@ test("the sensitive files outside those folders are protected (#427)", () => {
     "src/host/prompts.ts",
     "tests/github-boundary.test.ts",
     "tests/scm-fact.test.ts",
+    "tests/waiver-withdraw.test.ts",
     "docs/ARCHITECTURE.md",
   ];
   expect(paths.filter((path) => !human(path))).toEqual([]);

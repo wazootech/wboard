@@ -1,5 +1,6 @@
 import type { ReadEvent } from "@/core/log/types.ts";
 import type { RunRecord } from "@/core/run.ts";
+import type { WaiverView } from "@/core/seal/revocation.ts";
 import type { CardEvidence } from "@/core/seal/view.ts";
 import { clearRecapture, evidenceForCard, handleRecapture, type RecaptureKv } from "@/worker/seal-recapture.ts";
 import type { CheckpointSeal } from "@/core/seal/types.ts";
@@ -43,13 +44,20 @@ export function runsAt(
   log: EventLog,
   delegations: DelegationStore,
   storage: SealStorage,
+  waiverOf?: (runId: string) => WaiverView | undefined,
 ): Promise<Response> {
   const verdicts = verdictsAt(storage.sql, log);
   const recordFor = (task: string, pullRequest: string, runExists: boolean) => {
     const record = verdicts.latest(task, pullRequest);
     return record && cardRecord(record, verdicts.provisional(record), runExists);
   };
-  return handleRuns(request, store, log, delegations, sealEvidence(storage.sql, log), recordFor);
+  const evidence = sealEvidence(storage.sql, log);
+  const waived = (run: RunRecord) => {
+    const read = evidence(run);
+    const waiver = read && waiverOf?.(run.id);
+    return waiver ? { ...read, waiver } : read;
+  };
+  return handleRuns(request, store, log, delegations, waived, recordFor);
 }
 
 function storeAt(sql: SpendSql, log: EventLog): SealStore {

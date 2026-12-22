@@ -91,6 +91,31 @@ describe("a waiver opens the merge gate end to end (#314)", () => {
     expect(r.merges()).toHaveLength(0);
   });
 
+  test("a waiver withdrawn after the gate read it merges nothing, and the next sweep refuses it", async () => {
+    const r = await reviewed({}, { policy: MERGING, ...CREDENTIALS });
+    const id = r.writer.id;
+    r.seals[id] = unsettled(id);
+    createSealTables(r.sql, 0);
+    saveSeal(r.sql, unsettled(id)[0]!);
+    const store = new WaiverStore(r.sql, new WaiverEvents(r.log), SECRET, () => r.now.at);
+    const waiver = store.record(waiverFor(id, r.now.at));
+    r.deps.internal.waiversFor = async (run) => {
+      const read = store.verifiedForRun(run);
+      store.withdraw(run, waiver.id, PERSON);
+      return read;
+    };
+    r.say("fake_2", "merge");
+    await syncOrg(r.deps);
+    expect(r.merges()).toHaveLength(0);
+    expect(r.action()).toBeUndefined();
+    r.deps.internal.waiversFor = async (run) => store.verifiedForRun(run);
+    r.now.at += 1000;
+    r.deps.acted?.clear();
+    await syncOrg(r.deps);
+    expect(r.action()).toMatchObject({ outcome: "human" });
+    expect(r.merges()).toHaveLength(0);
+  });
+
   test("a refused merge drops the waiver id", async () => {
     const r = await reviewed({ mergeStatus: 405 }, { policy: MERGING, ...CREDENTIALS });
     const id = r.writer.id;
