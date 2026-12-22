@@ -120,7 +120,7 @@ export async function handleRuns(
       return json(200, store.spendFor(d.id, d.effective.budgetCeilingCents.value));
     }
     const task = url.searchParams.get("task");
-    if (task) return json(200, store.forTask(task));
+    if (task) return json(200, store.forTask(task, url.searchParams.get("for") ?? undefined));
     const adapter = url.searchParams.get("unreviewed");
     if (adapter) return json(200, store.unreviewed(adapter));
     const acting = url.searchParams.get("unacted");

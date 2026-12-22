@@ -61,7 +61,11 @@ export function reserveStart(
   } catch (error) {
     return { kind: "refused", reason: error instanceof Error ? error.message : String(error) };
   }
-  const holder = store.liveOn(wanted.task, wanted.delegation, repo);
+  // A reviewer or fixer also meets the live runs of the repository it follows. That only adds to what blocks (#250).
+  const followed = store.followed(session);
+  const holder =
+    store.liveOn(wanted.task, wanted.delegation, repo) ??
+    (followed && store.liveOn(wanted.task, wanted.delegation, followed));
   if (holder) return { kind: "conflict", holder };
   const full = writeRunRefusal(store, delegations, session);
   if (full) return { kind: "refused", reason: full };

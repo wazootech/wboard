@@ -2,7 +2,7 @@ import type { PermissionBits } from "@/core/delegation/types.ts";
 import { readRun } from "@/core/run-read.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { RepoId } from "@/core/scm/types.ts";
-import { keepRunRepository } from "@/worker/repository-runs.ts";
+import { followedRepository, keepRunRepository } from "@/worker/repository-runs.ts";
 import { createDelegationTables } from "@/worker/delegation-rows.ts";
 import type { SpendSql } from "@/worker/spend.ts";
 
@@ -28,7 +28,9 @@ export function saveRun(sql: SpendSql, record: RunRecord, insert: boolean, repo?
     const values = [id, task, userId, state, intentKey, startedAt, detail, ...extra];
     sql.exec(`INSERT INTO sessions (${columns}) VALUES (${values.map(() => "?").join(", ")})`, ...values);
     // Kept with the run itself, so a second Start never sees the run without its repository (#250).
-    if (repo) keepRunRepository(sql, id, { repo, askedName: task.split("#")[0] as string, at: startedAt });
+    const own = repo && { repo, askedName: task.split("#")[0] as string, at: startedAt };
+    const kept = own || followedRepository(sql, record);
+    if (kept) keepRunRepository(sql, id, kept);
   } else {
     const set = "task = ?, user_id = ?, state = ?, intent_key = ?, started_at = ?, detail = ?";
     sql.exec(`UPDATE sessions SET ${set} WHERE id = ?`, task, userId, state, intentKey, startedAt, detail, id);
@@ -57,6 +59,8 @@ export function createRunTables(sql: SpendSql): void {
   // stopped between statements leaves `legacy` missing, and the next start finishes the job.
   if (!has("legacy")) sql.exec("ALTER TABLE sessions ADD COLUMN legacy INTEGER NOT NULL DEFAULT 1");
   sql.exec("CREATE INDEX IF NOT EXISTS sessions_task ON sessions (task, state)");
+  // A lookup across a repository's names reads by item number alone (#250).
+  sql.exec("CREATE INDEX IF NOT EXISTS sessions_item ON sessions (substr(task, instr(task, '#')))");
   sql.exec("CREATE INDEX IF NOT EXISTS sessions_native ON sessions (json_extract(detail, '$.nativeId'))");
   sql.exec("CREATE INDEX IF NOT EXISTS sessions_delegation ON sessions (delegation)");
   sql.exec(`CREATE TRIGGER IF NOT EXISTS sessions_orphan BEFORE INSERT ON sessions

@@ -34,14 +34,14 @@ const has = (sql: SpendSql, table: string) =>
 type Found = { n: number; id: string; item: string; at: number; runs: RepoId[] };
 
 /** rowsOf reads the rows a condition selects, oldest first, each with its runs' repositories. */
-function rowsOf(sql: SpendSql, table: ItemTable, where: string, binding: string): Found[] {
+function rowsOf(sql: SpendSql, table: ItemTable, where: string, ...bindings: string[]): Found[] {
   const { item, at, join } = SHAPES[table];
   const runs = has(sql, "repository_runs") && has(sql, "sessions");
   const query =
     `SELECT t.rowid AS n, t.id AS id, t.${item} AS item, ${at} AS at, ${runs ? "r.repo_id" : "NULL"} AS repo ` +
     `FROM ${table} t ${runs ? join : ""} WHERE ${where.replace("$item", `t.${item}`)} ORDER BY t.rowid`;
   const found = new Map<string, Found>();
-  for (const row of sql.exec(query, binding).toArray()) {
+  for (const row of sql.exec(query, ...bindings).toArray()) {
     const id = String(row.id);
     const one = found.get(id) ?? { n: Number(row.n), id, item: String(row.item), at: Number(row.at), runs: [] };
     if (row.repo !== null) one.runs.push(row.repo as RepoId);
@@ -83,7 +83,11 @@ export function idsOfItem(sql: SpendSql, table: ItemTable, task: string, meaning
   // Asked by a name the repository has left, its rows there still say which it is, and its later ones count.
   if (meaning.recorded && wanted.repo === "none")
     wanted = { ...wanted, repo: onlyOf(rowsOf(sql, table, "$item = ?", task).flatMap((r) => r.runs)) };
-  const mine = rowsOf(sql, table, `$item LIKE ?${narrow}`, asked.stored).filter((row) => {
+  // Runs are read by item number, through its index, so a sweep does not scan them all for each writer.
+  const number = asked.stored.slice(1);
+  const byNumber = table === "sessions" ? " AND substr(t.task, instr(t.task, '#')) = ?" : "";
+  const found = rowsOf(sql, table, `$item LIKE ?${byNumber}${narrow}`, asked.stored, ...(byNumber ? [number] : []));
+  const mine = found.filter((row) => {
     const bare = bareReference(row.item);
     if (!bare) return false;
     const stored = { provider: bare.provider, name: bare.name, at: row.at };
@@ -95,7 +99,7 @@ export function idsOfItem(sql: SpendSql, table: ItemTable, task: string, meaning
 }
 
 /** runsOfItem returns every run of a work item, oldest first, earlier repository names included (#250). */
-export function runsOfItem(sql: SpendSql, task: string): RunRecord[] {
-  const ids = JSON.stringify(idsOfItem(sql, "sessions", task, { recorded: true }));
+export function runsOfItem(sql: SpendSql, task: string, repo?: RepoId): RunRecord[] {
+  const ids = JSON.stringify(idsOfItem(sql, "sessions", task, { recorded: true, repo }));
   return readRuns(sql, "id IN (SELECT value FROM json_each(?))", [ids]);
 }

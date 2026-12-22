@@ -33,7 +33,7 @@ export interface Internal extends WaiverAccess {
   /** get reads one run by wboard's ID. */
   get(id: string): Promise<RunRecord | undefined>;
   /** forTask lists every run that worked on a task, oldest first. */
-  forTask(task: string): Promise<RunRecord[]>;
+  forTask(task: string, writer?: string): Promise<RunRecord[]>;
   /** unreviewed lists an adapter's recent writers that reported a pull request done but have no review (#150). */
   unreviewed(adapter: string): Promise<RunRecord[]>;
   /** unacted lists an adapter's reviewers with a verdict wboard has yet to act on, or whose deploy is pending (#158). */
@@ -76,6 +76,12 @@ export function internalFor(org: string, presence: PresenceStub): Internal {
     if (response.status >= 500) throw new Error(`${method} ${path}: HTTP ${response.status}`);
     return response;
   };
+  // read is a GET that must succeed; `what` names it in the error without the query's values.
+  const read = async <T>(path: string, what: string): Promise<T> => {
+    const response = await call("GET", path);
+    if (!response.ok) throw new Error(`GET ${what}: HTTP ${response.status}`);
+    return (await response.json()) as T;
+  };
   return {
     org,
     async start(request) {
@@ -101,10 +107,9 @@ export function internalFor(org: string, presence: PresenceStub): Internal {
       const response = await call("GET", `${RUNS_PATH}${encodeURIComponent(id)}`);
       return response.ok ? ((await response.json()) as RunRecord) : undefined;
     },
-    async forTask(task) {
-      const response = await call("GET", `${RUNS_PATH}?task=${encodeURIComponent(task)}`);
-      if (!response.ok) throw new Error(`GET ${RUNS_PATH}?task: HTTP ${response.status}`);
-      return (await response.json()) as RunRecord[];
+    async forTask(task, writer) {
+      const query = `?task=${encodeURIComponent(task)}${writer ? `&for=${encodeURIComponent(writer)}` : ""}`;
+      return read<RunRecord[]>(`${RUNS_PATH}${query}`, `${RUNS_PATH}?task`);
     },
     unreviewed: async (adapter) =>
       (await (await call("GET", `${RUNS_PATH}?unreviewed=${encodeURIComponent(adapter)}`)).json()) as RunRecord[],

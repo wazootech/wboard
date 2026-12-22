@@ -1,13 +1,11 @@
 import type { NativeStatus } from "@/backend/contract.ts";
 import type { GateOutcome } from "@/backend/review-policy/gate.ts";
 import type { Verdict } from "@/backend/review-policy/verdict.ts";
-import { samePull } from "@/backend/review-policy/pull.ts";
 import type { FirstRead } from "@/backend/review-policy/recording.ts";
 import type { MergeRefusal } from "@/core/delegation/types.ts";
 import type { FailureReason } from "@/core/log/enums.ts";
 import type { FindingsReport } from "@/core/verdict/finding-meta.ts";
-import { causeOf, isFinal, type Transition, transitionFor } from "@/core/lifecycle.ts";
-import type { RunRecord } from "@/core/run.ts";
+import { causeOf, type Transition, transitionFor } from "@/core/lifecycle.ts";
 
 /**
  * What wboard records about a reviewer session (#140). It keeps the verdict and its one-line summary, never the
@@ -112,6 +110,8 @@ export interface ReviewRecord {
    * paths inside the cut otherwise. It is absent when they could not be listed, and on an older uncut review.
    */
   covered?: string[];
+  /** unused marks a review sent to a person on a guess (#250). Its round was not used up. */
+  unused?: true;
   /** verdict is what the reviewer's last line decided. It is absent until then, and when the reviewer gave none. */
   verdict?: Verdict;
   /** diffCut and issueCut say which part the reviewer saw cut; absent on an older run, which has only `truncated`. */
@@ -155,18 +155,6 @@ export interface FixRecord {
   round: number;
   /** reviewer is wboard's ID for the reviewer session whose findings the fixer was given. */
   reviewer: string;
-}
-
-/**
- * roundAfter is the review round a writer's done report on a pull request starts: one past the highest round of any
- * ended reviewer on that pull request, failed ones too, whichever writer it ran for, so a later writer or a person's
- * push gets a new round. It is undefined when a reviewer started after the writer ended, which read the writer's head.
- * `sessions` are the task's.
- */
-export function roundAfter(writer: RunRecord, pullRequest: string, sessions: readonly RunRecord[]): number | undefined {
-  const reviews = sessions.filter((s) => samePull(writer.task, pullRequest, s));
-  if (reviews.some((s) => s.startedAt >= (writer.endedAt ?? writer.startedAt))) return undefined;
-  return Math.max(0, ...reviews.filter((s) => isFinal(s.state)).map((s) => s.review?.round ?? 0)) + 1;
 }
 
 /**

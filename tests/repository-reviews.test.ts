@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { roundAfter } from "@/backend/review-policy/record.ts";
+import { roundAfter } from "@/backend/review-policy/rounds.ts";
 import { GITHUB } from "@/core/scm/github.ts";
 import { RepositoryRegistry } from "@/worker/repository-registry.ts";
 import { saveRun } from "@/worker/run-tables.ts";
