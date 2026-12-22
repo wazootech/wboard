@@ -1,14 +1,24 @@
 import type { GitHubAccess } from "@/backend/contract.ts";
 import { orgAllowlist } from "@/github/allowlist.ts";
-import { appAllowlist, appFrom, REVIEW_PERMISSIONS } from "@/github/app-access.ts";
+import { type AppEnv, appAllowlist, appFrom, REVIEW_PERMISSIONS } from "@/github/app-access.ts";
 import { orgReviewPolicy } from "@/core/definition/policy.ts";
-import type { ReviewEnv, ReviewSettings } from "@/backend/review-policy/reviewer.ts";
+import type { ReviewSettings } from "@/backend/review-policy/reviewer.ts";
 import type { GitHubApp } from "@/github/app-token.ts";
 import type { Fetch } from "@/core/fetch.ts";
 import { FIX_PERMISSIONS, githubAccess, MERGE_SECRET, orgSecret } from "@/github/access.ts";
 import { knownDirectory } from "@/github/directory.ts";
 import { githubMerge } from "@/github/merge.ts";
 import { GITHUB_PROFILE } from "@/github/profile.ts";
+import { githubRepoReader } from "@/github/repo-reader.ts";
+
+/**
+ * ReviewEnv is the Worker's review switch, `WBOARD_REVIEW=off`, its GitHub App, and its optional read-only GitHub
+ * token, used only without the App. The per-org merge secrets are read by name; see github/access.ts.
+ */
+export interface ReviewEnv extends AppEnv {
+  WBOARD_REVIEW?: string;
+  GITHUB_REVIEW_TOKEN?: string;
+}
 
 /** GitHubCredentials are the secrets and App one org's review settings are built from. */
 export interface GitHubCredentials {
@@ -43,10 +53,12 @@ export function githubWriteSide(c: GitHubCredentials): Pick<ReviewSettings, "pro
     access: githubAccess({ org, directory, ...(mint && { mint }) }),
   };
   const reader: ReviewSettings["reader"] = async (repo, mergeOwner) => {
-    if (app) return { fetch: c.fetch, token: (await app.token({ org, repo, permissions: REVIEW_PERMISSIONS })).token };
+    if (app) {
+      const { token } = await app.token({ org, repo, permissions: REVIEW_PERMISSIONS });
+      return githubRepoReader({ fetch: c.fetch, token });
+    }
     const merge = mergeOwner?.toLowerCase() === org.toLowerCase() ? c.mergeToken : undefined;
-    const token = merge ?? c.reviewToken;
-    return { fetch: c.fetch, ...(token && { token }) };
+    return githubRepoReader({ fetch: c.fetch, token: merge ?? c.reviewToken });
   };
   return { provider: { profile: GITHUB_PROFILE, write }, directory, reader };
 }

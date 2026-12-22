@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { IMPLICIT_POLICY } from "@/backend/org-policy.ts";
 import { parseConfig } from "@/config/parse.ts";
 import { sourceOf } from "@/core/definition/build.ts";
-import type { FactoryRead } from "@/github/factory-read.ts";
+import type { FactoryRead } from "@/factory/types.ts";
 import { currentStamp } from "@/hosted/definition-stamp.ts";
 import { PAGE as page } from "@/web/assets.ts";
 

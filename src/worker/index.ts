@@ -1,5 +1,4 @@
-import type { ReviewEnv } from "@/backend/review-policy/reviewer.ts";
-import { reviewSettingsFor } from "@/github/review-settings.ts";
+import { type ReviewEnv, reviewSettingsFor } from "@/github/review-settings.ts";
 import type { Fetch } from "@/core/fetch.ts";
 import { cloudAdapter, createHosted, type HostedEnv } from "@/hosted/index.ts";
 import { type SyncDeps, syncOrg } from "@/worker/cloud-sync.ts";

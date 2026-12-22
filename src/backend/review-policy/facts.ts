@@ -2,10 +2,9 @@ import { parseTask } from "@/backend/managed-agents-map.ts";
 import type { CheckState } from "@/core/scm/check-state.ts";
 import { ciOf, factsFrom } from "@/backend/review-policy/facts-from.ts";
 import { binaryShasOf } from "@/backend/review-policy/binary-shas.ts";
-import { headModes, readFiles } from "@/github/files.ts";
 import { MAX_PATHS, type PullFacts } from "@/backend/review-policy/gate.ts";
-import { modeProblem } from "@/core/verdict/modes.ts";
-import { type GitHubRead, githubGet } from "@/github/rest.ts";
+import { modeProblem, movedTo } from "@/core/verdict/modes.ts";
+import { headModesOf, known, repoIn, type RepoReader } from "@/core/scm/repo-reader.ts";
 import { pullIn } from "@/backend/review-policy/pull.ts";
 import type { ReviewRecord } from "@/backend/review-policy/record.ts";
 import { absentOf } from "@/core/scm/fact.ts";
@@ -13,12 +12,9 @@ import { ownChange } from "@/core/scm/own-change.ts";
 import { isTransient, TransientError } from "@/core/scm/transient.ts";
 import { patchIdentityOf } from "@/core/verdict/diff-hash.ts";
 import { type SyncFile, syncHashOf } from "@/core/verdict/sync-hash.ts";
-import { githubChecksReader } from "@/github/checks.ts";
-import { fixedDirectory } from "@/github/directory.ts";
-import { githubReviewReader } from "@/github/review-read.ts";
 
 /**
- * The facts the gate decides on (#158), read fresh from GitHub when a verdict comes back, never from what the reviewer
+ * The facts the gate decides on (#158), read fresh from the provider when a verdict comes back, never from what the reviewer
  * was shown. readFacts throws when it cannot read them in full, and the caller sends the pull request to a person.
  */
 
@@ -66,28 +62,25 @@ export const VERSION_FILES: readonly string[] = [
  * submodule or a file of unknown mode as a merge blocker, and refuses more than MAX_PATHS files, well under the API's 3,000-file cap. A
  * merge is assumed to deploy, since wboard cannot tell that it does not.
  */
-export async function readFacts(read: GitHubRead, task: string, review: ReviewRecord): Promise<ReviewFacts> {
+export async function readFacts(read: RepoReader, task: string, review: ReviewRecord): Promise<ReviewFacts> {
   const ref = parseTask(task);
   const pull = pullIn(task, review.pullRequest);
   if (!ref || pull === undefined) throw new Error("the pull request is not in the work item's repository");
-  const directory = fixedDirectory(`${ref.owner}/${ref.repo}`);
-  const change = { repo: directory.ref, id: String(pull) };
-  const deps = { ...read, directory };
-  const checker = githubChecksReader(deps);
-  const view = await githubReviewReader(deps).readChange(change);
+  const change = { repo: await repoIn(read, `${ref.owner}/${ref.repo}`), id: String(pull) };
+  const checker = read.reader;
+  const view = await read.reader.readChange(change);
   ownChange(view, task);
   const head = view.pin.head;
   if (!review.head) throw new Error("the reviewed head commit is unknown");
   const count = view.changedCount.state === "present" ? view.changedCount.value : undefined;
   if (count === undefined || !Number.isInteger(count) || count < 1) throw new Error("GitHub gave no count of files");
   if (count > MAX_PATHS) throw new Error(`the pull request changes more than ${MAX_PATHS} files`);
-  const diffType = "application/vnd.github.diff";
   const [{ paths, files }, diff, checks] = await Promise.all([
-    readFiles(read, ref, view.pin.base.id, head.id, count),
-    githubGet(read, ref, `/compare/${view.pin.base.id}...${head.id}`, diffType).then((r) => r.text()),
+    read.reader.readChangedFiles(view.pin, count).then(known),
+    read.reader.readDiff(view.pin),
     checker.readChecks(head, view.target),
   ]);
-  const after = await githubReviewReader(deps).readChange(change);
+  const after = await read.reader.readChange(change);
   ownChange(after, task);
   if (after.pin.head.id !== head.id) throw new TransientError("the pull request changed while it was read");
   const reviewedCi =
@@ -102,7 +95,7 @@ export async function readFacts(read: GitHubRead, task: string, review: ReviewRe
             const commit = review.head?.slice(0, 7);
             throw new TransientError(`CI of the reviewed commit ${commit} could not be read`, { cause: error });
           });
-  const treeModes = await headModes(read, ref, head.id, diff);
+  const treeModes = await headModesOf(read, head, movedTo(diff));
   const modes = modeProblem(diff, count, treeModes);
   const versionBump = paths.some((path) => VERSION_FILES.includes(path.split("/").at(-1) ?? ""));
   const passed = checks.state === "present" && checks.value === "passed";

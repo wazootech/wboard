@@ -1,5 +1,5 @@
 import { sha256Hex } from "@/core/log/hash.ts";
-import type { FactoryRead } from "@/github/factory-read.ts";
+import type { FactoryRead } from "@/factory/types.ts";
 import type { FactoryReader } from "@/hosted/factory-stamp.ts";
 import { type KeyedCache, keyedCache } from "@/web/cache.ts";
 

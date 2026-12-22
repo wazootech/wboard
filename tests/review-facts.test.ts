@@ -1,7 +1,9 @@
+import { githubRepoReader } from "@/github/repo-reader.ts";
 import { describe, expect, test } from "bun:test";
 import { readFacts } from "@/backend/review-policy/facts.ts";
 import { fixGoalFor, fixKey } from "@/backend/review-policy/fixer.ts";
 import { orgSecret } from "@/github/access.ts";
+import { watchTokens } from "./fixtures/review-settings.ts";
 import { reviewSettingsFor } from "@/github/review-settings.ts";
 import { diffFiles, modeProblem } from "@/core/verdict/modes.ts";
 import { applyAction, type ReviewAction, type ReviewRecord } from "@/backend/review-policy/record.ts";
@@ -44,7 +46,7 @@ describe("readFacts", () => {
       { filename: "lib/package.json", sha: "e".repeat(40), status: "modified" },
     ];
     const diff = "diff --git a/src/x.ts b/src/y.ts\nindex 1..2 100644\ndiff --git a/p b/p\nindex 1..2 100644\n";
-    const facts = await readFacts({ fetch: fakeGitHub({ files, diff }).fetcher }, TASK, review);
+    const facts = await readFacts(githubRepoReader({ fetch: fakeGitHub({ files, diff }).fetcher }), TASK, review);
     expect(facts).toMatchObject({
       paths: ["src/y.ts", "src/x.ts", "lib/package.json"],
       ci: "green",
@@ -59,7 +61,7 @@ describe("readFacts", () => {
   });
 
   test("a review without a head, or a truncated one, is never read as complete", async () => {
-    const read = { fetch: fakeGitHub().fetcher };
+    const read = githubRepoReader({ fetch: fakeGitHub().fetcher });
     await expect(readFacts(read, TASK, { ...review, head: undefined })).rejects.toThrow("head commit is unknown");
     expect((await readFacts(read, TASK, { ...review, truncated: undefined })).truncated).toBe(true);
     await expect(readFacts(read, TASK, { ...review, pullRequest: "https://github.com/x/y/pull/9" })).rejects.toThrow();
@@ -105,9 +107,9 @@ describe("claims and keys", () => {
 
   test("each credential is its org's own secret, and answers only for that org's tasks (#158)", async () => {
     expect(orgSecret("GITHUB_MERGE_TOKEN", "wazoo-tech.x")).toBe("GITHUB_MERGE_TOKEN_WAZOO_TECH_X");
-    const fetcher = fakeGitHub().fetcher;
+    const { fetch: fetcher, tokenOf } = watchTokens(fakeGitHub().fetcher);
     const reads = async (env: Record<string, string>, org: string, owner: string) =>
-      (await reviewSettingsFor(env, fetcher, org)?.reader("app", owner))?.token;
+      tokenOf((await reviewSettingsFor(env, fetcher, org)!.reader("app", owner))!);
     expect(await reads({}, "acme", "acme")).toBeUndefined();
     expect(await reads({ GITHUB_MERGE_TOKEN_ACME: "  ", GITHUB_MERGE_TOKEN: "m" }, "acme", "acme")).toBeUndefined();
     const both: Record<string, string> = { GITHUB_MERGE_TOKEN_ACME: " m ", GITHUB_FIX_TOKEN_ACME: "f" };

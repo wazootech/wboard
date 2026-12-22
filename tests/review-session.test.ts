@@ -6,6 +6,7 @@ import { DEFAULT_REVIEW_POLICY } from "@/core/definition/policy.ts";
 import { MIN_REVIEW_CENTS, startReview } from "@/backend/review-policy/reviewer.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { Fetch } from "@/core/fetch.ts";
+import { watchTokens } from "./fixtures/review-settings.ts";
 import { reviewSettingsFor } from "@/github/review-settings.ts";
 import { syncOrg } from "@/worker/cloud-sync.ts";
 import { type HubHost, PresenceHub } from "@/worker/hub.ts";
@@ -222,7 +223,9 @@ describe("review switched off", () => {
     const fetcher: Fetch = async () => new Response();
     expect(reviewSettingsFor({ WBOARD_REVIEW: "Off" }, fetcher, "acme")).toBeUndefined();
     expect(reviewSettingsFor({}, fetcher, "acme")).toMatchObject({ policy: DEFAULT_REVIEW_POLICY, payer: "org" });
-    expect((await reviewSettingsFor({ GITHUB_REVIEW_TOKEN: " t " }, fetcher, "acme")?.reader("app"))?.token).toBe("t");
+    const watched = watchTokens(fetcher);
+    const reader = await reviewSettingsFor({ GITHUB_REVIEW_TOKEN: " t " }, watched.fetch, "acme")!.reader("app");
+    expect(await watched.tokenOf(reader)).toBe("t");
   });
 
   test("a blocked report starts no reviewer", async () => {

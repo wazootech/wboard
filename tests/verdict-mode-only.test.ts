@@ -1,3 +1,4 @@
+import { githubRepoReader } from "@/github/repo-reader.ts";
 import { describe, expect, test } from "bun:test";
 import { readFacts } from "@/backend/review-policy/facts.ts";
 import type { ReviewRecord } from "@/backend/review-policy/record.ts";
@@ -23,7 +24,8 @@ const binary = (path: string, ...header: string[]) =>
   block(path, ...header, `Binary files a/${path} and b/${path} differ`);
 
 const review: ReviewRecord = { pullRequest: PR, round: 1, writer: "ws_1", head: HEAD_SHA, truncated: false };
-const facts = (options: FakeGitHubOptions) => readFacts({ fetch: fakeGitHub(options).fetcher }, TASK, review);
+const facts = (options: FakeGitHubOptions) =>
+  readFacts(githubRepoReader({ fetch: fakeGitHub(options).fetcher }), TASK, review);
 
 describe("a file with no blob ID (#365)", () => {
   test("a mode-only change keeps its identity and the coverage hash stored for it", async () => {
@@ -64,7 +66,9 @@ describe("a file with no blob ID (#365)", () => {
     await carried.tick();
     expect([carried.action()?.outcome, carried.merged(), carried.records().length]).toEqual(["human", [], 1]);
     const run = { task: TASK, done: PR } as RunRecord;
-    await expect(livePatch(run, "t", fakeGitHub(options()).fetcher)).rejects.toThrow("its diff cannot be hashed");
+    await expect(
+      livePatch(run, githubRepoReader({ fetch: fakeGitHub(options()).fetcher, token: "t" })),
+    ).rejects.toThrow("its diff cannot be hashed");
   });
 
   test("a mode change with an edit needs its blob ID", async () => {

@@ -2,8 +2,7 @@ import { parseTask } from "@/backend/managed-agents-map.ts";
 import { readerFor } from "@/backend/review-policy/reader-for.ts";
 import type { ReviewAction } from "@/backend/review-policy/record.ts";
 import type { RunRecord } from "@/core/run.ts";
-import { githubChecksReader } from "@/github/checks.ts";
-import { fixedDirectory } from "@/github/directory.ts";
+import { repoIn } from "@/core/scm/repo-reader.ts";
 import type { SyncDeps } from "@/worker/cloud-sync.ts";
 import { actOnReview } from "@/worker/review-act.ts";
 import { retryRecord } from "@/worker/verdict-retry.ts";
@@ -42,9 +41,9 @@ async function checkDeploy(deps: SyncDeps, reviewer: RunRecord, action: ReviewAc
     return void (await finish(deps, reviewer, action, { deploy: "failed" }));
   const sha = action.mergeSha;
   const state = await readerFor(deps.review, ref.repo)
-    .then((read) => {
-      const directory = fixedDirectory(`${ref.owner}/${ref.repo}`);
-      return githubChecksReader({ ...read, directory }).readChecks({ repo: directory.ref, id: sha }, null);
+    .then(async (read) => {
+      const repo = await repoIn(read, `${ref.owner}/${ref.repo}`);
+      return read.reader.readChecks({ repo, id: sha }, null);
     })
     .then((checks) => (checks.state === "present" ? checks.value : checks.state))
     .catch(() => "pending" as const);

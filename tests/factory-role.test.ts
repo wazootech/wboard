@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { FactoryRead } from "@/github/factory-read.ts";
+import type { FactoryRead } from "@/factory/types.ts";
 import { CLOUD_ROLE_REFUSAL, roleLister, roleResolver } from "@/hosted/factory-role.ts";
 import { FactoryRefused } from "@/hosted/factory-stamp.ts";
 import { parseFactory } from "@/factory/factory-file.ts";

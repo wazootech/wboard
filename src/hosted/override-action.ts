@@ -41,7 +41,7 @@ async function prepare(deps: WaiverActionDeps, runId: string) {
   const repository = run.task.split("#")[0] as string;
   await mayRecord(deps, repository, userId);
   const { startedBy, overrides, task, ...decision } = await call<OverrideState>(deps, runId);
-  const live = await livePatch({ task, done: decision.pullRequest }, deps.session.accessToken, deps.fetch);
+  const live = await livePatch({ task, done: decision.pullRequest }, deps.read);
   const shown = overrides.map((o: GateOverride) => ({ ...o, applies: overrideApplies(o, live) }));
   const marks = { ownRun: startedBy === userId, unreviewedHead: unreviewedOf(live.headSha, decision.reviewedHeads) };
   return { userId, repository, terms: { runId, ...decision, ...live, ...marks, overrides: shown } };

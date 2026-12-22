@@ -1,15 +1,12 @@
 import { parseTask } from "@/backend/managed-agents-map.ts";
 import { binaryShasOf } from "@/backend/review-policy/binary-shas.ts";
-import { headModes, readFiles } from "@/github/files.ts";
 import { MAX_PATHS } from "@/backend/review-policy/gate.ts";
-import { fixedDirectory } from "@/github/directory.ts";
-import { githubGet } from "@/github/rest.ts";
 import { pullIn } from "@/backend/review-policy/pull.ts";
-import { readPull } from "@/github/pull.ts";
 import type { RunRecord } from "@/core/run.ts";
 import { ownChange } from "@/core/scm/own-change.ts";
+import { headModesOf, known, repoIn, type RepoReader } from "@/core/scm/repo-reader.ts";
 import { patchIdentityOf } from "@/core/verdict/diff-hash.ts";
-import type { Fetch } from "@/core/fetch.ts";
+import { movedTo } from "@/core/verdict/modes.ts";
 import { Refused } from "@/web/delegation-routes.ts";
 
 /** LivePatch is the run's pull request as it stands now: its head, and the patch identity a waiver binds to. */
@@ -22,32 +19,26 @@ export interface LivePatch {
 const noIdentity = (why: string) => new Refused(422, `no live patch identity: ${why}`);
 
 /**
- * livePatch reads the run's own open pull request with the person's token and computes its patch identity with the
+ * livePatch reads the run's own open pull request through `read`, the person's reader, and computes its patch identity with the
  * same reads the merge gate uses (`readFacts`), without the checks. Anything it cannot read in full is a 422.
  */
-export async function livePatch(
-  run: Pick<RunRecord, "task" | "done" | "fixes">,
-  token: string,
-  fetcher: Fetch,
-): Promise<LivePatch> {
+export async function livePatch(run: Pick<RunRecord, "task" | "done" | "fixes">, read: RepoReader): Promise<LivePatch> {
   const pullRequest = run.done ?? run.fixes?.pullRequest;
   const ref = parseTask(run.task);
   const pull = pullRequest && pullIn(run.task, pullRequest);
   if (!ref || !pullRequest || !pull) throw noIdentity("the run reported no pull request in its repository");
-  const read = { fetch: fetcher, token };
   try {
-    const directory = fixedDirectory(`${ref.owner}/${ref.repo}`);
-    const view = await readPull(read, directory, { repo: directory.ref, id: String(pull) });
+    const change = { repo: await repoIn(read, `${ref.owner}/${ref.repo}`), id: String(pull) };
+    const view = await read.reader.readChange(change);
     ownChange(view, run.task);
-    const [base, head] = [view.pin.base.id, view.pin.head.id];
+    const head = view.pin.head.id;
     const count = view.changedCount.state === "present" ? view.changedCount.value : undefined;
     if (count === undefined || count < 1 || count > MAX_PATHS) throw new Error("its changed files cannot be listed");
-    const range = `/compare/${base}...${head}`;
     const [{ files }, diff] = await Promise.all([
-      readFiles(read, ref, base, head, count),
-      githubGet(read, ref, range, "application/vnd.github.diff").then((r) => r.text()),
+      read.reader.readChangedFiles(view.pin, count).then(known),
+      read.reader.readDiff(view.pin),
     ]);
-    const modes = await headModes(read, ref, head, diff);
+    const modes = await headModesOf(read, view.pin.head, movedTo(diff));
     const input = { diff, changedFiles: count, maxFiles: MAX_PATHS, binaryShas: binaryShasOf(files), modes };
     const patchIdentity = patchIdentityOf(input);
     if (!patchIdentity) throw new Error("its diff cannot be hashed");

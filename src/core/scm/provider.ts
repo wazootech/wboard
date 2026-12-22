@@ -29,6 +29,8 @@ export interface SourceReader {
   readWorkItemText(item: WorkItemRef): Promise<WorkItemText>;
   readChange(change: ChangeRef): Promise<ChangeView>;
   readPatch(pin: ChangeState): Promise<PatchRead>;
+  /** readDiff is the patch's text alone, its paths unread; a failed request throws. */
+  readDiff(pin: ChangeState): Promise<string>;
   /**
    * readChangedFiles lists what changed from `pin.base` to `pin.head`, by revision and never by change number, so a
    * later push cannot change the answer. Unknown unless exactly `count` files are listed; a failed request throws.

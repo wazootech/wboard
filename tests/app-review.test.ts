@@ -3,6 +3,7 @@ import { AllowlistUnavailable } from "@/core/scm/transient.ts";
 import { CONFIG_PERMISSIONS, REVIEW_PERMISSIONS } from "@/github/app-access.ts";
 import type { ReviewSettings } from "@/backend/review-policy/reviewer.ts";
 import { FIX_PERMISSIONS } from "@/github/access.ts";
+import { watchTokens } from "./fixtures/review-settings.ts";
 import { reviewSettingsFor } from "@/github/review-settings.ts";
 import { GitHubApp, newAppCache } from "@/github/app-token.ts";
 import type { Fetch } from "@/core/fetch.ts";
@@ -32,8 +33,9 @@ describe("review settings with and without the App (#183)", () => {
   test("without the App, reads use GITHUB_REVIEW_TOKEN or none, and no fixer gets a credential", async () => {
     const fake = fakeApp({ rest: CONFIG });
     for (const env of [{}, { GITHUB_APP_ID: "6178297" }, { GITHUB_APP_PRIVATE_KEY: testKeys().pkcs1 }]) {
-      const settings = reviewSettingsFor({ ...env, GITHUB_REVIEW_TOKEN: "ro" }, fake.fetcher, "acme")!;
-      expect((await settings.reader("app")).token).toBe("ro");
+      const { fetch, tokenOf } = watchTokens(fake.fetcher);
+      const settings = reviewSettingsFor({ ...env, GITHUB_REVIEW_TOKEN: "ro" }, fetch, "acme")!;
+      expect(await tokenOf(await settings.reader("app"))).toBe("ro");
       expect(await fixOf(settings)).toMatchObject({ ok: false, refusal: "not_granted" });
       expect(await settings.allowedModels()).toEqual(["m"]);
     }
@@ -42,9 +44,10 @@ describe("review settings with and without the App (#183)", () => {
 
   test("with the App, the allowlist and review reads each get a read-only token for their repository", async () => {
     const fake = fakeApp({ rest: CONFIG });
-    const settings = reviewSettingsFor({ ...appEnv(), GITHUB_REVIEW_TOKEN: "ro" }, fake.fetcher, "acme")!;
+    const { fetch, tokenOf } = watchTokens(fake.fetcher);
+    const settings = reviewSettingsFor({ ...appEnv(), GITHUB_REVIEW_TOKEN: "ro" }, fetch, "acme")!;
     expect(await settings.allowedModels()).toEqual(["m"]);
-    expect((await settings.reader("app")).token).toMatch(/^ghs_/);
+    expect(await tokenOf(await settings.reader("app"))).toMatch(/^ghs_/);
     expect(fake.mints().map((call) => call.body)).toEqual([
       { repositories: [".github"], permissions: CONFIG_PERMISSIONS },
       { repositories: ["app"], permissions: REVIEW_PERMISSIONS },

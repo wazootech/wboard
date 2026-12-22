@@ -1,7 +1,6 @@
 import type { TaskRef } from "@/backend/managed-agents-map.ts";
 import { type GitHubRead, githubGet } from "@/github/rest.ts";
 import type { ChangedFiles } from "@/core/scm/view.ts";
-import { movedTo } from "@/core/verdict/modes.ts";
 import type { SyncFile } from "@/core/verdict/sync-hash.ts";
 
 /** The changed-file list and the head tree's modes, both pinned to commit SHAs, read once for a review's material and again for its facts. */
@@ -87,17 +86,4 @@ export async function treeModes(
     return undefined;
   }
   return modes;
-}
-
-/**
- * headModes reads the modes of the paths a pure rename or copy moves to, from the head tree, since its diff header
- * gives none. It gives no modes when the tree is not read in full, so those paths stay unknown.
- */
-export async function headModes(
-  read: GitHubRead,
-  ref: TaskRef,
-  head: string,
-  diff: string,
-): Promise<Record<string, string>> {
-  return (await treeModes(read, ref, head, movedTo(diff))) ?? {};
 }

@@ -1,4 +1,5 @@
 import type { Fetch } from "@/core/fetch.ts";
+import type { RepoReader } from "@/core/scm/repo-reader.ts";
 import { boardMayWaive } from "@/hosted/waiver-rules.ts";
 import { Refused } from "@/web/delegation-routes.ts";
 import { internalFor } from "@/worker/internal.ts";
@@ -11,6 +12,8 @@ export interface WaiverActionDeps {
   presence: PresenceStub;
   session: { login: string; userId?: number; accessToken: string };
   fetch: Fetch;
+  /** read reads repositories as the signed-in person. */
+  read: RepoReader;
 }
 
 /** signer is the signed-in person's account ID and profile ID, once they have a profile on this board. */

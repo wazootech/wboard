@@ -2,12 +2,15 @@ import type { BackendAdapter } from "@/backend/contract.ts";
 import { boardDelegations } from "@/hosted/delegation-actions.ts";
 import { runActions } from "@/hosted/run-actions.ts";
 import type { CloudDeps } from "@/hosted/cloud-start.ts";
+import type { FactoryReader } from "@/hosted/factory-stamp.ts";
 import type { ModelList } from "@/hosted/models.ts";
 import type { PersonBindings } from "@/hosted/person-bindings.ts";
 import { cloudActions } from "@/hosted/start-actions.ts";
 import type { WebSocket as CfWebSocket } from "@cloudflare/workers-types";
 import type { Config } from "@/config/types.ts";
 import { viewerTeams } from "@/github/teams.ts";
+import { readFactory } from "@/github/factory-read.ts";
+import { githubRepoReader } from "@/github/repo-reader.ts";
 import { buildBoard } from "@/core/board.ts";
 import type { Fetch } from "@/core/fetch.ts";
 import { boardConfig } from "@/hosted/board-config.ts";
@@ -87,6 +90,7 @@ function liveFeed(deps: BoardDeps): NonNullable<WebDeps["subscribe"]> {
  */
 export function hostedBoard(deps: BoardDeps): WebDeps {
   const { org, session } = deps;
+  const factory: FactoryReader = (repo) => readFactory(repo, session.accessToken, deps.fetch);
   const presence = createPresenceClient(INTERNAL, session.accessToken, toPresence(deps));
   const stream: BoardStream = async (emit) => {
     const config = await boardConfig(org, session.accessToken, deps.fetch);
@@ -120,9 +124,9 @@ export function hostedBoard(deps: BoardDeps): WebDeps {
     subscribe: liveFeed(deps),
     actions: {
       token: session.csrf,
-      ...cloudActions(deps, presence),
+      ...cloudActions({ ...deps, readFactory: factory }, presence),
       delegations: boardDelegations(deps),
-      runs: runActions(deps),
+      runs: runActions({ ...deps, read: githubRepoReader({ fetch: deps.fetch, token: session.accessToken }) }),
       message: humanMessage(createMessageClient(INTERNAL, session.accessToken, "", toPresence(deps))),
     },
     signOut: "/auth/logout",
