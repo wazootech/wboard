@@ -1,6 +1,7 @@
 import { parseTask } from "@/backend/managed-agents-map.ts";
 import { readerFor } from "@/backend/review-policy/reader-for.ts";
 import type { ReviewAction } from "@/backend/review-policy/record.ts";
+import { STOPPED_ACTING } from "@/core/log/override.ts";
 import type { RunRecord } from "@/core/run.ts";
 import { repoIn } from "@/core/scm/repo-reader.ts";
 import type { SyncDeps } from "@/worker/cloud-sync.ts";
@@ -61,7 +62,7 @@ async function followUp(deps: SyncDeps, reviewer: RunRecord): Promise<void> {
   if (action.stage === "acting") {
     if (deps.now() - action.at <= ACT_STALE_MS) return;
     // A claim the delegation refused (#438) was already a person's: its reason stands.
-    const stopped = "wboard stopped while acting on the review; check the pull request";
+    const stopped = `${STOPPED_ACTING}; check the pull request`;
     const reason = action.mergeRefused ? action.reason : stopped;
     return void (await finish(deps, reviewer, action, { outcome: "human", reason }));
   }

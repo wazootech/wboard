@@ -1,5 +1,11 @@
 import { MAX_WHY } from "@/core/seal/waiver.ts";
-import { OVERRIDE_CATEGORIES, overrideApplies, unreviewedOf, type GateOverride } from "@/core/log/override.ts";
+import {
+  OVERRIDE_CATEGORIES,
+  overrideApplies,
+  unreviewedOf,
+  mergeMarkOf,
+  type GateOverride,
+} from "@/core/log/override.ts";
 import { repoPermission, roleAtLeast } from "@/hosted/repo-permission.ts";
 import { livePatch } from "@/hosted/waiver-live.ts";
 import { signer, type WaiverActionDeps } from "@/hosted/waiver-signer.ts";
@@ -10,8 +16,8 @@ import { OVERRIDES_PATH, type OverrideState } from "@/worker/override-route.ts";
 import { ORG_HEADER } from "@/worker/route.ts";
 
 /** call sends one request about a review to the org's PresenceObject, and turns its refusal into a 409. */
-async function call<T>(deps: WaiverActionDeps, runId: string, body?: object): Promise<T> {
-  const url = `https://presence.internal${OVERRIDES_PATH}${encodeURIComponent(runId)}`;
+async function call<T>(deps: WaiverActionDeps, runId: string, body?: object, query = ""): Promise<T> {
+  const url = `https://presence.internal${OVERRIDES_PATH}${encodeURIComponent(runId)}${query}`;
   const init = body ? { method: "POST", body: JSON.stringify(body) } : {};
   const request = new Request(url, init);
   request.headers.set(ORG_HEADER, deps.org);
@@ -32,7 +38,8 @@ async function mayRecord(deps: WaiverActionDeps, repository: string, userId: num
 /**
  * prepare reads fresh everything an override rests on, and refuses unless this person may record one. They need a
  * profile, then `write` on the work item's repository, what merging on GitHub needs: both are checked before anything
- * about the decision is read, so a refusal says nothing about it.
+ * about the decision is read, so a refusal says nothing about it. A merged pull request is refused unless the object
+ * allows that merge to be recorded on.
  */
 async function prepare(deps: WaiverActionDeps, runId: string) {
   const { userId } = await signer(deps, "record an override");
@@ -41,10 +48,17 @@ async function prepare(deps: WaiverActionDeps, runId: string) {
   const repository = run.task.split("#")[0] as string;
   await mayRecord(deps, repository, userId);
   const { startedBy, overrides, task, ...decision } = await call<OverrideState>(deps, runId);
-  const live = await livePatch({ task, done: decision.pullRequest }, deps.read);
+  const own = { task, done: decision.pullRequest };
+  const { merged, ...live } = await livePatch(own, deps.read, true);
+  if (merged) {
+    const { headSha, patchIdentity } = live;
+    await call(deps, runId, undefined, `?${new URLSearchParams({ mergeSha: merged.sha, headSha, patchIdentity })}`);
+  }
   const shown = overrides.map((o: GateOverride) => ({ ...o, applies: overrideApplies(o, live) }));
   const marks = { ownRun: startedBy === userId, unreviewedHead: unreviewedOf(live.headSha, decision.reviewedHeads) };
-  return { userId, repository, terms: { runId, ...decision, ...live, ...marks, overrides: shown } };
+  const merge = merged ? mergeMarkOf(merged, userId) : null;
+  const terms = { runId, ...decision, ...live, ...marks, merge, overrides: shown };
+  return { userId, repository, merged, terms };
 }
 
 /** reasonOf takes the two things a person says; nothing else in the body is ever recorded. */
@@ -59,25 +73,28 @@ function reasonOf(body: unknown) {
 
 /**
  * overrideActions are the web view's override preview and record for one signed-in person (#439). The body repeats the
- * preview's `decisionSeq`, `headSha` and `patchIdentity`, which are only compared with what the server reads again.
+ * preview's `decisionSeq`, `headSha`, `patchIdentity` and, for a merged pull request, `mergeSha`, which are only
+ * compared with what the server reads again.
  */
 export function overrideActions(deps: WaiverActionDeps): OverrideActions {
   return {
     preview: async (runId) => (await prepare(deps, runId)).terms,
     async record(runId, body) {
       const said = reasonOf(body);
-      const { userId, repository, terms } = await prepare(deps, runId);
+      const { userId, repository, merged, terms } = await prepare(deps, runId);
       const seen = (body ?? {}) as Record<string, unknown>;
       const again = "; read the preview again";
       if (seen.headSha !== terms.headSha) throw new Refused(409, `the head changed since the preview${again}`);
       if (seen.patchIdentity !== terms.patchIdentity)
         throw new Refused(409, `the patch changed since the preview${again}`);
+      if ((seen.mergeSha ?? undefined) !== merged?.sha)
+        throw new Refused(409, `the pull request was merged since the preview${again}`);
       // The object compares the decision, in the transaction of the write.
       const { headSha, patchIdentity } = terms;
       const decisionSeq = seen.decisionSeq as number;
       // Again just before the write: the role may have been taken away during the reads above.
       await mayRecord(deps, repository, userId);
-      return call<GateOverride>(deps, runId, { ...said, userId, decisionSeq, headSha, patchIdentity });
+      return call<GateOverride>(deps, runId, { ...said, userId, decisionSeq, headSha, patchIdentity, merged });
     },
   };
 }

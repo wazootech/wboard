@@ -1,4 +1,5 @@
 import type { Fetch } from "@/core/fetch.ts";
+import type { MergedPull } from "@/core/log/override.ts";
 import type { RepoDirectory } from "@/core/scm/directory.ts";
 import { presentOf, unknownOf } from "@/core/scm/fact.ts";
 import type { SourceReader } from "@/core/scm/provider.ts";
@@ -25,6 +26,8 @@ const MERGEABLE_STATES: readonly unknown[] = ["clean", "has_hooks", "unstable"];
 interface PullJson {
   state?: unknown;
   merged?: unknown;
+  merge_commit_sha?: unknown;
+  merged_by?: { id?: unknown } | null;
   draft?: unknown;
   html_url?: unknown;
   mergeable?: unknown;
@@ -35,6 +38,12 @@ interface PullJson {
 }
 
 const lower = (value: unknown) => (typeof value === "string" ? value.toLowerCase() : undefined);
+
+/** mergeOf is a merged pull request's merge commit and merging account, when GitHub names the commit. */
+function mergeOf({ merged, merge_commit_sha: sha, merged_by: by }: PullJson): MergedPull | undefined {
+  if (merged !== true || typeof sha !== "string") return undefined;
+  return { sha, ...(typeof by?.id === "number" && { byId: by.id }) };
+}
 
 /** githubReviewReader reads a change, its issue's words and its patch with GET requests only. */
 export function githubReviewReader(deps: ReviewReadDeps): ReviewReader {
@@ -110,6 +119,7 @@ export function changeViewOf(change: ChangeRef, locator: string, raw: unknown): 
   const unknown = pull.mergeable === null || pull.mergeable === undefined || pull.mergeable_state === "unknown";
   const mergeable = pull.mergeable === true && MERGEABLE_STATES.includes(pull.mergeable_state);
   const head = { repo: change.repo, id: headSha };
+  const merge = mergeOf(pull);
   const url = typeof pull.html_url === "string" ? pull.html_url : `https://github.com/${locator}/pull/${change.id}`;
   return {
     ref: { ref: change, locator: `${locator}#${change.id}`, url },
@@ -130,5 +140,6 @@ export function changeViewOf(change: ChangeRef, locator: string, raw: unknown): 
     fromFork: lower(pull.head?.repo?.full_name) !== locator,
     changedCount:
       typeof pull.changed_files === "number" ? presentOf(pull.changed_files) : unknownOf("changed_files is missing"),
+    ...(merge && { merge }),
   };
 }

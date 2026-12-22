@@ -144,14 +144,21 @@ changes no verdict, waiver or delegation.
   `supersedes_seq` set to the `gate_decided` event it answers.
 - **Detail.** `reason_category` (`finding_wrong`, `risk_accepted`, `verified_by_hand`, `urgent` or `other`), `head_sha`,
   `patch_identity`, `own_run` when the person started the run, and `unreviewed_head`: `true` when no
-  verdict of the review was about this head, `false` when one was, `"unknown"` when no reviewed head is stored. The object checks each value, since detail cannot be redacted. The reason text is the sensitive field `why`, so a
-  tombstone redacts it.
+  verdict of the review was about this head, `false` when one was, `"unknown"` when no reviewed head is stored. The object
+  checks each value, since detail cannot be redacted. The reason text is the sensitive field `why`, so a tombstone
+  redacts it.
+- **After a merge by hand.** An override recorded once GitHub says the pull request is merged also has `after_merge:
+true`, `merge_sha`, and `merged_by_self`: whether the account GitHub names as `merged_by` is the person's, compared by
+  ID, or `"unknown"` when it names none. It needs a non-empty patch and the head and patch of the decision's verdict
+  record. It is refused for a merge in `merge_recorded`, and when wboard tried to merge for the decision and nothing
+  shows it did not (the action's `mergeAttempted`; on an older action, its reason).
 - **Routes.** `GET /api/runs/<review run>/gate-override` previews and `POST .../override-gate` records, for a signed-in
-  person with `write` on the work item's repository. The POST repeats `decisionSeq`, `headSha` and `patchIdentity` from
-  the preview. The profile and role are checked before anything about the decision is read. A `merge` decision, or one
+  person with `write` on the work item's repository. The POST repeats `decisionSeq`, `headSha`, `patchIdentity` and, for
+  a merged pull request, `mergeSha` from the preview. The profile and role are checked before anything about the decision is read. A `merge` decision, or one
   replaced by a newer review of the pull request that is running or gave a verdict, cannot be overridden.
-- **Once each.** Each person holds one override of a decision, head and patch. It applies only to that head and patch.
-- A merge done by hand on GitHub is not logged: wboard does not read who merged.
+- **Once each.** Each person holds one override of a decision, head and patch before the merge and one after it. It
+  applies only to that head and patch.
+- A merge done by hand on GitHub is logged only if a person records an override of it.
 
 ## Verdict emission (#322)
 

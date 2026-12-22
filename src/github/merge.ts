@@ -1,4 +1,5 @@
 import type { Fetch } from "@/core/fetch.ts";
+import { UNCONFIRMED_MERGE } from "@/core/log/override.ts";
 import type { RepoDirectory } from "@/core/scm/directory.ts";
 import type { SourceWriter, WriteResult } from "@/core/scm/provider.ts";
 import type { RevisionRef } from "@/core/scm/types.ts";
@@ -82,6 +83,6 @@ export function githubMerge(deps: MergeDeps): SourceWriter["merge"] {
     if (answer?.merged === true && typeof answer.sha === "string") return done(answer.sha);
     const sha = await mergedAt(deps, headers, url, request.expect.id).catch(() => undefined);
     if (sha) return done(sha);
-    return { ok: false, refusal: "unavailable", detail: "GitHub did not confirm the merge" };
+    return { ok: false, refusal: "unavailable", detail: UNCONFIRMED_MERGE };
   };
 }

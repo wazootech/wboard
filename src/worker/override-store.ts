@@ -1,7 +1,7 @@
 import { pullKey } from "@/backend/review-policy/pull.ts";
 import {
   type GateOverride,
-  OVERRIDE_CATEGORIES,
+  type MergeMark,
   type OverrideCategory,
   type Unreviewed,
   unreviewedOf,
@@ -9,9 +9,8 @@ import {
 import type { LogEvent } from "@/core/log/types.ts";
 import { isFinal } from "@/core/lifecycle.ts";
 import type { RunRecord } from "@/core/run.ts";
-import { MAX_WHY } from "@/core/seal/waiver.ts";
-import { PATCH_PREFIX } from "@/core/verdict/diff-hash.ts";
 import type { EventLog } from "@/worker/event-log.ts";
+import { markDetail, mergeRefusal, problemWith } from "@/worker/override-checks.ts";
 import { joinSensitive } from "@/worker/redact.ts";
 
 /** RunsRead is the part of the run registry an override is checked against. */
@@ -20,6 +19,7 @@ export interface RunsRead {
   forTask(task: string): RunRecord[];
   /** verdictHeads lists the head of every verdict record a review run produced, carried ones included. */
   verdictHeads(run: RunRecord): string[];
+  verdict(id: string): { headSha: string; patchIdentity: string | null } | undefined;
 }
 
 /** Decision is the gate's stored answer a person may override. */
@@ -29,6 +29,10 @@ export interface Decision {
   outcome: string;
   /** reviewedHeads is every head a verdict of this review was about: the one read, and each one carried to. */
   reviewedHeads: string[];
+  /** verdict is the verdict record the gate decided from, when it named one. */
+  verdict?: { headSha: string; patchIdentity: string | null };
+  reason: string;
+  mergeAttempted?: boolean;
 }
 
 /** Signing is one override to record, for the profile the object found for the signed-in account. */
@@ -40,6 +44,8 @@ export interface Signing {
   reasonCategory: OverrideCategory;
   why: string;
   ownRun: boolean;
+  /** merge is set when GitHub says the pull request is already merged. */
+  merge?: MergeMark;
 }
 
 const eventsOf = (log: EventLog, kind: string, runId: string): LogEvent[] =>
@@ -52,19 +58,6 @@ const eventsOf = (log: EventLog, kind: string, runId: string): LogEvent[] =>
     )
     .toArray()
     .map((row) => joinSensitive(log, row));
-
-/**
- * problemWith says why the words or the patch may not be recorded. The object checks them itself: an event's detail can
- * never be redacted, so nothing else may get into it.
- */
-function problemWith({ reasonCategory, headSha, patchIdentity, why }: Signing): string | undefined {
-  if (!(OVERRIDE_CATEGORIES as readonly unknown[]).includes(reasonCategory)) return "not a reason category";
-  if (typeof headSha !== "string" || !/^[0-9a-f]{40}$/.test(headSha)) return "not a commit SHA";
-  const hex = typeof patchIdentity === "string" && patchIdentity.startsWith(PATCH_PREFIX);
-  if (!hex || !/^[0-9a-f]{64}$/.test(patchIdentity.slice(PATCH_PREFIX.length))) return "not a patch identity";
-  if (typeof why !== "string" || !why.trim() || why.length > MAX_WHY) return `why is 1 to ${MAX_WHY} characters`;
-  return undefined;
-}
 
 /**
  * decisionOf is the review run's `gate_decided`, or throws why nothing here can be overridden: no decision, one that
@@ -89,7 +82,10 @@ export function decisionOf(log: EventLog, runs: RunsRead, runId: string): Decisi
   if (newer) throw new Error("a newer review replaced this decision");
   const read = run.review.head ? [run.review.head] : [];
   const reviewedHeads = [...new Set([...read, ...runs.verdictHeads(run)])];
-  return { run, event, outcome, reviewedHeads };
+  const id = event.subject.verdict_id;
+  const verdict = id ? runs.verdict(id) : undefined;
+  const { reason = "", mergeAttempted } = run.review.action ?? {};
+  return { run, event, outcome, reviewedHeads, ...(verdict && { verdict }), reason, mergeAttempted };
 }
 
 const viewOf = (event: LogEvent): GateOverride => ({
@@ -100,6 +96,9 @@ const viewOf = (event: LogEvent): GateOverride => ({
   headSha: String(event.detail.head_sha),
   patchIdentity: String(event.detail.patch_identity),
   unreviewedHead: event.detail.unreviewed_head as Unreviewed,
+  ...(event.detail.after_merge === true && {
+    merge: { sha: String(event.detail.merge_sha), bySelf: event.detail.merged_by_self as MergeMark["bySelf"] },
+  }),
   at: event.recorded_at,
 });
 
@@ -109,8 +108,8 @@ export const overridesOf = (log: EventLog, runId: string): GateOverride[] =>
 
 /**
  * recordOverride appends `gate_overridden`, superseding the decision. It only records: nothing reads it to merge. Each
- * person holds one override of a decision, head and patch: saying the same thing again gets it back, and saying
- * something else is refused. The check and the append share a transaction.
+ * person holds one override of a decision, head and patch before the merge and one after it: saying the same thing
+ * again gets it back, and saying something else is refused. The check and the append share a transaction.
  */
 export function recordOverride(log: EventLog, decision: Decision, asked: Signing): GateOverride {
   return log.transactionSync(() => {
@@ -118,10 +117,14 @@ export function recordOverride(log: EventLog, decision: Decision, asked: Signing
     if (problem) throw new Error(`override refused: ${problem}`);
     const { run, event, reviewedHeads } = decision;
     if (asked.decisionSeq !== event.seq) throw new Error("the gate decision changed since the preview");
+    const { headSha, patchIdentity, merge } = asked;
+    const refusal = merge && mergeRefusal(log, decision, { headSha, patchIdentity, mergeSha: merge.sha });
+    if (refusal) throw new Error(`override refused: ${refusal}`);
     const held = eventsOf(log, "gate_overridden", run.id).find((e) => {
       const v = viewOf(e);
       const here = v.decisionSeq === event.seq && v.headSha === asked.headSha;
-      return here && v.patchIdentity === asked.patchIdentity && v.by === asked.person;
+      const side = !v.merge === !asked.merge;
+      return here && side && v.patchIdentity === asked.patchIdentity && v.by === asked.person;
     });
     if (held) {
       const same = viewOf(held).reasonCategory === asked.reasonCategory && held.sensitive?.why === asked.why;
@@ -143,6 +146,7 @@ export function recordOverride(log: EventLog, decision: Decision, asked: Signing
         patch_identity: asked.patchIdentity,
         ...(asked.ownRun && { own_run: true }),
         unreviewed_head: unreviewedOf(asked.headSha, reviewedHeads),
+        ...markDetail(asked.merge),
       },
       content_hashes: [],
       sensitive: { why: asked.why },

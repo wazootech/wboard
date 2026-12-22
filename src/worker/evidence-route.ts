@@ -22,6 +22,7 @@ export function handleEvidenceAt(request: Request, storage: SealStorage, log: Ev
           .forWorkItem(run.task)
           .filter((v) => v.verifier.runId === run.id)
           .map((v) => v.headSha),
+      verdict: (id: string) => verdictsAt(storage.sql, log).get(id),
     };
     return handleOverrides(request, log, runs, storage.kv);
   }

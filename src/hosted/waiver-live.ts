@@ -2,6 +2,7 @@ import { parseTask } from "@/backend/managed-agents-map.ts";
 import { binaryShasOf } from "@/backend/review-policy/binary-shas.ts";
 import { MAX_PATHS } from "@/backend/review-policy/gate.ts";
 import { pullIn } from "@/backend/review-policy/pull.ts";
+import type { MergedPull } from "@/core/log/override.ts";
 import type { RunRecord } from "@/core/run.ts";
 import { ownChange } from "@/core/scm/own-change.ts";
 import { headModesOf, known, repoIn, type RepoReader } from "@/core/scm/repo-reader.ts";
@@ -14,15 +15,21 @@ export interface LivePatch {
   pullRequest: string;
   headSha: string;
   patchIdentity: string;
+  merged?: MergedPull;
 }
 
 const noIdentity = (why: string) => new Refused(422, `no live patch identity: ${why}`);
 
 /**
- * livePatch reads the run's own open pull request through `read`, the person's reader, and computes its patch identity with the
- * same reads the merge gate uses (`readFacts`), without the checks. Anything it cannot read in full is a 422.
+ * livePatch reads the run's own open pull request (a merged one too, with `mergedToo`) through `read`, the person's
+ * reader, and computes its patch identity with the same reads the merge gate uses (`readFacts`), without the checks.
+ * Anything it cannot read in full is a 422.
  */
-export async function livePatch(run: Pick<RunRecord, "task" | "done" | "fixes">, read: RepoReader): Promise<LivePatch> {
+export async function livePatch(
+  run: Pick<RunRecord, "task" | "done" | "fixes">,
+  read: RepoReader,
+  mergedToo = false,
+): Promise<LivePatch> {
   const pullRequest = run.done ?? run.fixes?.pullRequest;
   const ref = parseTask(run.task);
   const pull = pullRequest && pullIn(run.task, pullRequest);
@@ -30,7 +37,9 @@ export async function livePatch(run: Pick<RunRecord, "task" | "done" | "fixes">,
   try {
     const change = { repo: await repoIn(read, `${ref.owner}/${ref.repo}`), id: String(pull) };
     const view = await read.reader.readChange(change);
-    ownChange(view, run.task);
+    ownChange(view, run.task, mergedToo);
+    const { merge } = view;
+    if (view.status === "merged" && !merge) throw new Error("GitHub named no merge commit");
     const head = view.pin.head.id;
     const count = view.changedCount.state === "present" ? view.changedCount.value : undefined;
     if (count === undefined || count < 1 || count > MAX_PATHS) throw new Error("its changed files cannot be listed");
@@ -42,7 +51,7 @@ export async function livePatch(run: Pick<RunRecord, "task" | "done" | "fixes">,
     const input = { diff, changedFiles: count, maxFiles: MAX_PATHS, binaryShas: binaryShasOf(files), modes };
     const patchIdentity = patchIdentityOf(input);
     if (!patchIdentity) throw new Error("its diff cannot be hashed");
-    return { pullRequest, headSha: head, patchIdentity };
+    return { pullRequest, headSha: head, patchIdentity, ...(merge && { merged: merge }) };
   } catch (error) {
     throw noIdentity(error instanceof Error ? error.message : String(error));
   }

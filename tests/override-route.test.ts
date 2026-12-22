@@ -304,6 +304,7 @@ test("only the schema, the store and its route know the event, so nothing can me
   expect(found.sort()).toEqual([
     "src/core/log/enums.ts",
     "src/core/log/schema.ts",
+    "src/worker/override-checks.ts",
     "src/worker/override-route.ts",
     "src/worker/override-store.ts",
   ]);

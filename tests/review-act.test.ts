@@ -69,6 +69,7 @@ describe("merging what the gate passes (#158)", () => {
     expect(r.action()).toMatchObject({
       outcome: "human",
       reason: "the policy allows the merge, but wboard has no merge credential for this org",
+      mergeAttempted: false,
     });
     expect(r.merges()).toEqual([]);
   });
@@ -86,6 +87,7 @@ describe("merging what the gate passes (#158)", () => {
     r.say("fake_2", "merge");
     await syncOrg(r.deps);
     expect(r.action()?.reason).toBe("acting on the review failed: GitHub refused the merge: HTTP 409");
+    expect(r.action()?.mergeAttempted).toBe(false);
     expect(r.store.reviews()[TASK]?.status).toBe("needs-you");
   });
 
@@ -183,6 +185,8 @@ describe("facts wboard cannot read or trust go to a person", () => {
     r.now.at += ACT_STALE_MS + 1;
     await syncOrg(r.deps);
     expect(r.action()).toMatchObject({ stage: "done", outcome: "human", reason: expect.stringContaining("stopped") });
+    // It had claimed a merge, and the sweep keeps that: the merge may have happened (#439).
+    expect(r.action()?.mergeAttempted).toBe(true);
   });
 });
 

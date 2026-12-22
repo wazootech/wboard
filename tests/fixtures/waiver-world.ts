@@ -23,6 +23,7 @@ export const BOARD = "https://board.test";
 export const CSRF = "csrf-token";
 export const BASE_SHA = "b".repeat(40);
 export const HEAD = "a".repeat(40);
+export const MERGE_SHA = "c".repeat(40);
 const APP = { clientId: "id", clientSecret: "secret", key: (await importKey("ab".repeat(32)))! };
 
 /** Github is what the fake GitHub answers, which a test changes between requests. */
@@ -38,6 +39,12 @@ export interface Github {
   orgRole: string;
   yml: string;
   pullState: string;
+  /** merged says the pull request is merged, by the account `mergedBy`; null is an answer that names none. */
+  merged: boolean;
+  mergedBy: number | null;
+  mergeSha: string | null;
+  /** empty answers the comparison with no diff. */
+  empty?: boolean;
   urls: string[];
 }
 
@@ -50,6 +57,9 @@ const github = (): Github => ({
   orgRole: "member",
   yml: "sources:\n  - project: 1\n",
   pullState: "open",
+  merged: false,
+  mergedBy: 42,
+  mergeSha: MERGE_SHA,
   urls: [],
 });
 
@@ -65,6 +75,9 @@ function answer(gh: Github, url: URL, accept: string): Response {
   if (path === "/repos/acme/app/pulls/5")
     return Response.json({
       state: gh.pullState,
+      merged: gh.merged,
+      merge_commit_sha: gh.mergeSha,
+      merged_by: gh.mergedBy === null ? null : { id: gh.mergedBy, login: "ada" },
       changed_files: 1,
       mergeable: true,
       mergeable_state: "clean",
@@ -72,10 +85,12 @@ function answer(gh: Github, url: URL, accept: string): Response {
       base: { sha: BASE_SHA, ref: "main", repo },
       head: { sha: gh.head, ref: "wboard-7", repo },
     });
-  if (path.startsWith("/repos/acme/app/compare/") && accept.includes("diff"))
+  if (path.startsWith("/repos/acme/app/compare/") && accept.includes("diff")) {
+    if (gh.empty) return new Response("");
     return new Response(
       `diff --git a/a.ts b/a.ts\nindex 111..222 100644\n--- a/a.ts\n+++ b/a.ts\n@@ -1 +1 @@\n-zero\n+${gh.line}\n`,
     );
+  }
   if (path.startsWith("/repos/acme/app/compare/"))
     return Response.json({ files: [{ filename: "a.ts", sha: "c".repeat(40) }] });
   return new Response("not found", { status: 404 });
