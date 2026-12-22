@@ -15,7 +15,7 @@ export interface Shown {
   decisionSeq: number;
   headSha: string;
   patchIdentity: string;
-  overrides: { by: string; applies: boolean; headSha: string }[];
+  overrides: { by: string; applies: boolean; headSha: string; yours: boolean }[];
   seq: number;
   by: string;
   unreviewedHead: boolean | "unknown";
@@ -38,7 +38,7 @@ export async function overrideWorld(
   /** verdicts are stored verdict records: the head each is about, and the run that gave it, this one by default. */
   verdicts: { headSha: string; runId?: string; patchIdentity?: string }[] = [],
   /** decided is what the gate's action says besides its outcome. */
-  decided: { verdictId?: string; reason?: string } = {},
+  decided: { verdictId?: string; reason?: string; noObjection?: boolean } = {},
 ) {
   const review = { pullRequest: PULL, round: 1, writer: "ws_0", head: HEAD, verdict: "human" as const };
   const w = await waiverWorld({ ...options, run: { done: undefined, review, ...options.run } });

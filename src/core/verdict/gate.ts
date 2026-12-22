@@ -1,4 +1,5 @@
 import { gate, type GateResult, type PullFacts } from "@/backend/review-policy/gate.ts";
+import { HOST_ADVISORY } from "@/backend/review-policy/objection.ts";
 import type { ReviewPolicy } from "@/core/definition/policy.ts";
 import type { GateSettlement } from "@/core/seal/gate-input.ts";
 import type { FailureReason } from "@/core/log/enums.ts";
@@ -112,6 +113,26 @@ function checksProblem(verdict: VerdictRecord): VerdictGateResult | undefined {
   return human(`not_checked: the reviewer did not check ${open.name}`);
 }
 
+/** settledFacts are the facts once sealProblem has passed: gate() reads every scope as settled. */
+const settledFacts = (facts: VerdictFacts) => {
+  const settlement: GateSettlement = { state: "evidence_settled", unsettled: [], bound: true };
+  return { ...facts, settlement };
+};
+
+const mergeProblem = (verdict: VerdictRecord, facts: VerdictFacts): VerdictGateResult | undefined =>
+  invalidVerdict(verdict, facts) ?? verdictProblem(verdict, facts) ?? checksProblem(verdict);
+
+/** unopposed is true when only its placement keeps a pass from merging (#439). Anything unread is an objection. */
+function unopposed(verdict: VerdictRecord, facts: VerdictFacts, policy: ReviewPolicy): boolean {
+  try {
+    if (mergeProblem(verdict, facts)) return false;
+    const result = gate("merge", settledFacts(facts), policy);
+    return result.outcome === "merge" || result.noObjection === true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * gateVerdict decides what happens to a pull request from a verdict record. It checks what is specific to the verdict,
  * maps its status to today's outcomes and calls gate(), which keeps every other rule. Green CI alone never merges.
@@ -123,19 +144,15 @@ export function gateVerdict(verdict: VerdictRecord, facts: VerdictFacts, policy:
     const outcome = statusOutcome(verdict);
     const sameFamily = verdict.sameFamily;
     if (verdict.verifier?.placement === "local" && outcome.verdict === "merge") {
-      return { ...human("a host verdict is advisory; a person merges"), sameFamily };
+      return { ...human(HOST_ADVISORY), sameFamily, noObjection: unopposed(verdict, facts, policy) };
     }
     const problem =
-      invalidVerdict(verdict, facts) ??
-      (outcome.verdict === "merge"
-        ? (verdictProblem(verdict, facts) ?? checksProblem(verdict))
-        : outcome.verdict === "iterate"
-          ? fixProblem(verdict, facts)
-          : undefined);
+      outcome.verdict === "merge"
+        ? mergeProblem(verdict, facts)
+        : (invalidVerdict(verdict, facts) ?? (outcome.verdict === "iterate" ? fixProblem(verdict, facts) : undefined));
     if (problem) return { ...problem, sameFamily };
     // Only a waiver that covers every unsettled scope reaches here with scopes unsettled; gate() reads them settled.
-    const settled: GateSettlement = { state: "evidence_settled", unsettled: [], bound: true };
-    const result = gate(outcome.verdict, { ...facts, settlement: settled }, policy);
+    const result = gate(outcome.verdict, settledFacts(facts), policy);
     const notes = outcome.withNotes && result.outcome === "merge" ? { reason: `${result.reason}, with notes` } : {};
     return {
       ...result,

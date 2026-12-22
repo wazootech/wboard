@@ -42,7 +42,7 @@ async function mayRecord(deps: WaiverActionDeps, repository: string, userId: num
  * allows that merge to be recorded on.
  */
 async function prepare(deps: WaiverActionDeps, runId: string) {
-  const { userId } = await signer(deps, "record an override");
+  const { userId, profile } = await signer(deps, "record an override");
   const run = await internalFor(deps.org, deps.presence).get(runId);
   if (!run) throw new Refused(409, "nothing to override: no such review");
   const repository = run.task.split("#")[0] as string;
@@ -54,7 +54,7 @@ async function prepare(deps: WaiverActionDeps, runId: string) {
     const { headSha, patchIdentity } = live;
     await call(deps, runId, undefined, `?${new URLSearchParams({ mergeSha: merged.sha, headSha, patchIdentity })}`);
   }
-  const shown = overrides.map((o: GateOverride) => ({ ...o, applies: overrideApplies(o, live) }));
+  const shown = overrides.map((o) => ({ ...o, applies: overrideApplies(o, live), yours: o.by === profile }));
   const marks = { ownRun: startedBy === userId, unreviewedHead: unreviewedOf(live.headSha, decision.reviewedHeads) };
   const merge = merged ? mergeMarkOf(merged, userId) : null;
   const terms = { runId, ...decision, ...live, ...marks, merge, overrides: shown };

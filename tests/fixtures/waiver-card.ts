@@ -14,9 +14,11 @@ const SOURCE = [
   cut(/let composing = false;\n {6}let deferred;\n/),
   cut(/const REVIEW_TEXT = \{[\s\S]*?\n {6}\};\n/),
   cut(/\/\/ waiverStart\n[\s\S]*?\/\/ waiverEnd/),
+  cut(/\/\/ overrideStart\n[\s\S]*?\/\/ overrideEnd/),
+  cut(/\/\/ offBoardStart\n[\s\S]*?\/\/ offBoardEnd/),
   cut(/function reviewLine[\s\S]*?\n {6}\}\n/),
   cut(/function card\(\{[\s\S]*?\n {6}\}\n/),
-  cut(/function render\(columns, done\)[\s\S]*?\n {6}\}\n/),
+  cut(/function render\(columns, done, offBoard\)[\s\S]*?\n {6}\}\n/),
 ].join("\n");
 
 /** Sent is one request the panel made. */
@@ -32,7 +34,8 @@ export interface WaiverPage {
   waiverControl(evidence: object, head?: string): Node | undefined;
   reviewLine(review: object, waiver?: object): Node;
   card(shown: object): Node;
-  render(columns: object[], done?: boolean): void;
+  render(columns: object[], done?: boolean, offBoard?: object[]): void;
+  overrideControl(review: object, head?: string): Node | undefined;
   composing(): boolean;
 }
 
@@ -42,16 +45,26 @@ export function waiverPage(answer: (sent: Sent) => Response | Promise<Response>,
   const rendered: object[][] = [];
   const focus: Focus = {};
   const board = new Node("main", focus);
+  const section = new Node("section", focus, true);
   let refreshes = 0;
   let dropped = 0;
   const made = {} as WaiverPage;
   const composers = new Map<string, { input: Node }>();
   const nothing = () => undefined;
+  /** scroll is how far down the reader is. */
+  const scroll = { y: 0 };
   const globals = {
+    window: {
+      scrollX: 0,
+      get scrollY() {
+        return scroll.y;
+      },
+      scrollTo: (_x: number, y: number) => void (scroll.y = y),
+    },
     document: {
       createElement: (tag: string) => new Node(tag, focus),
-      getElementById: () => board,
-      querySelectorAll: (selector: string) => board.querySelectorAll(selector),
+      getElementById: (id: string) => (id === "off-board" ? section : board),
+      querySelectorAll: (selector: string) => [board, section].flatMap((root) => root.querySelectorAll(selector)),
       get activeElement() {
         return focus.node;
       },
@@ -90,12 +103,24 @@ export function waiverPage(answer: (sent: Sent) => Response | Promise<Response>,
     // A column here is just its cards, drawn by the page's own card().
     columnSection: (column: { cards: object[] }) => {
       rendered.push(column.cards);
+      // As in a browser, moving kept panels out of the shown page shortens it, and the reader is moved up.
+      scroll.y = 0;
       const section = new Node("section", focus);
       section.append(...column.cards.map((shown) => made.card(shown)));
       return section;
     },
   };
-  const source = `${SOURCE}\nreturn { waiverControl, reviewLine, card, render, composing: () => composing };`;
+  const source = `${SOURCE}\nreturn { waiverControl, overrideControl, reviewLine, card, render, composing: () => composing };`;
   Object.assign(made, new Function(...Object.keys(globals), source)(...Object.values(globals)));
-  return { ...made, requests, rendered, focus, board, refreshes: () => refreshes, dropped: () => dropped };
+  return {
+    ...made,
+    requests,
+    rendered,
+    focus,
+    scroll,
+    board,
+    section,
+    refreshes: () => refreshes,
+    dropped: () => dropped,
+  };
 }

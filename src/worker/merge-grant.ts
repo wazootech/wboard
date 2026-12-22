@@ -86,7 +86,8 @@ export function storable(
   } catch {
     refused = "unreadable";
   }
-  if (!refused) return { ...act, mergeAttempted: true };
+  // A merge claim is one the gate passed: a merge that then fails is no objection of the gate's (#439).
+  if (!refused) return { ...act, mergeAttempted: true, noObjection: true };
   const { waiverId: _unused, ...rest } = act;
   return { ...rest, outcome: "human", reason: WHY[refused], mergeRefused: refused, mergeAttempted: false };
 }

@@ -2,7 +2,9 @@ import { expect, test } from "bun:test";
 import { PAGE as page } from "@/web/assets.ts";
 
 // The page's render runs here over a board that takes focus from what it moves, as a refresh does.
-const source = /\n {6}function render\(columns, done\) \{[\s\S]*?\n {6}\}\n/.exec(page.replaceAll("\r\n", "\n"))?.[0];
+const source = /\n {6}function render\(columns, done, offBoard\) \{[\s\S]*?\n {6}\}\n/.exec(
+  page.replaceAll("\r\n", "\n"),
+)?.[0];
 
 test("a refresh keeps focus on a moved Start block, and drops blocks only on a whole view", () => {
   let focused = 0;
@@ -17,6 +19,7 @@ test("a refresh keeps focus on a moved Start block, and drops blocks only on a w
     getElementById: () => ({ replaceChildren: () => (document.activeElement = {}) }),
   };
   const render = new Function(
+    "window",
     "document",
     "composers",
     "columnSection",
@@ -24,6 +27,7 @@ test("a refresh keeps focus on a moved Start block, and drops blocks only on a w
     "dropStarts",
     `let deferred, composing; ${source}; return render;`,
   )(
+    { scrollTo: () => {} },
     document,
     new Map(),
     String,
@@ -50,10 +54,13 @@ test("a refresh tells render whether the view is whole, so blocks of departed wo
     `let signOut, runners, plan, feedbackLogin, viewerTeams, readAt;
     const document = { getElementById: () => element }, status = element, startNote = () => "", showAge = () => {};
     const title = { set() {}, reset() {} }, fetch = async () => ({ json: async () => [] });
-    const readBoard = async (each) => [false, true].forEach((done) => each({ columns: [], done, readAt: 1 }));
-    const render = (columns, done) => seen.push(done);
+    const readBoard = async (each) => [false, true].forEach((done) => each({ columns: [], done, readAt: 1, offBoard: done ? ["item"] : undefined }));
+    const render = (columns, done, offBoard) => seen.push([done, offBoard]);
     ${refresh}; return refresh();`,
   ) as (seen: unknown[], element: object) => Promise<void>;
   await run(seen, element);
-  expect(seen).toEqual([false, true]);
+  expect(seen).toEqual([
+    [false, undefined],
+    [true, ["item"]],
+  ]);
 });

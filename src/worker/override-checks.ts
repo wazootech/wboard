@@ -1,4 +1,5 @@
-import { type MergeMark, OVERRIDE_CATEGORIES, STOPPED_ACTING, UNCONFIRMED_MERGE } from "@/core/log/override.ts";
+import { mayHaveMerged } from "@/backend/review-policy/objection.ts";
+import { type MergeMark, OVERRIDE_CATEGORIES } from "@/core/log/override.ts";
 import { MAX_WHY } from "@/core/seal/waiver.ts";
 import { PATCH_PREFIX } from "@/core/verdict/diff-hash.ts";
 import type { EventLog } from "@/worker/event-log.ts";
@@ -21,9 +22,18 @@ export interface Decided {
   mergeAttempted?: boolean;
 }
 
-/** mayHaveMerged is true when wboard tried to merge for this decision and nothing shows it did not. */
-const mayHaveMerged = ({ mergeAttempted, reason }: Decided): boolean =>
-  mergeAttempted ?? [UNCONFIRMED_MERGE, STOPPED_ACTING].some((text) => reason.includes(text));
+/** recordedAfterMerge lists the runs whose own pilot has recorded an override after the merge, in one query. */
+export const recordedAfterMerge = (log: EventLog): Set<string> =>
+  new Set(
+    log.sql
+      .exec(
+        `SELECT run_id FROM events WHERE kind = ? AND json_extract(envelope, '$.detail.after_merge') = 1
+         AND json_extract(envelope, '$.detail.own_run') = 1`,
+        "gate_overridden",
+      )
+      .toArray()
+      .map((row) => String(row.run_id)),
+  );
 
 /** wboardMerged is true when a run's log says wboard merged at this commit. */
 const wboardMerged = (log: EventLog, mergeSha: string): boolean =>

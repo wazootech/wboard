@@ -155,7 +155,9 @@ true`, `merge_sha`, and `merged_by_self`: whether the account GitHub names as `m
 - **Routes.** `GET /api/runs/<review run>/gate-override` previews and `POST .../override-gate` records, for a signed-in
   person with `write` on the work item's repository. The POST repeats `decisionSeq`, `headSha`, `patchIdentity` and, for
   a merged pull request, `mergeSha` from the preview. The profile and role are checked before anything about the decision is read. A `merge` decision, or one
-  replaced by a newer review of the pull request that is running or gave a verdict, cannot be overridden.
+  replaced by a newer review of the pull request that is running or gave a verdict, cannot be overridden. Neither can one where the gate had no objection: it passed the review, and only a policy switch
+  (auto-merge, deploys or publishes off, or a delegation that grants no merge), the pass being a host's, or a failed merge left the merge to a
+  person.
 - **Once each.** Each person holds one override of a decision, head and patch before the merge and one after it. It
   applies only to that head and patch.
 - A merge done by hand on GitHub is logged only if a person records an override of it.
