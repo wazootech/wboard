@@ -14,6 +14,8 @@ export interface SupersedeDeps {
   get(id: string): Delegation;
   /** forTask lists a work item's delegations. */
   forTask(workItem: string): Delegation[];
+  /** proven is set when a Start has just read the repository, so what forTask finds under another name is its own. */
+  proven?: boolean;
 }
 
 // A stored name is no proof that the repository is the same one (#250).
@@ -37,7 +39,7 @@ export function supersedeOpen(deps: SupersedeDeps, next: Delegation, by: string,
     const mine = () => deps.forTask(workItem).some((d) => d.id === old.id);
     if (old.org !== next.org || (old.granted.workItem !== workItem && !mine()))
       throw new Error("a delegation supersedes only one for the same work item");
-    if (renamed(old.granted.workItem, workItem)) throw new Error(unproven(old));
+    if (!deps.proven && renamed(old.granted.workItem, workItem)) throw new Error(unproven(old));
     const done: Delegation = { ...old, status: "superseded", supersededBy: next.id };
     saveDelegation(deps.sql, done);
     deps.events.superseded(done, next.id, at, by);
@@ -65,21 +67,24 @@ export function endsOf(all: Delegation[], id: string, task: string): { delegatio
     .map((d) => ({ delegation: d.id, workItem: d.granted.workItem }));
 }
 
+/** Superseding is who asks to supersede, for which work item, and whether the repository was just read. */
+export interface Superseding {
+  profile: ProfileId;
+  owner: boolean;
+  task: string;
+  proven?: boolean;
+}
+
 /**
  * supersedeRefusal says why `profile` may not supersede the delegation `id` among a work item's `all`, or undefined
  * when they may. A preview asks too, so the page learns that a delegation ended before the person starts.
  */
-export function supersedeRefusal(
-  all: Delegation[],
-  id: string,
-  profile: ProfileId,
-  owner: boolean,
-  task: string,
-): string | undefined {
+export function supersedeRefusal(all: Delegation[], id: string, by: Superseding): string | undefined {
+  const { profile, owner, task, proven } = by;
   if (!maySupersede(all, profile, owner)) return NOT_YOURS_TO_SUPERSEDE;
   const named = all.find((d) => d.id === id && OPEN.includes(d.status));
   if (!named) return ENDED;
-  if (renamed(named.granted.workItem, task)) return unproven(named);
+  if (!proven && renamed(named.granted.workItem, task)) return unproven(named);
   const other = all.find((d) => OPEN.includes(d.status) && d.id !== id && d.granted.workItem !== task);
   if (!other) return undefined;
   return `the delegation ${other.id}, granted as ${other.granted.workItem}, is also open here; end it, then start again`;

@@ -1,15 +1,17 @@
 import type { DefinitionStamp } from "@/core/definition/types.ts";
 import { checked } from "@/worker/start-check.ts";
-import { signatureOf, signingKey } from "@/core/delegation/sign.ts";
+import { signatureOf } from "@/core/delegation/sign.ts";
 import { openFor } from "@/core/delegation/transitions.ts";
 import { renamed } from "@/core/scm/github.ts";
 import { startTerms, type StartTermsView } from "@/core/delegation/start-terms.ts";
 import type { Delegation, DelegationId } from "@/core/delegation/types.ts";
 import type { ProfileId } from "@/core/profile.ts";
 import type { RunRecord } from "@/core/run.ts";
+import type { PresenceRecord } from "@/presence/types.ts";
+import type { RepoId } from "@/core/scm/types.ts";
 import type { DelegationStore } from "@/worker/delegations.ts";
 import { endsOf, supersedeRefusal } from "@/worker/delegation-supersede.ts";
-import { liveRefusal, type Reservation, reserveStart } from "@/worker/reserve.ts";
+import { leaseRefusal, liveRefusal, type Reservation, reserveStart } from "@/worker/reserve.ts";
 import { continueUnder } from "@/worker/start-continue.ts";
 import type { RunStore } from "@/worker/runs.ts";
 import { profileFor } from "@/worker/profile.ts";
@@ -36,6 +38,8 @@ export interface StartGrantRequest {
   owner?: boolean;
   /** definition is the identity the terms are stamped with (#303). */
   definition?: DefinitionStamp;
+  /** repo is the repository the Worker read for the work item before this request (#250). */
+  repo?: RepoId;
 }
 
 /** StartResult is a reservation, the terms a preview asked for, or the new terms when the shown ones no longer hold. */
@@ -53,6 +57,8 @@ export interface StartGrantDeps {
   org: string;
   kv: VaultStorage;
   now: () => number;
+  /** held lists the presence leases held now; without it none is checked. */
+  held?: () => PresenceRecord[];
 }
 
 /** Undo carries a reservation that is not new out of the transaction, so the grant it followed rolls back. */
@@ -77,14 +83,18 @@ export function startGrant(deps: StartGrantDeps, request: StartGrantRequest): St
     : request.run;
   const same = deps.sessions.byIntent(run.intentKey);
   if (same && !request.preview) return { kind: "existing", session: same };
-  const holder = deps.sessions.liveOn(run.task);
+  const holder = deps.sessions.liveOn(run.task, undefined, request.repo);
   if (holder && !request.preview) return { kind: "conflict", holder };
   // A preview offers no new terms that would then meet the run under the other name (#250).
-  if (holder && renamed(holder.task, run.task)) throw new Error(liveRefusal(run.task, holder));
+  if (holder && renamed(holder.task, run.task)) throw new Error(liveRefusal(run.task, holder, "run", !!request.repo));
+  // Refused before anything is granted or reserved: the claim would be, and its cleanup must not touch that lease.
+  const taken = leaseRefusal(deps.held?.() ?? [], run.task);
+  if (taken) return { kind: "refused", reason: taken };
   const profile = profileFor(deps.kv, { login: run.pilot, userId: run.userId }, deps.now, { refreshLogin: false }).id;
-  const all = deps.delegations.forTask(run.task);
+  const all = deps.delegations.forTask(run.task, request.repo);
   const id = request.supersedes;
-  const refusal = id && supersedeRefusal(all, id, profile, request.owner === true, run.task);
+  const by = { profile, owner: request.owner === true, task: run.task, proven: request.repo !== undefined };
+  const refusal = id && supersedeRefusal(all, id, by);
   if (refusal) return { kind: "refused", reason: refusal };
   // One granted under the very name asked for is continued first; one under another still counts as open (#250).
   const exact = all.filter((d) => d.granted.workItem === run.task);
@@ -132,34 +142,14 @@ function grantAndReserve(
   };
   try {
     return deps.delegations.events.atomically(() => {
-      const granted = deps.delegations.grant(delegation, profile);
-      const reservation = reserveStart(deps.sessions, { ...run, delegation: granted.id, profile }, deps.delegations);
+      const granted = deps.delegations.grant(delegation, profile, request.repo);
+      const wanted = { ...run, delegation: granted.id, profile };
+      const reservation = reserveStart(deps.sessions, wanted, deps.delegations, request.repo);
       if (reservation.kind !== "new") throw new Undo(reservation);
       return reservation;
     });
   } catch (error) {
     if (error instanceof Undo) return error.reservation;
     throw error;
-  }
-}
-
-/** handleStartGrant answers `POST /internal/delegations/start`: 200 or 201 with a result, 409 for a conflict or changed terms, 403 refused. */
-export async function handleStartGrant(
-  request: Request,
-  delegations: DelegationStore,
-  sessions: RunStore,
-  env: { SESSION_SECRET?: string },
-  org: string,
-  kv: VaultStorage,
-): Promise<Response> {
-  if (request.method !== "POST") return Response.json({ error: "method not allowed" }, { status: 405 });
-  try {
-    const key = env.SESSION_SECRET ? signingKey(env.SESSION_SECRET) : null;
-    const deps = { delegations, sessions, key, org, kv, now: Date.now };
-    const result = startGrant(deps, (await request.json()) as StartGrantRequest);
-    const status = { new: 201, existing: 200, terms: 200, conflict: 409, changed: 409, refused: 403 }[result.kind];
-    return Response.json(result, { status });
-  } catch (error) {
-    return Response.json({ error: error instanceof Error ? error.message : String(error) }, { status: 409 });
   }
 }

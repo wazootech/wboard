@@ -95,12 +95,12 @@ describe("cloud Start", () => {
   });
 
   test("a backend that fails to start leaves the session failed and the task free", async () => {
-    const { deps, adapter, store, claims } = world();
+    const { deps, adapter, store, leases } = world();
     adapter.start = () => Promise.reject(new Error("quota"));
     expect(cloudStart(deps, "acme/app#7", "claude-sonnet-5-5")).rejects.toThrow("quota");
     await Bun.sleep(0);
     expect(store.live()).toEqual([]);
-    expect(claims.at(-1)).toBe("released");
+    expect(leases.at(-1)).toBe("release acme/app#7");
   });
 });
 

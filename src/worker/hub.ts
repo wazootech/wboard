@@ -39,7 +39,7 @@ export interface HubHost {
   /** wakeAt asks for `alarm` to run at a time, or cancels it when undefined. */
   wakeAt(time: number | undefined): void;
   /** ended hears that a task's lease ended, and how, so the run registry can end its run too. */
-  ended?(task: string, by: "release" | "lease-expiry"): void;
+  ended?(task: string, by: "release" | "lease-expiry", run?: string): void;
   /** checkedIn hears that a login claimed or renewed a task, so the board can tell its first session connected. */
   checkedIn?(login: string): void;
   /** profileOf names the profile of the account behind a token that just verified, to stamp the leases it claims. */
@@ -156,7 +156,8 @@ export class PresenceHub {
     const held = this.store.list().find((record) => record.task === task && record.session === session);
     if (!held || this.store.release(held.login, task, held.profile) !== "released") return false;
     this.broadcast({ type: "release", task });
-    this.host.ended?.(task, "release");
+    // Only the run that held it: another on this name keeps going.
+    this.host.ended?.(task, "release", session);
     this.persist();
     return true;
   }

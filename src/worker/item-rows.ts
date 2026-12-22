@@ -1,4 +1,4 @@
-import { belongs, type Meant, onlyOf } from "@/core/scm/belongs.ts";
+import { belongs, type Label, type Meant, onlyOf } from "@/core/scm/belongs.ts";
 import { bareReference } from "@/core/scm/github.ts";
 import type { RepoId } from "@/core/scm/types.ts";
 import { storedLinks } from "@/worker/link-store.ts";
@@ -50,10 +50,19 @@ function rowsOf(sql: SpendSql, table: ItemTable, where: string, binding: string)
 
 /** Meaning is what the asker knows of the rows it wants. */
 export interface Meaning {
+  /** repo is the repository the Worker just read for the work item. It proves which one is meant. */
+  repo?: RepoId;
   /** delegation is the delegation asking, whose own runs say which repository is meant. */
   delegation?: string;
   /** live narrows a lookup of runs to those that have not ended. */
   live?: boolean;
+}
+
+/** wantedBy is which repository the asker means: by its read, else by its delegation's runs, else by the name. */
+function wantedBy(sql: SpendSql, label: Label, { repo, delegation }: Meaning): Meant {
+  if (repo) return { label, repo, proven: true };
+  const own = onlyOf(delegation ? rowsOf(sql, "delegations", "t.id = ?", delegation).flatMap((r) => r.runs) : []);
+  return own === "none" ? meantBy(sql, label) : { label, repo: own };
 }
 
 /**
@@ -61,20 +70,19 @@ export interface Meaning {
  * included (#250). It only reads. With nothing in the registry it is the rows of the exact reference, and with
  * something it never leaves one of those out on a guess.
  */
-export function idsOfItem(sql: SpendSql, table: ItemTable, task: string, { delegation, live }: Meaning = {}): string[] {
-  const narrow = live ? ` AND t.${LIVE}` : "";
+export function idsOfItem(sql: SpendSql, table: ItemTable, task: string, meaning: Meaning = {}): string[] {
+  const narrow = meaning.live ? ` AND t.${LIVE}` : "";
   const asked = bareReference(task);
   if (!asked || !has(sql, "repository_runs")) return rowsOf(sql, table, `$item = ?${narrow}`, task).map((r) => r.id);
   const links = storedLinks(sql);
-  const label = { provider: asked.provider, name: asked.name, at: Date.now() };
-  const own = onlyOf(delegation ? rowsOf(sql, "delegations", "t.id = ?", delegation).flatMap((r) => r.runs) : []);
-  const wanted: Meant = own === "none" ? meantBy(sql, label) : { label, repo: own };
+  const wanted = wantedBy(sql, { provider: asked.provider, name: asked.name, at: Date.now() }, meaning);
   const mine = rowsOf(sql, table, `$item LIKE ?${narrow}`, asked.stored).filter((row) => {
     const bare = bareReference(row.item);
     if (!bare) return false;
     const stored = { provider: bare.provider, name: bare.name, at: row.at };
     const repo = resolveRecord(row.runs, links, stored, { table, row: row.n });
-    return belongs({ label: stored, repo }, wanted);
+    // Only the run's own registry row may set it aside: a link adds, and never excludes.
+    return belongs({ label: stored, repo, proven: row.runs.length > 0 }, wanted);
   });
   return mine.map((row) => row.id);
 }
