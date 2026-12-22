@@ -70,6 +70,7 @@ export async function factoryPin(
         repo,
         found.sha,
         factory.ignored,
+        { refused: denied.length, ignored: parsed.ignoredTotal },
       );
   }
   return {

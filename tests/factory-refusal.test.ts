@@ -4,6 +4,7 @@ import { parseConfig } from "@/config/parse.ts";
 import { sourceOf } from "@/core/definition/build.ts";
 import type { FactoryRead } from "@/github/factory-read.ts";
 import { currentStamp } from "@/hosted/definition-stamp.ts";
+import { roleResolver } from "@/hosted/factory-role.ts";
 import { FactoryRefused } from "@/hosted/factory-stamp.ts";
 import { withStamp } from "@/hosted/start-reserve.ts";
 import { EventLog } from "@/worker/event-log.ts";
@@ -40,11 +41,11 @@ const log = () =>
     () => "acme",
     () => NOW,
   );
-const stampOf = (factory: string) => (task?: string) =>
+const stampOf = (factory: string, allow?: string[]) => (task?: string) =>
   currentStamp(
     {
       read: async () => ({
-        config: parseConfig({ org: "acme", sources: [{ project: 1 }] }),
+        config: parseConfig({ org: "acme", sources: [{ project: 1 }], ...(allow && { models: { allow } }) }),
         sourceHash: sourceOf(".github/wboard.yml", new TextEncoder().encode("a: 1")),
       }),
       payer: async () => IMPLICIT_POLICY,
@@ -141,4 +142,21 @@ test("FactoryRefused carries the refused and ignored totals as numbers, past the
   expect((refused as FactoryRefused).total).toEqual({ refused: 30, ignored: 25 });
   expect((refused as FactoryRefused).ignored).toHaveLength(20);
   expect(events.range(0, 100)[0]?.detail).toMatchObject({ refused_count: 30, ignored_count: 25 });
+});
+
+test("a model refused by the allowlist keeps the real ignored total, at Start and for a role", async () => {
+  const ignored = Array.from({ length: 25 }, (_, i) => `x-k${i}: 1`).join("\n");
+  const factory = `${BASE}${ignored}\n`;
+  const allow = ["claude-opus-5-5"];
+  const worker = read(factory);
+  const withRole = async (): Promise<FactoryRead> => {
+    const found = await worker();
+    if (!found.found) throw new Error("unreachable");
+    const workers = { ...found.files.workers, dev: "---\nworkerRole: implement\n---\nWrite.\n" };
+    return { ...found, files: { ...found.files, workers } };
+  };
+  const stamped = await stampOf(factory, allow)().catch((error: unknown) => error);
+  const picked = await roleResolver(withRole, async () => allow)(TASK, "dev").catch((error: unknown) => error);
+  expect((stamped as FactoryRefused).total).toEqual({ refused: 1, ignored: 25 });
+  expect((picked as FactoryRefused).total).toEqual({ refused: 1, ignored: 25 });
 });
