@@ -147,7 +147,12 @@ describe("patch identity on reviews (shadow)", () => {
           `diff --git a/z${name} b/z${name}\nindex 1111111..2222222 100644\n--- a/z${name}\n+++ b/z${name}\n@@ -0,0 +1 @@\n+${"y".repeat(300)}\n`,
       )
       .join("");
-    const files = names.map((filename) => ({ filename, previous_filename: `old/${filename}`, status: "renamed" }));
+    const files = names.map((filename) => ({
+      filename,
+      previous_filename: `old/${filename}`,
+      sha: "e".repeat(40),
+      status: "renamed",
+    }));
     const { fetcher } = fakeGitHub({ files, diff });
     const material = await readMaterial(TASK, 9, { fetch: fetcher });
     expect(material.diffCut).toBe(true);
@@ -157,7 +162,7 @@ describe("patch identity on reviews (shadow)", () => {
 
   test("the review start adds one tree read for a rename", async () => {
     const diff = "diff --git a/a.ts b/b.ts\nsimilarity index 100%\nrename from a.ts\nrename to b.ts\n";
-    const files = [{ filename: "b.ts", previous_filename: "a.ts", status: "renamed" }];
+    const files = [{ filename: "b.ts", previous_filename: "a.ts", sha: "e".repeat(40), status: "renamed" }];
     const { fetcher, calls } = fakeGitHub({ files, diff, tree: [{ path: "b.ts", mode: "100644" }] });
     await readMaterial(TASK, 9, { fetch: fetcher });
     expect(calls.filter((c) => c.url.includes("/git/trees/"))).toHaveLength(1);

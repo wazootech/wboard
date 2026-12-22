@@ -95,7 +95,10 @@ export interface PatchRead {
 /** ChangedFiles is a change's files: every touched path (both sides of a rename), and each file's blob ID. */
 export interface ChangedFiles {
   paths: string[];
-  /** files holds each file at its new path; `sha` is its blob ID, null when the provider gives none. */
+  /**
+   * files holds each file at its new path; `sha` is its blob ID. It is null only for a removed file without one: a
+   * provider that cannot give another file's blob ID answers the whole read as unknown.
+   */
   files: SyncFile[];
 }
 

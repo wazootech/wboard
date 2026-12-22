@@ -13,9 +13,10 @@ interface FileJson {
   filename?: unknown;
   previous_filename?: unknown;
   sha?: unknown;
+  status?: unknown;
 }
 
-/** UnlistedFiles is an answer that does not list every changed file by name: the list is unknown, not short. */
+/** UnlistedFiles is an answer that does not list every changed file by name and blob ID: the list is unknown. */
 export class UnlistedFiles extends Error {}
 
 /**
@@ -32,16 +33,19 @@ export async function readFiles(
   count: number,
 ): Promise<ChangedFiles> {
   const range = `/compare/${base}...${head}?per_page=1`;
-  const listed = ((await (await githubGet(read, ref, range, JSON_TYPE)).json()) as { files?: unknown }).files;
+  const listed = ((await (await githubGet(read, ref, range, JSON_TYPE)).json()) as { files?: unknown } | null)?.files;
   if (!Array.isArray(listed) || listed.length !== count)
     throw new UnlistedFiles("GitHub did not list every changed file");
   const paths: string[] = [];
   const files: SyncFile[] = [];
-  for (const file of listed as FileJson[]) {
-    if (typeof file.filename !== "string") throw new UnlistedFiles("GitHub listed a file without a name");
+  for (const file of listed as (FileJson | null)[]) {
+    if (typeof file?.filename !== "string") throw new UnlistedFiles("GitHub listed a file without a name");
     paths.push(file.filename);
     if (typeof file.previous_filename === "string") paths.push(file.previous_filename);
-    files.push({ path: file.filename, sha: typeof file.sha === "string" ? file.sha : null });
+    const sha = typeof file.sha === "string" && file.sha !== "" ? file.sha : null;
+    // A null sha reads as "removed" in the coverage hash, so an edit without a blob ID would never show.
+    if (sha === null && file.status !== "removed") throw new UnlistedFiles("GitHub gave no blob ID for a changed file");
+    files.push({ path: file.filename, sha });
   }
   return { paths, files };
 }

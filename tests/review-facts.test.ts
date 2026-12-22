@@ -40,8 +40,8 @@ describe("readFacts", () => {
 
   test("reads fresh facts: paths with both sides of a rename, CI, mergeable, a version bump", async () => {
     const files = [
-      { filename: "src/y.ts", previous_filename: "src/x.ts", status: "renamed" },
-      { filename: "lib/package.json", status: "modified" },
+      { filename: "src/y.ts", previous_filename: "src/x.ts", sha: "e".repeat(40), status: "renamed" },
+      { filename: "lib/package.json", sha: "e".repeat(40), status: "modified" },
     ];
     const diff = "diff --git a/src/x.ts b/src/y.ts\nindex 1..2 100644\ndiff --git a/p b/p\nindex 1..2 100644\n";
     const facts = await readFacts({ fetch: fakeGitHub({ files, diff }).fetcher }, TASK, review);
