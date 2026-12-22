@@ -1,3 +1,4 @@
+import { githubRepoReader } from "@/github/repo-reader.ts";
 import { expect, test } from "bun:test";
 import type { RunRecord } from "@/core/run.ts";
 import { livePatch } from "@/hosted/waiver-live.ts";
@@ -28,14 +29,16 @@ test("a pull request that is not the writer's own is refused with core's message
   ];
   for (const [pull, why] of cases) {
     const gh = fakeGitHub({ pull });
-    await expect(livePatch(run, "t", gh.fetcher)).rejects.toThrow(`no live patch identity: ${why}`);
+    await expect(livePatch(run, githubRepoReader({ fetch: gh.fetcher, token: "t" }))).rejects.toThrow(
+      `no live patch identity: ${why}`,
+    );
     expect(gh.calls).toHaveLength(1);
   }
 });
 
 test("a failed read of the pull request keeps GitHub's status in the refusal (#365)", async () => {
   const gh = fakeGitHub({ status: 502 });
-  await expect(livePatch(run, "t", gh.fetcher)).rejects.toThrow(
+  await expect(livePatch(run, githubRepoReader({ fetch: gh.fetcher, token: "t" }))).rejects.toThrow(
     "no live patch identity: GitHub returned HTTP 502 for /pulls/9",
   );
 });

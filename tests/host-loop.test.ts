@@ -6,7 +6,7 @@ import { syncOrg } from "@/worker/cloud-sync.ts";
 import { hostReview } from "@/worker/host-sync.ts";
 import { HEAD_SHA } from "./fixtures/fake-github.ts";
 import { CREDENTIALS, MERGING } from "./fixtures/review-acting.ts";
-import { testSettings } from "./fixtures/review-settings.ts";
+import { testSettings, watchTokens } from "./fixtures/review-settings.ts";
 import { HOST_FINDINGS, hostWorld, isHost, PR, RUNS, TASK } from "./fixtures/host-world.ts";
 
 const PLACE = { login: "ada", machine: "box", harness: "claude-code" };
@@ -148,8 +148,10 @@ describe("a host verdict is advisory (#256)", () => {
   });
 
   test("a host review reads with the read-only token, never the org's merge secret", async () => {
-    const settings = hostReview(testSettings(fetch, { policy: MERGING, ...CREDENTIALS, token: "read-token" }), "acme");
-    expect(await settings?.reader("app", "acme")).toMatchObject({ token: "read-token" });
+    const watched = watchTokens(async () => new Response("no", { status: 404 }));
+    const given = { policy: MERGING, ...CREDENTIALS, token: "read-token" };
+    const settings = hostReview(testSettings(watched.fetch, given), "acme")!;
+    expect(await watched.tokenOf(await settings.reader("app", "acme"))).toBe("read-token");
   });
 });
 

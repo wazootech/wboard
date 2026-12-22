@@ -1,3 +1,4 @@
+import { githubRepoReader } from "@/github/repo-reader.ts";
 import { describe, expect, test } from "bun:test";
 import { readFacts } from "@/backend/review-policy/facts.ts";
 import { readMaterial } from "@/backend/review-policy/material.ts";
@@ -150,7 +151,7 @@ test("every claim says whether a merge will be tried for it", () => {
 test("review facts and material refuse a merged pull request", async () => {
   const pull = { state: "closed", merged: true, merge_commit_sha: FAKE_MERGE, merged_by: { id: 1 } };
   const review = { pullRequest: "https://github.com/acme/app/pull/9", round: 1, writer: "ws_0", head: HEAD_SHA };
-  const read = { fetch: fakeGitHub({ pull }).fetcher };
+  const read = githubRepoReader({ fetch: fakeGitHub({ pull }).fetcher });
   await expect(readFacts(read, "acme/app#7", review)).rejects.toThrow("the pull request is not open");
   await expect(readMaterial("acme/app#7", 9, read)).rejects.toThrow("the pull request is not open");
 });

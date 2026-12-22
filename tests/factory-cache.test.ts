@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { cachedFactory, FACTORY_TTL_MS } from "@/hosted/factory-cache.ts";
-import type { FactoryRead } from "@/github/factory-read.ts";
+import type { FactoryRead } from "@/factory/types.ts";
 import type { Fetch } from "@/core/fetch.ts";
+import { readFactory } from "@/github/factory-read.ts";
 import { hostedStamp } from "@/hosted/hosted-stamp.ts";
 import { keyedCache } from "@/web/cache.ts";
 
@@ -68,7 +69,13 @@ test("hostedStamp reuses a person's read, and another person's token reads again
     return Response.json({ default_branch: "main" });
   }) as Fetch;
   const stampFor = (token: string) =>
-    hostedStamp({ org: "cache-org", session: { accessToken: token }, fetch: fetcher, factory: true });
+    hostedStamp({
+      org: "cache-org",
+      session: { accessToken: token },
+      fetch: fetcher,
+      factory: true,
+      readFactory: (repo) => readFactory(repo, token, fetcher),
+    });
   await stampFor("token-a")("acme/app#1");
   await stampFor("token-a")("acme/app#2");
   expect(probes).toEqual(["bearer token-a"]);

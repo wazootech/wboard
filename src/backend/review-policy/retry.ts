@@ -1,6 +1,6 @@
 import { checkAllowlist } from "@/backend/review-policy/allowlist.ts";
 import { readerFor } from "@/backend/review-policy/reader-for.ts";
-import type { GitHubRead } from "@/github/rest.ts";
+import type { RepoReader } from "@/core/scm/repo-reader.ts";
 import { isTransient } from "@/core/scm/transient.ts";
 import type { ReviewSettings } from "@/backend/review-policy/reviewer.ts";
 import type { RunRecord } from "@/core/run.ts";
@@ -50,7 +50,7 @@ export async function reviewRead(
   repo: string,
   writer: RunRecord,
   now: number,
-): Promise<GitHubRead | AllowlistRefusal> {
+): Promise<RepoReader | AllowlistRefusal> {
   try {
     return await readerFor(settings, repo);
   } catch (error) {

@@ -1,6 +1,6 @@
 import { factoryOf, factorySourceOf, factoryStampOf } from "@/core/definition/build.ts";
 import type { FactoryInput, FactoryStamp } from "@/core/definition/types.ts";
-import type { FactoryRead } from "@/github/factory-read.ts";
+import type { FactoryRead } from "@/factory/types.ts";
 import { parseFactory } from "@/factory/factory-file.ts";
 import type { Refusal } from "@/factory/types.ts";
 

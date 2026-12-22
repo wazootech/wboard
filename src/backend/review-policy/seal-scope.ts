@@ -5,13 +5,13 @@ import type { ReviewSettings } from "@/backend/review-policy/reviewer.ts";
 import { isFinal } from "@/core/lifecycle.ts";
 import type { RunRecord } from "@/core/run.ts";
 import { branchFor } from "@/core/task.ts";
+import { repoIn } from "@/core/scm/repo-reader.ts";
 import { TransientError } from "@/core/scm/transient.ts";
 import { captureScope } from "@/core/seal/capture.ts";
 import { contentHashOf } from "@/core/seal/hash.ts";
 import { CAPTURE_DEADLINE_MS } from "@/core/seal/rollup.ts";
 import type { ScopeSource } from "@/core/seal/source.ts";
 import type { CheckpointSeal, SealScope } from "@/core/seal/types.ts";
-import { githubSource } from "@/github/compare.ts";
 import { lastAttemptId, latestSeal, providerEndOf } from "@/worker/seal-run.ts";
 
 /** isWriteRun is true for a run that ended, has a delegation, is not legacy, and is not a reviewer. */
@@ -34,7 +34,7 @@ export async function scopeFor(review: ReviewSettings, run: RunRecord, now: numb
   const repository = `${ref.owner}/${ref.repo}`;
   // A failure to get a token is transient, like any GitHub outage.
   const source = await readerFor(review, ref.repo).then(
-    (read) => githubSource(read, ref),
+    async (read) => read.scope(await repoIn(read, repository)),
     () => unreadable(),
   );
   const pull = run.done ? pullIn(run.task, run.done) : undefined;

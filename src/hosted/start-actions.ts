@@ -4,7 +4,7 @@ import { boardConfig } from "@/hosted/board-config.ts";
 import { CLOUD_RUNNER, type CloudDeps, cloudRunner } from "@/hosted/cloud-start.ts";
 import { cloudStartWithTerms, cloudTerms } from "@/hosted/cloud-terms.ts";
 import { type HostStartDeps, startOnHost } from "@/hosted/host-start.ts";
-import { hostedRoles, hostedStamp } from "@/hosted/hosted-stamp.ts";
+import { hostedRoles, hostedStamp, type StampDeps } from "@/hosted/hosted-stamp.ts";
 import { askingOwner, isOrgOwner } from "@/hosted/org-role.ts";
 import type { PresenceClient } from "@/presence/client.ts";
 import type { Actions, StartRequest } from "@/web/actions.ts";
@@ -16,7 +16,7 @@ import { internalFor } from "@/worker/internal.ts";
  * paidStart has settled who pays (#93). It also lists a repository's factory roles, which only a host Start takes (#382).
  */
 export function cloudActions(
-  deps: BoardDeps,
+  deps: BoardDeps & Pick<StampDeps, "readFactory">,
   presence: PresenceClient,
 ): Pick<Actions, "runners" | "start" | "terms" | "roles"> {
   const { cloud, session, org } = deps;

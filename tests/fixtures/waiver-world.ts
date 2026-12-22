@@ -1,3 +1,4 @@
+import { githubRepoReader } from "@/github/repo-reader.ts";
 import type { DurableObjectState } from "@cloudflare/workers-types";
 import type { RunRecord } from "@/core/run.ts";
 import type { CheckpointSeal } from "@/core/seal/types.ts";
@@ -239,7 +240,7 @@ export async function waiverWorld(options: Options = {}) {
       const empty = { total_count: 0, check_runs: [], statuses: [], check_suites: [] };
       return Response.json(empty);
     }) as typeof globalThis.fetch;
-    const { patchIdentity } = await readFacts({ fetch: checks }, record.task, review);
+    const { patchIdentity } = await readFacts(githubRepoReader({ fetch: checks }), record.task, review);
     if (!patchIdentity) throw new Error("the gate computed no identity");
     return patchIdentity;
   };

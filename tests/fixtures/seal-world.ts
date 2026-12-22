@@ -1,4 +1,4 @@
-import { mock } from "bun:test";
+import { githubRepoReader } from "@/github/repo-reader.ts";
 import type { ReviewSettings } from "@/backend/review-policy/reviewer.ts";
 import type { RunRecord } from "@/core/run.ts";
 import { TransientError } from "@/core/scm/transient.ts";
@@ -18,7 +18,6 @@ import { MODIFY } from "./verdict-diffs.ts";
 
 /** gh is the GitHub the seal tests read: swap `source` to change what a capture sees. */
 export const gh: { source: ScopeSource } = { source: fakeSource({}) };
-mock.module("@/github/compare.ts", () => ({ githubSource: () => gh.source }));
 
 /** good is a source whose branch pushed one modified file. */
 export const good = () => fakeSource({ cmp: comparison(MODIFY, [file("src/a.ts")]) });
@@ -58,7 +57,7 @@ export function sealWorld(over: { review?: boolean } = {}) {
   } as Internal;
   const reader = async (repo: string) => {
     tokens.push(repo);
-    return { fetch, token: "t" };
+    return { ...githubRepoReader({ fetch, token: "t" }), scope: () => gh.source };
   };
   const review = { reader } as unknown as ReviewSettings;
   const deps: SyncDeps = {

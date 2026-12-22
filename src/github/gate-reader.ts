@@ -6,16 +6,24 @@ import { JSON_TYPE, readFiles, treeModes, UnlistedFiles } from "@/github/files.t
 import { type GitHubRead, githubGet, refIn } from "@/github/rest.ts";
 
 /** GateReader is the part of a provider's read side the merge gate reads beyond the change, its patch and its checks. */
-export type GateReader = Pick<SourceReader, "readChangedFiles" | "readHeadModes" | "readBranchTip" | "readBaseChanges">;
+export type GateReader = Pick<
+  SourceReader,
+  "readDiff" | "readChangedFiles" | "readHeadModes" | "readBranchTip" | "readBaseChanges"
+>;
 
 /** GateReadDeps are what the gate's reads need: a read-only token or none, a transport, a directory. */
 export interface GateReadDeps extends GitHubRead {
   directory: RepoDirectory;
 }
 
-/** githubGateReader reads changed files, tree modes, a branch's tip and its changes with GET requests only. */
+/** githubGateReader reads a diff, changed files, tree modes, a branch's tip and its changes with GET requests only. */
 export function githubGateReader(deps: GateReadDeps): GateReader {
   return {
+    readDiff: async (pin) => {
+      const range = `/compare/${pin.base.id}...${pin.head.id}`;
+      const ref = refIn(deps.directory, pin.change.repo);
+      return (await githubGet(deps, ref, range, "application/vnd.github.diff")).text();
+    },
     readChangedFiles: async (pin, count) => {
       const ref = refIn(deps.directory, pin.change.repo);
       try {

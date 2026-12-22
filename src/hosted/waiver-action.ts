@@ -45,7 +45,7 @@ async function unsettledRun(deps: WaiverActionDeps, runId: string) {
 async function prepare(deps: WaiverActionDeps, runId: string) {
   const { userId } = await signer(deps);
   const { run, seals, state } = await unsettledRun(deps, runId);
-  const live = await livePatch(run, deps.session.accessToken, deps.fetch);
+  const live = await livePatch(run, deps.read);
   const target = settlementFor(seals, live.headSha, Date.now());
   const seal = sealAt(seals, live.headSha);
   const unsettled: WaiverTerms["unsettled"] = seal

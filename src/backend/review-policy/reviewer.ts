@@ -1,10 +1,8 @@
 import type { BackendAdapter, RunRole, StartSpec } from "@/backend/contract.ts";
 import { parseTask } from "@/backend/managed-agents-map.ts";
 import { newRecord } from "@/backend/records.ts";
-import type { AppEnv } from "@/github/app-access.ts";
 import { bindMaterial } from "@/backend/review-policy/bind.ts";
 import { materialText, readMaterial } from "@/backend/review-policy/material.ts";
-import type { GitHubRead } from "@/github/rest.ts";
 import { allowlistRefusal, reviewRead } from "@/backend/review-policy/retry.ts";
 import { delegationLeft } from "@/backend/review-policy/remaining.ts";
 import { reviewerFor } from "@/core/definition/pairing.ts";
@@ -21,6 +19,7 @@ import { stateFromNative } from "@/core/lifecycle.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { Payer } from "@/core/spend.ts";
 import type { RepoDirectory } from "@/core/scm/directory.ts";
+import type { RepoReader } from "@/core/scm/repo-reader.ts";
 import type { SourceProvider } from "@/core/scm/provider.ts";
 import type { Internal } from "@/worker/internal.ts";
 
@@ -40,7 +39,7 @@ export interface ReviewSettings {
   /** directory names the org's repositories for the provider's writes. */
   directory: RepoDirectory;
   /** reader is how a review reads one of the org's repositories; `mergeOwner` lets the merge credential read for its org. */
-  reader: (repo: string, mergeOwner?: string) => Promise<GitHubRead>;
+  reader: (repo: string, mergeOwner?: string) => Promise<RepoReader>;
   /** allowedModels lists the models the org allows; empty allows any. A reviewer on any other model fails (#150). */
   allowedModels: () => Promise<readonly string[]>;
 }
@@ -51,15 +50,6 @@ export interface ReviewDeps {
   internal: Internal;
   now: () => number;
   review?: ReviewSettings;
-}
-
-/**
- * ReviewEnv is the Worker's review switch, `WBOARD_REVIEW=off`, its GitHub App, and its optional read-only GitHub
- * token, used only without the App. The per-org merge secrets are read by name; see github/access.ts.
- */
-export interface ReviewEnv extends AppEnv {
-  WBOARD_REVIEW?: string;
-  GITHUB_REVIEW_TOKEN?: string;
 }
 
 export { MIN_REVIEW_CENTS };

@@ -2,19 +2,7 @@ import { sha256Hex } from "@/core/log/hash.ts";
 import type { Fetch } from "@/core/fetch.ts";
 import { GitHubError } from "@/github/client.ts";
 import { layout, type TreeEntry } from "@/github/factory-layout.ts";
-import type { FactoryFiles } from "@/factory/types.ts";
-
-/** FactoryRead is what reading a repository's factory gives: no factory, or its files at one commit. */
-export type FactoryRead =
-  | { found: false }
-  | {
-      found: true;
-      /** sha: the default branch head every file was read at. */
-      sha: string;
-      files: FactoryFiles;
-      /** sources: `[path, sha256 of the raw bytes]`, sorted by path. */
-      sources: [string, string][];
-    };
+import type { FactoryFiles, FactoryRead } from "@/factory/types.ts";
 
 const API = "https://api.github.com";
 

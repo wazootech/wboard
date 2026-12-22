@@ -49,7 +49,7 @@ async function prepare(deps: WaiverActionDeps, runId: string) {
   await mayRecord(deps, repository, userId);
   const { startedBy, overrides, task, ...decision } = await call<OverrideState>(deps, runId);
   const own = { task, done: decision.pullRequest };
-  const { merged, ...live } = await livePatch(own, deps.session.accessToken, deps.fetch, true);
+  const { merged, ...live } = await livePatch(own, deps.read, true);
   if (merged) {
     const { headSha, patchIdentity } = live;
     await call(deps, runId, undefined, `?${new URLSearchParams({ mergeSha: merged.sha, headSha, patchIdentity })}`);

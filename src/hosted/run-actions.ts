@@ -1,4 +1,5 @@
 import type { Fetch } from "@/core/fetch.ts";
+import type { RepoReader } from "@/core/scm/repo-reader.ts";
 import { overrideActions } from "@/hosted/override-action.ts";
 import { isOrgOwner } from "@/hosted/org-role.ts";
 import { waiverActions } from "@/hosted/waiver-action.ts";
@@ -14,6 +15,8 @@ export interface RunActionDeps {
   presence: PresenceStub;
   session: { login: string; userId?: number; accessToken: string };
   fetch: Fetch;
+  /** read reads repositories as the signed-in person. */
+  read: RepoReader;
 }
 
 /** runActions are the web view's run changes for one signed-in person: asking to recapture a failed seal, and waiving one. */

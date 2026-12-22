@@ -1,14 +1,14 @@
 import { parseTask } from "@/backend/managed-agents-map.ts";
 import { coveredBy } from "@/backend/review-policy/covered.ts";
 import { binaryShasOf } from "@/backend/review-policy/binary-shas.ts";
-import { headModes, JSON_TYPE, readFiles } from "@/github/files.ts";
 import { MAX_PATHS } from "@/backend/review-policy/gate.ts";
-import { type GitHubRead, githubGet } from "@/github/rest.ts";
 import { ownChange } from "@/core/scm/own-change.ts";
+import { headModesOf, known, type RepoReader } from "@/core/scm/repo-reader.ts";
+import type { ChangeState } from "@/core/scm/types.ts";
+import { movedTo } from "@/core/verdict/modes.ts";
 import type { ReviewSource } from "@/core/scm/review-source.ts";
 import { patchIdentityOf } from "@/core/verdict/diff-hash.ts";
 import type { SyncFile } from "@/core/verdict/sync-hash.ts";
-import { githubSource } from "@/github/review-source.ts";
 
 /**
  * What a reviewer reads (#140): the issue and the pull request's diff at the head commit wboard checked. wboard
@@ -47,8 +47,7 @@ type Identity = Pick<Material, "patchIdentity" | "paths" | "files" | "baseSha" |
 /** Identify computes an Identity from the full, uncut diff; it may throw, and the caller ignores the error. */
 type Identify = (ctx: {
   pull: number;
-  base: string;
-  head: string;
+  pin: ChangeState;
   baseRef: string;
   count: number;
   diff: string;
@@ -87,8 +86,7 @@ export async function readMaterialFrom(
   const count = view.changedCount.state === "present" ? view.changedCount.value : 0;
   if (!identify || !(count >= 1 && count <= MAX_PATHS)) return material;
   try {
-    const base = view.pin.base.id;
-    const id = await identify({ pull, base, head: material.headSha, baseRef: view.target, count, diff: patch.text });
+    const id = await identify({ pull, pin: view.pin, baseRef: view.target, count, diff: patch.text });
     // Every read is pinned to the head; after a push there is a newer commit, so keep no identity for this one.
     const after = await source.reader.readChange({ repo, id: String(pull) });
     if (after.pin.head.id !== material.headSha) return material;
@@ -103,32 +101,33 @@ export async function readMaterialFrom(
   }
 }
 
-/** readMaterial reads a review's material from GitHub with `read`, as readMaterialFrom does, and its patch identity. */
-export function readMaterial(task: string, pull: number, read: GitHubRead): Promise<Material> {
+/** readMaterial reads a review's material through `read`, as readMaterialFrom does, and its patch identity. */
+export function readMaterial(task: string, pull: number, read: RepoReader): Promise<Material> {
   const ref = parseTask(task);
-  const identify: Identify = async ({ pull: n, base, head, baseRef, count, diff }) => {
+  const identify: Identify = async ({ pull: n, pin, baseRef, count, diff }) => {
     if (!ref) return {};
-    const branch = githubGet(read, ref, `/branches/${encodeURIComponent(baseRef)}`, JSON_TYPE)
-      .then(async (r) => ((await r.json()) as { commit?: { sha?: unknown } }).commit?.sha)
+    const branch = read.reader
+      .readBranchTip(pin.base.repo, baseRef)
+      .then((tip) => (tip.state === "present" ? tip.value.id : undefined))
       .catch((error) => {
         console.warn("wboard identity:", `${ref.owner}/${ref.repo}`, n, error instanceof Error ? error.name : "failed");
         return undefined;
       });
     const [{ paths, files }, syncBase, modes] = await Promise.all([
-      readFiles(read, ref, base, head, count),
+      read.reader.readChangedFiles(pin, count).then(known),
       branch,
-      headModes(read, ref, head, diff),
+      headModesOf(read, pin.head, movedTo(diff)),
     ]);
     const input = { diff, changedFiles: count, maxFiles: MAX_PATHS, binaryShas: binaryShasOf(files), modes };
     return {
       paths,
       files,
-      baseSha: base,
-      ...(typeof syncBase === "string" && { syncBase }),
+      baseSha: pin.base.id,
+      ...(syncBase !== undefined && { syncBase }),
       patchIdentity: patchIdentityOf(input),
     };
   };
-  return readMaterialFrom(task, pull, githubSource(read), identify);
+  return readMaterialFrom(task, pull, read, identify);
 }
 
 /**

@@ -1,3 +1,4 @@
+import { githubRepoReader } from "@/github/repo-reader.ts";
 import { expect, test } from "bun:test";
 import { runActions } from "@/hosted/run-actions.ts";
 import type { PresenceStub } from "@/worker/route.ts";
@@ -18,7 +19,13 @@ function world(role: "admin" | "member", recapture = 200) {
   } as unknown as PresenceStub;
   const fetch = (async () => Response.json({ role, state: "active" })) as unknown as typeof globalThis.fetch;
   const actions = (login: string, userId: number | null = 7) =>
-    runActions({ org: "acme", presence, fetch, session: { login, userId: userId ?? undefined, accessToken: "t" } });
+    runActions({
+      org: "acme",
+      presence,
+      fetch,
+      read: githubRepoReader({ fetch }),
+      session: { login, userId: userId ?? undefined, accessToken: "t" },
+    });
   return { actions, posted };
 }
 
