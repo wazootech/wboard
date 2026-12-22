@@ -1,5 +1,5 @@
-import { type Label, onlyOf, type Resolved } from "@/core/scm/belongs.ts";
-import { appliesTo, type RepositoryLink } from "@/core/scm/link.ts";
+import { type Label, type Meant, onlyOf, type Resolved } from "@/core/scm/belongs.ts";
+import { appliesTo, type RepositoryLink, type StorageName } from "@/core/scm/link.ts";
 import type { RepoId, RepoRef } from "@/core/scm/types.ts";
 import type { SpendSql } from "@/worker/spend.ts";
 
@@ -7,7 +7,7 @@ type Row = Record<string, unknown>;
 
 /** Position is where a record is stored: its table, and its rowid there, or null where rows do not stay. */
 export interface Position {
-  table: string;
+  table: StorageName;
   row: number | null;
 }
 
@@ -23,22 +23,29 @@ function ofRef(sql: SpendSql, { repo, binding }: RepoRef): Resolved {
   return bound.repo_id === repo ? repo : "unclear";
 }
 
-// The sightings that cover the time say who held the name. After the last one, its repository still holds it unless
-// it has been seen under another name since. Between sightings, nothing says.
-function ofLabel(sql: SpendSql, { provider, name, at }: Label): Resolved {
+/**
+ * meantBy says which repository a dated name at a provider means. The sightings that cover the time prove it. After the
+ * last one, it guesses that its repository still holds the name, unless that provider has shown it under another name
+ * since. Between sightings, nothing says. It only reads.
+ */
+export function meantBy(sql: SpendSql, label: Label): Meant {
+  const { provider, name, at } = label;
+  const later =
+    "SELECT MAX(seq) FROM repository_names WHERE repo_id = n.repo_id AND kind = n.kind AND instance = n.instance";
   const query =
-    "SELECT repo_id, first_seen, last_seen, seq = (SELECT MAX(seq) FROM repository_names WHERE repo_id = n.repo_id) " +
-    "AS still FROM repository_names n WHERE kind = ? AND instance = ? AND name_key = ? ORDER BY seq";
+    `SELECT repo_id, first_seen, last_seen, seq = (${later}) AS still FROM repository_names n ` +
+    "WHERE kind = ? AND instance = ? AND name_key = ? ORDER BY seq";
   const periods = rows(sql, query, provider.kind, provider.instance, name);
   const covering = periods.filter((p) => Number(p.first_seen) <= at && at <= Number(p.last_seen));
-  if (covering.length > 0) return onlyOf(covering.map((p) => p.repo_id as RepoId));
+  if (covering.length > 0) return { label, repo: onlyOf(covering.map((p) => p.repo_id as RepoId)), proven: true };
   const last = periods.at(-1);
-  return last && Number(last.still) === 1 && at > Number(last.last_seen) ? (last.repo_id as RepoId) : "none";
+  const guess = last && Number(last.still) === 1 && at > Number(last.last_seen);
+  return { label, repo: guess ? (last.repo_id as RepoId) : "none" };
 }
 
 /** resolveRepository says which repository a ref, or a dated name at a provider, means. It only reads. */
 export function resolveRepository(sql: SpendSql, of: RepoRef | Label): Resolved {
-  return "binding" in of ? ofRef(sql, of) : ofLabel(sql, of);
+  return "binding" in of ? ofRef(sql, of) : meantBy(sql, of).repo;
 }
 
 /**
@@ -52,7 +59,7 @@ export function resolveRecord(
   position: Position,
 ): Resolved {
   if (runs.length > 0) return onlyOf(runs);
-  const record = { provider, table: position.table, position: position.row, at };
-  const covering = links.filter((l) => l.name === name && appliesTo(l, record));
+  const record = { provider, name, table: position.table, position: position.row, at };
+  const covering = links.filter((l) => appliesTo(l, record));
   return onlyOf(covering.map((l) => l.repo));
 }

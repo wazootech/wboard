@@ -4,6 +4,7 @@ import { retryWithin } from "@/core/delegation/retry.ts";
 import type { StartTermsView } from "@/core/delegation/start-terms.ts";
 import type { Delegation } from "@/core/delegation/types.ts";
 import type { ProfileId } from "@/core/profile.ts";
+import { renamed } from "@/core/scm/github.ts";
 import { reserveStart } from "@/worker/reserve.ts";
 import type { StartGrantDeps, StartGrantRequest, StartResult } from "@/worker/start-grant.ts";
 
@@ -26,14 +27,16 @@ export function continueUnder(
   const { run } = request;
   if (open.delegator !== profile) throw new Error(NOT_YOURS);
   const { effective } = open;
-  const writeRuns = deps.sessions.forTask(run.task).filter((r) => r.delegation === open.id && !r.review).length;
+  // Counted by delegation, not by work item: its runs may be stored under an earlier name (#250).
+  const { writeRuns, remainingCents } = deps.sessions.spendFor(open.id, effective.budgetCeilingCents.value);
   const continues = { delegation: open.id, writeRuns, max: effective.maxWriteRuns.value };
   const payerLabel = effective.payer.value.payer === "org" ? "the org pays" : "you pay";
   const labels = { bits: labelOf(effective.bits.value), payer: payerLabel };
   const view: StartTermsView = { terms: effective, termsHash: open.termsHash, labels, continues };
   const asWas = open.granted.workItem;
   if (asWas !== run.task) {
-    const reason = `the open delegation was granted as ${asWas}, an earlier name of this repository; start with new terms. What it spent does not carry over`;
+    const why = renamed(asWas, run.task) ? "an earlier name of this repository" : "spelled differently";
+    const reason = `the open delegation was granted as ${asWas}, ${why}; start with new terms. What it spent does not carry over`;
     return { kind: "changed", changed: ["repository"], reason, ...view };
   }
   if (open.status === "parked")
@@ -41,7 +44,6 @@ export function continueUnder(
   // A preview during a live run says so, instead of blaming the budget its reserved cap uses up.
   const live = deps.sessions.liveOn(run.task, open.id, request.repo);
   if (live && request.preview) throw new Error(`${run.task} already has a run (${live.state})`);
-  const { remainingCents } = deps.sessions.spendFor(open.id, effective.budgetCeilingCents.value);
   const check = retryWithin(effective, { ...run, remainingCents, host: run.adapter === HOST_ADAPTER });
   if (!check.ok) return { kind: "changed", changed: [check.term], reason: check.reason, ...view };
   // Only a writer's Start is checked: the cron's reviewers and fixers reserve elsewhere, with no board config in

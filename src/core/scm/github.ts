@@ -49,3 +49,6 @@ export function bareReference(text: string): BareReference | undefined {
   if (!parsed) return undefined;
   return { provider: GITHUB, name: `${parsed.owner}/${parsed.repo}`, stored: `%#${parsed.number}` };
 }
+
+/** renamed says whether two bare references hold different repository names, spelling aside. */
+export const renamed = (a: string, b: string): boolean => bareReference(a)?.name !== bareReference(b)?.name;

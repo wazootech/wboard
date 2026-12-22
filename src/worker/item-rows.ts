@@ -1,67 +1,87 @@
-import { belongs, type Meant, onlyOf } from "@/core/scm/belongs.ts";
+import { belongs, type Label, type Meant, onlyOf } from "@/core/scm/belongs.ts";
 import { bareReference } from "@/core/scm/github.ts";
 import type { RepoId } from "@/core/scm/types.ts";
 import { storedLinks } from "@/worker/link-store.ts";
-import { resolveRecord, resolveRepository } from "@/worker/repository-resolve.ts";
+import { meantBy, resolveRecord } from "@/worker/repository-resolve.ts";
+import { LIVE } from "@/worker/run-windows.ts";
 import type { SpendSql } from "@/worker/spend.ts";
 
 /** ItemTable is a table whose rows are looked up by work item through idsOfItem. */
 export type ItemTable = "sessions" | "delegations";
 
+const RUN_TABLE = "sessions";
+
+// Each row with the repository its runs' registry rows name, in one query: a delegation gives a line per run.
 const SHAPES = {
-  sessions: { item: "task", at: "started_at", runs: "SELECT repo_id FROM repository_runs WHERE run_id = ?" },
+  sessions: {
+    item: "task",
+    at: "t.started_at",
+    join: "LEFT JOIN repository_runs r ON r.run_id = t.id",
+  },
   delegations: {
     item: "work_item",
-    at: "COALESCE(granted_at, json_extract(detail, '$.draftedAt'))",
-    runs: `SELECT r.repo_id FROM sessions s JOIN repository_runs r ON r.run_id = s.id WHERE s.delegation = ?`,
+    // Drafted first, as the backfill report dates it, so a link covers what the person was shown.
+    at: "COALESCE(json_extract(t.detail, '$.draftedAt'), t.granted_at)",
+    join: `LEFT JOIN ${RUN_TABLE} s ON s.delegation = t.id LEFT JOIN repository_runs r ON r.run_id = s.id`,
   },
 };
 
 const has = (sql: SpendSql, table: string) =>
   sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", table).toArray().length > 0;
 
-/** runRepos are the repositories the registry rows of a record's runs name. */
-function runRepos(sql: SpendSql, table: ItemTable, id: string): RepoId[] {
-  if (!has(sql, "sessions")) return [];
-  return sql
-    .exec(SHAPES[table].runs, id)
-    .toArray()
-    .map((row) => row.repo_id as RepoId);
+type Found = { n: number; id: string; item: string; at: number; runs: RepoId[] };
+
+/** rowsOf reads the rows a condition selects, oldest first, each with its runs' repositories. */
+function rowsOf(sql: SpendSql, table: ItemTable, where: string, binding: string): Found[] {
+  const { item, at, join } = SHAPES[table];
+  const runs = has(sql, "repository_runs") && has(sql, "sessions");
+  const query =
+    `SELECT t.rowid AS n, t.id AS id, t.${item} AS item, ${at} AS at, ${runs ? "r.repo_id" : "NULL"} AS repo ` +
+    `FROM ${table} t ${runs ? join : ""} WHERE ${where.replace("$item", `t.${item}`)} ORDER BY t.rowid`;
+  const found = new Map<string, Found>();
+  for (const row of sql.exec(query, binding).toArray()) {
+    const id = String(row.id);
+    const one = found.get(id) ?? { n: Number(row.n), id, item: String(row.item), at: Number(row.at), runs: [] };
+    if (row.repo !== null) one.runs.push(row.repo as RepoId);
+    found.set(id, one);
+  }
+  return [...found.values()];
 }
 
-/** Meaning is what the asker knows of which repository it means. */
+/** Meaning is what the asker knows of the rows it wants. */
 export interface Meaning {
-  /** repo is the repository the Worker just read for the work item. */
+  /** repo is the repository the Worker just read for the work item. It proves which one is meant. */
   repo?: RepoId;
   /** delegation is the delegation asking, whose own runs say which repository is meant. */
   delegation?: string;
+  /** live narrows a lookup of runs to those that have not ended. */
+  live?: boolean;
+}
+
+/** wantedBy is which repository the asker means: by its read, else by its delegation's runs, else by the name. */
+function wantedBy(sql: SpendSql, label: Label, { repo, delegation }: Meaning): Meant {
+  if (repo) return { label, repo, proven: true };
+  const own = onlyOf(delegation ? rowsOf(sql, "delegations", "t.id = ?", delegation).flatMap((r) => r.runs) : []);
+  return own === "none" ? meantBy(sql, label) : { label, repo: own };
 }
 
 /**
  * idsOfItem lists the IDs of the rows of a work item, oldest first, rows stored under its repository's earlier names
- * included (#250). The repository meant is the one `meant` gives, or else the reference's name says. It only reads. With
- * nothing in the registry it is the rows of the exact reference.
+ * included (#250). It only reads. With nothing in the registry it is the rows of the exact reference, and with
+ * something it never leaves one of those out on a guess.
  */
-export function idsOfItem(sql: SpendSql, table: ItemTable, task: string, { repo, delegation }: Meaning = {}): string[] {
-  const { item, at } = SHAPES[table];
-  const select = `SELECT rowid AS n, id, ${item} AS item, ${at} AS at FROM ${table} WHERE`;
+export function idsOfItem(sql: SpendSql, table: ItemTable, task: string, meaning: Meaning = {}): string[] {
+  const narrow = meaning.live ? ` AND t.${LIVE}` : "";
   const asked = bareReference(task);
-  if (!asked || !has(sql, "repository_runs")) {
-    const exact = sql.exec(`${select} ${item} = ? ORDER BY rowid`, task).toArray();
-    return exact.map((row) => String(row.id));
-  }
+  if (!asked || !has(sql, "repository_runs")) return rowsOf(sql, table, `$item = ?${narrow}`, task).map((r) => r.id);
   const links = storedLinks(sql);
-  const label = { provider: asked.provider, name: asked.name, at: Date.now() };
-  const own = repo ?? onlyOf(delegation ? runRepos(sql, "delegations", delegation) : []);
-  const wanted: Meant = { label, repo: own === "none" ? resolveRepository(sql, label) : own };
-  const found = sql.exec(`${select} ${item} LIKE ? ORDER BY rowid`, asked.stored).toArray();
-  const mine = found.filter((row) => {
-    const bare = bareReference(String(row.item));
+  const wanted = wantedBy(sql, { provider: asked.provider, name: asked.name, at: Date.now() }, meaning);
+  const mine = rowsOf(sql, table, `$item LIKE ?${narrow}`, asked.stored).filter((row) => {
+    const bare = bareReference(row.item);
     if (!bare) return false;
-    const stored = { provider: bare.provider, name: bare.name, at: Number(row.at) };
-    const position = { table, row: Number(row.n) };
-    const owner = resolveRecord(runRepos(sql, table, String(row.id)), links, stored, position);
-    return belongs({ label: stored, repo: owner }, wanted);
+    const stored = { provider: bare.provider, name: bare.name, at: row.at };
+    const repo = resolveRecord(row.runs, links, stored, { table, row: row.n });
+    return belongs({ label: stored, repo }, wanted);
   });
-  return mine.map((row) => String(row.id));
+  return mine.map((row) => row.id);
 }

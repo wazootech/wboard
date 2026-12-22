@@ -2,6 +2,7 @@ import type { DefinitionStamp } from "@/core/definition/types.ts";
 import { checked } from "@/worker/start-check.ts";
 import { signatureOf, signingKey } from "@/core/delegation/sign.ts";
 import { openFor } from "@/core/delegation/transitions.ts";
+import { renamed } from "@/core/scm/github.ts";
 import { startTerms, type StartTermsView } from "@/core/delegation/start-terms.ts";
 import type { Delegation, DelegationId } from "@/core/delegation/types.ts";
 import type { ProfileId } from "@/core/profile.ts";
@@ -81,11 +82,16 @@ export function startGrant(deps: StartGrantDeps, request: StartGrantRequest): St
   if (same && !request.preview) return { kind: "existing", session: same };
   const holder = deps.sessions.liveOn(run.task, undefined, request.repo);
   if (holder && !request.preview) return { kind: "conflict", holder };
+  // A preview offers no new terms that would then meet the run under the other name (#250).
+  if (holder && renamed(holder.task, run.task))
+    throw new Error(`${holder.task}, an earlier name of this work item, already has a run (${holder.state})`);
   const profile = profileFor(deps.kv, { login: run.pilot, userId: run.userId }, deps.now, { refreshLogin: false }).id;
   const all = deps.delegations.forTask(run.task, request.repo);
   const refusal = request.supersedes && supersedeRefusal(all, request.supersedes, profile, request.owner === true);
   if (refusal) return { kind: "refused", reason: refusal };
-  const open = request.supersedes ? undefined : openFor(all);
+  // One granted under the very name asked for is continued first; one under another still counts as open (#250).
+  const exact = all.filter((d) => d.granted.workItem === run.task);
+  const open = request.supersedes ? undefined : (openFor(exact) ?? openFor(all));
   if (open) return continueUnder(deps, request, open, profile);
   const shown = startTerms({
     task: run.task,
