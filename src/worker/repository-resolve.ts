@@ -1,14 +1,14 @@
 import { type Label, onlyOf, type Resolved } from "@/core/scm/belongs.ts";
-import { appliesAt, type RepositoryLink } from "@/core/scm/link.ts";
+import { appliesTo, type RepositoryLink } from "@/core/scm/link.ts";
 import type { RepoId, RepoRef } from "@/core/scm/types.ts";
 import type { SpendSql } from "@/worker/spend.ts";
 
 type Row = Record<string, unknown>;
 
-/** Position is where a record is stored. */
+/** Position is where a record is stored: its table, and its rowid there, or null where rows do not stay. */
 export interface Position {
   table: string;
-  row: number;
+  row: number | null;
 }
 
 const rows = (sql: SpendSql, query: string, ...bindings: (string | number)[]) =>
@@ -41,10 +41,6 @@ export function resolveRepository(sql: SpendSql, of: RepoRef | Label): Resolved 
   return "binding" in of ? ofRef(sql, of) : ofLabel(sql, of);
 }
 
-/** covers stands in for link.ts's check by table, row position and time until v1-250c brings it (#250). */
-const covers = (link: RepositoryLink, { table, row }: Position, at: number) =>
-  appliesAt(link, at) && row <= (link.rows[table] ?? 0);
-
 /**
  * resolveRecord says which repository a stored record is of: its runs' registry rows first, and only when there are
  * none the approved links that cover it. A record is never given one by its name alone.
@@ -56,8 +52,7 @@ export function resolveRecord(
   position: Position,
 ): Resolved {
   if (runs.length > 0) return onlyOf(runs);
-  const covering = links.filter(
-    (l) => l.kind === provider.kind && l.instance === provider.instance && l.name === name && covers(l, position, at),
-  );
+  const record = { provider, table: position.table, position: position.row, at };
+  const covering = links.filter((l) => l.name === name && appliesTo(l, record));
   return onlyOf(covering.map((l) => l.repo));
 }

@@ -1,7 +1,6 @@
 import { belongs, type Meant, onlyOf } from "@/core/scm/belongs.ts";
 import { bareReference } from "@/core/scm/github.ts";
 import type { RepoId } from "@/core/scm/types.ts";
-import type { EventLog } from "@/worker/event-log.ts";
 import { storedLinks } from "@/worker/link-store.ts";
 import { resolveRecord, resolveRepository } from "@/worker/repository-resolve.ts";
 import type { SpendSql } from "@/worker/spend.ts";
@@ -43,7 +42,7 @@ export function idsOfItem(sql: SpendSql, table: ItemTable, task: string, delegat
     const exact = sql.exec(`${select} ${item} = ? ORDER BY rowid`, task).toArray();
     return exact.map((row) => String(row.id));
   }
-  const links = storedLinks({ sql } as EventLog);
+  const links = storedLinks(sql);
   const label = { provider: asked.provider, name: asked.name, at: Date.now() };
   const own = onlyOf(delegation ? runRepos(sql, "delegations", delegation) : []);
   const wanted: Meant = { label, repo: own === "none" ? resolveRepository(sql, label) : own };

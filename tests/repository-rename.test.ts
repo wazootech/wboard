@@ -108,8 +108,8 @@ function stored() {
   saveRun(sql, session({ id: "ws_old", startedAt: 100 }), true);
   const link = (repo: string, over: { from?: number; to?: number; rows?: number } = {}) =>
     sql.exec(
-      `INSERT INTO ${LINKS_TABLE} (kind, instance, name, repo_id, from_at, to_at, rows, flags, approved_by,
-       approved_login, approved_at, digest) VALUES ('github', 'github.com', 'acme/app', ?, ?, ?, ?, '[]', 42, 'ada', 1, 'd')`,
+      `INSERT INTO ${LINKS_TABLE} (kind, instance, name, repo_id, provider_id, repo_name, from_at, to_at, rows, flags,
+       approved_by, approved_login, approved_at, digest) VALUES ('github', 'github.com', 'acme/app', ?, '1', 'acme/web', ?, ?, ?, '[]', 42, 'ada', 1, 'd')`,
       repo,
       over.from ?? 0,
       over.to ?? 200,
@@ -140,9 +140,9 @@ describe("what finds an old record (#250)", () => {
     s.link(s.see("1", "acme/web"));
     s.sql.exec(`UPDATE ${LINKS_TABLE} SET withdrawn_at = 5`);
     s.sql.exec(
-      `INSERT INTO ${LINKS_TABLE} (kind, instance, name, repo_id, from_at, to_at, rows, flags, approved_by,
-       approved_login, approved_at, digest) SELECT ?, ?, name, repo_id, from_at, to_at, rows, flags, approved_by,
-       approved_login, approved_at, digest FROM ${LINKS_TABLE}`,
+      `INSERT INTO ${LINKS_TABLE} (kind, instance, name, repo_id, provider_id, repo_name, from_at, to_at, rows, flags,
+       approved_by, approved_login, approved_at, digest) SELECT ?, ?, name, repo_id, provider_id, repo_name, from_at,
+       to_at, rows, flags, approved_by, approved_login, approved_at, digest FROM ${LINKS_TABLE}`,
       FORGE.kind,
       FORGE.instance,
     );
