@@ -11,6 +11,27 @@ export type Unreviewed = boolean | "unknown";
 export const unreviewedOf = (headSha: string, reviewed: readonly string[]): Unreviewed =>
   reviewed.length === 0 ? "unknown" : !reviewed.includes(headSha);
 
+/** MergedPull is a merge GitHub reports: its merge commit, and the account that merged, when GitHub names one. */
+export interface MergedPull {
+  sha: string;
+  byId?: number;
+}
+
+/** MergeMark says an override was recorded after the merge: its commit, and whether the recorder's account made it. */
+export interface MergeMark {
+  sha: string;
+  bySelf: boolean | "unknown";
+}
+
+/** mergeMarkOf compares account IDs, never logins: unknown when GitHub named no account. */
+export const mergeMarkOf = ({ sha, byId }: MergedPull, userId: number): MergeMark => ({
+  sha,
+  bySelf: byId === undefined ? "unknown" : byId === userId,
+});
+
+/** UNCONFIRMED_MERGE is what wboard says when it asked GitHub to merge and could not learn whether it did. */
+export const UNCONFIRMED_MERGE = "GitHub did not confirm the merge";
+
 /** GateOverride is a recorded override as a preview shows it. It never holds the reason text. */
 export interface GateOverride {
   seq: number;
@@ -22,6 +43,8 @@ export interface GateOverride {
   headSha: string;
   patchIdentity: string;
   unreviewedHead: Unreviewed;
+  /** merge is set when it was recorded after the pull request was merged. */
+  merge?: MergeMark;
   /** at is when it was recorded, in ms. */
   at: number;
 }

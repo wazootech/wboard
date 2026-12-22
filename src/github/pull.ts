@@ -1,5 +1,6 @@
 import { branchFor } from "@/backend/goal.ts";
 import type { TaskRef } from "@/backend/managed-agents-map.ts";
+import type { MergedPull } from "@/core/log/override.ts";
 import { type GitHubRead, githubGet } from "@/github/rest.ts";
 
 /**
@@ -21,6 +22,8 @@ export interface PullHead {
   mergeable?: boolean;
   /** changedFiles is how many files GitHub says the pull request changes, when it says. */
   changedFiles?: number;
+  /** merged is set when the pull request is merged, and only for a caller that asked to read merged ones. */
+  merged?: MergedPull;
 }
 
 /** MERGEABLE_STATES are GitHub's `mergeable_state` values under which wboard may merge. */
@@ -31,20 +34,36 @@ interface PullJson {
   mergeable?: unknown;
   mergeable_state?: unknown;
   changed_files?: unknown;
+  merged?: unknown;
+  merge_commit_sha?: unknown;
+  merged_by?: { id?: unknown } | null;
   base?: { sha?: unknown; ref?: unknown; repo?: { full_name?: unknown; default_branch?: unknown } | null };
   head?: { sha?: unknown; ref?: unknown; repo?: { full_name?: unknown } | null };
 }
 
 const lower = (value: unknown) => (typeof value === "string" ? value.toLowerCase() : undefined);
 
+/** mergeOf is a merged pull request's merge commit and merging account. */
+function mergeOf({ merge_commit_sha: sha, merged_by: by }: PullJson): MergedPull {
+  if (typeof sha !== "string") throw new Error("GitHub named no merge commit");
+  return { sha, ...(typeof by?.id === "number" && { byId: by.id }) };
+}
+
 /**
  * readPull reads a pull request and checks it is the writer's own, still open, and aimed at the repository's default
- * branch, or throws why it is not.
+ * branch, or throws why it is not. With `mergedToo`, one GitHub says is merged passes as well; a closed one never does.
  */
-export async function readPull(read: GitHubRead, ref: TaskRef, task: string, pull: number): Promise<PullHead> {
+export async function readPull(
+  read: GitHubRead,
+  ref: TaskRef,
+  task: string,
+  pull: number,
+  mergedToo = false,
+): Promise<PullHead> {
   const json = (await (await githubGet(read, ref, `/pulls/${pull}`, "application/vnd.github+json")).json()) as PullJson;
   const repo = `${ref.owner}/${ref.repo}`;
-  if (json.state !== "open") throw new Error("the pull request is not open");
+  const merged = mergedToo && json.merged === true ? mergeOf(json) : undefined;
+  if (!merged && json.state !== "open") throw new Error("the pull request is not open");
   if (lower(json.base?.repo?.full_name) !== repo)
     throw new Error("the pull request does not target the work item's repository");
   const defaultBranch = json.base?.repo?.default_branch;
@@ -63,5 +82,6 @@ export async function readPull(read: GitHubRead, ref: TaskRef, task: string, pul
     headSha,
     ...(!unknown && { mergeable }),
     ...(changedFiles !== undefined && { changedFiles }),
+    ...(merged && { merged }),
   };
 }

@@ -5,6 +5,7 @@ import { MAX_PATHS } from "@/backend/review-policy/gate.ts";
 import { githubGet } from "@/github/rest.ts";
 import { pullIn } from "@/backend/review-policy/pull.ts";
 import { readPull } from "@/github/pull.ts";
+import type { MergedPull } from "@/core/log/override.ts";
 import type { RunRecord } from "@/core/run.ts";
 import { patchIdentityOf } from "@/core/verdict/diff-hash.ts";
 import type { Fetch } from "@/core/fetch.ts";
@@ -15,18 +16,21 @@ export interface LivePatch {
   pullRequest: string;
   headSha: string;
   patchIdentity: string;
+  merged?: MergedPull;
 }
 
 const noIdentity = (why: string) => new Refused(422, `no live patch identity: ${why}`);
 
 /**
- * livePatch reads the run's own open pull request with the person's token and computes its patch identity with the
- * same reads the merge gate uses (`readFacts`), without the checks. Anything it cannot read in full is a 422.
+ * livePatch reads the run's own open pull request (a merged one too, with `mergedToo`) with the person's token and
+ * computes its patch identity with the same reads the merge gate uses (`readFacts`), without the checks. Anything it
+ * cannot read in full is a 422.
  */
 export async function livePatch(
   run: Pick<RunRecord, "task" | "done" | "fixes">,
   token: string,
   fetcher: Fetch,
+  mergedToo = false,
 ): Promise<LivePatch> {
   const pullRequest = run.done ?? run.fixes?.pullRequest;
   const ref = parseTask(run.task);
@@ -34,7 +38,7 @@ export async function livePatch(
   if (!ref || !pullRequest || !pull) throw noIdentity("the run reported no pull request in its repository");
   const read = { fetch: fetcher, token };
   try {
-    const head = await readPull(read, ref, run.task, pull);
+    const head = await readPull(read, ref, run.task, pull, mergedToo);
     const count = head.changedFiles;
     if (count === undefined || count < 1 || count > MAX_PATHS) throw new Error("its changed files cannot be listed");
     const range = `/compare/${head.baseSha}...${head.headSha}`;
@@ -46,7 +50,7 @@ export async function livePatch(
     const input = { diff, changedFiles: count, maxFiles: MAX_PATHS, binaryShas: binaryShasOf(files), modes };
     const patchIdentity = patchIdentityOf(input);
     if (!patchIdentity) throw new Error("its diff cannot be hashed");
-    return { pullRequest, headSha: head.headSha, patchIdentity };
+    return { pullRequest, headSha: head.headSha, patchIdentity, ...(head.merged && { merged: head.merged }) };
   } catch (error) {
     throw noIdentity(error instanceof Error ? error.message : String(error));
   }
