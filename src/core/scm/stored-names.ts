@@ -38,6 +38,33 @@ export interface NamedRecords extends StoredName {
   seen: KnownRepository[];
 }
 
+/** KnownName is a name the registry has known one repository by, from when it first did to when it last did. */
+export interface KnownName {
+  name: string;
+  first: number;
+  last: number;
+}
+
+/**
+ * Cutoff is where one report stops: its time, and the last row of each table that only grows. Tables that replace their
+ * rows, and key-value records, are cut by the time.
+ */
+export interface Cutoff {
+  at: number;
+  rows: Record<string, number>;
+}
+
+/** StoredNames is every repository name in the org's records up to a cutoff, and what could not be covered. */
+export interface StoredNames {
+  cutoff: Cutoff;
+  names: NamedRecords[];
+  /** known is every name the registry has known a repository by, under GitHub's ID for it. */
+  known: Record<string, KnownName[]>;
+  cut: string[];
+  /** unreadable counts, by kind, the records that hold something in a name's place that is not one. */
+  unreadable: Partial<Record<RecordKind, number>>;
+}
+
 const OWNER_REPO = String.raw`([a-z0-9][a-z0-9-]*\/(?!\.{1,2}(?![a-z0-9._-]))[a-z0-9._-]+)`;
 const BARE = new RegExp(`^${OWNER_REPO}$`, "i");
 const REFERENCE = [

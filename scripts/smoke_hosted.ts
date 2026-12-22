@@ -90,5 +90,6 @@ export async function driveHosted(base: string, within: <T>(promise: Promise<T>,
     backfill.entries?.some((e) => e.name === "acme/app" && e.decision === "link") === true,
     `no backfill report: ${JSON.stringify(backfill)}`,
   );
+  expect((await get("/api/backfill")).status === 429, "a second report within a minute was not refused");
   await ada.release("acme/app#9");
 }

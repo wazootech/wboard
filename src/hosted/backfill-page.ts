@@ -1,4 +1,4 @@
-import { type ReportEntry, WHY } from "@/core/scm/backfill.ts";
+import { type Flag, type ReportEntry, WHY } from "@/core/scm/backfill.ts";
 import type { Report } from "@/hosted/backfill.ts";
 import { escapeHtml } from "@/web/html.ts";
 
@@ -13,13 +13,22 @@ a,.muted{color:var(--wz-text-muted)}.warn{color:var(--wz-status-error);font-weig
 const date = (at: number | null) =>
   at === null ? "unknown" : new Date(at).toISOString().slice(0, 16).replace("T", " ");
 
+const CHECK: Record<Flag, string> = {
+  renamed: "Check this: GitHub redirects the stored name, so it was renamed or moved.",
+  shared: "Check this: another stored name leads to this repository too.",
+  unconfirmed: "Check this: no run confirms this.",
+};
+
+/** rank orders the list: risky links, then clean links, then refused names. */
+const rank = (e: ReportEntry) => (e.refusal ? 2 : e.flags.length > 0 ? 0 : 1);
+
 function entry(e: ReportEntry): string {
   const uses = Object.entries(e.uses).map(([kind, count]) => `${kind.replace("_", " ")} ${count}`);
   const verdict = e.refusal
     ? `<p class="warn">Refused: ${escapeHtml(WHY[e.refusal])}</p>${e.detail ? `<p>${escapeHtml(e.detail)}</p>` : ""}`
     : `<p>Link to <strong>${escapeHtml(e.currentName!)}</strong>, GitHub ID ${escapeHtml(e.id!)}, created ${date(e.createdAt)}.</p>
-<p class="muted">Recorded runs that agree: ${e.runs}</p>
-${e.renamed ? `<p class="warn">Check this: GitHub redirects the stored name, so it was renamed or moved.</p>` : ""}`;
+${e.runs > 0 ? `<p class="muted">Recorded runs that agree: ${e.runs}</p>` : ""}
+${e.flags.map((flag) => `<p class="warn">${CHECK[flag]}</p>`).join("")}`;
   return `<article><h2>${escapeHtml(e.name)}</h2>${verdict}
 <p class="muted">${escapeHtml(uses.join(", "))}. Oldest ${date(e.oldest)}, newest ${date(e.newest)} (UTC).</p></article>`;
 }
@@ -37,7 +46,12 @@ export function backfillPage(org: string, report: Report): string {
 <p><a href="settings">Back to settings</a></p><h1>Repository names in ${escapeHtml(org)}</h1>
 <p>A dry run: nothing is stored. ${links} to link, ${report.entries.length - links} refused.</p>
 <p>Check each link: a repository renamed to a name after the records looks like one that always had it.</p>
-${report.complete ? "" : `<p class="warn">This list is not complete.</p>`}${gaps.map((g) => `<p class="warn">${escapeHtml(g)}</p>`).join("")}
+${report.complete ? "" : `<p class="warn">This list is not complete, so it cannot be approved.</p>`}${gaps.map((g) => `<p class="warn">${escapeHtml(g)}</p>`).join("")}
+<p class="muted">Not read: message bodies, sealed event text and the cached board, so a name only there is not listed.</p>
+<p class="muted">The digest fixes what you approve: storing is refused if any answer here has changed.</p>
 <p class="muted">Digest ${report.digest}. <a href="api/backfill">Same data as JSON</a></p>
-${report.entries.map(entry).join("")}</main></body></html>`;
+${report.entries
+  .toSorted((a, b) => rank(a) - rank(b))
+  .map(entry)
+  .join("")}</main></body></html>`;
 }

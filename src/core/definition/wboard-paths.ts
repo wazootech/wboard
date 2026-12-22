@@ -50,6 +50,7 @@ export const WBOARD_ALWAYS_HUMAN: readonly string[] = Object.freeze([
   "tests/github*",
   "tests/fixtures/**",
   "tests/app-review.test.ts",
+  "tests/backfill*",
   "tests/card-evidence.test.ts",
   "tests/finding-meta.test.ts",
   "tests/retraction*",

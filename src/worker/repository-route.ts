@@ -1,7 +1,7 @@
+import { handleBackfillRead } from "@/worker/backfill-read.ts";
 import { durableLogSql } from "@/worker/event-log.ts";
 import { RepositoryRegistry } from "@/worker/repository-registry.ts";
 import type { Sighting } from "@/worker/repository-shapes.ts";
-import { storedNames } from "@/worker/stored-names.ts";
 import type { ReportKv } from "@/worker/stored-records.ts";
 
 /** REPOSITORIES_PATH is where the Worker reaches an org's repositories in its PresenceObject. It is never routed from outside. */
@@ -15,7 +15,7 @@ export type RepositoryStorage = Parameters<typeof durableLogSql>[0] & { kv: Repo
  * POST records a Sighting, giving its ref or 400.
  */
 export async function handleRepositories(request: Request, storage: RepositoryStorage): Promise<Response> {
-  if (request.method === "GET") return Response.json(storedNames(storage.sql, storage.kv));
+  if (request.method === "GET") return handleBackfillRead(storage);
   if (request.method !== "POST") return Response.json({ error: "method not allowed" }, { status: 405 });
   try {
     const sighting = (await request.json()) as Sighting;

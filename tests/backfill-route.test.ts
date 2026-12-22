@@ -1,10 +1,14 @@
-import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, mock, setSystemTime, spyOn, test } from "bun:test";
 import { dashboard } from "@/hosted/dashboard.ts";
 import { handleBackfill, type Report } from "@/hosted/backfill.ts";
+import { backfillPage } from "@/hosted/backfill-page.ts";
 import { routeToOrg } from "@/worker/route.ts";
 import { BOARD, waiverWorld } from "./fixtures/waiver-world.ts";
 
-afterEach(() => void mock.restore());
+afterEach(() => {
+  mock.restore();
+  setSystemTime();
+});
 
 type World = Awaited<ReturnType<typeof waiverWorld>>;
 const repo = { id: 7, full_name: "acme/app", created_at: "1970-01-02T00:00:00Z" };
@@ -24,7 +28,17 @@ async function owners(github = () => Response.json(repo)) {
   return { ...w, reads };
 }
 
-async function ask(w: World, path = "/api/backfill", headers: Record<string, string> = {}, method = "GET") {
+let clock = Date.now();
+
+/** ask sends a request a minute and more after the last one, unless `soon`. */
+async function ask(
+  w: World,
+  path = "/api/backfill",
+  headers: Record<string, string> = {},
+  method = "GET",
+  soon = false,
+) {
+  if (!soon) setSystemTime(new Date((clock += 61_000)));
   const all = { cookie: await w.cookie(), ...headers };
   const response = await dashboard("acme", new Request(`${BOARD}${path}`, { method, headers: all }), path, w.deps);
   const text = await response.text();
@@ -51,7 +65,7 @@ describe("the backfill dry run route (#250)", () => {
     expect(answer.headers.get("cache-control")).toBe("no-store");
     const { complete, entries, digest } = JSON.parse(answer.text) as Report;
     expect(complete).toBe(true);
-    expect(entries).toMatchObject([{ name: "acme/app", decision: "link", id: "7", renamed: false }]);
+    expect(entries).toMatchObject([{ name: "acme/app", decision: "link", id: "7", flags: ["unconfirmed"] }]);
     expect(entries[0]!.uses.runs).toBe(1);
     expect(digest).toMatch(/^[0-9a-f]{64}$/);
     expect(w.reads).toEqual(["bearer gh-ada"]);
@@ -64,7 +78,8 @@ describe("the backfill dry run route (#250)", () => {
     const page = await ask(w, "/backfill");
     expect(page.headers.get("cache-control")).toBe("no-store");
     expect(page.headers.get("content-type")).toStartWith("text/html");
-    for (const part of ["acme/app", "acme/&lt;web&gt;", "GitHub ID 7", "was renamed or moved", "nothing is stored"])
+    const parts = ["acme/app", "acme/&lt;web&gt;", "GitHub ID 7", "was renamed or moved", "no run confirms this"];
+    for (const part of [...parts, "nothing is stored", "The digest fixes what you approve", "message bodies"])
       expect(page.text).toContain(part);
     expect(page.text).not.toContain("This list is not complete");
   });
@@ -112,6 +127,72 @@ describe("the backfill dry run route (#250)", () => {
     expect(w.reads).toHaveLength(1);
   });
 
+  test("one report runs at a time, and at most one a minute, with a plain message", async () => {
+    const w = await owners();
+    const internal = () =>
+      w.object.fetch(
+        new Request("https://presence.internal/internal/repositories", { headers: { "x-wboard-org": "acme" } }),
+      );
+    const both = await Promise.all([internal(), internal()]);
+    expect(both.map((r) => r.status).sort()).toEqual([200, 429]);
+    const soon = await ask(w, "/backfill", {}, "GET", true);
+    expect(soon.status).toBe(429);
+    expect(soon.text).toContain("less than a minute ago");
+    expect(soon.headers.get("cache-control")).toBe("no-store");
+    expect((await ask(w)).status).toBe(200);
+  });
+
+  test("a record with a name that cannot be read marks the list incomplete and is shown", async () => {
+    const w = await owners();
+    w.sql.exec("UPDATE sessions SET task = 'not a name'");
+    const { complete, unreadable } = await report(w);
+    expect([complete, unreadable]).toEqual([false, { runs: 1 }]);
+    const page = (await ask(w, "/backfill")).text;
+    expect(page).toContain("cannot be approved");
+    expect(page).toContain("runs: 1 records hold a name wboard cannot read");
+  });
+
+  test("the page escapes what it shows, lists risky links first, then clean ones, then refused", () => {
+    const entry = { uses: {}, oldest: 1, newest: 2, id: "7", createdAt: 0, detail: null, refusal: null, flags: [] };
+    const link = { ...entry, decision: "link" as const, currentName: "a/b", runs: 1 };
+    const page = backfillPage("<org>", {
+      version: 1,
+      complete: false,
+      cutoff: { at: 1, rows: {} },
+      cut: ["<cut>"],
+      unreadable: {},
+      digest: "d",
+      entries: [
+        { ...entry, name: "a/refused", decision: "refused", refusal: "legal", currentName: null, runs: 0 },
+        { ...link, name: "a/clean" },
+        { ...link, name: "a/<risky>", flags: ["shared"] },
+      ],
+    });
+    expect(page).not.toMatch(/<org>|<cut>|<risky>/);
+    expect(page).toContain("&lt;cut&gt;");
+    const at = ["a/&lt;risky&gt;", "a/clean", "a/refused"].map((name) => page.indexOf(`<h2>${name}</h2>`));
+    expect(at).toEqual(at.toSorted((a, b) => a - b));
+    expect(at[0]).toBeGreaterThan(0);
+  });
+
+  test("a report that fails says so, and logs one fixed line", async () => {
+    const logged = spyOn(console, "error").mockImplementation(() => {});
+    const answer = await handleBackfill(new Request(`${BOARD}/api/backfill`), "/api/backfill", {
+      org: "acme",
+      presence: {
+        fetch: async () => {
+          throw new Error("acme/secret");
+        },
+      },
+      read: async () => ({ ok: false, why: "HTTP 404" }),
+      isOwner: async () => true,
+      now: Date.now,
+    });
+    expect(answer!.status).toBe(503);
+    expect(await answer!.text()).not.toContain("secret");
+    expect(logged.mock.calls).toEqual([["wboard backfill: the report failed"]]);
+  });
+
   test("no public path reaches the report or the names behind it", async () => {
     const w = await owners();
     let forwarded = 0;
@@ -137,7 +218,7 @@ describe("the backfill dry run route (#250)", () => {
       runs: [],
       seen: [],
     }));
-    const stored = { names, cut: [] as string[], unreadable: {} };
+    const stored = { cutoff: { at: 1, rows: {} }, names, known: {}, cut: [] as string[], unreadable: {} };
     const run = async (reads: { most: number; atOnce: number; forMs: number }, takes = 0) => {
       let [running, peak, clock, count] = [0, 0, 0, 0];
       const response = await handleBackfill(new Request(`${BOARD}/api/backfill`), "/api/backfill", {
@@ -162,8 +243,20 @@ describe("the backfill dry run route (#250)", () => {
     expect(await run({ most: 3, atOnce: 2, forMs: 1000 })).toEqual({ complete: false, peak: 2, count: 3, unread: 2 });
     expect(await run({ most: 9, atOnce: 1, forMs: 20 }, 10)).toEqual({ complete: false, peak: 1, count: 2, unread: 3 });
     expect(await run({ most: 9, atOnce: 9, forMs: 20 })).toEqual({ complete: true, peak: 5, count: 5, unread: 0 });
-    stored.cut.push("sessions: only the oldest 1 records were read");
+    stored.cut.push("sessions: only 1 records were read");
     expect((await run({ most: 9, atOnce: 9, forMs: 20 })).complete).toBe(false);
+  });
+
+  test("a refused or limited read leaves the list incomplete; a final answer does not", async () => {
+    for (const [status, complete] of [
+      [401, false],
+      [403, false],
+      [429, false],
+      [451, true],
+    ] as const) {
+      const w = await owners(() => new Response("{}", { status }));
+      expect([status, (await report(w)).complete]).toEqual([status, complete]);
+    }
   });
 
   test("the settings page links to the report for owners only", async () => {

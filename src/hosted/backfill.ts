@@ -1,13 +1,17 @@
-import { decide, type Read, type ReportEntry, reportDigest } from "@/core/scm/backfill.ts";
+import { REPORT_VERSION, reportDigest } from "@/core/scm/backfill-digest.ts";
+import { decideAll, type Read, type ReportEntry, UNANSWERED } from "@/core/scm/backfill.ts";
 import type { RepositoryIdReader } from "@/core/scm/repository.ts";
 import { backfillPage } from "@/hosted/backfill-page.ts";
 import { REPOSITORIES_PATH } from "@/worker/repository-route.ts";
 import { ORG_HEADER, type PresenceStub } from "@/worker/route.ts";
-import type { NamedRecords } from "@/core/scm/stored-names.ts";
-import type { StoredNames } from "@/worker/stored-names.ts";
+import type { Cutoff, NamedRecords, StoredNames } from "@/core/scm/stored-names.ts";
+import { LIMITS } from "@/worker/stored-names.ts";
 
-/** READS bounds the GitHub reads of one report: how many, how many at once, and for how long new ones start. */
-export const READS = { most: 200, atOnce: 4, forMs: 20_000 };
+/**
+ * READS bounds the GitHub reads of one report: how many, how many at once, and for how long new ones start. Every name
+ * listed can be read, and redirects included they stay far under a paid Worker's 10,000 subrequests.
+ */
+export const READS = { most: LIMITS.names, atOnce: 6, forMs: 45_000 };
 
 /** BackfillDeps is what one signed-in person's report needs. */
 export interface BackfillDeps {
@@ -22,8 +26,10 @@ export interface BackfillDeps {
 
 /** Report is the dry run: every stored name with its proposed link or refusal. Nothing is stored. */
 export interface Report {
-  /** complete is false when anything was cut, not read or not readable, so the list may miss something. */
+  version: number;
+  /** complete is false when anything was cut, not read or not readable; such a list cannot be approved. */
   complete: boolean;
+  cutoff: Cutoff;
   cut: string[];
   unreadable: StoredNames["unreadable"];
   entries: ReportEntry[];
@@ -47,19 +53,20 @@ async function resolve(names: NamedRecords[], deps: BackfillDeps): Promise<Read[
   return reads;
 }
 
-/** backfillReport lists the org's stored repository names and what each would link to. */
-export async function backfillReport(deps: BackfillDeps): Promise<Report> {
+/** backfillReport lists the org's stored repository names and what each would link to; undefined when too soon. */
+export async function backfillReport(deps: BackfillDeps): Promise<Report | undefined> {
   const request = new Request(`https://presence.internal${REPOSITORIES_PATH}`);
   request.headers.set(ORG_HEADER, deps.org);
   const response = await deps.presence.fetch(request);
+  if (response.status === 429) return undefined;
   if (!response.ok) throw new Error(`the stored names were not read: HTTP ${response.status}`);
-  const { names, cut, unreadable } = (await response.json()) as StoredNames;
-  const reads = await resolve(names, deps);
-  const readable = new Map(reads.flatMap((read) => (read.ok ? [[read.id, read.name] as const] : [])));
-  const entries = names.map((name, i) => decide(name, reads[i]!, readable));
-  const missed = entries.some((e) => e.refusal === "read_failed" || e.refusal === "not_read");
+  const stored = (await response.json()) as StoredNames;
+  const { cutoff, cut, unreadable } = stored;
+  const entries = decideAll(stored, await resolve(stored.names, deps));
+  const missed = entries.some((e) => UNANSWERED.has(e.refusal));
   const complete = !missed && cut.length === 0 && Object.keys(unreadable).length === 0;
-  return { complete, cut, unreadable, entries, digest: reportDigest({ entries, cut, unreadable }) };
+  const digest = reportDigest({ org: deps.org, cutoff, cut, unreadable, entries });
+  return { version: REPORT_VERSION, complete, cutoff, cut, unreadable, entries, digest };
 }
 
 const PATHS = ["/backfill", "/api/backfill"];
@@ -89,6 +96,7 @@ export async function handleBackfill(
   if (!(await deps.isOwner())) return refuse(403, "only org owners can read this report");
   try {
     const report = await backfillReport(deps);
+    if (!report) return refuse(429, "A report was run less than a minute ago. Wait a minute, then load this again.");
     if (path === "/api/backfill") return Response.json(report, { headers });
     return new Response(backfillPage(deps.org, report), {
       headers: { ...headers, "content-type": "text/html; charset=utf-8" },

@@ -127,6 +127,7 @@ describe("DEFAULT_ALWAYS_HUMAN", () => {
     ["**/*role*", "lib/org-role.ts"],
     ["**/*access*", "lib/message-access.ts"],
     ["**/*paid*", "lib/paid-start.ts"],
+    ["tests/backfill*", "tests/backfill.test.ts"],
   ];
 
   test("each default covers a path no other default does", () => {
