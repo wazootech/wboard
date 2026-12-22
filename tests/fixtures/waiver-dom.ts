@@ -16,6 +16,8 @@ export class Node {
   className = "";
   value = "";
   tabIndex?: number;
+  /** focusedWith is what the last focus() call was given. */
+  focusedWith?: { preventScroll?: boolean };
   private own = "";
   private off = false;
   private readonly listeners = new Map<string, () => void>();
@@ -86,9 +88,11 @@ export class Node {
   fire(event: string): void {
     this.listeners.get(event)?.();
   }
-  focus(): void {
+  focus(options?: { preventScroll?: boolean }): void {
     this.focused.node = this;
+    this.focusedWith = options;
   }
+  setSelectionRange(): void {}
   /** all lists this node and every node under it. */
   all(): Node[] {
     return [this, ...this.children.flatMap((c) => (typeof c === "string" ? [] : c.all()))];

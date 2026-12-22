@@ -45,6 +45,7 @@ export function waiverPage(answer: (sent: Sent) => Response | Promise<Response>,
   let refreshes = 0;
   let dropped = 0;
   const made = {} as WaiverPage;
+  const composers = new Map<string, { input: Node }>();
   const nothing = () => undefined;
   const globals = {
     document: {
@@ -75,8 +76,16 @@ export function waiverPage(answer: (sent: Sent) => Response | Promise<Response>,
     legacyLine: nothing,
     startControl: nothing,
     dropStarts: () => void dropped++,
-    messageControl: nothing,
-    composers: new Map(),
+    // A card held by someone has a message box, registered for render to hand focus back to.
+    messageControl: (task: { id: string }) => {
+      const input = new Node("input", focus);
+      input.dataset.messageTask = task.id;
+      composers.set(task.id, { input });
+      return input;
+    },
+    composers,
+    who: () => "bea",
+    live: nothing,
     showSpend: nothing,
     // A column here is just its cards, drawn by the page's own card().
     columnSection: (column: { cards: object[] }) => {

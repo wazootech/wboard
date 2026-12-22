@@ -148,3 +148,59 @@ test("the card passes its head and waiver on, and a local board offers no waiver
   const local = waiverPage(serve, "").card({ ...shown, evidence });
   expect(local.querySelector(".waiver")).toBeNull();
 });
+
+test("the board catches up when composing ends, and only the composing panel ends it", async () => {
+  const { page, node } = await open();
+  const other = page.waiverControl({ ...failed, runId: "ws_2" }, HEAD)!;
+  const why = fill(node);
+  why.fire("compositionstart");
+  page.render(columns(failed));
+  // Another panel redrawing its buttons does not end this one's composition.
+  await click(other, "Waive evidence");
+  await click(other, "Cancel");
+  expect(page.composing()).toBe(true);
+  expect(page.rendered).toHaveLength(1);
+  why.fire("compositionend");
+  expect(page.composing()).toBe(false);
+  expect(page.rendered).toHaveLength(2);
+});
+
+test("a refusal hands focus to the button again, unless the person has moved on", async () => {
+  for (const stays of [true, false]) {
+    const late = Promise.withResolvers<Response>();
+    const { page, node } = await open((sent) => (sent.method === "GET" ? serve(sent) : (late.promise as never)));
+    fill(node);
+    await click(node, "Sign waiver");
+    const elsewhere = new Node("input", page.focus);
+    if (!stays) elsewhere.focus();
+    late.resolve(Response.json({ error: "no" }, { status: 409 }));
+    await settle();
+    expect(page.focus.node).toBe(stays ? node.find("button", "Waive evidence") : elsewhere);
+  }
+});
+
+test("a sign that lands mid-composition keeps focus on the card", async () => {
+  const late = Promise.withResolvers<Response>();
+  const { page, node } = await open((sent) => (sent.method === "GET" ? serve(sent) : (late.promise as never)));
+  const why = fill(node);
+  await click(node, "Sign waiver");
+  why.focus();
+  why.fire("compositionstart");
+  page.render(columns({ ...failed, waiver }));
+  late.resolve(Response.json({}));
+  await settle();
+  expect(page.focus.node?.textContent).toBe("Withdraw waiver");
+});
+
+test("a refresh hands the message box its focus back without scrolling", () => {
+  const page = waiverPage(serve);
+  const held = [{ name: "pr", cards: [{ task: { ...task, id: "acme/app#7" }, holder: {}, column: "pr" }] }];
+  page.render(held);
+  const box = page.board.querySelector("input")!;
+  box.focus();
+  page.render(held);
+  const next = page.board.querySelector("input")!;
+  expect(next).not.toBe(box);
+  expect(page.focus.node).toBe(next);
+  expect(next.focusedWith).toEqual({ preventScroll: true });
+});

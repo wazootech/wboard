@@ -1017,6 +1017,8 @@
           if (deferred) render(...deferred);
         };
         const show = (...children) => {
+          // Removing a focused box or button would drop focus off the card.
+          if (body.contains(document.activeElement)) status.focus();
           body.replaceChildren(...children);
           release();
         };
@@ -1280,7 +1282,7 @@
         if (done) dropStarts(columns);
         const box = typing && composers.get(typing);
         if (box) {
-          box.input.focus();
+          box.input.focus({ preventScroll: true });
           box.input.setSelectionRange(...caret);
         }
         showSpend(columns);
