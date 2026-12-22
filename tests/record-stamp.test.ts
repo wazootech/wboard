@@ -16,6 +16,7 @@ import { EventLog } from "@/worker/event-log.ts";
 import { createRepositoryTables } from "@/worker/repository-tables.ts";
 import { ORG_HEADER } from "@/worker/route.ts";
 import { readRuns } from "@/worker/run-tables.ts";
+import type { Tally } from "@/worker/verify-route.ts";
 import { FakeAdapter } from "./fixtures/fake-adapter.ts";
 import { memorySql } from "./fixtures/memory-sql.ts";
 import { scope, seal } from "./fixtures/seal-fixtures.ts";
@@ -36,6 +37,7 @@ function world(org = `org-${++orgs}`) {
   spyOn(globalThis, "fetch").mockImplementation((async (input: string | URL | Request) => {
     const path = new URL(input instanceof Request ? input.url : String(input)).pathname;
     if (path === "/user") return Response.json({ login: "ada", id: 42 });
+    if (path.includes("/memberships/")) return Response.json({ role: "admin", state: "active" });
     return new Response(null, { status: 204 });
   }) as typeof fetch);
   const sql = memorySql();
@@ -88,7 +90,13 @@ function world(org = `org-${++orgs}`) {
     return readRuns(sql, "1 = ?", [1]).at(-1)!;
   };
   const events = () => new EventLog(sql, () => org).range(0, 500);
-  return { sql, call, github, preview, start, events, values, warned, org };
+  /** verify is what an org owner's check of every stored hash answers (#496). */
+  const verify = async () => {
+    const headers = { [ORG_HEADER]: org, authorization: "Bearer owner" };
+    const response = await object.fetch(new Request("https://presence.internal/v1/events/verify", { headers }));
+    return (await response.json()) as { types: Record<string, Tally>; next: string | null };
+  };
+  return { sql, call, github, preview, start, events, values, warned, org, verify };
 }
 
 type World = ReturnType<typeof world>;
@@ -170,6 +178,9 @@ describe("a record takes its reference from its run's row (#250)", () => {
       expect([kind, itemFromFields(events.find((e) => e.kind === kind)!.subject)]).toEqual([kind, item]);
     for (const event of events) expect(itemFromFields(event.subject)).toEqual(item);
     await whole(w);
+    const { types } = await w.verify();
+    for (const kind of ["events", "verdicts", "seals", "delegations", "waivers"])
+      expect([kind, types[kind]!.failed, types[kind]!.withRefs! > 0]).toEqual([kind, 0, true]);
   });
 
   test("with no row nothing names a repository, and records are stored as they came", async () => {
@@ -223,6 +234,12 @@ describe("a record takes its reference from its run's row (#250)", () => {
     const stamped = w.events().map((e) => "repo_id" in e.subject);
     expect([stamped.includes(true), stamped.includes(false)]).toEqual([true, true]);
     await whole(w);
+    const { types, next } = await w.verify();
+    expect([next, ...Object.values(types).map((tally) => tally.failed)]).toEqual([null, 0, 0, 0, 0, 0, 0]);
+    expect([types.verdicts, types.delegations]).toMatchObject([
+      { withRefs: 1, withoutRefs: 1 },
+      { withRefs: 1, withoutRefs: 1 },
+    ]);
   });
 
   test("a carry keeps the reference it repeats, whatever the row says by then", async () => {
