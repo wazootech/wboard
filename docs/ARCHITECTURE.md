@@ -398,7 +398,8 @@ unchanged and the carry receipt links old and new base. A base change blocks it,
 when the base changed a covered file since the review, or when wboard cannot read the whole list of what
 changed there (a failed read, 300 files or more, or a rewound branch). A diff hash change, including
 tests, docs, or lint config only, and a definition hash mismatch each block merge until a fresh
-verdict exists (#140, #199).
+verdict exists (#140, #199). A review with no saved record goes to a person, except an ITERATE at exactly the reviewed
+head, whose findings need no record to start a fixer (#326).
 
 Sufficiency defaults fit the ordinary reviewer path: grade 2 evidence, meaning the claim is pointed
 at the line, coverage of every changed path named in the covers list, and no negative control.
@@ -473,7 +474,8 @@ read as checks_unavailable, which never reads as clean. The gate does not merge 
 unavailable and does not send the writer to iterate for cancellation alone. The gate decision
 records the verdict, diff hash, unavailable checks state, failure reason checks_unavailable, and
 waiting-for-checks outcome, superseded when checks settle (#140,
-#195). Gate decisions are logged superseding records, a human override is a superseding
+#195). Each `gate_decided` event names the verdict record it decided from, or none, with the failure reason and the
+record's same-family mark (#326). Gate decisions are logged superseding records, a human override is a superseding
 decision with reason and decider that never edits the verdict, and auto-merge is off by default.
 Factory, org policy, merge policy, and workflow changes are never auto-merge eligible, and deploy or
 publish opt-in does not lift that exclusion (#140, #195).

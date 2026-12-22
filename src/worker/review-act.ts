@@ -144,16 +144,15 @@ export async function actOnReview(deps: SyncDeps, reviewer: RunRecord): Promise<
   );
   const decided = await decide(deps, settings, reviewer, reading, young);
   if (!decided) return;
-  const { decision, head } = decided;
+  const { decision, head, ...relied } = decided;
   // A fixer's token is had before the claim, so a transient failure to mint it waits for a later tick, as a read does.
   const fix = decision.outcome === "iterate" ? await fixAccess(settings, reviewer.task) : {};
   if (young && "error" in fix && isTransient(fix.error)) return;
-  const { waiverId } = decided;
   const action: ReviewAction = {
     stage: "acting",
     claim: crypto.randomUUID(),
     ...decision,
-    ...(waiverId && { waiverId }),
+    ...relied,
     at: deps.now(),
   };
   const claimed = await deps.internal.update(reviewer.id, { act: action });
@@ -164,10 +163,13 @@ export async function actOnReview(deps: SyncDeps, reviewer: RunRecord): Promise<
   // The waiver ID names the waiver a merge relied on: a refused merge ends as `human` and drops it.
   const { waiverId: used, ...rest } = action;
   const final = { ...rest, stage: "done" as const, ...result };
-  await deps.internal.update(reviewer.id, {
-    act:
-      used && final.outcome === "merge"
-        ? { ...final, waiverId: used, reason: `${final.reason}; evidence waived by ${used}` }
-        : final,
-  });
+  const finish = () =>
+    deps.internal.update(reviewer.id, {
+      act:
+        used && final.outcome === "merge"
+          ? { ...final, waiverId: used, reason: `${final.reason}; evidence waived by ${used}` }
+          : final,
+    });
+  // The update and its gate_decided event commit together, so a failed one wrote neither and is safe to send again.
+  await finish().catch(finish);
 }

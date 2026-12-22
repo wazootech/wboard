@@ -39,6 +39,12 @@ export interface ReviewAction {
   deploy?: DeployCheck;
   /** waiverId is the waiver whose cover let the evidence gate pass, when one did. */
   waiverId?: string;
+  /** verdictId is the verdict record the gate decided from; absent when it decided without one. */
+  verdictId?: string;
+  /** sameFamily is that record's: whether author and verifier are one model family. */
+  sameFamily?: boolean | "unknown";
+  /** definition is how that record's definition hash compared, when the gate got that far and they agreed. */
+  definition?: "matched" | "unstamped";
   /** fixer is wboard's ID for the fixer session an ITERATE started. */
   fixer?: string;
 }

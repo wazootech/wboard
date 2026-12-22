@@ -1,4 +1,5 @@
 import type { ReviewFacts } from "@/backend/review-policy/facts.ts";
+import type { ReviewAction } from "@/backend/review-policy/record.ts";
 import { gate, type GateResult } from "@/backend/review-policy/gate.ts";
 import type { ReviewSettings } from "@/backend/review-policy/reviewer.ts";
 import type { RunRecord } from "@/core/run.ts";
@@ -20,13 +21,15 @@ import { sealAt } from "@/worker/verdict-record.ts";
  * that receipt before anything acts on it, and asks gateVerdict. Any doubt goes to a person.
  */
 
-/** Judged is the decision, and the waiver a merge would rely on. */
-export interface Judged {
+/** Judged is the decision, the record it was made from, and the waiver a merge would rely on. */
+export interface Judged extends Pick<ReviewAction, "verdictId" | "sameFamily" | "definition"> {
   decision: GateResult;
   waiverId?: string;
 }
 
 const human = (reason: string): Judged => ({ decision: { outcome: "human", reason: reason.slice(0, 200) } });
+
+const from = (record: VerdictRecord) => ({ verdictId: record.id, sameFamily: record.sameFamily });
 
 /** standing is the pull request's record nothing supersedes, when it is this review's, or why there is none to use. */
 function standing(all: readonly VerdictRecord[], pullRequest: string | undefined, reviewer: string) {
@@ -91,7 +94,7 @@ export async function judgeVerdict(
     return human("the stored verdict record does not match what was saved for this run");
   }
   const writer = await deps.internal.get(review.writer);
-  if (!writer) return human("the run that wrote the pull request is unknown");
+  if (!writer) return { ...human("the run that wrote the pull request is unknown"), ...from(found) };
   const context = {
     definitionHash: writer.definition?.hash ?? null,
     sourceHashes: [],
@@ -107,7 +110,10 @@ export async function judgeVerdict(
   const record = merging ? await carry(deps, found, next, context) : found;
   // The record may only narrow what the reviewer said: a MERGE with notes above nit is not a request for a fixer.
   if (merging && statusOutcome(record).verdict === "iterate")
-    return human("the reviewer passed it, but with notes above nit, or notes wboard did not get");
+    return {
+      ...human("the reviewer passed it, but with notes above nit, or notes wboard did not get"),
+      ...from(record),
+    };
   const waivers = (await deps.internal.waiversFor?.(writer.id)) ?? [];
   const now = deps.now();
   const evidence = evidenceFor({ seals, waivers, record, head: facts.head, identity, now });
@@ -122,5 +128,7 @@ export async function judgeVerdict(
     ? ` (CI of the reviewed commit ${review.head?.slice(0, 7)})`
     : "";
   const reason = `${result.reason}${ofChecks}`;
-  return { decision: { outcome: result.outcome, reason }, ...(waiverId && { waiverId }) };
+  const { definition } = result;
+  const decision = { outcome: result.outcome, reason };
+  return { decision, ...from(record), ...(definition && { definition }), ...(waiverId && { waiverId }) };
 }

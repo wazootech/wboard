@@ -107,6 +107,8 @@ function checksProblem(verdict: VerdictRecord): VerdictGateResult | undefined {
 /**
  * gateVerdict decides what happens to a pull request from a verdict record. It checks what is specific to the verdict,
  * maps its status to today's outcomes and calls gate(), which keeps every other rule. Green CI alone never merges.
+ * It is the one waiver path for a review judged from a record: sealProblem decides what a waiver covers, and gate()
+ * then reads the evidence as settled. gate() reads a waiver itself only for a review from before records (#326).
  */
 export function gateVerdict(verdict: VerdictRecord, facts: VerdictFacts, policy: ReviewPolicy): VerdictGateResult {
   try {

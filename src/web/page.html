@@ -1150,7 +1150,10 @@
         const marks = rec
           ? [
               `${rec.status.replace(/_/g, " ")}, grade ${rec.grade}, by ${rec.producer}`,
+              rec.stale && (review.status === "needs-you" ? "stale" : `stale: ${rec.stale}`),
+              rec.carriedFrom && `carried from ${rec.carriedFrom}, same patch`,
               rec.sameFamily === true && "same family, weaker",
+              rec.sameFamily === "unknown" && "model family unknown",
               rec.provisional && "evidence pending",
               rec.advisory && "advisory: a person merges",
               rec.notesUnknown && "notes unknown",

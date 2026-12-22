@@ -2,7 +2,7 @@ import type { CardReview } from "@/backend/review-policy/card.ts";
 import type { Inputs, Projected } from "@/core/log/inputs.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { CardEvidence } from "@/core/seal/view.ts";
-import { type CardRecord, verdictPull } from "@/core/verdict/card-record.ts";
+import { type CardRecord, staleOf, verdictPull } from "@/core/verdict/card-record.ts";
 import { cursorOf } from "@/worker/cursor.ts";
 import type { DelegationStore } from "@/worker/delegations.ts";
 import type { EventLog } from "@/worker/event-log.ts";
@@ -71,7 +71,8 @@ function withRecords(
     // Only the record of the run the card was built from shows: another round's result is not this card's.
     const id = review.runId;
     const record = pull === undefined || id === undefined ? undefined : recordFor(task, pull, has(id));
-    out[task] = record?.reviewerRunId === id ? { ...review, record } : review;
+    const stale = staleOf(review.reason);
+    out[task] = record?.reviewerRunId === id ? { ...review, record: { ...record!, ...(stale && { stale }) } } : review;
   }
   return out;
 }

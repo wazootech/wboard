@@ -113,13 +113,25 @@ Worker's caller sees an error, not an HTTP 500), and a retried cron call finds n
   the board. `MessageStore.salt(id)` reads it, and no route exposes it until the export and verify slice does. The sweep
   deletes it with the message, so a `message_sent` hash can be checked only while the body is kept (30 days). A body with
   a lone surrogate cannot be hashed, so the API answers 400 with the reason and writes nothing.
-- `RunStore.update`: `verdict_recorded` (verdict, round and the reviewed head SHA, with no `verdict_id`: the merge gate decides from the stored record,
-  whose own event below has it) whenever
-  `review.verdict` changes; `gate_decided` (outcome; `merge_gate_blocked` when the outcome is `human` (not for an `evidence_unsettled` reason),
-  `review_send_back` when it is `iterate`; `waiver_id` when a signed waiver let the merge through) when `act.stage`
-  becomes `done`; `merge_recorded` (merge SHA) when
+- `RunStore.update`: `verdict_recorded` (verdict, round and the reviewed head SHA, with no `verdict_id`: it is the reviewer's own verdict,
+  and the stored record has its own event below) whenever
+  `review.verdict` changes; `gate_decided` when `act.stage` becomes `done` (below); `merge_recorded` (merge SHA) when
   `act.mergeSha` first appears. These are `system` events on the reviewer's run, stamped when the update happened, not
   when the reviewer ended. A repeated reading, or a deploy check settling, adds nothing.
+
+### `gate_decided` (#326)
+
+- **Record.** `subject.verdict_id` is the verdict record the gate decided from: the carried one after a rebase. It is
+  null when the gate decided without one: a review from before records, no saved record, a superseded or altered one,
+  a failure to read, today's gate refusing before the record was read, or a claim written before this field.
+- **Detail.** `outcome`; `waiver_id` when a signed waiver let the merge through; `same_family`, the record's `true`,
+  `false` or `"unknown"`, absent with no record; `definition`, `matched` or `unstamped`, absent when the gate did not
+  get as far as agreeing the definition. Events written before these keys are still valid.
+- **Failure reason.** `evidence_unsettled`, `definition_stale` or `checks_unavailable` when a `human` outcome's reason
+  starts with that code; else `merge_gate_blocked` for `human`, `review_send_back` for `iterate`, and null for `merge`.
+- **Once.** It commits in the transaction that marks the action `done`, so a run has at most one, and a later event can
+  name it by `run_id` and its `seq`. A failed append writes neither: the sync retries once, then the claim stays
+  `acting`, nothing is acted on twice, and after 10 minutes the sweep records `human` for it, still naming the record.
 
 ## Verdict emission (#322)
 

@@ -3,13 +3,13 @@ import type { ReviewSettings } from "@/backend/review-policy/reviewer.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { SyncDeps } from "@/worker/cloud-sync.ts";
 import type { Reading } from "@/worker/review-seals.ts";
-import { judgeVerdict } from "@/worker/verdict-gate.ts";
+import { type Judged, judgeVerdict } from "@/worker/verdict-gate.ts";
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const human = (reason: string): GateResult => ({ outcome: "human", reason: reason.slice(0, 200) });
 
-/** Decided is the gate's answer on a review, the head a merge is pinned to, and the waiver a merge would rely on. */
-export type Decided = { decision: GateResult; head: string; waiverId?: string };
+/** Decided is the gate's answer on a review, what it was made from, and the head a merge is pinned to. */
+export type Decided = Judged & { head: string };
 
 /**
  * decide asks the gate. A review stamped with `verdictRecord` is judged from its stored record (#326); an older one
