@@ -5,7 +5,7 @@ import { parseConfig } from "@/config/parse.ts";
 import type { Fetch } from "@/core/fetch.ts";
 import { GITHUB } from "@/core/scm/github.ts";
 import type { RepoRef } from "@/core/scm/types.ts";
-import { createGitHub } from "@/github/client.ts";
+import { createGitHub, GitHubError } from "@/github/client.ts";
 import { githubListWorkItems, githubPollEvents, type ListDeps } from "@/github/list.ts";
 
 const real = globalThis.fetch;
@@ -70,4 +70,10 @@ test("a reply that is not JSON is not reported as a network error (#365)", async
   expect(await assignIfFree("t", "acme/app#7", "ada")).toBe(
     "could not read acme/app#7 to assign it (an unreadable reply)",
   );
+});
+
+test("`next` reports a reply that is not JSON as a GitHub failure, which the CLI prints (#365)", async () => {
+  answer(async () => new Response("<html>"));
+  await expect(viewerLogin("t")).rejects.toBeInstanceOf(GitHubError);
+  await expect(viewerLogin("t")).rejects.toThrow("GitHub GraphQL returned an unreadable reply");
 });

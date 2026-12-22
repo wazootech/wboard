@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 
 /** Allowance is a place that may reach GitHub: an exact file, or a folder prefix ending in "/", or a "prefix*" stem. */
 type Allowance = string;
@@ -19,11 +19,15 @@ const API_ALLOWED: Allowance[] = [
   "src/hosted/oauth.ts",
   "src/hosted/board-config.ts",
   "src/backend/managed-agents-vault.ts",
+  // The board page links to and shortens pull request addresses in the browser; it calls no GitHub API.
+  "src/web/page.html",
+  // The settings page shows the signed-in person's avatar from github.com.
+  "src/web/settings.html",
 ];
 
 const IMPORT = /from\s*["']@\/github\/|import\s*\(\s*["']@\/github\/|import\s+["']@\/github\//;
 // A link to wboard's own repository is help text, not a way into GitHub.
-const API = /api\.github\.com|github\.com\/(?!wazootech\/wboard)/;
+const API = /api\.github\.com|github\.com\/(?!wazootech\/wboard(?![\w.-]))/;
 
 function matches(path: string, allowance: Allowance): boolean {
   if (allowance.endsWith("*")) return path.startsWith(allowance.slice(0, -1));
@@ -32,7 +36,8 @@ function matches(path: string, allowance: Allowance): boolean {
 
 const sources = new Map<string, string>();
 for (const entry of readdirSync("src", { recursive: true, encoding: "utf8" })) {
-  if (!/\.tsx?$/.test(entry)) continue;
+  // Every file counts, pages and styles too.
+  if (statSync(`src/${entry}`).isDirectory()) continue;
   const path = `src/${entry.replaceAll("\\", "/")}`;
   if (path.startsWith("src/github/")) continue;
   sources.set(path, readFileSync(path, "utf8"));
@@ -70,6 +75,12 @@ test("only allowed files name GitHub's API hosts", () => {
 test("a GitHub web address counts, and a link to wboard's own repository does not (#365)", () => {
   expect(API.test("https://github.com/${owner}/${repo}")).toBe(true);
   expect(API.test("see https://github.com/wazootech/wboard#get-started")).toBe(false);
+  expect(API.test('href="https://github.com/wazootech/wboard"')).toBe(false);
+  expect(API.test("https://github.com/wazootech/wboard-evil")).toBe(true);
+});
+
+test("the API rule reads every file under src/, not only TypeScript (#365)", () => {
+  expect([...sources.keys()]).toContain("src/web/tokens.css");
 });
 
 test("every API allowance is still needed", () => {
