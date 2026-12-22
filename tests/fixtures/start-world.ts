@@ -45,11 +45,12 @@ export function startWorld() {
     delete: (name: string) => kvMap.delete(name),
   };
   const grants: StartGrantDeps = { delegations, sessions: store, key, org: "acme", kv, now: () => now.at };
-  const parts: Pick<Internal, "start" | "reserve" | "update" | "recordSpend"> = {
+  const parts: Pick<Internal, "start" | "reserve" | "update" | "recordSpend" | "lease"> = {
     start: async (request) => startGrant(grants, request),
     reserve: async (record) => reserveStart(store, record),
     update: async (id, change) => store.update(id, change),
     recordSpend: async () => {},
+    lease: async () => true,
   };
   const internal = parts as Internal;
   const presence = { put: async (input: PresenceInput) => input, release: async () => {} } as unknown as PresenceClient;

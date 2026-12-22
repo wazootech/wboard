@@ -36,7 +36,7 @@ export interface CloudDeps {
   tools?: { url: string; issue: IssueSessionToken };
   /** stamp reads the definition identity a new delegation is granted under (#303). */
   stamp?: (task?: string) => Promise<DefinitionStamp | undefined>;
-  /** note records the reserved run's repository (#250). */
+  /** note reads the work item's repository before the run is reserved (#250). */
   note?: NoteRepository;
 }
 
@@ -81,15 +81,17 @@ export async function cloudStart(
   const bare = newRecord({ pilot, task, model, payer }, adapter, deps.now());
   const allowed = models.map((choice) => choice.id);
   const stamped = await withStamp(shown ?? {}, deps.stamp, delegation, task, internal);
-  const reservation = await reserveRun(internal, bare, allowed, delegation, stamped);
+  const repo = await deps.note?.(task);
+  const reservation = await reserveRun(internal, bare, allowed, delegation, { ...stamped, repo });
   if (reservation.kind === "existing") return;
   if (reservation.kind === "refused") throw new Error(`not started: ${reservation.reason}`);
-  if (reservation.kind === "conflict") throw new Error(liveRefusal(task, reservation.holder, "cloud run"));
+  if (reservation.kind === "conflict")
+    throw new Error(liveRefusal(task, reservation.holder, "cloud run", repo !== undefined));
   const record = reservation.session;
-  await deps.note?.(record);
   const fail = async (reason: string) => {
     await internal.update(record.id, { move: { state: "failed", endedBy: "adapter", reason } });
-    await deps.presence.release(task).catch(() => {});
+    // Only a lease this run holds: by name it could be another run's.
+    await internal.lease("release", { task, session: record.id }).catch(() => {});
   };
   try {
     await deps.presence.put(lease(record));

@@ -1,6 +1,7 @@
 import type { DefinitionStamp } from "@/core/definition/types.ts";
 import type { StartTermsView } from "@/core/delegation/start-terms.ts";
 import type { RunRecord } from "@/core/run.ts";
+import type { RepoId } from "@/core/scm/types.ts";
 import { FactoryRefused } from "@/hosted/factory-stamp.ts";
 import type { Reservation } from "@/worker/reserve.ts";
 import type { Internal } from "@/worker/internal.ts";
@@ -15,6 +16,8 @@ export interface ShownTerms {
   supersedes?: string;
   /** definition is the stamp the terms carry; a preview and its grant use the same one. */
   definition?: DefinitionStamp;
+  /** repo is the work item's repository as the Worker just read it (#250). Never from a client. */
+  repo?: RepoId;
 }
 
 /**

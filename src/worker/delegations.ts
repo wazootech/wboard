@@ -9,6 +9,7 @@ import {
   retractedCopy,
 } from "@/core/delegation/transitions.ts";
 import type { Delegation, DelegationId, Narrowing, Parked } from "@/core/delegation/types.ts";
+import type { RepoId } from "@/core/scm/types.ts";
 import { checkLoggable, type DelegationEvents } from "@/worker/delegation-events.ts";
 import { type SupersedeDeps, supersedeOpen } from "@/worker/delegation-supersede.ts";
 import { createDelegationTables, loadDelegation, saveDelegation } from "@/worker/delegation-rows.ts";
@@ -45,8 +46,8 @@ export class DelegationStore {
   }
 
   /** forTask lists a work item's delegations, oldest first. */
-  forTask(workItem: string): Delegation[] {
-    return idsOfItem(this.sql, "delegations", workItem).map((id) => this.mustGet(id));
+  forTask(workItem: string, repo?: RepoId): Delegation[] {
+    return idsOfItem(this.sql, "delegations", workItem, { repo }).map((id) => this.mustGet(id));
   }
 
   private mustGet(id: string): Delegation {
@@ -78,7 +79,7 @@ export class DelegationStore {
    * returns the first delegation and logs nothing, so a double click grants once. A draft is confirmed from its stored
    * row, which must carry the same terms hash the person saw, then granted.
    */
-  grant(d: Delegation, by: string): Delegation {
+  grant(d: Delegation, by: string, repo?: RepoId): Delegation {
     const stored = loadDelegation(this.sql, d.id);
     const drafted = stored?.status === "draft";
     const prior = this.sql.exec("SELECT id FROM delegations WHERE intent_key = ?", d.intentKey).toArray()[0];
@@ -90,8 +91,8 @@ export class DelegationStore {
     const at = this.now();
     const next: Delegation = { ...base, status: "granted", grantedAt: at, grantedBy: by as Delegation["grantedBy"] };
     return this.events.atomically(() => {
-      if (next.supersedes) supersedeOpen(this.supersession, next, by, at);
-      checkSingleOpen(this.forTask(next.granted.workItem), next);
+      if (next.supersedes) supersedeOpen(this.supersession(repo), next, by, at);
+      checkSingleOpen(this.forTask(next.granted.workItem, repo), next);
       if (drafted) {
         saveDelegation(this.sql, next);
         this.events.confirmed(next, by, at);
@@ -101,12 +102,13 @@ export class DelegationStore {
     });
   }
 
-  private get supersession(): SupersedeDeps {
+  private supersession(repo?: RepoId): SupersedeDeps {
     return {
       sql: this.sql,
       events: this.events,
       get: (id) => this.mustGet(id),
-      forTask: (workItem) => this.forTask(workItem),
+      forTask: (workItem) => this.forTask(workItem, repo),
+      proven: repo !== undefined,
     };
   }
 

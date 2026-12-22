@@ -54,7 +54,7 @@ export function stateHost(ctx: DurableObjectState, sessions: () => RunStore, pro
     load: () => ctx.storage.kv.get<PresenceRecord[]>(RECORDS) ?? [],
     save: (records) => ctx.storage.kv.put(RECORDS, records),
     wakeAt: (time) => void (time === undefined ? ctx.storage.deleteAlarm() : ctx.storage.setAlarm(time)),
-    ended: (task, by) => void sessions().endForTask(task, by),
+    ended: (task, by, run) => void sessions().endForTask(task, by, run),
     checkedIn: (login) => markConnected(ctx.storage.kv, login, Date.now()),
     profileOf,
   };

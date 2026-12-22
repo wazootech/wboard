@@ -34,18 +34,21 @@ export function continueUnder(
   const labels = { bits: labelOf(effective.bits.value), payer: payerLabel };
   const view: StartTermsView = { terms: effective, termsHash: open.termsHash, labels, continues };
   const asWas = open.granted.workItem;
-  if (renamed(asWas, run.task)) {
+  const moved = renamed(asWas, run.task);
+  // Only a fresh read proves the earlier name is this repository; without it nothing new is offered (#250).
+  if (moved && request.repo === undefined) {
     const why = `the open delegation ${open.id} was granted as ${asWas}, which may be an earlier name of this repository`;
     return { kind: "refused", reason: `${why}; end that delegation, then start again` };
   }
   if (asWas !== run.task) {
-    const reason = `the open delegation was granted as ${asWas}, spelled differently; start with new terms. What it spent does not carry over`;
+    const why = moved ? "an earlier name of this repository" : "spelled differently";
+    const reason = `the open delegation was granted as ${asWas}, ${why}; start with new terms. What it spent does not carry over`;
     return { kind: "changed", changed: ["repository"], reason, ...view };
   }
   if (open.status === "parked")
     return { kind: "changed", changed: ["status"], reason: "needs a superseding delegation", ...view };
   // A preview during a live run says so, instead of blaming the budget its reserved cap uses up.
-  const live = deps.sessions.liveOn(run.task, open.id);
+  const live = deps.sessions.liveOn(run.task, open.id, request.repo);
   if (live && request.preview) throw new Error(`${run.task} already has a run (${live.state})`);
   const check = retryWithin(effective, { ...run, remainingCents, host: run.adapter === HOST_ADAPTER });
   if (!check.ok) return { kind: "changed", changed: [check.term], reason: check.reason, ...view };
@@ -60,5 +63,5 @@ export function continueUnder(
   if (request.preview) return { kind: "terms", ...view };
   if (request.termsHash !== undefined && request.termsHash !== open.termsHash)
     return { kind: "changed", changed: ["terms"], ...view };
-  return reserveStart(deps.sessions, { ...run, delegation: open.id, profile }, deps.delegations);
+  return reserveStart(deps.sessions, { ...run, delegation: open.id, profile }, deps.delegations, request.repo);
 }

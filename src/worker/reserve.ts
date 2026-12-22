@@ -1,8 +1,10 @@
 import { HOST_ADAPTER } from "@/backend/host-adapter.ts";
 import { firstAttempt, withBits } from "@/core/attempt.ts";
 import type { RunRecord } from "@/core/run.ts";
+import type { RepoId } from "@/core/scm/types.ts";
 import type { DelegationId } from "@/core/delegation/types.ts";
 import { renamed } from "@/core/scm/github.ts";
+import type { PresenceRecord } from "@/presence/types.ts";
 import type { DelegationStore } from "@/worker/delegations.ts";
 import type { RunStore } from "@/worker/runs.ts";
 import { predecessorOf, writeRunRefusal } from "@/worker/write-runs.ts";
@@ -24,18 +26,30 @@ export type Reservation =
   | { kind: "conflict"; holder: RunRecord };
 
 /** liveRefusal says why a Start meets a live run, and what to do about it. */
-export function liveRefusal(task: string, holder: RunRecord, kind = "run"): string {
-  const as = renamed(holder.task, task)
-    ? `, started as ${holder.task}, which may be an earlier name of this repository`
-    : "";
+export function liveRefusal(task: string, holder: RunRecord, kind = "run", proven = false): string {
+  const name = proven ? "an earlier name" : "which may be an earlier name";
+  const as = renamed(holder.task, task) ? `, started as ${holder.task}, ${name} of this repository` : "";
   return `${task} already has a ${kind} (${holder.state})${as}; stop run ${holder.id}, then start again`;
+}
+
+/** leaseRefusal says why a new run may not claim a work item another run or session holds, or undefined when none does. */
+export function leaseRefusal(held: PresenceRecord[], task: string): string | undefined {
+  const lease = held.find((record) => record.task === task);
+  if (!lease) return undefined;
+  const until = new Date(lease.expiresAt).toISOString();
+  return `${task} is held by ${lease.login} (${lease.session}) until ${until} unless renewed; stop it, then start again`;
 }
 
 /**
  * reserveStart registers a run for an intent unless one exists. It does no I/O between reading and writing, and a
  * Durable Object runs one request at a time, so two racing Starts for one task always leave one run.
  */
-export function reserveStart(store: RunStore, wanted: RunRecord, delegations?: DelegationStore): Reservation {
+export function reserveStart(
+  store: RunStore,
+  wanted: RunRecord,
+  delegations?: DelegationStore,
+  repo?: RepoId,
+): Reservation {
   const same = store.byIntent(wanted.intentKey);
   if (same) return { kind: "existing", session: same };
   if (!wanted.delegation) return { kind: "refused", reason: "a run needs a delegation" };
@@ -47,14 +61,14 @@ export function reserveStart(store: RunStore, wanted: RunRecord, delegations?: D
   } catch (error) {
     return { kind: "refused", reason: error instanceof Error ? error.message : String(error) };
   }
-  const holder = store.liveOn(wanted.task, wanted.delegation);
+  const holder = store.liveOn(wanted.task, wanted.delegation, repo);
   if (holder) return { kind: "conflict", holder };
   const full = writeRunRefusal(store, delegations, session);
   if (full) return { kind: "refused", reason: full };
   const over = ceilingRefusal(store, delegations, session);
   if (over) return { kind: "refused", reason: over };
   session = withPin(session, delegations);
-  store.add(session);
+  store.add(session, repo);
   return { kind: "new", session };
 }
 

@@ -43,10 +43,10 @@ describe("reading a repository's ID (#250)", () => {
 
 const read: RepositoryIdReader = async () => ({ ok: true, id: "7", name: "acme/app", providerCreatedAt: null });
 
-/** note records one run through `presence` and returns what was logged. */
+/** note reads through `presence` as a Start does and returns what was logged. */
 async function note(presence: PresenceStub): Promise<unknown[]> {
   const warn = spyOn(console, "warn").mockImplementation(() => {});
-  await repositoryNoter("acme", read, presence, 5)({ id: "ws_1", task: "acme/app#7" });
+  await repositoryNoter("acme", read, presence, 5)("acme/app#7");
   return warn.mock.calls.flat();
 }
 
@@ -70,12 +70,7 @@ describe("writing to the registry (#250)", () => {
     const warn = spyOn(console, "warn").mockImplementation(() => {});
     const slowly = <T>(value: T) => new Promise<T>((done) => setTimeout(() => done(value), 60));
     const presence = { fetch: () => slowly(Response.json({})) };
-    await repositoryNoter(
-      "acme",
-      async (task) => slowly(await read(task)),
-      presence,
-      100,
-    )({ id: "ws_1", task: "a/b#1" });
+    await repositoryNoter("acme", async (task) => slowly(await read(task)), presence, 100)("a/b#1");
     expect(warn.mock.calls.flat()).toEqual(["repository not recorded: no answer in time"]);
   });
 
@@ -89,7 +84,7 @@ describe("writing to the registry (#250)", () => {
       return late;
     };
     const presence = { fetch: async () => (sent++, Response.json({})) };
-    await repositoryNoter("acme", slow, presence, 5)({ id: "ws_1", task: "a/b#1" });
+    await repositoryNoter("acme", slow, presence, 5)("a/b#1");
     await answered;
     expect(sent).toBe(0);
   });
@@ -100,7 +95,8 @@ describe("writing to the registry (#250)", () => {
     const taking: RepositoryIdReader = async (task) => ((time = 200), read(task));
     const sent: unknown[] = [];
     const presence = { fetch: async (r: Request) => (sent.push(await r.json()), Response.json({})) };
-    await repositoryNoter("acme", taking, presence)({ id: "ws_1", task: "a/b#1" });
+    await repositoryNoter("acme", taking, presence)("a/b#1");
     expect(sent).toMatchObject([{ readAt: 100 }]);
+    expect(sent[0]).not.toHaveProperty("runId");
   });
 });

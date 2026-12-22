@@ -1,6 +1,8 @@
 import type { PermissionBits } from "@/core/delegation/types.ts";
 import { readRun } from "@/core/run-read.ts";
 import type { RunRecord } from "@/core/run.ts";
+import type { RepoId } from "@/core/scm/types.ts";
+import { keepRunRepository } from "@/worker/repository-runs.ts";
 import { createDelegationTables } from "@/worker/delegation-rows.ts";
 import type { SpendSql } from "@/worker/spend.ts";
 
@@ -17,7 +19,7 @@ export function readRuns(sql: SpendSql, where: string, bindings: (string | numbe
  * saveRun inserts a run or updates it. An update is an UPDATE, never a REPLACE: a REPLACE fires the insert
  * trigger and would block ending a run under a retracted delegation.
  */
-export function saveRun(sql: SpendSql, record: RunRecord, insert: boolean): void {
+export function saveRun(sql: SpendSql, record: RunRecord, insert: boolean, repo?: RepoId): void {
   const { id, task, userId, state, intentKey, startedAt } = record;
   const detail = JSON.stringify(record);
   if (insert) {
@@ -25,6 +27,8 @@ export function saveRun(sql: SpendSql, record: RunRecord, insert: boolean): void
     const columns = "id, task, user_id, state, intent_key, started_at, detail, delegation, legacy, profile";
     const values = [id, task, userId, state, intentKey, startedAt, detail, ...extra];
     sql.exec(`INSERT INTO sessions (${columns}) VALUES (${values.map(() => "?").join(", ")})`, ...values);
+    // Kept with the run itself, so a second Start never sees the run without its repository (#250).
+    if (repo) keepRunRepository(sql, id, { repo, askedName: task.split("#")[0] as string, at: startedAt });
   } else {
     const set = "task = ?, user_id = ?, state = ?, intent_key = ?, started_at = ?, detail = ?";
     sql.exec(`UPDATE sessions SET ${set} WHERE id = ?`, task, userId, state, intentKey, startedAt, detail, id);
