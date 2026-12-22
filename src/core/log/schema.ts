@@ -85,7 +85,16 @@ export const DETAIL_KEYS: Partial<Record<EventKind, readonly string[]>> = {
   ],
   verdict_superseded: ["superseded_by"],
   gate_decided: ["outcome", "waiver_id", "definition", "same_family", "merge_refused"],
-  gate_overridden: ["reason_category", "head_sha", "patch_identity", "own_run", "unreviewed_head"],
+  gate_overridden: [
+    "reason_category",
+    "head_sha",
+    "patch_identity",
+    "own_run",
+    "unreviewed_head",
+    "after_merge",
+    "merge_sha",
+    "merged_by_self",
+  ],
   verdict_waiver_recorded: [
     "waiver_kind",
     "waiver_id",

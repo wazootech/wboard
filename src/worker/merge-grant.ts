@@ -67,7 +67,8 @@ export async function claimReview(internal: Internal, id: string, action: Review
 
 /**
  * storable is the claim as the registry may store it. A claim on a withdrawn waiver is dropped, so a later sweep
- * decides again (#315), and a merge claim the writer's delegation refuses becomes one for a person (#438).
+ * decides again (#315), and a merge claim the writer's delegation refuses becomes one for a person (#438). Every claim
+ * says whether a merge will be tried for it (#439).
  */
 export function storable(
   sql: SpendSql,
@@ -77,14 +78,15 @@ export function storable(
   check: MergeCheck,
 ): ReviewAction | undefined {
   if (!act || claimsWithdrawn(sql, act)) return undefined;
-  if (act.stage !== "acting" || act.outcome !== "merge") return act;
+  if (act.stage !== "acting") return act;
+  if (act.outcome !== "merge") return { ...act, mergeAttempted: false };
   let refused: MergeRefusal | undefined;
   try {
     refused = check(run(reviewer.review?.writer ?? ""), reviewer.task);
   } catch {
     refused = "unreadable";
   }
-  if (!refused) return act;
+  if (!refused) return { ...act, mergeAttempted: true };
   const { waiverId: _unused, ...rest } = act;
-  return { ...rest, outcome: "human", reason: WHY[refused], mergeRefused: refused };
+  return { ...rest, outcome: "human", reason: WHY[refused], mergeRefused: refused, mergeAttempted: false };
 }

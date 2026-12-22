@@ -3,11 +3,13 @@ import { branchFor } from "@/core/task.ts";
 
 /**
  * ownChange checks a change is the writer's own for `task`: open, into the default branch, not from a fork, and from
- * the branch wboard pushes for the task. It throws why it is not, with the messages a review has always given.
+ * the branch wboard pushes for the task. It throws why it is not, with the messages a review has always given. With
+ * `mergedToo`, a merged change passes as an open one does; a closed one never does.
  */
-export function ownChange(view: ChangeView, task: string): void {
+export function ownChange(view: ChangeView, task: string, mergedToo = false): void {
   const branch = branchFor(task);
-  if (view.status !== "open") throw new Error("the pull request is not open");
+  const merged = mergedToo && view.status === "merged";
+  if (!merged && view.status !== "open") throw new Error("the pull request is not open");
   if (!view.targetIsDefault) throw new Error("the pull request does not target the default branch");
   if (view.fromFork) throw new Error("the pull request comes from a fork");
   if (view.source !== branch) throw new Error(`the pull request is not from ${branch}`);

@@ -36,7 +36,9 @@ export async function overrideWorld(
   outcome: GateOutcome | "undecided" = "human",
   options: Options = {},
   /** verdicts are stored verdict records: the head each is about, and the run that gave it, this one by default. */
-  verdicts: { headSha: string; runId?: string }[] = [],
+  verdicts: { headSha: string; runId?: string; patchIdentity?: string }[] = [],
+  /** decided is what the gate's action says besides its outcome. */
+  decided: { verdictId?: string; reason?: string } = {},
 ) {
   const review = { pullRequest: PULL, round: 1, writer: "ws_0", head: HEAD, verdict: "human" as const };
   const w = await waiverWorld({ ...options, run: { done: undefined, review, ...options.run } });
@@ -44,12 +46,12 @@ export async function overrideWorld(
   if (outcome !== "undecided") {
     createVerdictTables(w.sql);
     const columns = "id, content_hash, work_item, pull_request, recorded_at, detail";
-    verdicts.forEach(({ headSha, runId = w.record.id }, i) => {
-      const detail = JSON.stringify({ id: `vd_${i}`, headSha, verifier: { runId } });
+    verdicts.forEach(({ headSha, patchIdentity, runId = w.record.id }, i) => {
+      const detail = JSON.stringify({ id: `vd_${i}`, headSha, patchIdentity, verifier: { runId } });
       const insert = `INSERT INTO verdicts (${columns}) VALUES (?, ?, ?, ?, 0, ?)`;
       w.sql.exec(insert, `vd_${i}`, `h${i}`, w.record.task, PULL, detail);
     });
-    const act = { claim: "claim-1", outcome, reason: "the reviewer asks for a person", at: Date.now() };
+    const act = { claim: "claim-1", outcome, reason: "the reviewer asks for a person", at: Date.now(), ...decided };
     await internal.update(w.record.id, { act: { ...act, stage: "acting" } });
     await internal.update(w.record.id, { act: { ...act, stage: "done" } });
   }

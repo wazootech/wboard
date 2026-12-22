@@ -1,3 +1,4 @@
+import type { MergedPull } from "@/core/log/override.ts";
 import type { Fact } from "@/core/scm/fact.ts";
 import type { ChangeRef, ChangeState, Located, RevisionRef, WorkItemRef } from "@/core/scm/types.ts";
 import type { SyncFile } from "@/core/verdict/sync-hash.ts";
@@ -60,6 +61,8 @@ export interface ChangeView extends ChangeSummary {
   fromFork: boolean;
   /** changedCount is how many paths the change touches. */
   changedCount: Fact<number>;
+  /** merge is set for a merged change when the provider names its merge commit. */
+  merge?: MergedPull;
 }
 
 /** WorkItemView is an issue or change as the board lists it. */
