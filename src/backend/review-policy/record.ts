@@ -35,6 +35,11 @@ export interface ReviewAction {
   reason: string;
   /** at is when the claim was taken, in ms since the epoch. */
   at: number;
+  /**
+   * mergeAttempted is true once a merge is claimed, until GitHub is known not to have merged for it: such a pull request
+   * found merged may be wboard's own work (#439). Absent on a claim written before this field.
+   */
+  mergeAttempted?: boolean;
   /** mergeSha is the merge commit, once wboard merged the pull request. */
   mergeSha?: string;
   /** deploy is how the merge commit's checks went, once merged. */

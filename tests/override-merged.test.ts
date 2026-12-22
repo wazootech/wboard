@@ -1,15 +1,23 @@
 import { describe, expect, test } from "bun:test";
-import { UNCONFIRMED_MERGE } from "@/core/log/override.ts";
+import { readFacts } from "@/backend/review-policy/facts.ts";
+import { readMaterial } from "@/backend/review-policy/material.ts";
+import { STOPPED_ACTING, UNCONFIRMED_MERGE } from "@/core/log/override.ts";
+import { storable } from "@/worker/merge-grant.ts";
+import { fakeGitHub, HEAD_SHA, MERGE_SHA as FAKE_MERGE } from "./fixtures/fake-github.ts";
+import { session } from "./fixtures/run-world.ts";
 import { overrideWorld, said, type Shown, refused } from "./fixtures/override-world.ts";
 import { HEAD, MERGE_SHA, waiverWorld } from "./fixtures/waiver-world.ts";
 
 const identity = await (await waiverWorld()).gateIdentity();
 
 /** decidedWorld is a decision made from a verdict record about the fake pull request's head and patch. */
-const decidedWorld = (record: { headSha?: string; patchIdentity?: string } = {}, reason?: string) =>
+const decidedWorld = (
+  record: { headSha?: string; patchIdentity?: string } = {},
+  acted: { reason?: string; mergeAttempted?: boolean } = {},
+) =>
   overrideWorld("human", {}, [{ headSha: HEAD, patchIdentity: identity, ...record }], {
     verdictId: "vd_0",
-    ...(reason && { reason }),
+    ...acted,
   });
 
 type World = Awaited<ReturnType<typeof overrideWorld>>;
@@ -92,9 +100,19 @@ describe("recording after a merge by hand", () => {
     const empty = { terminal_code: null, failure_reason: null, sensitive: null };
     made.log.append({ ...draft, ...empty, kind: "merge_recorded", detail: { merge_sha: MERGE_SHA } });
     await refused(made, 409, "wboard made this merge");
-    const lost = await decidedWorld({}, `acting on the review failed: ${UNCONFIRMED_MERGE}`);
-    merge(lost);
-    await refused(lost, 409, "may have made this merge");
+    // Stored before the flag, either reason tells; with it, the flag alone does.
+    for (const acted of [
+      { reason: `acting on the review failed: ${UNCONFIRMED_MERGE}` },
+      { reason: `${STOPPED_ACTING}; check the pull request` },
+      { mergeAttempted: true },
+    ]) {
+      const lost = await decidedWorld({}, acted);
+      merge(lost);
+      await refused(lost, 409, "may have made this merge");
+    }
+    const never = await decidedWorld({}, { reason: `${STOPPED_ACTING}; check`, mergeAttempted: false });
+    merge(never);
+    expect((await never.send("gate-override")).status).toBe(200);
   });
 
   test("the object checks the merge itself, at the write", async () => {
@@ -113,4 +131,26 @@ describe("recording after a merge by hand", () => {
     Object.assign(w.gh, { merged: true, pullState: "closed" });
     expect((await w.send("settlement-waiver")).status).toBe(422);
   });
+});
+
+test("every claim says whether a merge will be tried for it", () => {
+  const sql = { exec: () => ({ toArray: () => [] }) } as unknown as Parameters<typeof storable>[0];
+  const claim = { stage: "acting" as const, claim: "c", reason: "r", at: 0 };
+  const flag = (outcome: "merge" | "human", refused?: "no_merge") =>
+    storable(
+      sql,
+      { ...claim, outcome },
+      session({}),
+      () => undefined,
+      () => refused,
+    )?.mergeAttempted;
+  expect([flag("merge"), flag("human"), flag("merge", "no_merge")]).toEqual([true, false, false]);
+});
+
+test("review facts and material refuse a merged pull request", async () => {
+  const pull = { state: "closed", merged: true, merge_commit_sha: FAKE_MERGE, merged_by: { id: 1 } };
+  const review = { pullRequest: "https://github.com/acme/app/pull/9", round: 1, writer: "ws_0", head: HEAD_SHA };
+  const read = { fetch: fakeGitHub({ pull }).fetcher };
+  await expect(readFacts(read, "acme/app#7", review)).rejects.toThrow("the pull request is not open");
+  await expect(readMaterial("acme/app#7", 9, read)).rejects.toThrow("the pull request is not open");
 });

@@ -227,6 +227,7 @@ describe("a merge whose answer is lost (#158)", () => {
     lost.say("fake_2", "merge");
     await syncOrg(lost.deps);
     expect(lost.action()?.reason).toBe("acting on the review failed: GitHub did not confirm the merge");
+    expect(lost.action()?.mergeAttempted).toBe(true);
   });
 });
 

@@ -1,4 +1,4 @@
-import { type MergeMark, OVERRIDE_CATEGORIES, UNCONFIRMED_MERGE } from "@/core/log/override.ts";
+import { type MergeMark, OVERRIDE_CATEGORIES, STOPPED_ACTING, UNCONFIRMED_MERGE } from "@/core/log/override.ts";
 import { MAX_WHY } from "@/core/seal/waiver.ts";
 import { PATCH_PREFIX } from "@/core/verdict/diff-hash.ts";
 import type { EventLog } from "@/worker/event-log.ts";
@@ -17,7 +17,13 @@ export interface Decided {
   verdict?: { headSha: string; patchIdentity: string | null };
   /** reason is the gate's line. */
   reason: string;
+  /** mergeAttempted is the action's: undefined on one stored before the flag, whose reason then has to tell. */
+  mergeAttempted?: boolean;
 }
+
+/** mayHaveMerged is true when wboard tried to merge for this decision and nothing shows it did not. */
+const mayHaveMerged = ({ mergeAttempted, reason }: Decided): boolean =>
+  mergeAttempted ?? [UNCONFIRMED_MERGE, STOPPED_ACTING].some((text) => reason.includes(text));
 
 /** wboardMerged is true when a run's log says wboard merged at this commit. */
 const wboardMerged = (log: EventLog, mergeSha: string): boolean =>
@@ -35,8 +41,8 @@ const wboardMerged = (log: EventLog, mergeSha: string): boolean =>
  */
 export function mergeRefusal(log: EventLog, decided: Decided, seen: MergeSeen): string | undefined {
   if (wboardMerged(log, seen.mergeSha)) return "wboard made this merge itself; it cannot be overridden";
-  if (decided.reason.includes(UNCONFIRMED_MERGE))
-    return "wboard may have made this merge itself: GitHub did not confirm its attempt";
+  if (mayHaveMerged(decided))
+    return "wboard may have made this merge itself: it tried to, and nothing shows it did not";
   const { verdict } = decided;
   if (!verdict) return "no verdict record for this decision, so a merged pull request cannot be recorded on";
   if (verdict.headSha !== seen.headSha) return "the merged head is not the one the decision's verdict record is about";
