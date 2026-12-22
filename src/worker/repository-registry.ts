@@ -135,9 +135,8 @@ export class RepositoryRegistry {
   // A period goes on only while it is the latest both for its repository and for its name. Anything seen in between, a
   // rename or another holder of the name, starts a new one. An answer read before the latest sighting of the name but
   // stored after it says nothing new about who holds the name now, so it is left out.
-  private see(provider: ProviderRef, repo: RepoId, name: string, at: number): void {
-    const { kind, instance } = provider;
-    const key = this.rules(provider).nameKey(name);
+  private see({ kind, instance }: ProviderRef, repo: RepoId, name: string, at: number): void {
+    const key = this.rules({ kind, instance }).nameKey(name);
     const own = this.rows("SELECT seq FROM repository_names WHERE repo_id = ? ORDER BY seq DESC LIMIT 1", repo)[0];
     const held = this.rows(
       `SELECT seq, last_seen FROM repository_names WHERE kind = ? AND instance = ? AND name_key = ?
