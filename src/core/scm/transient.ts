@@ -8,7 +8,9 @@ export class TransientError extends Error {
 
 /**
  * ProviderAnswerError is a provider answering with a failure. The adapter's subclass says whether it is worth retrying,
- * since only it knows what its statuses mean, so the answer is never judged by its message.
+ * since only it knows what its statuses mean, so the answer is never judged by its message. A scope source
+ * (core/seal/source.ts) is the exception: for a temporary failure it must throw TransientError, the only kind the
+ * capture reads as temporary.
  */
 export class ProviderAnswerError extends Error {
   constructor(
