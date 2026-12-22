@@ -1,6 +1,7 @@
 import type { CardReview } from "@/backend/review-policy/card.ts";
+import { pullIn } from "@/backend/review-policy/pull.ts";
 import type { Column } from "@/core/board.ts";
-import { GITHUB } from "@/core/scm/github.ts";
+import { GITHUB, githubUrl } from "@/core/scm/github.ts";
 import { bindingKey } from "@/core/scm/repository.ts";
 import type { CardEvidence } from "@/core/seal/view.ts";
 import type { TaskSpend } from "@/core/spend.ts";
@@ -53,7 +54,12 @@ const moving = <T>(parts: readonly Part<T>[], cards: Cards) =>
  * place moves each part to its repository's card and leaves everything else as its name says. A moved `open` objection
  * stays over anything newer that is not proven to be of the same repository; otherwise the latest run shows.
  */
-export function place<T>(read: Records<T>, cards: Cards, open: (value: T) => boolean = () => false) {
+export function place<T>(
+  read: Records<T>,
+  cards: Cards,
+  open: (value: T) => boolean = () => false,
+  renamed: (value: T, from: string, to: string) => T = (value) => value,
+) {
   const data = new Map(read.data);
   const at = { ...read.at };
   const displaced: Displaced<T>[] = [];
@@ -70,17 +76,28 @@ export function place<T>(read: Records<T>, cards: Cards, open: (value: T) => boo
     } else data.delete(task);
   }
   for (const [to, arriving] of Map.groupBy(moved, (entry) => entry.to)) {
-    const [{ part }, ...older] = arriving.toSorted((a, b) => b.part.at - a.part.at) as typeof arriving;
-    displaced.push(...older.map((entry) => ({ task: to, value: entry.part.value })));
+    const [first, ...older] = arriving.toSorted((a, b) => b.part.at - a.part.at) as typeof arriving;
+    const { part } = first!;
+    const value = renamed(part.value, part.task, to);
+    displaced.push(...older.map((entry) => ({ task: to, value: renamed(entry.part.value, entry.part.task, to) })));
     const held = data.get(to);
     const proven = (read.parts ?? []).some((own) => own.task === to && own.repo === part.repo && own.at === at[to]);
     const wins = held === undefined || part.at >= at[to]! || (open(part.value) && !proven);
-    if (wins) data.set(to, part.value);
-    const lost = wins ? held : part.value;
+    if (wins) data.set(to, value);
+    const lost = wins ? held : value;
     if (lost !== undefined && JSON.stringify(lost) !== JSON.stringify(data.get(to)))
       displaced.push({ task: to, value: lost });
   }
   return { data, displaced };
+}
+
+/**
+ * onName is a moved review as its card reads it: its pull request under the card's repository name, so that a later push
+ * shows on it. Only this shown copy changes: the run is found by its ID, and no stored record is touched.
+ */
+function onName(review: CardReview, from: string, to: string): CardReview {
+  const pull = pullIn(from, review.pullRequest);
+  return pull === undefined ? review : { ...review, pullRequest: githubUrl(`${to.split("#")[0]}/pull/${pull}`) };
 }
 
 /** placeSpend moves each part's sessions to its repository's card. */
@@ -114,7 +131,7 @@ export function placeReads({ spend, reviews, evidence }: CardReads, columns: rea
   const cards = cardsOf(columns);
   return {
     spend: placeSpend(spend, cards),
-    reviews: place(reviews, cards, openReview),
+    reviews: place(reviews, cards, openReview, onName),
     evidence: place(evidence, cards),
   };
 }

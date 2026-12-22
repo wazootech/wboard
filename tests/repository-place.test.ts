@@ -74,6 +74,36 @@ describe("which run a card shows after a rename (#250)", () => {
     expect(result.data.has(APP)).toBe(false);
   });
 
+  test("a moved review names its pull request as its card's repository does, and turns updated on a push", () => {
+    const pull = {
+      number: 9,
+      url: "https://github.com/acme/web/pull/9",
+      state: "open",
+      draft: false,
+      head: "b",
+    } as const;
+    const columns = buildBoard([item(WEB, "1", "open", pull)]);
+    const value = review("moved", {
+      status: "needs-you",
+      head: "a",
+      pullRequest: "https://github.com/acme/app/pull/9",
+    });
+    const older = { ...value, runId: "older" };
+    const parts = [
+      part(APP, "1", 2, value),
+      part("acme/old#7", "1", 1, { ...older, pullRequest: "https://github.com/acme/old/pull/9" }),
+    ];
+    const reviews = { data: new Map([[APP, value]]), at: { [APP]: 2 }, parts };
+    const none = { data: new Map() };
+    const result = placeReads({ spend: none, evidence: none, reviews }, columns).reviews;
+    expect(
+      buildBoard([item(WEB, "1", "open", pull)], undefined, undefined, result.data).flatMap((c) => c.cards)[0]?.review,
+    ).toMatchObject({ pullRequest: pull.url, status: "updated" });
+    expect(result.displaced.map((d) => d.value.pullRequest)).toEqual([pull.url]);
+    // What was read is left as it was: only the shown copy has the new name.
+    expect(value.pullRequest).toBe("https://github.com/acme/app/pull/9");
+  });
+
   test("a name whose shown run did not leave is left as it is", () => {
     const [stays, left] = [review("stays"), review("left")];
     const result = placed([[APP, stays]], { [APP]: 9 }, [part(APP, "1", 2, left)]);

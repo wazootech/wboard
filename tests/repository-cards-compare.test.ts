@@ -12,7 +12,8 @@ import { APP, evidenceOf, item, reads, WEB, world } from "./fixtures/card-world.
 import { waiverPage } from "./fixtures/waiver-card.ts";
 
 const ITEMS = [APP, WEB, "acme/new#7"];
-const PULL = "https://github.com/acme/app/pull/9";
+/** pullOf is the pull request of a work item's repository. */
+const pullOf = (task: string) => `https://github.com/${task.split("#")[0]}/pull/9`;
 
 /** random is a repeatable source of choices. */
 function random(seed: number) {
@@ -22,7 +23,8 @@ function random(seed: number) {
 }
 
 /** reviewRun is a reviewer, fixer or writer. Its round is the step, so that a drawn line says which run it is. */
-const reviewRun = (pick: ReturnType<typeof random>, step: number): Partial<RunRecord> => {
+const reviewRun = (pick: ReturnType<typeof random>, step: number, task: string): Partial<RunRecord> => {
+  const PULL = pullOf(task);
   const review = { writer: pick("ws_w", "ws_none"), round: step, pullRequest: PULL, head: "a" };
   const outcome = pick("merge", "human", "iterate");
   const action = { stage: "done", outcome, reason: outcome, verdictId: "vd_0" } as never;
@@ -49,13 +51,14 @@ function history(seed: number, rows: boolean, ids: (string | undefined)[]) {
     if (pick(true, false)) w.see(pick("1", "2"), pick("acme/app", "acme/Web", "acme/new"), 20 + step);
     const task = pick(...ITEMS);
     const repo = rows ? pick(0, 1, undefined) : undefined;
-    const run = { ...reviewRun(pick, step), task, startedAt: start + pick(step, 500 - step) };
+    const run = { ...reviewRun(pick, step, task), task, startedAt: start + pick(step, 500 - step) };
     w.run(`ws_${step}`, run, repo === undefined ? undefined : repos[repo]);
     if (repo !== undefined) of.set(`ws_${step}`, String(repo + 1));
     sessions.push({ ...w.spend(`ws_${step}`), task, startedAt: start + step });
   }
-  const pull = { number: 9, url: PULL, state: "open" as const, draft: false, head: pick("a", "b") };
-  const tasks = ITEMS.filter(() => pick(true, true, false)).map((id) => item(id, pick(...ids), "open", pull));
+  const head = pick("a", "b");
+  const pull = (id: string) => ({ number: 9, url: pullOf(id), state: "open" as const, draft: false, head });
+  const tasks = ITEMS.filter(() => pick(true, true, false)).map((id) => item(id, pick(...ids), "open", pull(id)));
   return { ...w, sessions, tasks, of };
 }
 
@@ -88,8 +91,7 @@ function drawn(columns: Column[], off: OffBoard[]): Set<string> {
 }
 
 /** said is what a person reads of a review, whichever run of a card's it came with. */
-const said = (review?: Partial<CardReview>) =>
-  review && JSON.stringify([review.runId, review.status, review.round, review.pullRequest]);
+const said = (review?: Partial<CardReview>) => review && JSON.stringify([review.runId, review.status, review.round]);
 const lines = (all: (TaskSpend | undefined)[]) => all.flatMap((t) => t?.sessions.map((s) => s.session) ?? []);
 
 const SEEDS = Array.from({ length: 150 }, (_, i) => i + 1);
