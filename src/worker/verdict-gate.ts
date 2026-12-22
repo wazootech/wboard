@@ -128,11 +128,12 @@ export async function judgeVerdict(
     ? ` (CI of the reviewed commit ${review.head?.slice(0, 7)})`
     : "";
   const reason = `${result.reason}${ofChecks}`;
-  const { definition, failureReason, stale, noObjection } = result;
+  const { definition, failureReason, stale, noObjection, unmergeable } = result;
   const why = {
     ...(failureReason && { failureReason }),
     ...(stale && { stale }),
     ...(noObjection !== undefined && { noObjection }),
+    ...(unmergeable && { unmergeable }),
   };
   const decision = { outcome: result.outcome, reason, ...why };
   return { decision, ...from(record), ...(definition && { definition }), ...(waiverId && { waiverId }) };

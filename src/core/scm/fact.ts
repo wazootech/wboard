@@ -4,7 +4,7 @@ export type Fact<T> =
   /** absent: the provider has no such thing. reason says why, for a person. */
   | { state: "absent"; reason: string }
   /** unknown: it may exist but was not read in full. Never satisfies a gate. */
-  | { state: "unknown"; reason: string };
+  | { state: "unknown"; reason: string; part?: "required_list" };
 
 /** presentOf wraps a value as a present fact. */
 export function presentOf<T>(value: T): Fact<T> {

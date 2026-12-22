@@ -1,4 +1,4 @@
-import { isUnknownChecks } from "@/backend/review-policy/facts-from.ts";
+import { unknownChecksOf } from "@/backend/review-policy/facts-from.ts";
 import type { GateResult } from "@/backend/review-policy/gate.ts";
 import type { Verdict } from "@/backend/review-policy/verdict.ts";
 import type { ProviderProfile } from "@/core/scm/capability.ts";
@@ -32,29 +32,38 @@ export function ungrantedMerge(profile: ProviderProfile): Asked {
   return asked(gateGaps({ profile, evaluation: READABLE, needs: ["merge"], granted: [] })[0]!);
 }
 
-/** firstGap is the first gap in what was read. Whether the merge is granted shows only when it is tried. */
-function firstGap(profile: ProviderProfile, reading: Reading): HumanDecision | undefined {
+/** stoppedBy is the needs a gap may speak for: all of them for a merge, else the rule that stopped it. */
+function stoppedBy(decision: GateResult): GateNeed[] {
+  if (decision.outcome === "merge") return NEEDS;
+  if (decision.unmergeable) return ["mergeability"];
+  return decision.failureReason === "checks_unavailable" ? ["checks"] : [];
+}
+
+/** firstGap is the gap that is why the gate stopped, or that stops a merge. A refused grant shows only when tried. */
+function firstGap(profile: ProviderProfile, reading: Reading, decision: GateResult): HumanDecision | undefined {
   const input = { profile, granted: ["merge" as const] };
-  if (!("error" in reading)) return gateGaps({ ...input, evaluation: reading.facts.evaluation, needs: NEEDS })[0];
+  if (!("error" in reading))
+    return gateGaps({ ...input, evaluation: reading.facts.evaluation, needs: stoppedBy(decision) })[0];
   // Unknown checks leave no facts, so the gap is named from the error they threw.
-  if (!isUnknownChecks(reading.error)) return undefined;
-  const evaluation = { ...READABLE, checks: unknownOf<never>("not read") };
-  return gateGaps({ ...input, evaluation, needs: ["checks"] })[0];
+  const checks = unknownChecksOf(reading.error);
+  return checks && gateGaps({ ...input, evaluation: { ...READABLE, checks }, needs: ["checks"] })[0];
 }
 
 /**
- * withGaps adds the first gap to a passed review's decision, and turns a merge with one into a person's. A missing
- * merge capability is no objection to the review (#439); missing evidence is one.
+ * withGaps adds the gap that is the gate's own reason for stopping a passed review, and turns a merge with one into a
+ * person's. Beside a stronger reason it asks nothing, since a question there would invite the merge the gate refused.
+ * A missing merge capability is no objection to the review (#439); missing evidence is one.
  */
 export function withGaps(
   profile: ProviderProfile,
   verdict: Verdict,
   reading: Reading,
-  decision: GateResult,
+  stopped: GateResult,
 ): GateResult {
+  const { unmergeable: _unstored, ...decision } = stopped;
   if (verdict !== "merge") return decision;
   try {
-    const gap = firstGap(profile, reading);
+    const gap = firstGap(profile, reading, stopped);
     if (!gap) return decision;
     const ask = asked(gap);
     if (decision.outcome === "human") return { ...decision, ask };

@@ -2,18 +2,21 @@ import { UNCONFIRMED_MERGE } from "@/core/log/override.ts";
 import { CAPABILITIES, CapabilityError, type ProviderProfile } from "@/core/scm/capability.ts";
 import type { RepoDirectory } from "@/core/scm/directory.ts";
 import { absentOf, presentOf, unknownOf } from "@/core/scm/fact.ts";
-import type { SourceProvider, SourceReader, SourceWriter } from "@/core/scm/provider.ts";
+import type { MergeRequest, SourceProvider, SourceReader, SourceWriter, WriteResult } from "@/core/scm/provider.ts";
 import type { RepoReader } from "@/core/scm/repo-reader.ts";
 import { TransientError } from "@/core/scm/transient.ts";
-import type { ProviderRef, RepoRef } from "@/core/scm/types.ts";
+import type { ChangeRef, ChangeState, ProviderRef, RepoRef, RevisionRef } from "@/core/scm/types.ts";
 import type { ChangeView } from "@/core/scm/view.ts";
 import type { ScopeSource } from "@/core/seal/source.ts";
-import { type Forge, forgeDiff, forgeFiles, tipOf } from "./fake-forge.ts";
+import { commit, type Forge, forgeDiff, forgeFiles, tipOf } from "./fake-forge.ts";
 
 /** FORGE is the fake's provider instance: not GitHub's kind, host or ID shapes. */
 export const FORGE: ProviderRef = { kind: "forge", instance: "forge.test" };
 
 const NO_EVENTS = "a forge keeps no event feed";
+const REPO = "repo_0f0f0f0f-1111-4222-8333-444444444444";
+const BINDING = "R-one";
+const ITEM = "7";
 
 /** FORGE_PROFILE says the fake has every capability but `events`, so a caller that assumes all of them fails. */
 export const FORGE_PROFILE: ProviderProfile = {
@@ -24,15 +27,35 @@ export const FORGE_PROFILE: ProviderProfile = {
 
 /** forgeDirectory names the one repository a forge holds; its binding ID is not a number. */
 export function forgeDirectory(forge: Forge): RepoDirectory {
-  const ref: RepoRef = { repo: `repo_${crypto.randomUUID()}`, binding: { provider: FORGE, id: "R-one" } };
+  const ref: RepoRef = { repo: REPO, binding: { provider: FORGE, id: BINDING } };
   return {
     resolve: async (locator) => (locator.toLowerCase() === forge.locator ? ref : undefined),
     locatorOf: (found) => (found.repo === ref.repo ? forge.locator : undefined),
   };
 }
 
-function viewOf(forge: Forge, repo: RepoRef): ChangeView {
+/** own is true for the one repository this forge holds. */
+const own = ({ repo, binding }: RepoRef) =>
+  repo === REPO && binding.id === BINDING && binding.provider.kind === FORGE.kind;
+
+const isChange = (forge: Forge, ref: ChangeRef) => own(ref.repo) && ref.id === forge.change.id;
+
+/** missing is a lasting failure, as a 404 is: never a TypeError, which would count as worth retrying. */
+const missing = (what: string): never => {
+  throw new Error(`forge.test has no such ${what}`);
+};
+
+/** revision is a commit of this forge's repository, or an error. */
+const revision = (forge: Forge, ref: RevisionRef): string =>
+  own(ref.repo) && forge.commits[ref.id] ? ref.id : missing("commit");
+
+/** between is what a change's pin holds: both revisions checked. */
+const between = (forge: Forge, pin: ChangeState) => [revision(forge, pin.base), revision(forge, pin.head)] as const;
+
+function viewOf(forge: Forge, ref: ChangeRef): ChangeView {
+  if (!isChange(forge, ref)) return missing("change");
   const { change } = forge;
+  const { repo } = ref;
   const head = { repo, id: change.mergeCommit ? change.mergedHead! : tipOf(forge, change.source) };
   return {
     ref: { ref: { repo, id: change.id }, locator: `${forge.locator}!${change.id}`, url: forge.link },
@@ -50,8 +73,8 @@ function viewOf(forge: Forge, repo: RepoRef): ChangeView {
     source: change.source,
     target: change.target,
     targetIsDefault: change.target === "main",
-    fromFork: false,
-    changedCount: presentOf(forgeFiles(forge, tipOf(forge, change.target), head.id).length),
+    fromFork: change.fromFork === true,
+    changedCount: presentOf(forgeFiles(forge, tipOf(forge, change.target), head.id).length + (forge.short ? 1 : 0)),
     ...(change.mergeCommit && { merge: { sha: change.mergeCommit } }),
   };
 }
@@ -60,29 +83,39 @@ function viewOf(forge: Forge, repo: RepoRef): ChangeView {
 export function forgeReader(forge: Forge): SourceReader {
   return {
     listWorkItems: async () => ({ items: [], next: null }),
-    readWorkItemText: async () => forge.item,
-    readChange: async ({ repo }) => viewOf(forge, repo),
-    readDiff: async (pin) => forgeDiff(forge, pin.base.id, pin.head.id),
+    readWorkItemText: async (item) => (own(item.repo) && item.id === ITEM ? forge.item : missing("item")),
+    readChange: async (change) => viewOf(forge, change),
+    readDiff: async (pin) => forgeDiff(forge, ...between(forge, pin)),
     readPatch: async (pin) => {
-      const paths = forgeFiles(forge, pin.base.id, pin.head.id).map((file) => file.path);
-      return { text: forgeDiff(forge, pin.base.id, pin.head.id), paths, modes: absentOf("modes are in the diff") };
+      const [base, head] = between(forge, pin);
+      const paths = forgeFiles(forge, base, head).map((file) => file.path);
+      return { text: forgeDiff(forge, base, head), paths, modes: absentOf("modes are in the diff") };
     },
     readChangedFiles: async (pin, count) => {
-      const files = forgeFiles(forge, pin.base.id, pin.head.id);
-      if (files.length !== count) return { state: "unknown", reason: "forge.test did not list every file" };
+      const files = forgeFiles(forge, ...between(forge, pin));
+      forge.during?.();
+      if (files.length !== count) return unknownOf("forge.test did not list every file");
       return presentOf({ paths: files.map((file) => file.path), files });
     },
-    readHeadModes: async (_head, paths) => presentOf(Object.fromEntries(paths.map((path) => [path, "100644"]))),
-    readBranchTip: async (repo, branch) => presentOf({ repo, id: tipOf(forge, branch) }),
+    readHeadModes: async (head, paths) =>
+      forge.commits[head.id]
+        ? presentOf(Object.fromEntries(paths.map((path) => [path, "100644"])))
+        : unknownOf("no such commit"),
+    readBranchTip: async (repo, branch) =>
+      own(repo) && forge.branches[branch] ? presentOf({ repo, id: tipOf(forge, branch) }) : missing("branch"),
     readBaseChanges: async (since, tip) => ({
-      paths: forgeFiles(forge, since.id, tip.id).map((file) => file.path),
+      paths: forgeFiles(forge, revision(forge, since), revision(forge, tip)).map((file) => file.path),
       cut: false,
     }),
-    readChecks: async (revision) => {
+    readChecks: async ({ repo, id }) => {
       if (forge.down) throw new TransientError("forge.test is down");
-      return forge.checks[revision.id] ?? presentOf("passed");
+      if (!own(repo) || !forge.commits[id]) return unknownOf("forge.test has no such commit");
+      return forge.checks[id] ?? presentOf("passed");
     },
-    readRequiredChecks: async () => presentOf(1),
+    readRequiredChecks: async (change) => {
+      if (!isChange(forge, change)) return missing("change");
+      return forge.required === "unknown" ? unknownOf("forge.test will not say") : presentOf(forge.required);
+    },
     pollEvents: async () => {
       throw new CapabilityError("events", NO_EVENTS);
     },
@@ -90,30 +123,56 @@ export function forgeReader(forge: Forge): SourceReader {
   };
 }
 
+const BOT = { account: "acct-bot", handle: "forge-bot" };
+const refusal = (detail: string) => ({ ok: false, refusal: "refused", detail }) as const;
+
+/** unmergeable is why the forge refuses this merge, or undefined. */
+function unmergeable(forge: Forge, { change, expect }: MergeRequest): string | undefined {
+  if (!isChange(forge, change)) return "no such change";
+  if (forge.change.mergeCommit) return "it is already merged";
+  if (forge.mergeable !== true) return "it cannot be merged";
+  if (forge.refuses) return "a branch rule";
+  return expect.id === tipOf(forge, forge.change.source) ? undefined : "the head moved";
+}
+
+/** land puts `head` on the target branch and returns the merge commit. */
+function land(forge: Forge, head: string): string {
+  const { target } = forge.change;
+  const tip = tipOf(forge, target);
+  const id = commit(forge, tip, { ...forge.commits[tip]!.files, ...forge.commits[head]!.files });
+  forge.branches[target] = id;
+  Object.assign(forge.change, { mergeCommit: id, mergedHead: head });
+  return id;
+}
+
+/** merge lands the change. A lost answer is read back before it is called failed, as the contract asks. */
+function merge(forge: Forge, request: MergeRequest): WriteResult<RevisionRef> {
+  forge.merges.push(request.expect.id);
+  const why = unmergeable(forge, request);
+  if (why) return refusal(`forge.test refused the merge: ${why}`);
+  const done = (id: string) => ({ ok: true, value: { repo: request.change.repo, id }, as: BOT }) as const;
+  const answer = forge.lose === "merge" ? undefined : land(forge, request.expect.id);
+  if (answer && !forge.lose) return done(answer);
+  forge.lost += 1;
+  const readBack = forge.lose === "readback" ? undefined : viewOf(forge, request.change);
+  const sha = readBack?.pin.head.id === request.expect.id ? readBack.merge?.sha : undefined;
+  return sha ? done(sha) : { ok: false, refusal: "unavailable", detail: UNCONFIRMED_MERGE };
+}
+
 /** forgeWriter merges, assigns and mints on `forge`. */
 export function forgeWriter(forge: Forge): SourceWriter {
-  const as = { account: "acct-bot", handle: "forge-bot" };
   return {
-    assign: async (request) => {
-      if (request.onlyIfFree && forge.assignees.length > 0) return { ok: true, value: { assigned: false }, as };
-      forge.assignees.push(request.handle);
-      return { ok: true, value: { assigned: true }, as };
+    assign: async ({ item, handle, onlyIfFree }) => {
+      if (!own(item.repo) || item.id !== ITEM) return refusal("forge.test has no such item");
+      if (onlyIfFree && forge.assignees.length > 0) return { ok: true, value: { assigned: false }, as: BOT };
+      forge.assignees.push(handle);
+      return { ok: true, value: { assigned: true }, as: BOT };
     },
-    merge: async ({ change, expect }) => {
-      forge.merges.push(expect.id);
-      const unconfirmed = { ok: false, refusal: "unavailable", detail: UNCONFIRMED_MERGE } as const;
-      if (forge.lose === "merge") return unconfirmed;
-      if (expect.id !== tipOf(forge, forge.change.source))
-        return { ok: false, refusal: "refused", detail: "forge.test refused the merge: the head moved" };
-      Object.assign(forge.change, { mergeCommit: `merge-of-${expect.id.slice(0, 8)}`, mergedHead: expect.id });
-      // A lost answer is read again here, as the contract asks of a provider.
-      return { ok: true, value: { repo: change.repo, id: forge.change.mergeCommit! }, as };
+    merge: async (request) => merge(forge, request),
+    access: async (repo, capabilities) => {
+      if (!own(repo)) return { ok: false, refusal: "not_granted", detail: "forge.test has no such repository" };
+      return { ok: true, value: { token: "forge-token", expiresAt: null, capabilities }, as: BOT };
     },
-    access: async (_repo, capabilities) => ({
-      ok: true,
-      value: { token: "forge-token", expiresAt: null, capabilities },
-      as,
-    }),
   };
 }
 

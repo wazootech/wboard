@@ -14,20 +14,24 @@ export interface PatchFacts {
 const CI: Record<CheckResult, CheckState> = { passed: "green", pending: "pending", failed: "red" };
 
 /** unreadable is the error an unknown fact throws: ChecksUnreadable for a cut-short list, else the original reason. */
-const unreadable = (reason: string): Error => {
+const unreadable = (fact: Unknown): Error => {
+  const { reason } = fact;
   const error = reason === new ChecksUnreadable().message ? new ChecksUnreadable() : new Error(reason);
-  unknownChecks.add(error);
+  unknownChecks.set(error, fact);
   return error;
 };
 
-const unknownChecks = new WeakSet<object>();
+type Unknown = Extract<Fact<never>, { state: "unknown" }>;
 
-/** isUnknownChecks is true for an error thrown because a fact about checks was unknown. */
-export const isUnknownChecks = (error: unknown): boolean => error instanceof Error && unknownChecks.has(error);
+const unknownChecks = new WeakMap<object, Unknown>();
+
+/** unknownChecksOf is the unknown fact about checks an error was thrown for, or undefined for any other error. */
+export const unknownChecksOf = (error: unknown): Unknown | undefined =>
+  error instanceof Error ? unknownChecks.get(error) : undefined;
 
 /** ciOf reads a checks fact as a CI state. Unknown checks throw, never green. */
 export function ciOf(checks: Fact<CheckResult>): CheckState {
-  if (checks.state === "unknown") throw unreadable(checks.reason);
+  if (checks.state === "unknown") throw unreadable(checks);
   return checks.state === "absent" ? "unavailable" : CI[checks.value];
 }
 
@@ -59,6 +63,6 @@ export function factsFrom(
     truncated: review.truncated !== false,
   };
   if (ci !== "green") return facts;
-  if (required.state === "unknown") throw unreadable(required.reason);
+  if (required.state === "unknown") throw unreadable({ ...required, part: "required_list" });
   return required.state === "present" ? { ...facts, requiredChecks: required.value } : facts;
 }

@@ -109,7 +109,12 @@ export async function readFacts(read: RepoReader, task: string, review: ReviewRe
     files,
     baseRef: view.target,
     baseSha: view.pin.base.id,
-    evaluation: { checks, review: view.evaluation.review, mergeable: view.evaluation.mergeable },
+    evaluation: {
+      checks,
+      review: view.evaluation.review,
+      mergeable: view.evaluation.mergeable,
+      ...(passed && { required }),
+    },
     ...(reviewedCi && { reviewedCi }),
   };
   try {

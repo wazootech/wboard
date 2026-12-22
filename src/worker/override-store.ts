@@ -33,6 +33,8 @@ export interface Decision {
   /** verdict is the verdict record the gate decided from, when it named one. */
   verdict?: { headSha: string; patchIdentity: string | null };
   reason: string;
+  /** question is what a gap leaves to decide (#251), when the action holds one. */
+  question?: string;
   mergeAttempted?: boolean;
 }
 
@@ -87,8 +89,9 @@ export function decisionOf(log: EventLog, runs: RunsRead, runId: string): Decisi
   const reviewedHeads = [...new Set([...read, ...runs.verdictHeads(run)])];
   const id = event.subject.verdict_id;
   const verdict = id ? runs.verdict(id) : undefined;
-  const { reason = "", mergeAttempted } = run.review.action ?? {};
-  return { run, event, outcome, reviewedHeads, ...(verdict && { verdict }), reason, mergeAttempted };
+  const { reason = "", mergeAttempted, ask } = run.review.action ?? {};
+  const asks = ask && { question: ask.question };
+  return { run, event, outcome, reviewedHeads, ...(verdict && { verdict }), reason, ...asks, mergeAttempted };
 }
 
 const viewOf = (event: LogEvent): GateOverride => ({

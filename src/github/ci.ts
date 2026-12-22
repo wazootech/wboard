@@ -121,6 +121,11 @@ export function checkState(input: CheckInput): CheckState {
 const getJson = (read: GitHubRead, ref: TaskRef, path: string) =>
   githubGet(read, ref, path, JSON_TYPE).then((r) => r.json() as Promise<unknown>);
 
+const listErrors = new WeakSet<Error>();
+
+/** isRequiredListError is true for a failure to read the list of checks a branch requires. */
+export const isRequiredListError = (error: unknown): boolean => error instanceof Error && listErrors.has(error);
+
 /**
  * readChecks reads the checks on one commit of a repository. With `branch`, once the checks are otherwise green, it
  * reads the checks the branch's rules require, which must all be present and pass; a failure to read them throws, so
@@ -136,6 +141,9 @@ export async function readChecks(read: GitHubRead, ref: TaskRef, sha: string, br
   const input: CheckInput = { runs: json(runs), status: json(status), suites: json(suites), required: [] };
   const state = checkState(input);
   if (branch === undefined || state !== "green") return { state };
-  const required = await readRequired(read, ref, branch);
+  const required = await readRequired(read, ref, branch).catch((error: unknown) => {
+    if (error instanceof Error) listErrors.add(error);
+    throw error;
+  });
   return { state: checkState({ ...input, required }), required: required.length };
 }
