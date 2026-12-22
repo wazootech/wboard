@@ -80,7 +80,7 @@ export async function sweepMissedReviews(deps: SyncDeps): Promise<void> {
   if (!deps.review) return;
   for (const writer of await deps.internal.unreviewed(deps.adapter.id)) {
     if (writer.adapter !== deps.adapter.id || writer.review || !writer.done) continue;
-    const lost = noShowOf(writer, writer.done, await deps.internal.forTask(writer.task));
+    const lost = noShowOf(writer, writer.done, await deps.internal.forTask(writer.task, writer.id));
     // A review its host never took waits for that host to be back; a restart is its own run (#374).
     if (lost && (await deps.adapter.reachable?.(lost.meta ?? writer.meta, lost.endedAt ?? lost.startedAt)) === false)
       continue;

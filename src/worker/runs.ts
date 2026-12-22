@@ -1,16 +1,17 @@
 import { endAttempt, withNative } from "@/core/attempt.ts";
 import { type EndedBy, isFinal, nextState } from "@/core/lifecycle.ts";
 import { type CardReview, reviewsByTask } from "@/backend/review-policy/card.ts";
-import { reviewKey } from "@/backend/review-policy/pull.ts";
-import { applyAction, awaitsAction, roundAfter } from "@/backend/review-policy/record.ts";
+import { applyAction, awaitsAction } from "@/backend/review-policy/record.ts";
 import { applyRecording, owesRecord } from "@/backend/review-policy/recording.ts";
 import { delegationSpend } from "@/core/delegation/spend.ts";
 import type { DelegationId, DelegationSpend, PermissionBits } from "@/core/delegation/types.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { RepoId } from "@/core/scm/types.ts";
-import { idsOfItem } from "@/worker/item-rows.ts";
+import { idsOfItem, runsOfItem } from "@/worker/item-rows.ts";
+import { followedRepository, ofAnotherRepository, repositoryInRow } from "@/worker/repository-runs.ts";
+import { runsForWriter } from "@/worker/writer-runs.ts";
 import { type MergeCheck, storable } from "@/worker/merge-grant.ts";
-import { noShowOf, restartKeyOf } from "@/worker/review-restart.ts";
+import { missedReview } from "@/worker/missed-review.ts";
 import type { RunUpdate } from "@/worker/run-update.ts";
 import { LIVE, REVIEW_CARD_MS, REVIEW_SWEEP_MAX, REVIEW_SWEEP_MS, holdsLease } from "@/worker/run-windows.ts";
 import { quietLog, type RunLog } from "@/worker/run-log.ts";
@@ -67,9 +68,25 @@ export class RunStore {
     return this.rows("intent_key = ?", intentKey)[0];
   }
 
-  /** forTask returns every run that worked on a task, oldest first, ended ones included. */
-  forTask(task: string): RunRecord[] {
-    return this.rows("task = ?", task);
+  /** forTask returns every run of a work item, oldest first, earlier repository names included; see runsForWriter. */
+  forTask(task: string, writer?: string): RunRecord[] {
+    const of = writer === undefined ? undefined : this.get(writer);
+    return of ? runsForWriter(this.sql, of) : runsOfItem(this.sql, task);
+  }
+
+  /** ofAnotherRepository is true only when both runs have a row and the rows differ. */
+  ofAnotherRepository(run: string, other: string): boolean {
+    return ofAnotherRepository(this.sql, run, other);
+  }
+
+  /** repositoryOf returns the repository in a run's own row. */
+  repositoryOf(run: string): RepoId | undefined {
+    return repositoryInRow(this.sql, run);
+  }
+
+  /** followed returns the repository of the run a reviewer or fixer follows. */
+  followed(run: RunRecord): RepoId | undefined {
+    return followedRepository(this.sql, run)?.repo;
   }
 
   /** liveOn returns a live run on a work item, one started under an earlier name of its repository included (#250). */
@@ -93,20 +110,8 @@ export class RunStore {
     const since = this.now() - REVIEW_SWEEP_MS;
     const done = "state = 'completed' AND started_at >= ? AND json_extract(detail, '$.done') IS NOT NULL";
     const busy = new Set(this.live().map((record) => record.task));
-    const missed = (record: RunRecord) => {
-      const { done } = record;
-      if (record.adapter !== adapter || record.review || done === undefined || busy.has(record.task)) return false;
-      const sessions = this.forTask(record.task);
-      // A reviewer its host never took comes back once, until its restart is reserved (#374).
-      const lost = noShowOf(record, done, sessions);
-      if (lost) return !this.byIntent(restartKeyOf(lost));
-      const round = roundAfter(record, done, sessions);
-      return (
-        round !== undefined &&
-        !sessions.some((session) => session.review?.writer === record.id) &&
-        !this.byIntent(reviewKey(record.task, done, round))
-      );
-    };
+    const missed = (record: RunRecord) =>
+      record.adapter === adapter && !record.review && !busy.has(record.task) && missedReview(this, record);
     return this.rows(done, since).filter(missed).slice(0, REVIEW_SWEEP_MAX);
   }
 

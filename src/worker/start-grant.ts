@@ -11,7 +11,8 @@ import type { PresenceRecord } from "@/presence/types.ts";
 import type { RepoId } from "@/core/scm/types.ts";
 import type { DelegationStore } from "@/worker/delegations.ts";
 import { endsOf, supersedeRefusal } from "@/worker/delegation-supersede.ts";
-import { leaseRefusal, liveRefusal, type Reservation, reserveStart } from "@/worker/reserve.ts";
+import { leaseRefusal } from "@/worker/lease-refusal.ts";
+import { liveRefusal, type Reservation, reserveStart } from "@/worker/reserve.ts";
 import { continueUnder } from "@/worker/start-continue.ts";
 import type { RunStore } from "@/worker/runs.ts";
 import { profileFor } from "@/worker/profile.ts";
@@ -88,7 +89,7 @@ export function startGrant(deps: StartGrantDeps, request: StartGrantRequest): St
   // A preview offers no new terms that would then meet the run under the other name (#250).
   if (holder && renamed(holder.task, run.task)) throw new Error(liveRefusal(run.task, holder, "run", !!request.repo));
   // Refused before anything is granted or reserved: the claim would be, and its cleanup must not touch that lease.
-  const taken = leaseRefusal(deps.held?.() ?? [], run.task);
+  const taken = leaseRefusal(deps.held?.() ?? [], run, (id) => deps.sessions.get(id));
   if (taken) return { kind: "refused", reason: taken };
   const profile = profileFor(deps.kv, { login: run.pilot, userId: run.userId }, deps.now, { refreshLogin: false }).id;
   const all = deps.delegations.forTask(run.task, request.repo);

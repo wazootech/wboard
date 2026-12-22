@@ -2,6 +2,7 @@ import { gate, type GateResult } from "@/backend/review-policy/gate.ts";
 import type { ReviewSettings } from "@/backend/review-policy/reviewer.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { SyncDeps } from "@/worker/cloud-sync.ts";
+import { objectionElsewhere } from "@/worker/other-names.ts";
 import type { Reading } from "@/worker/review-seals.ts";
 import { type Judged, judgeVerdict } from "@/worker/verdict-gate.ts";
 
@@ -11,11 +12,26 @@ const human = (reason: string): GateResult => ({ outcome: "human", reason: reaso
 /** Decided is the gate's answer on a review, what it was made from, and the head a merge is pinned to. */
 export type Decided = Judged & { head: string };
 
+/** decide is judge's answer, except that no merge stands against an objection under another name (#250). */
+export async function decide(...asked: Parameters<typeof judge>): Promise<Decided | undefined> {
+  const [deps, , reviewer, , young] = asked;
+  const decided = await judge(...asked);
+  if (decided?.decision.outcome !== "merge") return decided;
+  try {
+    if (!(await objectionElsewhere(deps.internal, reviewer))) return decided;
+  } catch (error) {
+    console.error("wboard verdict gate:", reviewer.id, errorText(error));
+    if (young) return undefined;
+  }
+  const reason = "a newer review under another name of the repository objects, or could not be read";
+  return { decision: human(reason), head: decided.head };
+}
+
 /**
- * decide asks the gate. A review stamped with `verdictRecord` is judged from its stored record (#326); an older one
+ * judge asks the gate. A review stamped with `verdictRecord` is judged from its stored record (#326); an older one
  * from its verdict, and only at the head it read. It answers undefined to wait for a later tick.
  */
-export async function decide(
+async function judge(
   deps: SyncDeps,
   settings: ReviewSettings,
   reviewer: RunRecord,

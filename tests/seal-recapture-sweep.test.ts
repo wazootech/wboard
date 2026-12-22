@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { CAPTURE_DEADLINE_MS } from "@/core/seal/rollup.ts";
 import { clearRecapture, recaptureIds, type RecaptureKv, requestRecapture } from "@/worker/seal-recapture.ts";
-import { latestSeal, sealRun } from "@/worker/seal-run.ts";
+import { latestSeal, SEAL_SWEEP_MAX, sealRun } from "@/worker/seal-run.ts";
 import { sweepSeals } from "@/worker/seal-sweep.ts";
 import { NOW } from "./fixtures/event-draft.ts";
 import { memoryKv } from "./fixtures/memory-kv.ts";
@@ -66,4 +66,48 @@ test("a recapture for another adapter's run is left for that adapter's sweep", a
   await sweepSeals(w.deps);
   expect(w.store.forRun(other.id)).toHaveLength(0);
   expect(recaptureIds(w.kv)).toEqual([other.id]);
+});
+
+test("requests that keep failing leave half the slots to other runs, and each gets a turn", async () => {
+  const w = await failedWorld();
+  const asked = Array.from({ length: 12 }, (_, n) => w.put(`ws_stuck_${n}`));
+  const fresh = Array.from({ length: 6 }, (_, n) => w.put(`ws_fresh_${n}`));
+  w.deps.internal.recaptures = async () => asked;
+  const tried: string[] = [];
+  const store = w.deps.internal.seal!;
+  w.deps.internal.seal = async (seal, options) => {
+    tried.push(seal.runId);
+    if (options?.force) throw new Error("storage down");
+    return store(seal, options);
+  };
+  w.deps.internal.unsettled = async () => fresh.filter((run) => w.store.forRun(run.id).length === 0);
+  gh.source = good();
+  await sweepSeals(w.deps);
+  expect(tried).toHaveLength(SEAL_SWEEP_MAX);
+  expect(tried.filter((id) => id.startsWith("ws_fresh"))).toHaveLength(SEAL_SWEEP_MAX / 2);
+  for (let tick = 1; tick < asked.length; tick++) {
+    w.clock.at += 60_000;
+    await sweepSeals(w.deps);
+  }
+  expect(new Set(tried.filter((id) => id.startsWith("ws_stuck"))).size).toBe(asked.length);
+});
+
+test("with no other run waiting, requests take every slot, and a run asked for is not sealed twice", async () => {
+  const w = await failedWorld();
+  const asked = Array.from({ length: 12 }, (_, n) => w.put(`ws_stuck_${n}`));
+  w.deps.internal.recaptures = async () => asked;
+  const tried: string[] = [];
+  w.deps.internal.seal = async (seal) => {
+    tried.push(seal.runId);
+    throw new Error("storage down");
+  };
+  w.deps.internal.unsettled = async () => [];
+  await sweepSeals(w.deps);
+  expect(tried).toHaveLength(SEAL_SWEEP_MAX);
+  tried.length = 0;
+  w.deps.internal.unsettled = async () => asked;
+  // A time whose turn starts at the first request, which is also first among the others.
+  w.clock.at = Math.ceil(w.clock.at / (60_000 * asked.length)) * 60_000 * asked.length;
+  await sweepSeals(w.deps);
+  expect(new Set(tried).size).toBe(tried.length);
 });
