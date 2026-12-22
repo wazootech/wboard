@@ -23,6 +23,8 @@ export interface CardReview {
   summary?: string;
   /** reason says why, in a line a person can read: why they must decide, or what wboard did. */
   reason?: string;
+  /** question is what a gap leaves for the person to decide (#251). */
+  question?: string;
   /** pilot is the login of the person the task's sessions act for; the card needs them. */
   pilot: string;
   deploy?: DeployCheck;
@@ -85,6 +87,7 @@ export function cardReview(record: RunRecord): CardReview | undefined {
   const shown = {
     ...base,
     reason: action.reason,
+    ...(action.ask && { question: action.ask.question }),
     ...(action.stale && { stale: action.stale }),
     ...(waived && { waiverId: waived }),
     ...(action.deploy && { deploy: action.deploy }),

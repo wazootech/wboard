@@ -65,6 +65,10 @@ export interface GateResult {
   failureReason?: FailureReason;
   /** noObjection is set when the only reason a person merges is a policy switch (#439). */
   noObjection?: boolean;
+  /** ask is the decision a capability or fact gap leaves to a person (#251). */
+  ask?: { code: string; question: string };
+  /** unmergeable marks the rule that stopped a merge as the provider's mergeability; it is never stored. */
+  unmergeable?: true;
 }
 
 /** MAX_PATHS caps the paths the gate matches, so a large pull request goes to a person instead of stalling it. */
@@ -139,13 +143,17 @@ function evidenceBlocker(facts: PullFacts): string | undefined {
   return `evidence_unsettled: ${s.bound || s.state !== "evidence_settled" ? s.state : "no seal for this head"}${repos}`;
 }
 
-function mergeBlocker(facts: PullFacts, policy: ReviewPolicy): string | undefined {
+/** Stop is why a merge is blocked, marked when the rule is mergeability. */
+type Stop = string | { reason: string; unmergeable: true };
+
+function mergeBlocker(facts: PullFacts, policy: ReviewPolicy): Stop | undefined {
   // A cut review weakens a MERGE, not an ITERATE: a reviewer who saw the start can still send findings back (#242).
   if (facts.truncated !== false) return "the reviewer saw only part of the issue or the diff";
   if (facts.ciGreen !== true) return notGreen(facts, "the reviewer passed it, but CI is not green");
   const required = facts.requiredChecks;
   if (typeof required !== "number" || !(required > 0)) return NO_REQUIRED_CHECKS;
-  if (facts.mergeable !== true) return "the reviewer passed it, but GitHub cannot merge it";
+  if (facts.mergeable !== true)
+    return { reason: "the reviewer passed it, but GitHub cannot merge it", unmergeable: true };
   if (policy.autoMerge !== true) return SWITCHED_OFF.autoMerge;
   if (facts.deploys !== false && policy.deploys !== true) return SWITCHED_OFF.deploys;
   if (facts.versionBump !== false && policy.publishes !== true) return SWITCHED_OFF.publishes;
@@ -188,6 +196,7 @@ function decide(verdict: Verdict | undefined, facts: PullFacts, policy: ReviewPo
   if (pathBlocker) return human(pathBlocker);
   if (facts.modeProblem !== undefined) return human(String(facts.modeProblem));
   const blocker = evidenceBlocker(facts) ?? mergeBlocker(facts, policy);
+  if (typeof blocker === "object") return { ...blocked(blocker.reason), unmergeable: true };
   if (blocker) return { ...blocked(blocker), ...(isSwitchedOff(blocker) && { noObjection: true }) };
   return { outcome: "merge", reason: "the reviewer passed it, CI is green, and the policy allows the merge" };
 }

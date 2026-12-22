@@ -13,6 +13,7 @@ import type { SyncDeps } from "@/worker/cloud-sync.ts";
 import { decide } from "@/worker/review-decide.ts";
 import { claimReview } from "@/worker/merge-grant.ts";
 import { writeFinal } from "@/worker/review-write.ts";
+import { ungrantedMerge, withGaps } from "@/worker/review-gaps.ts";
 import { settleRecord } from "@/worker/verdict-retry.ts";
 
 /**
@@ -27,7 +28,7 @@ import { settleRecord } from "@/worker/verdict-retry.ts";
 export const CI_WAIT_MS = 30 * 60_000;
 
 /** ActResult is what acting changed: the outcome, its reason, and what a merge or a fix left behind. */
-type ActResult = Pick<ReviewAction, "outcome" | "reason" | "mergeSha" | "mergeAttempted" | "deploy" | "fixer">;
+type ActResult = Pick<ReviewAction, "outcome" | "reason" | "mergeSha" | "mergeAttempted" | "deploy" | "fixer" | "ask">;
 
 /** FixAccess is the credential a fixer would push with, none for a task outside the org, or why it could not be had. */
 type FixAccess = { access?: GitHubAccess } | { error: unknown };
@@ -48,13 +49,14 @@ async function merge(
   const pull = pullIn(reviewer.task, reviewer.review!.pullRequest)!;
   const repo = await repoOf(settings, reviewer.task);
   const ungranted = "the policy allows the merge, but wboard has no merge credential for this org";
-  if (!repo) return unmerged(ungranted);
+  const refused = () => ({ ...unmerged(ungranted), ask: ungrantedMerge(settings.provider.profile) });
+  if (!repo) return refused();
   const result = await settings.provider.write.merge({
     change: { repo, id: String(pull) },
     expect: { repo, id: head },
   });
   if (result.ok) return { ...decision, mergeSha: result.value.id, deploy: "pending" };
-  if (result.refusal === "not_granted") return unmerged(ungranted);
+  if (result.refusal === "not_granted") return refused();
   if (result.refusal === "refused") return unmerged(`acting on the review failed: ${result.detail}`);
   throw new Error(result.detail);
 }
@@ -150,7 +152,8 @@ export async function actOnReview(deps: SyncDeps, reviewer: RunRecord): Promise<
   );
   const decided = await decide(deps, settings, reviewer, reading, young);
   if (!decided) return;
-  const { decision, head, ...relied } = decided;
+  const { decision: judged, head, ...relied } = decided;
+  const decision = withGaps(settings.provider.profile, review.verdict, reading, judged);
   // A fixer's token is had before the claim, so a transient failure to mint it waits for a later tick, as a read does.
   const fix = decision.outcome === "iterate" ? await fixAccess(settings, reviewer.task) : {};
   if (young && "error" in fix && isTransient(fix.error)) return;

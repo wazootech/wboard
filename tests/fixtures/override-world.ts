@@ -38,7 +38,12 @@ export async function overrideWorld(
   /** verdicts are stored verdict records: the head each is about, and the run that gave it, this one by default. */
   verdicts: { headSha: string; runId?: string; patchIdentity?: string }[] = [],
   /** decided is what the gate's action says besides its outcome. */
-  decided: { verdictId?: string; reason?: string; noObjection?: boolean } = {},
+  decided: {
+    verdictId?: string;
+    reason?: string;
+    noObjection?: boolean;
+    ask?: { code: string; question: string };
+  } = {},
 ) {
   const review = { pullRequest: PULL, round: 1, writer: "ws_0", head: HEAD, verdict: "human" as const };
   const w = await waiverWorld({ ...options, run: { done: undefined, review, ...options.run } });

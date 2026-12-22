@@ -113,6 +113,13 @@ test("own run, an unreviewed head, a merge and earlier overrides each read plain
   }
 });
 
+test("the preview shows what a gap leaves to decide, beside the reason (#251)", async () => {
+  const question = "Did anything check this change?";
+  const { node } = await open(serve({ question }));
+  expect(node.textContent).toContain(terms.reason);
+  expect(node.textContent).toContain(question);
+});
+
 test("a late preview leaves focus where the person moved it", async () => {
   const late = Promise.withResolvers<Response>();
   const { page, node } = await open(() => late.promise);

@@ -1,4 +1,4 @@
-import { readChecks } from "@/github/ci.ts";
+import { isRequiredListError, readChecks } from "@/github/ci.ts";
 import { ChecksUnreadable, type CheckState } from "@/core/scm/check-state.ts";
 import { type GitHubRead, githubGet, refIn } from "@/github/rest.ts";
 import { readRequired } from "@/github/required-checks.ts";
@@ -17,12 +17,12 @@ export interface ChecksDeps extends GitHubRead {
   directory: RepoDirectory;
 }
 
-/** CHECK_STATES maps GitHub's check states to facts: unavailable (cancelled, or none) is absent, not a failure. */
+/** CHECK_STATES maps GitHub's check states to facts: unavailable (some cancelled, or none) is absent, not a failure. */
 export const CHECK_STATES: Record<CheckState, Fact<CheckResult>> = {
   green: presentOf("passed"),
   pending: presentOf("pending"),
   red: presentOf("failed"),
-  unavailable: absentOf("no checks, or all cancelled"),
+  unavailable: absentOf("some or all checks cancelled, or none ran"),
 };
 
 /**
@@ -35,7 +35,8 @@ function unreadable<T>(error: unknown): Fact<T> {
   if (isTransient(error)) {
     throw new TransientError(error instanceof Error ? error.message : "GitHub failed", { cause: error });
   }
-  return unknownOf(error instanceof Error ? error.message : "checks could not be read");
+  const reason = error instanceof Error ? error.message : "checks could not be read";
+  return { state: "unknown", reason, ...(isRequiredListError(error) && { part: "required_list" }) };
 }
 
 /** BaseJson is the part of a pull request answer that names the branch it merges into. */
