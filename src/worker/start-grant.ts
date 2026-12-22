@@ -83,8 +83,7 @@ export function startGrant(deps: StartGrantDeps, request: StartGrantRequest): St
   const holder = deps.sessions.liveOn(run.task, undefined, request.repo);
   if (holder && !request.preview) return { kind: "conflict", holder };
   // A preview offers no new terms that would then meet the run under the other name (#250).
-  if (holder && renamed(holder.task, run.task))
-    throw new Error(liveRefusal(run.task, holder, "run", request.repo !== undefined));
+  if (holder && renamed(holder.task, run.task)) throw new Error(liveRefusal(run.task, holder, "run", !!request.repo));
   const profile = profileFor(deps.kv, { login: run.pilot, userId: run.userId }, deps.now, { refreshLogin: false }).id;
   const all = deps.delegations.forTask(run.task, request.repo);
   const id = request.supersedes;
