@@ -1,5 +1,4 @@
-import type { CheckState } from "@/backend/review-policy/ci.ts";
-import type { ReviewFacts } from "@/backend/review-policy/facts.ts";
+import type { FirstRead } from "@/backend/review-policy/recording.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { ProfileId } from "@/core/profile.ts";
 import type { CheckpointSeal } from "@/core/seal/types.ts";
@@ -37,20 +36,16 @@ async function outranked(internal: SyncDeps["internal"], before: VerdictRecord, 
   return !(run?.review !== undefined && run.review.round <= round);
 }
 
-/** ciOf is the checks as read, and unavailable, never green, when the pull request could not be read. */
-function ciOf(facts: ReviewFacts | undefined): CheckState {
-  return facts?.ci ?? "unavailable";
-}
-
 /**
  * recordVerdict records the verdict object for a completed review, once: it returns without a write when a record of
  * this reviewer run exists, and a later round supersedes the pull request's current record. A late record from an older
  * round is refused (#326). It throws on a failure, NoRecord when a retry would end the same way; the caller logs it.
  */
-export async function recordVerdict(deps: SyncDeps, reviewer: RunRecord, facts?: ReviewFacts): Promise<void> {
+export async function recordVerdict(deps: SyncDeps, reviewer: RunRecord, read?: Partial<FirstRead>): Promise<void> {
   const { internal } = deps;
   const review = reviewer.review;
-  if (!internal.verdicts || !internal.appendVerdict || !review?.verdict || !review.writer) return;
+  if (!internal.verdicts || !internal.appendVerdict || !review?.verdict) return;
+  if (!review.writer) throw new NoRecord(`${reviewer.id} names no writer`);
   const task = reviewer.task;
   const pullRequest = verdictPull(task, review.pullRequest);
   if (pullRequest === undefined) throw new NoRecord("the pull request is not in the repository");
@@ -80,12 +75,13 @@ export async function recordVerdict(deps: SyncDeps, reviewer: RunRecord, facts?:
       truncated: review.truncated === true,
     },
     cover: {
-      changedPaths: facts?.paths ?? covered ?? [],
+      changedPaths: read?.paths ?? covered ?? [],
       coveredPaths: covered ?? [],
       diffCut: review.diffCut ?? review.truncated === true,
       issueCut: review.issueCut ?? review.truncated === true,
     },
-    ci: ciOf(facts),
+    // Unavailable, never green, when the pull request could not be read.
+    ci: read?.ci ?? "unavailable",
     workItem: task,
     writer: {
       runId: writer.id as RunId,
@@ -101,8 +97,8 @@ export async function recordVerdict(deps: SyncDeps, reviewer: RunRecord, facts?:
     },
     delegationId: writer.delegation ?? null,
     definitionHash: writer.definition?.hash ?? null,
-    checkpointId: sealAt(seals, head),
-    now: deps.now(),
+    checkpointId: read?.checkpointId !== undefined ? read.checkpointId : sealAt(seals, head),
+    now: read?.at ?? deps.now(),
   });
   if (!made.ok) throw new NoRecord(`verdict refused: ${made.refusal}`);
   const before = current(all, pullRequest);

@@ -1,45 +1,59 @@
-import { isTransient } from "@/backend/review-policy/pull.ts";
-import { owesRecord, type ReviewRecord } from "@/backend/review-policy/record.ts";
 import type { ReviewFacts } from "@/backend/review-policy/facts.ts";
+import { type FirstRead, owesRecord, type RecordingChange } from "@/backend/review-policy/recording.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { SyncDeps } from "@/worker/cloud-sync.ts";
-import { readFor } from "@/worker/review-seals.ts";
-import { NoRecord, recordVerdict } from "@/worker/verdict-record.ts";
+import { NoRecord, recordVerdict, sealAt } from "@/worker/verdict-record.ts";
 
 /**
  * Saving a verdict record until it lands (#326). A failed save is retried by the sweep, so the gate, once it reads
  * records, does not find a review without one.
  */
 
-/**
- * settleRecord records a reviewer's verdict and notes on the review how that ended: `saved`, or `never` when no retry
- * could help. Any other failure leaves it due. It throws what recording threw.
- */
-export async function settleRecord(deps: SyncDeps, reviewer: RunRecord, facts?: ReviewFacts): Promise<void> {
-  // A deployment that keeps no verdicts records nothing, so there is nothing to note.
-  if (!deps.internal.verdicts || !deps.internal.appendVerdict) return;
-  const mark = (verdictRecord: "saved" | "never") => deps.internal.update(reviewer.id, { verdictRecord });
+const keeps = (deps: SyncDeps) => !!deps.internal.verdicts && !!deps.internal.appendVerdict;
+const note = (deps: SyncDeps, reviewer: RunRecord, recording: RecordingChange) =>
+  deps.internal.update(reviewer.id, { recording });
+
+/** attempt records from a first read and notes how that ended; a failure worth retrying leaves it due. */
+async function attempt(deps: SyncDeps, reviewer: RunRecord, read: FirstRead): Promise<void> {
   try {
-    await recordVerdict(deps, reviewer, facts);
+    await recordVerdict(deps, reviewer, read);
   } catch (error) {
-    if (error instanceof NoRecord) await mark("never");
+    if (error instanceof NoRecord) await note(deps, reviewer, { state: "never" });
     throw error;
   }
-  await mark("saved");
+  await note(deps, reviewer, { state: "saved" });
 }
 
-/** doneAndOwed is true for a review wboard finished acting on whose record is still due. */
-const doneAndOwed = (review: ReviewRecord | undefined): boolean =>
-  review?.action?.stage === "done" && owesRecord(review);
+/**
+ * settleRecord records a reviewer's verdict. It first keeps on the review what the record takes from this read, and
+ * records nothing if that cannot be kept. It throws what reading, keeping or recording threw.
+ */
+export async function settleRecord(deps: SyncDeps, reviewer: RunRecord, facts?: ReviewFacts): Promise<void> {
+  const review = reviewer.review;
+  // A deployment that keeps no verdicts records nothing, so there is nothing to note.
+  if (!keeps(deps) || !review) return;
+  const seals = (await deps.internal.sealsFor?.(review.writer)) ?? [];
+  const checkpointId = sealAt(seals, review.head ?? "");
+  const read = { ci: facts?.ci ?? "unavailable", paths: facts?.paths, checkpointId, at: deps.now() };
+  // A review from before the stamp is recorded once, as before.
+  if (review.verdictRecord === undefined) return recordVerdict(deps, reviewer, read);
+  const kept = (await note(deps, reviewer, { firstRead: read }))?.review?.firstRead;
+  if (kept) await attempt(deps, reviewer, kept);
+}
 
 /**
- * retryRecord saves the record a completed, acted-on review still owes, at most once a tick. It reads the facts again;
- * when they cannot be read for good, such as after the merge, the record says the checks were not read.
+ * retryRecord saves the record an acted-on review still owes, at most once a tick, from the first read and without
+ * reading GitHub. With no first read kept there is nothing true to record, so it is marked `never`.
  */
 export async function retryRecord(deps: SyncDeps, reviewer: RunRecord): Promise<void> {
-  if (!deps.review || !doneAndOwed(reviewer.review) || deps.acted?.has(reviewer.id)) return;
+  const review = reviewer.review;
+  if (!keeps(deps) || !review || !owesRecord(review) || deps.acted?.has(reviewer.id)) return;
   deps.acted?.add(reviewer.id);
-  const reading = await readFor(deps.review, reviewer);
-  if ("error" in reading && isTransient(reading.error)) return;
-  await settleRecord(deps, reviewer, "facts" in reading ? reading.facts : undefined);
+  if (!review.firstRead) {
+    console.error("wboard verdict:", `the first read of ${reviewer.id} was not kept`);
+    return void (await note(deps, reviewer, { state: "never" }));
+  }
+  // The time of the try sends it to the back of the queue, so one that keeps failing never blocks the others.
+  await note(deps, reviewer, { triedAt: deps.now() });
+  await attempt(deps, reviewer, review.firstRead);
 }

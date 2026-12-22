@@ -2,6 +2,7 @@ import type { NativeStatus } from "@/backend/contract.ts";
 import type { GateOutcome } from "@/backend/review-policy/gate.ts";
 import type { Verdict } from "@/backend/review-policy/verdict.ts";
 import { pullKey } from "@/backend/review-policy/pull.ts";
+import type { FirstRead } from "@/backend/review-policy/recording.ts";
 import type { FindingsReport } from "@/core/verdict/finding-meta.ts";
 import { causeOf, isFinal, type Transition, transitionFor } from "@/core/lifecycle.ts";
 import type { RunRecord } from "@/core/run.ts";
@@ -102,6 +103,9 @@ export interface ReviewRecord {
    * gate does not read it yet.
    */
   verdictRecord?: "due" | "saved" | "never";
+  /** firstRead is what a due record is built from, and recordTriedAt when the sweep last retried it. */
+  firstRead?: FirstRead;
+  recordTriedAt?: number;
   /** action is what wboard did with the verdict (#158), once a sync claimed it. */
   action?: ReviewAction;
 }
@@ -114,16 +118,6 @@ export function awaitsAction(review: ReviewRecord | undefined): boolean {
   if (!review?.verdict) return false;
   const action = review.action;
   return !action || action.stage === "acting" || action.deploy === "pending";
-}
-
-/** owesRecord is true for a review whose verdict record is still to be saved; the sweep tries again (#326). */
-export function owesRecord(review: ReviewRecord | undefined): boolean {
-  return review?.verdict !== undefined && review.verdictRecord === "due";
-}
-
-/** applyRecord settles a `due` verdict record; a settled one never changes. */
-export function applyRecord(review: ReviewRecord, state: "saved" | "never"): ReviewRecord {
-  return review.verdictRecord === "due" ? { ...review, verdictRecord: state } : review;
 }
 
 /** FixRecord marks a writer session started to fix a pull request after a review asked for changes (#158). */

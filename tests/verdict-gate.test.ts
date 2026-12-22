@@ -46,12 +46,16 @@ describe("gateVerdict, the verdict's own conditions", () => {
     const bare = { evidence: [] };
     for (const [checks, code] of [
       [[check("not_checked")], "checks_unavailable"],
-      [[check("holds"), { name: "scope_not_checked", status: "not_checked" as const }], "checks_unavailable"],
       [[], "checks_unavailable"],
     ] as const) {
       const result = gateVerdict(verdict({ ...bare, checks: [...checks] }), facts(), open);
       expect(result).toMatchObject({ ...human(code), failureReason: "checks_unavailable" });
     }
+    // A cut issue is not something waiting for CI can clear, so it is not reported as unavailable checks.
+    const cut = [check("holds"), { name: "scope_not_checked", status: "not_checked" as const }];
+    const partly = gateVerdict(verdict({ ...bare, checks: cut }), facts(), open);
+    expect(partly).toMatchObject(human("did not check scope_not_checked"));
+    expect(partly.failureReason).toBeUndefined();
     const broken = verdict({ ...bare, status: "pass_with_notes", checks: [check("broken")] });
     expect(gateVerdict(broken, facts(), open)).toMatchObject(human("checks_failed"));
     const fail = verdict({ ...bare, status: "fail", checks: [check("not_checked")] });

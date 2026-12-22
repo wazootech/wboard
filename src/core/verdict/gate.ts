@@ -4,6 +4,7 @@ import type { GateSettlement } from "@/core/seal/gate-input.ts";
 import type { FailureReason } from "@/core/log/enums.ts";
 import type { VerdictRecord } from "@/core/verdict/record.ts";
 import { type LiveState, type StaleReason, staleness } from "@/core/verdict/staleness.ts";
+import { CHECKS_NAME } from "@/core/verdict/reviewer-status.ts";
 import { statusOutcome } from "@/core/verdict/status-outcome.ts";
 import { type ValidationContext, validateVerdict } from "@/core/verdict/validate.ts";
 
@@ -128,10 +129,14 @@ function verdictProblem(verdict: VerdictRecord, facts: VerdictFacts): VerdictGat
 
 /** checksProblem stops a merge unless every check the verdict names holds: a `pass` alone does not say they did (#326). */
 function checksProblem(verdict: VerdictRecord): VerdictGateResult | undefined {
-  if (verdict.checks.length > 0 && verdict.checks.every((c) => c.status === "holds")) return undefined;
-  const unread = verdict.checks.every((c) => c.status !== "broken");
-  const code = unread ? "checks_unavailable" : undefined;
-  return human(`${code ?? "checks_failed"}: not every check the verdict relies on holds`, code);
+  const { checks } = verdict;
+  const open = checks.find((c) => c.status !== "holds");
+  if (checks.length > 0 && !open) return undefined;
+  if (checks.some((c) => c.status === "broken")) return human("checks_failed: a check the verdict relies on failed");
+  if (!open || checks.some((c) => c.name === CHECKS_NAME && c.status !== "holds"))
+    return human("checks_unavailable: the required checks were not read as passing", "checks_unavailable");
+  // Waiting for CI cannot clear this one, as for an issue the reviewer saw only part of.
+  return human(`not_checked: the reviewer did not check ${open.name}`);
 }
 
 /**

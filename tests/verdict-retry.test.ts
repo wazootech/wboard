@@ -1,28 +1,112 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import type { VerdictRecord } from "@/core/verdict/record.ts";
+import type { RunUpdate } from "@/worker/run-update.ts";
 import { syncOrg } from "@/worker/cloud-sync.ts";
+import { CI_WAIT_MS } from "@/worker/review-act.ts";
+import { DEPLOY_SETTLE_MS } from "@/worker/review-followup.ts";
+import { NoRecord, recordVerdict } from "@/worker/verdict-record.ts";
+import { type FakeGitHubOptions, HEAD_SHA } from "./fixtures/fake-github.ts";
 import { reviewed } from "./fixtures/review-acting.ts";
+import { scope, seal } from "./fixtures/seal-fixtures.ts";
+
+/** quietly runs one call with its expected error logs muted. */
+async function quietly(run: () => Promise<unknown>): Promise<void> {
+  const quiet = spyOn(console, "error").mockImplementation(() => {});
+  await run().finally(() => quiet.mockRestore());
+}
 
 /** flaky is a world whose verdict store fails its first `failures` appends. */
-async function flaky(failures: number, writer = { profile: "prof_ada" }) {
-  const r = await reviewed({}, undefined, undefined, writer);
+async function flaky(failures: number, writer = { profile: "prof_ada" }, github: FakeGitHubOptions = {}) {
+  const r = await reviewed(github, undefined, undefined, writer);
   const stored: VerdictRecord[] = [];
-  let appends = 0;
+  const tried: VerdictRecord[] = [];
   Object.assign(r.deps.internal, {
     verdicts: async () => [...stored],
     appendVerdict: async (record: VerdictRecord) => {
-      if (++appends <= failures) throw new Error("append failed");
+      if (tried.push(record) <= failures) throw new Error("append failed");
       stored.push(record);
       return record;
     },
   });
-  const state = () => r.reviewers()[0]?.review?.verdictRecord;
-  const tick = async () => {
-    const quiet = spyOn(console, "error").mockImplementation(() => {});
-    await syncOrg(r.deps).finally(() => quiet.mockRestore());
-  };
-  return { r, stored, state, tick, appends: () => appends };
+  const review = () => r.reviewers()[0]!.review!;
+  const state = () => review().verdictRecord;
+  const tick = () => quietly(() => syncOrg(r.deps));
+  return { r, stored, tried, review, state, tick, appends: () => tried.length };
 }
+
+const RUNNING = [{ status: "in_progress", conclusion: null }];
+const CLOSED = { pull: { state: "closed" } };
+const PUSHED = { pull: { head: { sha: "e".repeat(40), ref: "wboard-7", repo: { full_name: "acme/app" } } } };
+
+describe("a retry stores what the first try would have (#326)", () => {
+  const cases: [string, FakeGitHubOptions, FakeGitHubOptions, number, string][] = [
+    ["after the merge", {}, CLOSED, 0, "holds"],
+    ["after a push", {}, PUSHED, 0, "holds"],
+    ["after a close, with red CI", { runs: [{ status: "completed", conclusion: "failure" }] }, CLOSED, 0, "broken"],
+    ["after CI that was still pending passed", { runs: RUNNING }, { runs: undefined }, CI_WAIT_MS + 1, "not_checked"],
+  ];
+  for (const [name, before, after, wait, ci] of cases)
+    test(name, async () => {
+      const w = await flaky(1, undefined, before);
+      w.r.say("fake_2", "merge");
+      await w.tick();
+      // With CI pending the review waits; past the window it records and acts on the pending checks.
+      if (wait) {
+        w.r.now.at += wait;
+        await w.tick();
+      }
+      expect([w.appends(), w.state(), w.r.action()?.stage]).toEqual([1, "due", "done"]);
+      Object.assign(w.r.gh.options, after);
+      w.r.now.at += 60_000;
+      const calls = w.r.gh.calls.length;
+      await w.tick();
+      expect(w.stored).toEqual([w.tried[0]!]);
+      expect(w.stored[0]?.checks[0]).toEqual({ name: "required_checks", status: ci as "holds" });
+      expect(w.stored[0]?.coverage.covers.length).toBeGreaterThan(0);
+      expect([w.state(), w.review().firstRead]).toEqual(["saved", undefined]);
+      // The retry reads nothing from the pull request.
+      expect(w.r.gh.calls.slice(calls).filter((c) => c.url.includes("/pulls/9/files"))).toEqual([]);
+    });
+
+  test("the seal is the first read's, even when a later capture supersedes it", async () => {
+    const w = await flaky(1);
+    const at = (id: string, over = {}) => seal({ id, scopes: [scope({ endRef: HEAD_SHA })], ...over });
+    const seals = [at("seal_first")];
+    w.r.deps.internal.sealsFor = async () => seals;
+    w.r.say("fake_2", "human");
+    await w.tick();
+    seals.push(at("seal_later", { supersedesSealId: "seal_first" }));
+    await w.tick();
+    expect(w.stored.map((v) => v.checkpointId)).toEqual(["seal_first"]);
+  });
+
+  test("the first read is kept once: a later one never replaces it", async () => {
+    const w = await flaky(Infinity);
+    w.r.say("fake_2", "human");
+    await w.tick();
+    const first = w.review().firstRead!;
+    const firstRead = { ...first, ci: "red" as const, at: first.at + 1 };
+    await w.r.deps.internal.update(w.r.reviewers()[0]!.id, { recording: { firstRead } });
+    expect(w.review().firstRead).toEqual(first);
+  });
+
+  const lost = {
+    "the save throws": () => Promise.reject(new Error("registry down")),
+    "the registry refuses it": () => Promise.resolve(undefined),
+  };
+  for (const [name, fail] of Object.entries(lost))
+    test(`when the first read cannot be kept because ${name}, nothing is recorded, then or later`, async () => {
+      const w = await flaky(0);
+      const update = w.r.deps.internal.update;
+      w.r.deps.internal.update = (id, change: RunUpdate) => (change.recording?.firstRead ? fail() : update(id, change));
+      w.r.say("fake_2", "merge");
+      await w.tick();
+      expect([w.appends(), w.state(), w.r.action()?.outcome]).toEqual([0, "due", "merge"]);
+      w.r.deps.internal.update = update;
+      await w.tick();
+      expect([w.appends(), w.state()]).toEqual([0, "never"]);
+    });
+});
 
 describe("saving a verdict record until it lands (#326)", () => {
   test("a save that fails once is retried by the next sweep, after the review was acted on", async () => {
@@ -39,6 +123,15 @@ describe("saving a verdict record until it lands (#326)", () => {
     expect(w.r.merges()).toHaveLength(1);
   });
 
+  test("a retry that fails never stops the deploy check", async () => {
+    const w = await flaky(Infinity);
+    w.r.say("fake_2", "merge");
+    await w.tick();
+    w.r.now.at += DEPLOY_SETTLE_MS;
+    await w.tick();
+    expect([w.r.action()?.deploy, w.state()]).toEqual(["passed", "due"]);
+  });
+
   test("the verdict is stamped due when it is read, so a review without the stamp is an earlier one", async () => {
     const w = await flaky(Infinity);
     w.r.say("fake_2", "human");
@@ -46,11 +139,24 @@ describe("saving a verdict record until it lands (#326)", () => {
     expect(w.state()).toBe("due");
   });
 
-  test("a saved record is not tried again", async () => {
+  test("a review from before the stamp is still recorded", async () => {
+    const w = await flaky(0);
+    const update = w.r.deps.internal.update;
+    w.r.deps.internal.update = (id, change: RunUpdate) => {
+      const { verdictRecord: _stamp, ...review } = change.review ?? {};
+      return update(id, change.review ? { ...change, review: review as RunUpdate["review"] } : change);
+    };
+    w.r.say("fake_2", "merge");
+    await w.tick();
+    expect([w.stored.length, w.state()]).toEqual([1, undefined]);
+  });
+
+  test("a settled record never changes, and is not tried again", async () => {
     const w = await flaky(0);
     w.r.say("fake_2", "merge");
     await w.tick();
     await w.tick();
+    await w.r.deps.internal.update(w.r.reviewers()[0]!.id, { recording: { state: "never" } });
     expect([w.appends(), w.state()]).toEqual([1, "saved"]);
   });
 
@@ -63,16 +169,45 @@ describe("saving a verdict record until it lands (#326)", () => {
     expect(await w.r.deps.internal.unacted(w.r.deps.adapter.id)).toEqual([]);
   });
 
-  test("reviews still to act on come before reviews that only owe a record", async () => {
+  test("a review that names no writer, a foreign pull request and a refused record are never recorded", async () => {
+    const w = await flaky(0);
+    w.r.say("fake_2", "human");
+    await w.tick();
+    const run = w.r.reviewers()[0]!;
+    const as = (id: string, review: object) =>
+      recordVerdict(w.r.deps, { ...run, id, review: { ...run.review!, ...review } });
+    await expect(as("ws_alone", { writer: "" })).rejects.toBeInstanceOf(NoRecord);
+    await expect(as("ws_far", { pullRequest: "https://github.com/other/repo/pull/1" })).rejects.toBeInstanceOf(
+      NoRecord,
+    );
+    const get = w.r.deps.internal.get;
+    w.r.deps.internal.get = async (id) => ({ ...(await get(id))!, profile: "prof\nada" });
+    await expect(as("ws_bad", {})).rejects.toBeInstanceOf(NoRecord);
+  });
+
+  test("reviews to act on come first, then the records least recently tried", async () => {
     const w = await flaky(Infinity);
     w.r.say("fake_2", "human");
     await w.tick();
     const owing = w.r.reviewers()[0]!;
-    const review = { ...owing.review!, action: undefined };
-    const waiting = { ...owing, id: "ws_waiting", intentKey: "waiting", review };
-    w.r.store.add(waiting);
-    w.r.store.update(waiting.id, { move: { state: "completed", endedBy: "adapter", reason: "r" } });
-    const listed = await w.r.deps.internal.unacted(w.r.deps.adapter.id);
-    expect(listed.map((run) => run.id)).toEqual(["ws_waiting", owing.id]);
+    const add = (id: string, over: object) => {
+      w.r.store.add({ ...owing, id, intentKey: id, review: { ...owing.review!, ...over } });
+      w.r.store.update(id, { move: { state: "completed", endedBy: "adapter", reason: "r" } });
+    };
+    add("ws_waiting", { action: undefined });
+    add("ws_untried", {});
+    const listed = async () => (await w.r.deps.internal.unacted(w.r.deps.adapter.id)).map((run) => run.id);
+    expect(await listed()).toEqual(["ws_waiting", owing.id, "ws_untried"]);
+    await w.r.deps.internal.update(owing.id, { recording: { triedAt: w.r.now.at } });
+    expect(await listed()).toEqual(["ws_waiting", "ws_untried", owing.id]);
+  });
+
+  test("a retry marks its time", async () => {
+    const w = await flaky(Infinity);
+    w.r.say("fake_2", "human");
+    await w.tick();
+    w.r.now.at += 5_000;
+    await w.tick();
+    expect(w.review().recordTriedAt).toBe(w.r.now.at);
   });
 });
