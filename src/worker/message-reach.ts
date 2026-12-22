@@ -1,5 +1,4 @@
 import { type Address, addressKey, type MessageRecord } from "@/core/message.ts";
-import { onlyOf } from "@/core/scm/belongs.ts";
 import type { RepoId } from "@/core/scm/types.ts";
 import { sameTask } from "@/core/task.ts";
 import type { Registry } from "@/worker/mailbox.ts";
@@ -25,12 +24,12 @@ export function addressed(to: InboxAddress[]): { where: string; bindings: string
   return { where: `recipient IN (${marks})${renamed}`, bindings: [...to.map(addressKey), ...stamped] };
 }
 
-/** repoOfTask is the repository that the holders of this very name prove, or undefined when none or two do. */
+/** repoOfTask is the repository every holder of this very name proves, or undefined when any one doesn't. */
 export function repoOfTask(registry: Registry, task: string): RepoId | undefined {
   const leases = registry.held.filter((record) => record.task === task).map((record) => record.repo);
   const runs = registry.live.filter((record) => record.task === task).map((record) => registry.repoOf?.(record.id));
-  const one = onlyOf([...leases, ...runs].filter((repo) => repo !== undefined));
-  return one === "none" || one === "unclear" ? undefined : one;
+  const all = new Set([...leases, ...runs]);
+  return all.size === 1 ? [...all][0] : undefined;
 }
 
 /** withRepos gives each work item address its repository: that of a run asked for beside it, else its holders'. */

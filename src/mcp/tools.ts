@@ -50,7 +50,14 @@ const text = (value: unknown) => (typeof value === "string" ? value : undefined)
  */
 export function createTools(deps: ToolDeps): Tool[] {
   // A hint that cannot be read, such as from a server with no message API, never fails the claim.
-  const hint = async () => (deps.messages ? await Promise.try(deps.messages).then(waitingHint, () => "") : "");
+  // Not Promise.try, which Node 22 lacks.
+  const hint = async () => {
+    try {
+      return deps.messages ? await waitingHint(deps.messages()) : "";
+    } catch {
+      return "";
+    }
+  };
   const hold = (args: Record<string, unknown>, defaultActivity: "claimed" | "coding") => {
     const who = identify(deps.client(), deps.names);
     const fields: HoldFields = { ...who, session: deps.session, machine: deps.machine, note: text(args.note) };
@@ -92,7 +99,10 @@ export function createTools(deps: ToolDeps): Tool[] {
       name: "wboard_release",
       description: "Release a work item when you stop working on it, finished or not.",
       inputSchema: { type: "object", properties: { task: TASK }, required: ["task"] },
-      run: async (args) => (await deps.presence().release(text(args.task) ?? ""), `released ${text(args.task)}`),
+      run: async (args) => (
+        await deps.presence().release(text(args.task) ?? "", deps.session),
+        `released ${text(args.task)}`
+      ),
     },
     ...(deps.messages ? createMessageTools({ messages: deps.messages, note: deps.note }) : []),
   ];

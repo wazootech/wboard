@@ -53,7 +53,8 @@ function world() {
     const [name, n] = task.split("#");
     return call("PUT", `/v1/presence/${name}/${n}`, { session: id, harness: "claude-code", ...extra });
   };
-  const release = (task: string) => call("DELETE", `/v1/presence/${task.replace("#", "/")}`);
+  const release = (task: string, session?: string) =>
+    call("DELETE", `/v1/presence/${task.replace("#", "/")}${session ? `?${new URLSearchParams({ session })}` : ""}`);
   const send = (to: string, key: string, extra: object = {}) =>
     call("POST", "/v1/messages", {
       to: { kind: "task", id: to },
@@ -144,20 +145,38 @@ describe("leases follow the repository (#250)", () => {
     expect((await w.claim("ws_old", APP)).status).toBe(200);
   });
 
-  test("releasing a shared name lets go of the later claim and ends only its run", async () => {
+  test("a shared name is released by the run that is named, or not at all", async () => {
     const w = world();
     w.run("ws_old", APP, ONE);
     await w.claim("ws_old", APP);
     w.run("ws_other", APP, TWO);
-    await Bun.sleep(2);
     await w.claim("ws_other", APP);
-    await w.release(APP);
-    expect(await w.leases()).toEqual(["ws_old"]);
-    const states = w.sql.exec("SELECT id, state FROM sessions ORDER BY id").toArray();
-    expect(states.map((r) => [r.id, r.state])).toEqual([
-      ["ws_old", "running"],
-      ["ws_other", "completed"],
+    const states = () =>
+      w.sql
+        .exec("SELECT state FROM sessions ORDER BY id")
+        .toArray()
+        .map((r) => r.state);
+    for (const session of [undefined, "ws_gone"]) {
+      const refused = await w.release(APP, session);
+      expect(refused.status).toBe(409);
+      expect(JSON.stringify(refused.body)).toContain("(ws_old, ws_other)");
+    }
+    expect([await w.leases(), states()]).toEqual([
+      ["ws_old", "ws_other"],
+      ["running", "running"],
     ]);
+    expect((await w.release(APP, "ws_old")).status).toBe(204);
+    expect([await w.leases(), states()]).toEqual([["ws_other"], ["completed", "running"]]);
+  });
+
+  test("a lone lease of a known repository is not released for another run's name", async () => {
+    const w = world();
+    w.run("ws_old", APP, ONE);
+    await w.claim("ws_old", APP);
+    expect((await w.release(APP, "ws_gone")).status).toBe(409);
+    expect((await w.release(APP)).status).toBe(204);
+    await w.claim("hand", WEB);
+    expect((await w.release(WEB, "another-terminal")).status).toBe(204);
   });
 });
 
@@ -240,9 +259,8 @@ describe("who a repository's mail and leases belong to (#250)", () => {
       deserializeAttachment: () => ({ kind: "watch" }),
     });
     await w.claim("ws_old", APP);
-    await Bun.sleep(2);
     await w.claim("ws_other", APP);
-    await w.release(APP);
+    await w.release(APP, "ws_other");
     expect(sent.slice(-2).map((e) => [e.type, e.record?.session])).toEqual([
       ["release", undefined],
       ["put", "ws_old"],

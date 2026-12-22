@@ -42,7 +42,7 @@ export async function holdWhile(input: PresenceInput, argv: string[], deps: RunD
     child = deps.spawn(argv);
   } catch (error) {
     failed("start the command for")(error);
-    await deps.client.release(input.task).catch(failed("release"));
+    await deps.client.release(input.task, input.session).catch(failed("release"));
     return NOT_FOUND;
   }
   const stopRenewing = deps.every(RENEW_MS, () => void deps.client.put(input).catch(failed("renew")));
@@ -53,7 +53,7 @@ export async function holdWhile(input: PresenceInput, argv: string[], deps: RunD
   } finally {
     stopRenewing();
     stopForwarding();
-    await deps.client.release(input.task).catch(failed("release"));
+    await deps.client.release(input.task, input.session).catch(failed("release"));
   }
 }
 

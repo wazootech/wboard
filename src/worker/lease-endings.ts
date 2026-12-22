@@ -1,3 +1,5 @@
+import type { PresenceStore } from "@/presence/store.ts";
+import type { PresenceRecord } from "@/presence/types.ts";
 import type { HubHost } from "@/worker/hub.ts";
 
 /** RETRY_MS is how long to wait before telling the registry again of a lease that lapsed. */
@@ -7,6 +9,20 @@ const RETRY_MS = 30_000;
 export interface Lapsed {
   task: string;
   run?: string;
+}
+
+/**
+ * lapsesOf drops the lapsed leases and says whose runs each one ends. A lease of a known repository ends only its own
+ * run, and so does one whose name another lease holds now. Any other ends every run of its work item.
+ */
+export function lapsesOf(store: PresenceStore): Lapsed[] {
+  const gone: PresenceRecord[] = [];
+  store.expire((record) => gone.push(record));
+  const held = store.list();
+  return gone.map(({ task, repo, session }) => {
+    const only = repo !== undefined || held.some((record) => record.task === task);
+    return { task, ...(only && { run: session }) };
+  });
 }
 
 /**
