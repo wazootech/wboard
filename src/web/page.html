@@ -358,7 +358,9 @@
         const under = continues
           ? [`Continue under ${continues.delegation} · ${continues.writeRuns} of ${continues.max} write runs used`]
           : [];
-        const replaces = shown.supersedes ? [`Replaces ${shown.supersedes}`] : [];
+        // What the click ends is listed one by one, when the terms say.
+        const ended = (shown.ends ?? []).map((end) => `Ends ${end.delegation} on ${end.workItem}`);
+        const replaces = ended.length > 0 ? ended : shown.supersedes ? [`Replaces ${shown.supersedes}`] : [];
         const refused =
           shown.continues && shown.changed && shown.reason
             ? [`Refused: ${shown.changed.join(", ")} ${shown.reason}`]

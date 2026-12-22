@@ -2,13 +2,14 @@ import type { DefinitionStamp } from "@/core/definition/types.ts";
 import { checked } from "@/worker/start-check.ts";
 import { signatureOf, signingKey } from "@/core/delegation/sign.ts";
 import { openFor } from "@/core/delegation/transitions.ts";
+import { renamed } from "@/core/scm/github.ts";
 import { startTerms, type StartTermsView } from "@/core/delegation/start-terms.ts";
 import type { Delegation, DelegationId } from "@/core/delegation/types.ts";
 import type { ProfileId } from "@/core/profile.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { DelegationStore } from "@/worker/delegations.ts";
-import { supersedeRefusal } from "@/worker/delegation-supersede.ts";
-import { type Reservation, reserveStart } from "@/worker/reserve.ts";
+import { endsOf, supersedeRefusal } from "@/worker/delegation-supersede.ts";
+import { liveRefusal, type Reservation, reserveStart } from "@/worker/reserve.ts";
 import { continueUnder } from "@/worker/start-continue.ts";
 import type { RunStore } from "@/worker/runs.ts";
 import { profileFor } from "@/worker/profile.ts";
@@ -76,13 +77,18 @@ export function startGrant(deps: StartGrantDeps, request: StartGrantRequest): St
     : request.run;
   const same = deps.sessions.byIntent(run.intentKey);
   if (same && !request.preview) return { kind: "existing", session: same };
-  const holder = deps.sessions.live().find((record) => record.task === run.task);
+  const holder = deps.sessions.liveOn(run.task);
   if (holder && !request.preview) return { kind: "conflict", holder };
+  // A preview offers no new terms that would then meet the run under the other name (#250).
+  if (holder && renamed(holder.task, run.task)) throw new Error(liveRefusal(run.task, holder));
   const profile = profileFor(deps.kv, { login: run.pilot, userId: run.userId }, deps.now, { refreshLogin: false }).id;
   const all = deps.delegations.forTask(run.task);
-  const refusal = request.supersedes && supersedeRefusal(all, request.supersedes, profile, request.owner === true);
+  const id = request.supersedes;
+  const refusal = id && supersedeRefusal(all, id, profile, request.owner === true, run.task);
   if (refusal) return { kind: "refused", reason: refusal };
-  const open = request.supersedes ? undefined : openFor(all);
+  // One granted under the very name asked for is continued first; one under another still counts as open (#250).
+  const exact = all.filter((d) => d.granted.workItem === run.task);
+  const open = request.supersedes ? undefined : (openFor(exact) ?? openFor(all));
   if (open) return continueUnder(deps, request, open, profile);
   const shown = startTerms({
     task: run.task,
@@ -96,7 +102,7 @@ export function startGrant(deps: StartGrantDeps, request: StartGrantRequest): St
     definition: request.definition,
   });
   if (!shown.ok) throw new Error(`org policy refuses ${shown.refusal.term}: ${shown.refusal.reason}`);
-  const { view } = shown;
+  const view = { ...shown.view, ...(id && { ends: endsOf(all, id, run.task) }) };
   if (request.preview) return { kind: "terms", ...view };
   if (request.termsHash !== undefined && request.termsHash !== view.termsHash)
     return { kind: "changed", changed: ["terms"], ...view };

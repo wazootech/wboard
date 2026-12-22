@@ -1,6 +1,6 @@
 import { describe, expect, setSystemTime, test, afterEach } from "bun:test";
 import { GITHUB } from "@/core/scm/github.ts";
-import { appliesTo, type ProposedLink, type RepositoryLink } from "@/core/scm/link.ts";
+import { appliesTo, type LinkedRecord, type ProposedLink, type RepositoryLink } from "@/core/scm/link.ts";
 import { approveLinks, LinkConflict, withdrawLink } from "@/worker/link-store.ts";
 import { owners, storage } from "./fixtures/backfill-world.ts";
 import { APPROVE, events, links, log, post, seen, WITHDRAW } from "./fixtures/backfill-links.ts";
@@ -84,13 +84,18 @@ describe("the stored repository links (#250)", () => {
       profile,
     );
     const [link] = links(w) as [RepositoryLink];
-    const record = { provider: GITHUB, table: "events", position: 5, at: 50 };
-    const applies = (over: object) => appliesTo(link, { ...record, ...over });
+    const record: LinkedRecord = { provider: GITHUB, name: "acme/app", table: "events", position: 5, at: 50 };
+    const applies = (over: Partial<LinkedRecord>) => appliesTo(link, { ...record, ...over });
     expect([{}, { at: 10 }, { at: 100 }, { position: 1 }].map(applies)).toEqual([true, true, true, true]);
     // Stored late with an old date: after the last row judged, without a position, or in a table the list never saw.
-    expect([{ position: 6 }, { position: null }, { table: "verdicts" }].map(applies)).toEqual([false, false, false]);
+    expect([{ position: 6 }, { position: null }, { table: "verdicts" as const }].map(applies)).toEqual([
+      false,
+      false,
+      false,
+    ]);
+    expect(applies({ name: "acme/other" })).toBe(false);
     expect([{ at: 9 }, { at: 101 }, { at: null }].map(applies)).toEqual([false, false, false]);
-    for (const table of ["spend", "messages", "records", "hostrun"])
+    for (const table of ["spend", "messages", "records", "hostrun"] as const)
       expect(applies({ table, position: null })).toBe(true);
     for (const provider of [
       { ...GITHUB, instance: "ghe.example.com" },

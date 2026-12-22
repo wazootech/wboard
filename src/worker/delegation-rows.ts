@@ -37,14 +37,6 @@ export function saveDelegation(sql: SpendSql, d: Delegation, insert = false): vo
     );
 }
 
-/** idsForWorkItem lists the IDs of a work item's delegations, oldest first. */
-export function idsForWorkItem(sql: SpendSql, workItem: string): string[] {
-  return sql
-    .exec("SELECT id FROM delegations WHERE work_item = ? ORDER BY rowid", workItem)
-    .toArray()
-    .map((row) => String(row.id));
-}
-
 /** loadDelegation reads a delegation as stored, without the expiry check. */
 export function loadDelegation(sql: SpendSql, id: string): Delegation | undefined {
   const row = sql.exec("SELECT detail FROM delegations WHERE id = ?", id).toArray()[0];

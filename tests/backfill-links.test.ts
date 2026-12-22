@@ -245,7 +245,9 @@ describe("approving repository links (#250)", () => {
     expect(answer.links).toContain("Withdrawn by ada (account 42)");
     const [gone] = links(w) as [RepositoryLink];
     expect(gone).toMatchObject({ id: link.id, withdrawnBy: 42, repo: link.repo });
-    expect(appliesTo(gone, { provider: GITHUB, table: "spend", position: null, at: gone.from })).toBe(false);
+    expect(appliesTo(gone, { provider: GITHUB, name: gone.name, table: "spend", position: null, at: gone.from })).toBe(
+      false,
+    );
     const before = storage(w);
     expect((await post(w, WITHDRAW, { id: link.id })).message).toBe("Already withdrawn. Nothing changed.");
     expect((await post(w, WITHDRAW, { id: 99 })).status).toBe(404);

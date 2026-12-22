@@ -147,3 +147,13 @@ test("a refused look for new terms drops the kept entry, so the next look asks a
   expect((await cache.load("t", "cloud|m", undefined, "dlg_1")).fix).toBe("that delegation ended");
   expect((await cache.load("t", "cloud|m")).labels?.payer).toBe("you pay");
 });
+
+test("what a click ends is listed one by one, in place of the single name", () => {
+  const ends = [
+    { delegation: "dlg_a", workItem: "acme/app#7" },
+    { delegation: "dlg_b", workItem: "acme/app#7" },
+  ];
+  const line = termsLine({ ...shown(), supersedes: "dlg_a", ends } as Shown, 0);
+  expect(line.startsWith("Ends dlg_a on acme/app#7 · Ends dlg_b on acme/app#7 · ")).toBe(true);
+  expect(line).not.toContain("Replaces");
+});

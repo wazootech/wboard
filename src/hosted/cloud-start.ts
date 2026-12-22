@@ -1,4 +1,5 @@
 import type { BackendAdapter } from "@/backend/contract.ts";
+import { liveRefusal } from "@/worker/reserve.ts";
 import { goalFor } from "@/backend/goal.ts";
 import { branchFor } from "@/core/task.ts";
 import { parseTask } from "@/backend/managed-agents-map.ts";
@@ -83,7 +84,7 @@ export async function cloudStart(
   const reservation = await reserveRun(internal, bare, allowed, delegation, stamped);
   if (reservation.kind === "existing") return;
   if (reservation.kind === "refused") throw new Error(`not started: ${reservation.reason}`);
-  if (reservation.kind === "conflict") throw new Error(`${task} already has a cloud run (${reservation.holder.state})`);
+  if (reservation.kind === "conflict") throw new Error(liveRefusal(task, reservation.holder, "cloud run"));
   const record = reservation.session;
   await deps.note?.(record);
   const fail = async (reason: string) => {
