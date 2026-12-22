@@ -1,3 +1,4 @@
+import { GITHUB } from "@/core/scm/github.ts";
 import { afterEach, describe, expect, mock, setSystemTime, spyOn, test } from "bun:test";
 import { handleBackfill, type Report } from "@/hosted/backfill.ts";
 import { backfillPage } from "@/hosted/backfill-page.ts";
@@ -127,7 +128,15 @@ describe("the backfill dry run route (#250)", () => {
 
   test("the page escapes what it shows, lists risky links first, then clean ones, then refused", () => {
     const entry = { uses: { runs: 5 }, oldest: 1, newest: 2, id: "7", createdAt: 0, detail: null, refusal: null };
-    const link = { ...entry, decision: "link" as const, currentName: "a/b", runs: 1, flags: [], confirmedSince: 1 };
+    const link = {
+      ...entry,
+      provider: GITHUB,
+      decision: "link" as const,
+      currentName: "a/b",
+      runs: 1,
+      flags: [],
+      confirmedSince: 1,
+    };
     const shown = {
       version: 1,
       complete: false,
@@ -164,6 +173,7 @@ describe("the backfill dry run route (#250)", () => {
       org: "acme",
       login: "ada",
       csrf: "t",
+      listKey: {} as CryptoKey,
       presence: {
         fetch: async () => {
           throw new Error("acme/secret");
@@ -210,6 +220,7 @@ describe("the backfill dry run route (#250)", () => {
         org: "acme",
         login: "ada",
         csrf: "t",
+        listKey: {} as CryptoKey,
         presence: { fetch: async () => Response.json(stored) },
         read: async () => {
           count++;

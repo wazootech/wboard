@@ -41,6 +41,7 @@ const keys = new Map<string, Promise<CryptoKey | undefined>>();
 const vaultKeys = new Map<string, Promise<CryptoKey | undefined>>();
 const mcpKeys = new Map<string, Promise<CryptoKey | undefined>>();
 const sessionKeys = new Map<string, Promise<CryptoKey | undefined>>();
+const listKeys = new Map<string, Promise<CryptoKey | undefined>>();
 const verifiers = new Map<string, Verify>();
 const fetcher: Fetch = (input, init) => fetch(input, init);
 
@@ -51,12 +52,13 @@ async function oauthApp(env: HostedEnv): Promise<OAuthApp | string> {
   if (!vaultKeys.has(secret)) vaultKeys.set(secret, deriveKey(secret, "wboard credentials"));
   if (!mcpKeys.has(secret)) mcpKeys.set(secret, deriveKey(secret, "wboard mcp"));
   if (!sessionKeys.has(secret)) sessionKeys.set(secret, sessionTokenKey(secret));
-  const [key, vaultKey, mcpKey, sessionKey] = await Promise.all(
-    [keys, vaultKeys, mcpKeys, sessionKeys].map((cache) => cache.get(secret)),
+  if (!listKeys.has(secret)) listKeys.set(secret, deriveKey(secret, "wboard backfill list"));
+  const [key, vaultKey, mcpKey, sessionKey, listKey] = await Promise.all(
+    [keys, vaultKeys, mcpKeys, sessionKeys, listKeys].map((cache) => cache.get(secret)),
   );
-  if (!key || !vaultKey || !mcpKey || !sessionKey)
+  if (!key || !vaultKey || !mcpKey || !sessionKey || !listKey)
     return "SESSION_SECRET must be 32 bytes, as 64 hex digits or base64.";
-  return { clientId, clientSecret, key, vaultKey, mcpKey, sessionKey };
+  return { clientId, clientSecret, key, vaultKey, mcpKey, sessionKey, listKey };
 }
 
 const verifier = (org: string): Verify => {

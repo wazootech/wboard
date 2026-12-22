@@ -3,6 +3,7 @@ import { durableLogSql, type EventLog } from "@/worker/event-log.ts";
 import { handleLinks } from "@/worker/link-route.ts";
 import { RepositoryRegistry } from "@/worker/repository-registry.ts";
 import type { Sighting } from "@/worker/repository-shapes.ts";
+import type { SpendSql } from "@/worker/spend.ts";
 import type { ReportKv } from "@/worker/stored-records.ts";
 import type { VaultStorage } from "@/worker/vault.ts";
 
@@ -24,7 +25,8 @@ export async function handleRepositories(
   storage: RepositoryStorage,
   log: () => EventLog,
 ): Promise<Response> {
-  if (new URL(request.url).pathname === LINKS_PATH) return handleLinks(request, log(), storage.kv);
+  if (new URL(request.url).pathname === LINKS_PATH)
+    return handleLinks(request, storage.sql as SpendSql, log, storage.kv);
   if (request.method === "GET") return handleBackfillRead(request, storage);
   if (request.method !== "POST") return Response.json({ error: "method not allowed" }, { status: 405 });
   try {

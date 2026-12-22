@@ -2,7 +2,8 @@ import { REPORT_VERSION, reportDigest } from "@/core/scm/backfill-digest.ts";
 import { type Read, UNANSWERED } from "@/core/scm/backfill-refusal.ts";
 import { decideAll, type ReportEntry } from "@/core/scm/backfill.ts";
 import type { RepositoryIdReader } from "@/core/scm/repository.ts";
-import { change, linksRequest } from "@/hosted/backfill-approve.ts";
+import { change, linksRequest, NOT_OWNER } from "@/hosted/backfill-approve.ts";
+import { issueList } from "@/hosted/backfill-list.ts";
 import { backfillPage, tooSoonPage } from "@/hosted/backfill-page.ts";
 import { allowed } from "@/web/actions.ts";
 import type { RepositoryLink } from "@/core/scm/link.ts";
@@ -24,6 +25,8 @@ export interface BackfillDeps {
   login: string;
   userId?: number;
   csrf: string;
+  /** listKey seals the handle of a served list. */
+  listKey: CryptoKey;
   presence: PresenceStub;
   /** read reads a work item's repository with the person's own token. */
   read: RepositoryIdReader;
@@ -99,9 +102,10 @@ const refuse = (status: number, error: string) => Response.json({ error }, { sta
 async function write(request: Request, path: string, deps: BackfillDeps): Promise<Response> {
   if (request.method !== "POST") return refuse(405, "method not allowed");
   if (!allowed(request, deps.csrf)) return refuse(403, "refused: not from this page");
-  if (!(await deps.isOwner())) return refuse(403, "only org owners can change links");
   try {
+    // The body is read before the owner check, so that a slow one cannot stretch it.
     const body = ((await request.json()) ?? {}) as Record<string, unknown>;
+    if (!(await deps.isOwner())) return refuse(403, NOT_OWNER);
     const { status, body: answer } = await change(path, deps, body);
     return Response.json(answer, { status, headers });
   } catch {
@@ -110,11 +114,20 @@ async function write(request: Request, path: string, deps: BackfillDeps): Promis
   }
 }
 
+/** handleOf is what an approval of this list sends, when it can be approved. */
+async function handleOf(report: Report, deps: BackfillDeps): Promise<string | undefined> {
+  const { org, userId, listKey } = deps;
+  if (!report.complete || userId === undefined) return undefined;
+  return issueList(listKey, { org, userId, cutoff: report.cutoff, digest: report.digest }, deps.now());
+}
+
 /** page is the report with the stored links, or the links alone when a report was run too recently. */
 async function page(deps: BackfillDeps): Promise<Response> {
   const report = await backfillReport(deps);
   const { links } = (await (await linksRequest(deps)).json()) as { links: RepositoryLink[] };
-  const html = report ? backfillPage(deps.org, report, links, deps.csrf) : tooSoonPage(SOON, links, deps.csrf);
+  const html = report
+    ? backfillPage(deps.org, report, links, deps.csrf, await handleOf(report, deps))
+    : tooSoonPage(SOON, links, deps.csrf);
   return new Response(html, {
     status: report ? 200 : 429,
     headers: { ...headers, "content-type": "text/html; charset=utf-8" },
@@ -140,7 +153,8 @@ export async function handleBackfill(
   try {
     if (path === "/backfill") return await page(deps);
     const report = await backfillReport(deps);
-    return report ? Response.json(report, { headers }) : refuse(429, SOON);
+    if (!report) return refuse(429, SOON);
+    return Response.json({ ...report, list: await handleOf(report, deps) }, { headers });
   } catch {
     console.error("wboard backfill: the report failed");
     return refuse(503, "the report could not be built; try again");

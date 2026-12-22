@@ -167,7 +167,7 @@ export async function waiverWorld(options: Options = {}) {
     return answer(gh, url, new Headers(init?.headers).get("accept") ?? "");
   }) as typeof globalThis.fetch;
   const deps = {
-    app: { ...APP, vaultKey: APP.key, mcpKey: APP.key, sessionKey: APP.key },
+    app: { ...APP, vaultKey: APP.key, mcpKey: APP.key, sessionKey: APP.key, listKey: APP.key },
     verifier: () => async () => "ada",
     presence: () => object,
     boards: () => object,
@@ -258,6 +258,7 @@ export async function waiverWorld(options: Options = {}) {
     cookie,
     kv,
     object,
+    state,
     deps,
     gateIdentity,
     seals,
