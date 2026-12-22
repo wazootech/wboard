@@ -2,7 +2,7 @@ import { type GateOverride, type MergedPull, mergeMarkOf } from "@/core/log/over
 import type { EventLog } from "@/worker/event-log.ts";
 import { mergeRefusal } from "@/worker/override-checks.ts";
 import { decisionOf, overridesOf, recordOverride, type RunsRead, type Signing } from "@/worker/override-store.ts";
-import { profileHas, profileOfAccount } from "@/worker/profile.ts";
+import { profileHas, profileName, profileOfAccount } from "@/worker/profile.ts";
 import type { RecaptureKv } from "@/worker/seal-recapture.ts";
 
 /** OVERRIDES_PATH is where the Worker reads and records a review's gate overrides. It is never routed from outside. */
@@ -19,7 +19,8 @@ export interface OverrideState {
   reviewedHeads: string[];
   /** startedBy is the GitHub account that started the run. */
   startedBy: number | null;
-  overrides: GateOverride[];
+  /** overrides are those recorded, each with the login its profile last linked, when one is stored. */
+  overrides: (GateOverride & { byLogin?: string })[];
 }
 
 /** OverrideRequest is what the Worker asks the object to record, after it has checked the person. */
@@ -61,7 +62,7 @@ export async function handleOverrides(
         pullRequest: review.pullRequest,
         reviewedHeads,
         startedBy: run.userId ?? null,
-        overrides: overridesOf(log, run.id),
+        overrides: overridesOf(log, run.id).map((o) => ({ ...o, byLogin: profileName(kv, o.by) })),
       };
       return Response.json(state);
     }

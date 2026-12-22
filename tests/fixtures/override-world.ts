@@ -15,7 +15,7 @@ export interface Shown {
   decisionSeq: number;
   headSha: string;
   patchIdentity: string;
-  overrides: { by: string; applies: boolean; headSha: string }[];
+  overrides: { by: string; applies: boolean; headSha: string; yours: boolean }[];
   seq: number;
   by: string;
   unreviewedHead: boolean | "unknown";

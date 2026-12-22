@@ -33,6 +33,8 @@ export interface CardReview {
   head?: string;
   /** runId is the reviewer run the card was built from; a verdict record shows only when it is that run's. */
   runId?: string;
+  /** override is the review run whose gate decision a person may record an override of (#439). */
+  override?: string;
   /** record is the pull request's latest verdict record as the card shows it (#323), joined where the board reads reviews. */
   record?: CardRecord;
 }
@@ -92,6 +94,26 @@ export function cardReview(record: RunRecord): CardReview | undefined {
   return { ...shown, status: "merged" };
 }
 
+/**
+ * overridable is the run whose decision can be overridden: the latest review that is running or gave a verdict, once
+ * the gate has decided it against a merge. The override routes check all of it again.
+ */
+function overridable(records: readonly RunRecord[]): Map<string, string> {
+  const latest = new Map<string, RunRecord>();
+  for (const record of records) {
+    const { review } = record;
+    if (!review || (isFinal(record.state) && !review.verdict)) continue;
+    const seen = latest.get(record.task);
+    if (!seen || record.startedAt >= seen.startedAt) latest.set(record.task, record);
+  }
+  const runs = new Map<string, string>();
+  for (const [task, { id, review }] of latest) {
+    const action = review!.action;
+    if (action?.stage === "done" && action.outcome !== "merge") runs.set(task, id);
+  }
+  return runs;
+}
+
 /** reviewsByTask maps each task to its latest review or fix, by start time. */
 export function reviewsByTask(records: readonly RunRecord[]): Record<string, CardReview> {
   const latest = new Map<string, RunRecord>();
@@ -101,9 +123,11 @@ export function reviewsByTask(records: readonly RunRecord[]): Record<string, Car
       latest.set(record.task, record);
   }
   const reviews: Record<string, CardReview> = {};
+  const overrides = overridable(records);
   for (const [task, record] of latest) {
     const card = cardReview(record);
-    if (card) reviews[task] = card;
+    const override = overrides.get(task);
+    if (card) reviews[task] = { ...card, ...(override && { override }) };
   }
   return reviews;
 }
