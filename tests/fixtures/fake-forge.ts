@@ -21,8 +21,17 @@ export interface Forge {
   mergeable: boolean;
   /** down fails the checks reads with a failure worth retrying. */
   down: boolean;
-  /** lose drops a merge's answer: `answer` after the merge happened, `merge` with no way to tell. */
-  lose?: "answer" | "merge";
+  /**
+   * lose drops a merge's answer. `answer`: it merged. `merge`: the request never arrived. `readback`: it merged, and
+   * reading the change again fails too.
+   */
+  lose?: "answer" | "merge" | "readback";
+  /** lost counts the answers dropped. */
+  lost: number;
+  /** required is how many checks the target requires, or `unknown` when the forge will not say. */
+  required: number | "unknown";
+  /** refuses is a branch rule that refuses every merge. */
+  refuses?: boolean;
   /** merges is the head each merge asked for. */
   merges: string[];
 }
@@ -96,6 +105,8 @@ export function newForge(over: Partial<Pick<Forge, "link" | "opaque">> = {}): Fo
     mergeable: true,
     down: false,
     merges: [],
+    lost: 0,
+    required: 1,
     ...over,
   };
   forge.branches.main = commit(forge, undefined, { "README.md": "app" });
