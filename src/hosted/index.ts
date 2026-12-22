@@ -9,7 +9,7 @@ import { handleMcpAuth } from "@/hosted/mcp-authorize.ts";
 import { notice, redirect } from "@/hosted/notice.ts";
 import type { OAuthApp } from "@/hosted/oauth.ts";
 import { wellKnown } from "@/hosted/well-known.ts";
-import type { Fetch } from "@/github/client.ts";
+import type { Fetch } from "@/core/fetch.ts";
 import { githubVerifier, type Verify } from "@/presence/auth.ts";
 import { type Hosted, type PresenceStub, rootNote } from "@/worker/route.ts";
 import { sessionTokenKey } from "@/worker/session-token.ts";

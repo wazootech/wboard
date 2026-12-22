@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
-import type { Fetch } from "@/github/client.ts";
+import type { Fetch } from "@/core/fetch.ts";
 import { type AuthDeps, handleAuth } from "@/hosted/auth-routes.ts";
 import { codeSpender } from "@/hosted/codes.ts";
 import { deriveKey, importKey } from "@/hosted/crypto.ts";

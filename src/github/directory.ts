@@ -3,7 +3,8 @@ import type { RepoDirectory } from "@/core/scm/directory.ts";
 import { mintRepoId } from "@/core/scm/repository.ts";
 import { TransientError } from "@/core/scm/transient.ts";
 import type { RepoRef } from "@/core/scm/types.ts";
-import { type Fetch, GitHubError } from "@/github/client.ts";
+import type { Fetch } from "@/core/fetch.ts";
+import { GitHubError } from "@/github/client.ts";
 
 const TIMEOUT_MS = 10_000;
 const LOCATOR = /^[a-z0-9][a-z0-9-]*\/[a-z0-9._-]+$/;

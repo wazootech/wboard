@@ -1,4 +1,4 @@
-import type { Fetch } from "@/github/client.ts";
+import type { Fetch } from "@/core/fetch.ts";
 import { overrideActions } from "@/hosted/override-action.ts";
 import { isOrgOwner } from "@/hosted/org-role.ts";
 import { waiverActions } from "@/hosted/waiver-action.ts";

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { policyBindings } from "@/backend/org-policy.ts";
 import { bindingStore } from "@/hosted/bindings.ts";
 import { ConfigError, parseConfig } from "@/config/parse.ts";
-import type { Fetch } from "@/github/client.ts";
+import type { Fetch } from "@/core/fetch.ts";
 import { deriveKey, importKey, seal, unseal } from "@/hosted/crypto.ts";
 import { handleSettings, type SettingsDeps } from "@/hosted/settings.ts";
 import { PersonBindings } from "@/hosted/person-bindings.ts";

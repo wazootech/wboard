@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { createGitHub, TEAM_FRAGMENT, type Fetch } from "@/github/client.ts";
+import type { Fetch } from "@/core/fetch.ts";
+import { createGitHub, TEAM_FRAGMENT } from "@/github/client.ts";
 import { SEARCH_QUERY } from "@/github/queries.ts";
 import { viewerTeams } from "@/github/teams.ts";
 import { handle } from "@/web/server.ts";

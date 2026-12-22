@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { TaskCache } from "@/core/task-cache.ts";
-import type { Fetch } from "@/github/client.ts";
+import type { Fetch } from "@/core/fetch.ts";
 import { deriveKey, importKey } from "@/hosted/crypto.ts";
 import { type McpDeps, serveMcp } from "@/hosted/mcp.ts";
 import { readSession } from "@/hosted/mcp-tools.ts";

@@ -13,8 +13,14 @@ const IMPORT_ALLOWED: Allowance[] = [
   "src/hosted/board.ts",
   // Temporary: moved behind the source-control contract by the later slices of #249.
   // `src/host/run-prep.ts` and `src/worker/review-*` need no entry yet; the slices that add one do so here.
-  "src/backend/review-policy/",
-  "src/hosted/",
+  "src/backend/review-policy/app-access.ts",
+  "src/backend/review-policy/facts.ts",
+  "src/backend/review-policy/material.ts",
+  "src/backend/review-policy/seal-scope.ts",
+  "src/backend/review-policy/verdict-live.ts",
+  "src/hosted/factory-cache.ts",
+  "src/hosted/factory-stamp.ts",
+  "src/hosted/hosted-stamp.ts",
   "src/worker/review-followup.ts",
 ];
 

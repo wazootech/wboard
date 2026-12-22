@@ -1,4 +1,4 @@
-import type { Fetch } from "@/github/client.ts";
+import type { Fetch } from "@/core/fetch.ts";
 import type { SpendCode } from "@/hosted/codes.ts";
 import { clearCookie, readCookie, setCookie, withCookies } from "@/hosted/cookies.ts";
 import { seal, unseal } from "@/hosted/crypto.ts";

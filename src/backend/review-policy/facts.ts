@@ -1,14 +1,14 @@
 import { parseTask } from "@/backend/managed-agents-map.ts";
-import type { CheckState } from "@/backend/review-policy/ci.ts";
+import type { CheckState } from "@/core/scm/check-state.ts";
 import { ciOf, factsFrom } from "@/backend/review-policy/facts-from.ts";
 import { binaryShasOf, headModes, readFiles } from "@/backend/review-policy/files.ts";
 import { MAX_PATHS, type PullFacts } from "@/backend/review-policy/gate.ts";
 import { modeProblem } from "@/backend/review-policy/modes.ts";
-import { type GitHubRead, githubGet, isTransient, pullIn } from "@/backend/review-policy/pull.ts";
+import { type GitHubRead, githubGet, pullIn } from "@/backend/review-policy/pull.ts";
 import type { ReviewRecord } from "@/backend/review-policy/record.ts";
 import { absentOf } from "@/core/scm/fact.ts";
 import { ownChange } from "@/core/scm/own-change.ts";
-import { TransientError } from "@/core/scm/transient.ts";
+import { isTransient, TransientError } from "@/core/scm/transient.ts";
 import { patchIdentityOf } from "@/core/verdict/diff-hash.ts";
 import { type SyncFile, syncHashOf } from "@/core/verdict/sync-hash.ts";
 import { githubChecksReader } from "@/github/checks.ts";

@@ -3,7 +3,7 @@ import { bindMaterial } from "@/backend/review-policy/bind.ts";
 import { readFacts } from "@/backend/review-policy/facts.ts";
 import { DIFF_MAX, readMaterial } from "@/backend/review-policy/material.ts";
 import type { ReviewRecord } from "@/backend/review-policy/record.ts";
-import type { Fetch } from "@/github/client.ts";
+import type { Fetch } from "@/core/fetch.ts";
 import { fakeGitHub, HEAD_SHA, isFileList } from "./fixtures/fake-github.ts";
 import { PR, TASK } from "./fixtures/review-world.ts";
 

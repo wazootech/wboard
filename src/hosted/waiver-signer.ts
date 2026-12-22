@@ -1,4 +1,4 @@
-import type { Fetch } from "@/github/client.ts";
+import type { Fetch } from "@/core/fetch.ts";
 import { boardMayWaive } from "@/hosted/waiver-rules.ts";
 import { Refused } from "@/web/delegation-routes.ts";
 import { internalFor } from "@/worker/internal.ts";

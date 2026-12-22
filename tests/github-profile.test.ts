@@ -56,7 +56,7 @@ describe("transitionalDirectory", () => {
   test("a rejected request is transient", async () => {
     const dir = transitionalDirectory("t", () => Promise.reject(new Error("offline")));
     const err = await dir.resolve("a/b").catch((e: unknown) => e);
-    expect(isTransient(err)).toBe(true);
+    expect(err).toBeInstanceOf(TransientError);
   });
 
   test("a body that is not JSON is a GitHubError", async () => {
@@ -106,7 +106,7 @@ describe("transitionalDirectory", () => {
     const body = new ReadableStream({ start: (c) => c.error(new Error("reset")) });
     const dir = transitionalDirectory("t", async () => new Response(body, { status: 200 }));
     const err = await dir.resolve("a/b").catch((e: unknown) => e);
-    expect(isTransient(err)).toBe(true);
+    expect(err).toBeInstanceOf(TransientError);
   });
 
   test("a renamed repository keeps one ref", async () => {

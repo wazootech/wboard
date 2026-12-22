@@ -1,6 +1,7 @@
 import { absentOf, presentOf, unknownOf } from "@/core/scm/fact.ts";
 import type { SourceReader } from "@/core/scm/provider.ts";
-import { createGitHub, type Fetch } from "@/github/client.ts";
+import type { Fetch } from "@/core/fetch.ts";
+import { createGitHub } from "@/github/client.ts";
 
 /** githubReadActor asks GitHub whose token this is. A failed call throws; a reply without a login is absent. */
 export function githubReadActor(token: string, fetcher?: Fetch): SourceReader["readActor"] {

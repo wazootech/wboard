@@ -4,7 +4,7 @@ import { deriveKey, importKey, seal, unseal } from "@/hosted/crypto.ts";
 import { dashboard, type DashboardDeps } from "@/hosted/dashboard.ts";
 import type { OAuthApp } from "@/hosted/oauth.ts";
 import { githubVerifier } from "@/presence/auth.ts";
-import type { Fetch } from "@/github/client.ts";
+import type { Fetch } from "@/core/fetch.ts";
 import { TaskCache } from "@/core/task-cache.ts";
 import { answerTasks } from "@/worker/board-object.ts";
 import { ORG_HEADER, routeToOrg, type Hosted, type PresenceStub } from "@/worker/route.ts";

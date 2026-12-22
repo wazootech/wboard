@@ -1,4 +1,4 @@
-import type { Fetch } from "@/github/client.ts";
+import type { Fetch } from "@/core/fetch.ts";
 
 /** viewerTeams lists the teams the token's user belongs to as lower case "org/slug"; [] when GitHub will not say. */
 export async function viewerTeams(token: string, fetcher: Fetch = fetch): Promise<string[]> {

@@ -5,7 +5,7 @@ import type { ReviewSettings } from "@/backend/review-policy/reviewer.ts";
 import { FIX_PERMISSIONS } from "@/github/access.ts";
 import { reviewSettingsFor } from "@/github/review-settings.ts";
 import { GitHubApp, newAppCache } from "@/github/app-token.ts";
-import type { Fetch } from "@/github/client.ts";
+import type { Fetch } from "@/core/fetch.ts";
 import { syncOrg } from "@/worker/cloud-sync.ts";
 import { ROTATE_BEFORE_MS } from "@/worker/fixer-rotate.ts";
 import { fakeApp, testKeys } from "./fixtures/fake-app.ts";

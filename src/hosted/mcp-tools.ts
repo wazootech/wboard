@@ -1,5 +1,5 @@
 import { suggestNext } from "@/core/next.ts";
-import type { Fetch } from "@/github/client.ts";
+import type { Fetch } from "@/core/fetch.ts";
 import { boardConfig } from "@/hosted/board-config.ts";
 import type { McpGrant } from "@/hosted/mcp-tokens.ts";
 import { lastSnapshot, requestTasks } from "@/hosted/tasks.ts";

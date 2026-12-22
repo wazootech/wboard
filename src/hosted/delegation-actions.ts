@@ -6,7 +6,7 @@ import { type DelegationView, viewOf } from "@/core/delegation/view.ts";
 import { isFinal } from "@/core/lifecycle.ts";
 import { withSettlement } from "@/hosted/run-settlement.ts";
 import type { RunRecord } from "@/core/run.ts";
-import type { Fetch } from "@/github/client.ts";
+import type { Fetch } from "@/core/fetch.ts";
 import { isOrgOwner } from "@/hosted/org-role.ts";
 import { type DelegationActions, type DelegationDetail, Refused } from "@/web/delegation-routes.ts";
 import { DELEGATIONS_PATH } from "@/worker/delegations-route.ts";

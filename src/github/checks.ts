@@ -1,11 +1,12 @@
 import type { TaskRef } from "@/backend/managed-agents-map.ts";
-import { ChecksUnreadable, type CheckState, readChecks } from "@/backend/review-policy/ci.ts";
-import { type GitHubRead, githubGet, isTransient as githubTransient } from "@/backend/review-policy/pull.ts";
+import { readChecks } from "@/backend/review-policy/ci.ts";
+import { ChecksUnreadable, type CheckState } from "@/core/scm/check-state.ts";
+import { type GitHubRead, githubGet } from "@/backend/review-policy/pull.ts";
 import { readRequired } from "@/backend/review-policy/required-checks.ts";
 import type { RepoDirectory } from "@/core/scm/directory.ts";
 import { absentOf, type Fact, presentOf, unknownOf } from "@/core/scm/fact.ts";
 import type { SourceReader } from "@/core/scm/provider.ts";
-import { TransientError } from "@/core/scm/transient.ts";
+import { isTransient, TransientError } from "@/core/scm/transient.ts";
 import type { RepoRef } from "@/core/scm/types.ts";
 import type { CheckResult } from "@/core/scm/view.ts";
 
@@ -32,7 +33,7 @@ export const CHECK_STATES: Record<CheckState, Fact<CheckResult>> = {
 function unreadable<T>(error: unknown): Fact<T> {
   if (error instanceof ChecksUnreadable) return unknownOf(error.message);
   if (error instanceof TransientError) throw error;
-  if (githubTransient(error)) {
+  if (isTransient(error)) {
     throw new TransientError(error instanceof Error ? error.message : "GitHub failed", { cause: error });
   }
   return unknownOf(error instanceof Error ? error.message : "checks could not be read");

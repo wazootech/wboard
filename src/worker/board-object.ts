@@ -1,7 +1,7 @@
 import type { DurableObjectState } from "@cloudflare/workers-types";
 import type { Config } from "@/config/types.ts";
 import { type CachedTasks, type Snapshot, TaskCache } from "@/core/task-cache.ts";
-import type { Fetch } from "@/github/client.ts";
+import type { Fetch } from "@/core/fetch.ts";
 import { configKey, taskReader } from "@/github/reader.ts";
 import { streamLines } from "@/web/ndjson.ts";
 

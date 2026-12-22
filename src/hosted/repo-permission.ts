@@ -1,4 +1,4 @@
-import type { Fetch } from "@/github/client.ts";
+import type { Fetch } from "@/core/fetch.ts";
 import { githubGet } from "@/presence/auth.ts";
 
 /** REPO_ROLES are GitHub's built-in repository roles, lowest first. */

@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { ModelsConfig } from "@/config/types.ts";
-import type { Fetch } from "@/github/client.ts";
+import type { Fetch } from "@/core/fetch.ts";
 import { digest } from "@/presence/auth.ts";
 import { keyedCache } from "@/web/cache.ts";
 

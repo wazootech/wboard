@@ -1,4 +1,4 @@
-import type { Fetch } from "@/github/client.ts";
+import type { Fetch } from "@/core/fetch.ts";
 
 /** GitHubCall is one request the fake GitHub got. */
 export interface GitHubCall {
