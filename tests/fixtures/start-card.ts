@@ -112,35 +112,45 @@ const OFFER_SOURCE = [
   cut(/\/\/ startPicksStart\n[\s\S]*?\/\/ startControlEnd/),
 ].join("\n");
 
-/** offerPage renders the Start control with the page's own terms cache and Start, answered by `server`. */
+/** offerPage renders Start controls with the page's own terms cache and Start, answered by `server`. */
 export async function offerPage(server: (url: string, body?: Record<string, unknown>) => Promise<Response>) {
+  /** offers is what the board offers now; a test changes it and refreshes. */
+  const offers = { choices: ["m1|claude-code", "cloud|m"], selected: undefined as string | undefined };
   const globals = {
     document: { createElement: (tag: string) => new Node(tag) },
     fetch: (url: string, init?: { body: string }) => server(url, init && JSON.parse(init.body)),
     token: "tok",
     startOptions: () => ({
-      options: ["m1|claude-code", "cloud|m"].map((value) => ({ value, text: value })),
+      options: offers.choices.map((value) => ({ value, text: value })),
+      selected: offers.selected,
     }),
     runners: [{ id: "m1", harnesses: ["claude-code"], runs: ["claude-code"] }],
     plan: undefined,
     signOut: "/signout",
   };
-  const startControl = new Function(...Object.keys(globals), `${OFFER_SOURCE}\nreturn startControl;`)(
-    ...Object.values(globals),
-  ) as (task: { id: string }) => Node;
+  const { startControl, dropStarts } = new Function(
+    ...Object.keys(globals),
+    `${OFFER_SOURCE}\nreturn { startControl, dropStarts };`,
+  )(...Object.values(globals)) as {
+    startControl(task: { id: string }): Node;
+    dropStarts(columns: { cards: { column: string; holder?: object; task: { id: string } }[] }[]): void;
+  };
   /** settle lets everything that does not wait on a held reply run. */
   const settle = async () => {
     for (let turn = 0; turn < 3; turn++) await new Promise((done) => setImmediate(done));
   };
-  const draw = () => {
-    const [row, line] = startControl({ id: "acme/app#7" }).options as [Node, Node];
+  const draw = (id = "acme/app#7") => {
+    const [row, line] = startControl({ id }).options as [Node, Node];
     const [host, role, button] = row.options as [Node, Node, Node];
     return { host, role, button, line };
   };
   const page = {
     ...draw(),
     settle,
-    /** refresh rebuilds the card, as a board refresh does. */
+    draw,
+    offers,
+    dropStarts,
+    /** refresh draws the card again, as a board refresh does. */
     refresh: async () => {
       Object.assign(page, draw());
       await settle();

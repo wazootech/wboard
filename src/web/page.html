@@ -446,7 +446,7 @@
       async function start(card) {
         const { task, button, line, shown } = card;
         // Every changed pick repaints, so no record means its terms are still loading.
-        if (!shown) return card.paint();
+        if (!shown) return;
         const { choice, role, label } = shown;
         let { entry } = shown;
         const [runner, harness] = choice.split("|");
@@ -475,9 +475,9 @@
         }
         busy();
         // A host has no terms to show first: its refusal offered to supersede the open delegation.
-        const supersedes = cloud ? entry.supersedes : newTerms ? entry.continues.delegation : undefined;
+        const supersedes = newTerms ? entry.continues.delegation : entry.supersedes;
         for (let attempt = 0; attempt < 2; attempt++) {
-          const payer = cloud ? entry.payer : undefined;
+          const { payer } = entry;
           const response = await fetch("api/start", {
             method: "POST",
             headers: { "content-type": "application/json", "x-wboard-token": token },
@@ -490,7 +490,13 @@
               termsHash: cloud ? entry.termsHash : undefined,
               supersedes,
             }),
-          });
+          }).catch(() => undefined);
+          // The card outlives a refresh, so a lost request must not leave it at "Starting…".
+          if (!response) {
+            card.done = true;
+            button.textContent = "Failed: no answer";
+            return;
+          }
           const body = await response.json().catch(() => ({}));
           if (response.status === 409 && body.changed) {
             shownTerms.drop(`${task}|${choice}`);
@@ -510,7 +516,8 @@
             const next = await shownTerms.load(task, choice, body.confirm.instead);
             return offer(next, "Start with this payer", next.termsHash ? undefined : body.confirm.reason);
           }
-          // A sent or failed Start is reported even if the pick has moved on; the button stays off.
+          // A sent or failed Start is reported even if the pick has moved on; the button stays off until a refresh.
+          card.done = true;
           shownTerms.drop(`${task}|${choice}`);
           button.textContent = response.ok ? "Sent" : `Failed: ${body.error || response.status}`;
           return;
@@ -621,7 +628,7 @@
         input.addEventListener("compositionstart", () => (composing = true));
         input.addEventListener("compositionend", () => {
           composing = false;
-          if (deferred) render(deferred);
+          if (deferred) render(...deferred);
         });
         button.addEventListener("click", () => message(task.id));
         input.addEventListener("keydown", (event) => event.key === "Enter" && !event.isComposing && button.click());
@@ -664,9 +671,36 @@
         return names;
       }
 
+      // Each work item's Start block is one element that every render moves into the new board, so what it painted,
+      // an offer, a reply in flight and its menus survive. It is rebuilt only when what it offers changes.
+      const startBlocks = new Map();
+      function dropStarts(columns) {
+        const cards = columns.flatMap((column) => column.cards);
+        const open = new Set(cards.filter((c) => c.column === "todo" && !c.holder).map((c) => c.task.id));
+        for (const task of startBlocks.keys()) if (!open.has(task)) startBlocks.delete(task);
+      }
+      // What a block offers: each choice, its label, and whether that host runs it headless.
+      const offered = (options) =>
+        JSON.stringify([
+          plan && plan.backend,
+          ...options
+            .map(({ value, text }) => {
+              const [id, harness] = value.split("|");
+              const host = runners.find((runner) => runner.id === id);
+              return [value, text, Boolean(host && host.runs && host.runs.includes(harness))];
+            })
+            .sort(),
+        ]);
       function startControl(task) {
         const { options, selected } = startOptions(runners, plan);
         if (options.length === 0) return undefined;
+        const offers = offered(options);
+        const kept = startBlocks.get(task.id);
+        // A new default choice matters only while the person has not picked.
+        if (kept && kept.offers === offers && (pickFor(startPicks, task.id).choice || kept.selected === selected)) {
+          kept.refresh();
+          return kept.node;
+        }
         const title = plan ? `Host and harness (cloud: ${plan.backend})` : "Host and harness";
         const select = el(
           "select",
@@ -674,7 +708,6 @@
           ...options.map((option) => el("option", { value: option.value }, option.text)),
         );
         select.setAttribute("aria-label", "Host and harness");
-        select.dataset.startMenu = `host ${task.id}`;
         if (selected) select.value = selected;
         // The pick survives a re-render, which rebuilds every card: restore the host choice and the role.
         const pick = pickFor(startPicks, task.id);
@@ -717,7 +750,6 @@
           el("option", { value: "" }, "No role"),
         );
         role.setAttribute("aria-label", "Factory role");
-        role.dataset.startMenu = `role ${task.id}`;
         // A picked role shows at once, before the list has loaded.
         const addRole = (name) => role.append(el("option", { value: name }, `role: ${name}`));
         if (pick.role) {
@@ -747,35 +779,53 @@
         };
         card.paint = paint;
         paint();
-        rolesFor(task.id).then((list) => {
-          // A failed read says nothing about the roles: keep the pick and its option, since Start checks it.
-          if (!list || list.reason) {
-            if (list) goneLine.textContent = list.reason;
-            return;
-          }
-          const names = list.roles;
-          settleRole(pick, names);
-          // With no roles left there is nothing to "pick another" from.
-          if (names.length === 0) {
-            pick.gone = undefined;
-            pick.role = "";
-          }
-          showGone();
-          role.replaceChildren(role.options[0]);
-          names.forEach(addRole);
-          role.value = pick.role;
-          showRole();
-          // A dropped role is no longer what the card was painted for.
-          if (card.shown && card.shown.role !== card.pick().role) paint();
-        });
+        const loadRoles = () =>
+          rolesFor(task.id).then((list) => {
+            // A failed read says nothing about the roles: keep the pick and its option, since Start checks it.
+            if (!list || list.reason) {
+              if (list) goneLine.textContent = list.reason;
+              return;
+            }
+            const names = list.roles;
+            settleRole(pick, names);
+            // With no roles left there is nothing to "pick another" from.
+            if (names.length === 0) {
+              pick.gone = undefined;
+              pick.role = "";
+            }
+            showGone();
+            // Only a changed list is written, so an open menu is left alone.
+            const listed = [...role.options].slice(1).map((option) => option.value);
+            if (listed.join() !== names.join()) {
+              role.replaceChildren(role.options[0]);
+              names.forEach(addRole);
+            }
+            role.value = pick.role;
+            showRole();
+            // A dropped role is no longer what the card was painted for.
+            if (card.shown && card.shown.role !== card.pick().role) paint();
+          });
+        loadRoles();
         button.addEventListener("click", () => start(card));
-        return el(
+        const node = el(
           "div",
           { className: "start-block" },
           el("div", { className: "start" }, select, role, button),
           line,
           goneLine,
         );
+        // A refresh leaves a Start in flight and an offer as they are; plain terms are read again.
+        const refresh = () => {
+          if (card.busy && !card.done) return;
+          const plain = card.shown && card.shown.label === "Start";
+          if (card.done || plain) {
+            card.busy = card.done = false;
+            paint();
+          }
+          loadRoles();
+        };
+        startBlocks.set(task.id, { node, offers, selected, refresh });
+        return node;
       }
       // startControlEnd
 
@@ -969,17 +1019,19 @@
       document.addEventListener("visibilitychange", () => title.seen());
 
       // Rebuilding the cards would drop the focus and caret of a message being typed, so render puts them back.
-      function render(columns) {
-        deferred = composing ? columns : undefined;
+      function render(columns, done) {
+        deferred = composing ? [columns, done] : undefined;
         if (composing) return;
         const shown = columns.filter((column) => column.cards.length > 0 && column.name !== "done");
         const active = document.activeElement;
         const typing = active && active.dataset ? active.dataset.messageTask : undefined;
         const caret = typing ? [active.selectionStart, active.selectionEnd] : undefined;
-        const menu = active && active.dataset ? active.dataset.startMenu : undefined;
         composers.clear();
         document.getElementById("board").replaceChildren(...shown.map(columnSection));
-        if (menu) [...document.querySelectorAll("select")].find((s) => s.dataset.startMenu === menu)?.focus();
+        // A kept Start block moved into the new board, and moving it drops focus.
+        if (active && active.isConnected && document.activeElement !== active) active.focus();
+        // A partial view does not say which work items left todo.
+        if (done) dropStarts(columns);
         const box = typing && composers.get(typing);
         if (box) {
           box.input.focus();
@@ -1042,7 +1094,7 @@
           note.hidden = !text;
           let done = false;
           await readBoard((view) => {
-            render(view.columns);
+            render(view.columns, view.done);
             if (view.done) title.set(feedbackLogin ? needsYou(view.columns, feedbackLogin, viewerTeams) : 0);
             readAt = view.readAt;
             done = view.done;

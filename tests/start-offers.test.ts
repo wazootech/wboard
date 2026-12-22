@@ -81,6 +81,10 @@ const STEPS = {
   refresh: (page: Page) => page.refresh(),
   host: (page: Page) => page.pick(page.host, HOST),
   cloud: (page: Page) => page.pick(page.host, CLOUD),
+  rebuild: async (page: Page) => {
+    page.offers.choices = page.offers.choices.length === 2 ? [HOST, CLOUD, "cloud|other"] : [HOST, CLOUD];
+    await page.refresh();
+  },
 };
 type Step = keyof typeof STEPS;
 const FLOWS: Record<Flow, Step[]> = {
@@ -88,7 +92,7 @@ const FLOWS: Record<Flow, Step[]> = {
   confirm: ["reply", "click", "reply", "reply", "click", "reply"],
   supersede: ["reply", "click", "click", "reply", "click", "reply"],
 };
-const CUTS: Step[][] = [["refresh"], ["host"], ["host", "cloud"], ["cloud"], ["newest"], ["click"]];
+const CUTS: Step[][] = [["refresh"], ["rebuild"], ["host"], ["host", "cloud"], ["cloud"], ["newest"], ["click"]];
 
 // Runs the steps, checking at every click that a POST it makes is what the card showed.
 async function run(flow: Flow, steps: Step[]) {
@@ -138,30 +142,111 @@ test.each(Object.keys(FLOWS) as Flow[])(
   60_000,
 );
 
-test("a payer to confirm that arrives after a refresh is not sent by the new card", async () => {
-  const from = server("confirm");
+// How far each flow goes before its offer is on the way, and what the offer's click must post.
+const OFFERS: [Flow, Step[], string, object][] = [
+  ["confirm", ["reply", "click"], "Start with this payer", { payer: "org", termsHash: "h-org-new" }],
+  ["supersede", ["reply", "click", "click"], "Start with these terms", { supersedes: "dlg_1" }],
+];
+
+test.each(OFFERS)("%s: an offer survives refreshes and posts what it shows", async (flow, steps, label, posted) => {
+  const from = server(flow);
   const page = await offerPage(from.fetch);
   await page.pick(page.host, CLOUD);
-  await reply(page, from);
-  await page.click();
+  for (const step of steps) await STEPS[step](page, from);
+  // A refresh while the reply is still on its way.
+  const { button } = page;
   await page.refresh();
   while (from.held.length) await reply(page, from);
-  expect([page.button.textContent, shows(page).payer]).toEqual(["Start", undefined]);
+  for (let beat = 0; beat < 5; beat++) await page.refresh();
+  expect([page.button, page.button.textContent]).toEqual([button, label]);
+  const { label: _, ...expected } = shows(page);
+  const count = from.posts.length;
   await page.click();
-  expect(from.posts[1]?.payer).toBeUndefined();
+  expect(sent(from.posts[count]!)).toEqual(expected);
+  expect(sent(from.posts[count]!)).toMatchObject(posted);
 });
 
-test("replacement terms that load after a refresh are not sent by the new card", async () => {
-  const from = server("supersede");
-  const page = await offerPage(from.fetch);
-  await page.pick(page.host, CLOUD);
-  await reply(page, from);
-  await page.click();
+test("a host's offer survives a refresh, and a second refusal posts the replacement its card names", async () => {
+  const refusal = { ...terms("h-host"), ...open };
+  const posts: Record<string, unknown>[] = [];
+  const from = server("start", false);
+  const page = await offerPage(async (url, body) => {
+    if (!body) return from.fetch(url);
+    posts.push(body);
+    return posts.length < 3 ? Response.json(refusal, { status: 409 }) : Response.json({});
+  });
   await page.click();
   await page.refresh();
-  while (from.held.length) await reply(page, from);
+  expect(page.button.textContent).toBe("Start with new terms");
   await page.click();
-  expect([page.button.textContent, from.posts.length]).toEqual(["Start with new terms", 0]);
+  await page.refresh();
+  expect(page.line.textContent).toContain("Replaces dlg_1");
+  await page.click();
+  expect(posts.map((post) => [post.supersedes, post.termsHash])).toEqual([
+    [undefined, undefined],
+    ["dlg_1", undefined],
+    ["dlg_1", undefined],
+  ]);
+});
+
+// What a board refresh may bring that does, or does not, change what a block offers.
+test.each<[string, (page: Page) => void, boolean]>([
+  ["a new cloud model", (page) => (page.offers.choices = [HOST, CLOUD, "cloud|other"]), true],
+  ["the picked choice gone", (page) => (page.offers.choices = [HOST]), true],
+  ["the same choices in another order", (page) => (page.offers.choices = [CLOUD, HOST]), false],
+  ["a new default after a pick", (page) => (page.offers.selected = HOST), false],
+  ["the work item leaving todo", (page) => page.dropStarts([{ cards: [] }]), true],
+  [
+    "the work item being held",
+    (page) => page.dropStarts([{ cards: [{ column: "todo", holder: {}, task: { id: "acme/app#7" } }] }]),
+    true,
+  ],
+  [
+    "the work item staying",
+    (page) => page.dropStarts([{ cards: [{ column: "todo", task: { id: "acme/app#7" } }] }]),
+    false,
+  ],
+])("%s drops the offer: %#", async (_name, change, dropped) => {
+  const from = server("confirm", false);
+  const page = await offerPage(from.fetch);
+  await page.pick(page.host, CLOUD);
+  await page.click();
+  expect(page.button.textContent).toBe("Start with this payer");
+  change(page);
+  await page.refresh();
+  expect(page.button.textContent).toBe(dropped ? "Start" : "Start with this payer");
+});
+
+test("a new default choice rebuilds the block when the person has not picked", async () => {
+  const page = await offerPage(server("start", false).fetch);
+  const { button } = page;
+  page.offers.selected = CLOUD;
+  await page.refresh();
+  expect([page.button === button, page.host.value]).toEqual([false, CLOUD]);
+});
+
+test("two cards keep their own offers", async () => {
+  const from = server("confirm", false);
+  const page = await offerPage(from.fetch);
+  await page.pick(page.host, CLOUD);
+  await page.click();
+  const other = page.draw("acme/app#8");
+  await page.settle();
+  await page.refresh();
+  expect([page.button.textContent, other.button.textContent]).toEqual(["Start with this payer", "Start"]);
+  expect(page.draw("acme/app#8").button).toBe(other.button);
+});
+
+test("a lost Start says so, and the next refresh offers Start again", async () => {
+  const from = server("start", false);
+  const page = await offerPage(async (url, body) => {
+    if (body) throw new Error("offline");
+    return from.fetch(url);
+  });
+  await page.click();
+  expect(page.button.textContent).toBe("Failed: no answer");
+  await page.refresh();
+  expect([page.button.textContent, page.button.disabled]).toEqual(["Start", false]);
 });
 
 // Each row stops with one reply held; the choice then changes, and the reply must paint nothing over the new one.
@@ -218,7 +303,7 @@ test("a role the factory dropped is not sent by the card that showed it", async 
 test.each([
   ["a sent Start", () => Response.json({})],
   ["refused terms", () => Response.json({ ...terms("h-x-y"), changed: ["model"] }, { status: 409 })],
-])("after %s the next card asks for terms again", async (_name, answered) => {
+])("after %s the card asks for terms again", async (_name, answered) => {
   const from = server("start", false);
   let looks = 0;
   const page = await offerPage(async (url, body) => {
@@ -228,7 +313,8 @@ test.each([
   });
   await page.pick(page.host, CLOUD);
   await page.click();
-  await page.refresh();
+  await page.pick(page.host, HOST);
+  await page.pick(page.host, CLOUD);
   expect(looks).toBe(2);
 });
 
@@ -240,18 +326,22 @@ test("both menus have accessible names", async () => {
   ]);
 });
 
-test("a click while terms load, or with none to show, only asks for terms", async () => {
+test("a click while terms load, or with none to show, sends nothing", async () => {
   const from = server("start");
   const page = await offerPage(from.fetch);
   await page.pick(page.host, CLOUD);
   await page.click();
   expect(from.posts).toEqual([]);
   // The look fails: the card says so, and a click on it asks again.
-  const failing = await offerPage(async (url, body) => (body ? from.fetch(url, body) : Response.json({ roles: [] })));
+  let looks = 0;
+  const failing = await offerPage(async (url, body) => {
+    if (url.startsWith("api/start-terms")) looks++;
+    return body ? from.fetch(url, body) : Response.json({ roles: [] });
+  });
   await failing.pick(failing.host, CLOUD);
   expect(failing.line.textContent).toBe("Terms unavailable");
   await failing.click();
-  expect(from.posts).toEqual([]);
+  expect([from.posts.length, looks]).toEqual([0, 2]);
 });
 
 test("a changed choice does not turn the button on while a Start is in flight", async () => {
@@ -288,4 +378,48 @@ test.each([false, true])("a rolled-over hour is retried (choice changed: %p)", a
   release();
   await page.settle();
   expect(posts.map((post) => post.termsHash)).toEqual(changed ? ["h-old"] : ["h-old", "h-next"]);
+});
+
+test("while new terms load, the button drops the last choice's label, except during a Start", async () => {
+  const from = server("supersede");
+  const page = await offerPage(from.fetch);
+  // The host's Start is refused, and the card offers new terms; cloud's own terms are still on the way.
+  await page.click();
+  await reply(page, from);
+  expect(page.button.textContent).toBe("Start with new terms");
+  await page.pick(page.host, CLOUD);
+  expect(page.button.textContent).toBe("Start");
+  await reply(page, from);
+  await page.click();
+  await page.click();
+  await page.pick(page.host, HOST);
+  await page.pick(page.host, CLOUD);
+  expect([page.button.textContent, page.button.disabled]).toEqual(["Starting…", true]);
+});
+
+test("a host refusal that offers no replacement does not send one", async () => {
+  const posts: Record<string, unknown>[] = [];
+  const from = server("start", false);
+  const page = await offerPage(async (url, body) => {
+    if (!body) return from.fetch(url);
+    posts.push(body);
+    // The open delegation is named, but with no reason to replace it.
+    const { reason: _, ...named } = open;
+    return Response.json({ ...terms("h-host"), ...named }, { status: 409 });
+  });
+  await page.click();
+  expect(page.button.textContent).toBe("Start with these terms");
+  await page.click();
+  expect(posts[1]?.supersedes).toBeUndefined();
+});
+
+test("once an offer's Start is sent, the next refresh offers a plain Start", async () => {
+  const from = server("confirm", false);
+  const page = await offerPage(from.fetch);
+  await page.pick(page.host, CLOUD);
+  await page.click();
+  await page.click();
+  expect([page.button.textContent, page.button.disabled]).toEqual(["Sent", true]);
+  await page.refresh();
+  expect([page.button.textContent, page.button.disabled]).toEqual(["Start", false]);
 });

@@ -1,24 +1,34 @@
 import { expect, test } from "bun:test";
 import { PAGE as page } from "@/web/assets.ts";
 
-// The page's render runs here over a board whose menus are rebuilt, as a refresh does.
-const source = /\n {6}function render\(columns\) \{[\s\S]*?\n {6}\}\n/.exec(page.replaceAll("\r\n", "\n"))?.[0];
+// The page's render runs here over a board that takes focus from what it moves, as a refresh does.
+const source = /\n {6}function render\(columns, done\) \{[\s\S]*?\n {6}\}\n/.exec(page.replaceAll("\r\n", "\n"))?.[0];
 
-test("a refresh keeps focus on the Start menu that had it", () => {
-  const focused: string[] = [];
-  const menu = (name: string) => ({ dataset: { startMenu: name }, focus: () => focused.push(name) });
+test("a refresh keeps focus on a moved Start block, and drops blocks only on a whole view", () => {
+  let focused = 0;
+  const dropped: unknown[] = [];
+  const menu = { isConnected: true, focus: () => focused++ };
   const document = {
-    activeElement: menu("host acme/app#8"),
-    getElementById: () => ({ replaceChildren: () => {} }),
-    querySelectorAll: () => [menu("host acme/app#7"), menu("host acme/app#8")],
+    activeElement: menu as object,
+    getElementById: () => ({ replaceChildren: () => (document.activeElement = {}) }),
   };
   const render = new Function(
     "document",
     "composers",
     "columnSection",
     "showSpend",
+    "dropStarts",
     `let deferred, composing; ${source}; return render;`,
-  )(document, new Map(), String, () => {}) as (columns: unknown[]) => void;
-  render([]);
-  expect(focused).toEqual(["host acme/app#8"]);
+  )(
+    document,
+    new Map(),
+    String,
+    () => {},
+    (columns: unknown) => dropped.push(columns),
+  ) as (columns: unknown[], done: boolean) => void;
+  render([], false);
+  expect([focused, dropped.length]).toEqual([1, 0]);
+  document.activeElement = menu;
+  render([], true);
+  expect([focused, dropped.length]).toEqual([2, 1]);
 });
