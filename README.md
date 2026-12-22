@@ -350,8 +350,8 @@ person. Without the App, no fixer starts, and a person fixes. To set it up:
    Cloudflare dashboard. The key can be PKCS#1 as downloaded, or PKCS#8. Then delete the file.
 1. Check that `GITHUB_APP_ID` in `wrangler.jsonc` is the App's ID (`6178297` for wboard-at-wazoo).
 
-The App is not a bypass actor on any branch rule, so it cannot merge past the review rule. Auto-merge needs a separate
-merge App ([#157](https://github.com/wazootech/wboard/issues/157)); until then, merging uses the per-org secret
+The App is not a bypass actor on any branch rule, so it cannot merge past the review rule. Auto-merge will use
+this same App ([#157](https://github.com/wazootech/wboard/issues/157)); until then, merging uses the per-org secret
 `GITHUB_MERGE_TOKEN_<ORG>`, named with the org's login in upper case and `_` for any other character (`wazootech` gives
 `GITHUB_MERGE_TOKEN_WAZOOTECH`). Only the Worker uses it, only for that org's work items, and no run gets it. Without
 the App, it also reads the pull request's facts. It needs Contents read and write, Pull requests read and write, Checks
