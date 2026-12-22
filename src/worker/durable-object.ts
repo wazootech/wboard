@@ -35,6 +35,7 @@ import { HostRuns } from "@/worker/host-runs.ts";
 import { handleHostRuns, HOST_RUNS_PATH, hostText } from "@/worker/host-runs-route.ts";
 import { handleWaivers, openWaivers, WAIVERS_PATH } from "@/worker/waiver-route.ts";
 import type { WaiverStore } from "@/worker/waiver-store.ts";
+import { handleWaiverSign, isWaiverSignPath } from "@/worker/waiver-sign.ts";
 import { handleEvidenceAt, isEvidencePath } from "@/worker/evidence-route.ts";
 import { runsAt, registryOf } from "@/worker/seal-route.ts";
 
@@ -110,6 +111,10 @@ export class PresenceObject {
 
   private readonly hostRuns = (): HostRuns => (this.hostRunStore ??= new HostRuns(this.ctx.storage.kv));
 
+  private waivers(): WaiverStore {
+    return (this.waiverStore ??= openWaivers(this.ctx.storage.sql, this.events(), this.env.SESSION_SECRET));
+  }
+
   private events(): EventLog {
     return (this.eventLog ??= new EventLog(durableLogSql(this.ctx.storage), () => this.org || this.ctx.id.name || ""));
   }
@@ -128,11 +133,8 @@ export class PresenceObject {
     if (path === START_GRANT_PATH)
       return handleStartGrant(request, this.delegations(), this.sessions(), this.env, this.org, this.ctx.storage.kv);
     if (path.startsWith(DELEGATIONS_PATH)) return handleDelegations(request, this.delegations(), this.events());
-    if (path.startsWith(WAIVERS_PATH))
-      return handleWaivers(
-        request,
-        (this.waiverStore ??= openWaivers(this.ctx.storage.sql, this.events(), this.env.SESSION_SECRET)),
-      );
+    if (path.startsWith(WAIVERS_PATH)) return handleWaivers(request, this.waivers());
+    if (isWaiverSignPath(path)) return handleWaiverSign(request, this.waivers(), this.ctx.storage.kv);
     if (isEvidencePath(path)) return handleEvidenceAt(request, this.ctx.storage, this.events());
     if (isRunsPath(path)) return runsAt(request, this.sessions(), this.events(), this.delegations(), this.ctx.storage);
     if (path.startsWith(HOST_RUNS_PATH))

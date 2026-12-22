@@ -384,6 +384,24 @@ models:
 The model you pick in Settings is saved with your account, sealed in the same vault as the key, so it follows you to
 another browser.
 
+#### Waivers
+
+A run whose evidence cannot settle can be waived by a person, for one exact patch and at most 7 days. The server routes
+are in place; the card's button is not built yet
+([#315](https://github.com/wazootech/wboard/issues/315)). Only a person signed in to the board in a browser can sign, never an
+agent, a run's token (`wbs_...`), the MCP tools or the CLI. `<org>/.github/wboard.yml` on its default branch says who may:
+
+```yaml
+waivers:
+  minimumRole: write # write, maintain, admin, or owner (an org owner who is also an admin of the repository)
+  ownRuns: true # whether a person may waive a run they started
+```
+
+A missing key takes the default shown. An invalid value or an unknown key refuses every waiver and names the key. The
+role is read from GitHub with the person's own token. A custom role counts as the legacy permission it is based on,
+so one based on maintain counts as `write`. Signing repeats what the preview showed, and is refused if the patch, the
+seal or the unsettled repositories have changed.
+
 #### Spend
 
 Each card shows what recorded runs on its work item cost, such as "$3.10 · 2 runs", with each run's model,

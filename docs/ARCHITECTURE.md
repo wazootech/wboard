@@ -421,6 +421,14 @@ migration proof. A waiver is withdrawn by a signed revoking record that supersed
 otherwise it lapses at expiry. A waiver does not release the reviewer-start hold (`evidenceStart`)
 (#314).
 
+A person signs a waiver only in a browser signed in to the board, with the page's CSRF token (#315),
+never from a message, the MCP tools, the CLI, a run's token (`wbs_...`), or a run. Signing takes merge authority on
+each waived repository, which the org sets in `wboard.yml` on the default branch of its `.github`
+repository: `waivers.minimumRole` (`write` by default, `maintain`, `admin`, or `owner`) and
+`waivers.ownRuns` (`true` by default), whether a person may waive a run they started. An invalid
+value or a failed permission read refuses. The server reads the live pull request, computes the patch
+identity itself, and re-reads the settings and the permission at signing.
+
 Classifier, command, and webhook verdicts carry a registered producer agent profile with no person,
 recording producer kind, null person profile, null run ID, and a pointer or hash of producer output.
 Claiming a person or run for such a producer, or using an unregistered producer, is invalid for the

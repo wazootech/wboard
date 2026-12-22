@@ -6,6 +6,7 @@ describe("parseConfig", () => {
   test("fills defaults", () => {
     const config = parseConfig({ org: "acme", sources: [{ search: "is:open" }], server: "https://p.example/" });
     expect(config).toEqual({
+      waivers: { minimumRole: "write", ownRuns: true },
       org: "acme",
       sources: [{ search: "is:open", limit: 200 }],
       server: "https://p.example",

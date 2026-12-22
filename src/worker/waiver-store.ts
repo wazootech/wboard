@@ -1,8 +1,24 @@
-import { type SettlementWaiver, verifiedWaiver, waiverKey, waiverProblem } from "@/core/seal/waiver.ts";
+import {
+  type SettlementWaiver,
+  signWaiver,
+  type UnsignedWaiver,
+  verifiedWaiver,
+  waiverKey,
+  waiverProblem,
+} from "@/core/seal/waiver.ts";
 import { createRunTables, readRuns } from "@/worker/run-tables.ts";
+import { changedSince } from "@/worker/waiver-current.ts";
 import type { SpendSql } from "@/worker/spend.ts";
 import type { WaiverEvents } from "@/worker/waiver-events.ts";
-import { createWaiverTables, isSettlementOf, loadWaivers, saveWaiver, sealOfRun } from "@/worker/waiver-rows.ts";
+import {
+  createWaiverTables,
+  isSettlementOf,
+  lastSettlement,
+  loadWaivers,
+  recordedWhy,
+  saveWaiver,
+  sealOfRun,
+} from "@/worker/waiver-rows.ts";
 
 /**
  * WaiverStore is the org's signed settlement waivers in its PresenceObject. The `seal_waivers` table is insert-only. A
@@ -33,8 +49,40 @@ export class WaiverStore {
     return key ? this.forRun(runId).filter((w) => verifiedWaiver(key, w)) : [];
   }
 
+  /**
+   * sign fills in the org and the settlement it supersedes, signs for account `userId`, and records the waiver. It
+   * refuses one the run's stored evidence no longer matches. Where the signer already holds an unexpired waiver of the
+   * same run, seal and patch, it answers that one if the category and reason match, and refuses if they do not.
+   */
+  sign(asked: Omit<UnsignedWaiver, "org" | "supersedes">, userId: number): SettlementWaiver {
+    if (!this.key) throw new Error("waiver refused: no signing key");
+    const supersedes = lastSettlement(this.sql, asked.runId);
+    const waiver = signWaiver(this.key, { ...asked, org: this.events.org(), supersedes });
+    const current = () => {
+      const run = readRuns(this.sql, "id = ?", [waiver.runId])[0];
+      return run ? changedSince(this.sql, run, waiver, this.now()) : `no run ${waiver.runId}`;
+    };
+    const held = this.verifiedForRun(waiver.runId).find(
+      (w) =>
+        w.sealId === waiver.sealId &&
+        w.patchIdentity === waiver.patchIdentity &&
+        w.waivedBy === waiver.waivedBy &&
+        w.expiresAt > this.now() &&
+        waiver.scopes.every((name) => w.scopes.includes(name)),
+    );
+    if (!held) return this.record(waiver, userId, current);
+    const changed = current();
+    if (changed) throw new Error(`waiver refused: ${changed}`);
+    const why = recordedWhy(this.sql, held.runId, held.id);
+    if (held.reasonCategory !== waiver.reasonCategory || why !== waiver.why) {
+      const until = new Date(held.expiresAt).toISOString();
+      throw new Error(`waiver refused: the evidence is already waived until ${until}; nothing new was signed`);
+    }
+    return held;
+  }
+
   /** record verifies a waiver's signature, stores it and logs it in one transaction; a refusal throws. */
-  record(waiver: SettlementWaiver): SettlementWaiver {
+  record(waiver: SettlementWaiver, userId?: number, current?: () => string | undefined): SettlementWaiver {
     if (!this.key) throw new Error("waiver refused: no signing key");
     if (!verifiedWaiver(this.key, waiver)) throw new Error("waiver refused: its signature does not verify");
     const problem = waiverProblem(waiver, this.now());
@@ -47,8 +95,10 @@ export class WaiverStore {
     if (waiver.sealId !== null && !sealOfRun(this.sql, waiver.sealId, waiver.runId))
       throw new Error("waiver refused: its seal is not this run's");
     return this.events.atomically(() => {
+      const changed = current?.();
+      if (changed) throw new Error(`waiver refused: ${changed}`);
       saveWaiver(this.sql, waiver);
-      this.events.recorded(waiver, run.task, run.delegation ?? null);
+      this.events.recorded(waiver, run.task, run.delegation ?? null, run.userId === userId);
       return waiver;
     });
   }

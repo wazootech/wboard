@@ -24,3 +24,8 @@ sources:
 # fields:
 #   status: Status
 #   priority: Priority
+
+# Hosted only: who may waive a run's unsettled evidence. These are the defaults. An invalid value refuses every waiver.
+# waivers:
+#   minimumRole: write # write, maintain, admin, or owner (an org owner)
+#   ownRuns: true # whether a person may waive a run they started

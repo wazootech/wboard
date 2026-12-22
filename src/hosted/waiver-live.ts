@@ -1,0 +1,46 @@
+import { parseTask } from "@/backend/managed-agents-map.ts";
+import { binaryShasOf, headModes, readFiles } from "@/backend/review-policy/files.ts";
+import { MAX_PATHS } from "@/backend/review-policy/gate.ts";
+import { githubGet, pullIn, readPull } from "@/backend/review-policy/pull.ts";
+import type { RunRecord } from "@/core/run.ts";
+import { patchIdentityOf } from "@/core/verdict/diff-hash.ts";
+import type { Fetch } from "@/github/client.ts";
+import { Refused } from "@/web/delegation-routes.ts";
+
+/** LivePatch is the run's pull request as it stands now: its head, and the patch identity a waiver binds to. */
+export interface LivePatch {
+  pullRequest: string;
+  headSha: string;
+  patchIdentity: string;
+}
+
+const noIdentity = (why: string) => new Refused(422, `no live patch identity: ${why}`);
+
+/**
+ * livePatch reads the run's own open pull request with the person's token and computes its patch identity with the
+ * same reads the merge gate uses (`readFacts`), without the checks. Anything it cannot read in full is a 422.
+ */
+export async function livePatch(run: RunRecord, token: string, fetcher: Fetch): Promise<LivePatch> {
+  const pullRequest = run.done ?? run.fixes?.pullRequest;
+  const ref = parseTask(run.task);
+  const pull = pullRequest && pullIn(run.task, pullRequest);
+  if (!ref || !pullRequest || !pull) throw noIdentity("the run reported no pull request in its repository");
+  const read = { fetch: fetcher, token };
+  try {
+    const head = await readPull(read, ref, run.task, pull);
+    const count = head.changedFiles;
+    if (count === undefined || count < 1 || count > MAX_PATHS) throw new Error("its changed files cannot be listed");
+    const range = `/compare/${head.baseSha}...${head.headSha}`;
+    const [{ files }, diff] = await Promise.all([
+      readFiles(read, ref, pull, count),
+      githubGet(read, ref, range, "application/vnd.github.diff").then((r) => r.text()),
+    ]);
+    const modes = await headModes(read, ref, head.headSha, diff);
+    const input = { diff, changedFiles: count, maxFiles: MAX_PATHS, binaryShas: binaryShasOf(files), modes };
+    const patchIdentity = patchIdentityOf(input);
+    if (!patchIdentity) throw new Error("its diff cannot be hashed");
+    return { pullRequest, headSha: head.headSha, patchIdentity };
+  } catch (error) {
+    throw noIdentity(error instanceof Error ? error.message : String(error));
+  }
+}

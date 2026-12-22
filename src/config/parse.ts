@@ -1,5 +1,6 @@
 import { parseHost } from "@/config/host.ts";
 import { DEFAULT_LIMIT, type Config, type ModelsConfig, type Source } from "@/config/types.ts";
+import { parseWaivers } from "@/config/waivers.ts";
 
 type Record_ = Record<string, unknown>;
 
@@ -85,5 +86,6 @@ export function parseConfig(document: unknown): Config {
     },
     ...hostSection(document),
     models: models(document.models),
+    waivers: parseWaivers(document.waivers),
   };
 }

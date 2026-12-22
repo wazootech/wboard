@@ -1,32 +1,62 @@
 import { Refused } from "@/web/delegation-routes.ts";
 
+/** WaiverActions is what the web view does to excuse a run's unsettled evidence, as the signed-in person (#315). */
+export interface WaiverActions {
+  /** preview reads what the person would sign, and refuses one they may not. */
+  preview(runId: string): Promise<object>;
+  /**
+   * waive reads everything again, then signs. The body gives `reasonCategory` and `why`, and repeats the preview's
+   * `patchIdentity`, `sealId` and `unsettled` repositories, which are only compared.
+   */
+  waive(runId: string, body: unknown): Promise<object>;
+}
+
 /** RunActions is what the web view does with a run's evidence, as the signed-in person. */
 export interface RunActions {
   /** recapture asks for a failed run's evidence to be captured again. Only the run's pilot or an org owner may; a run not failed is refused with 409. */
   recapture(runId: string): Promise<void>;
+  waivers?: WaiverActions;
 }
 
 const json = (status: number, body: unknown) => Response.json(body, { status });
 
+const VERBS: Record<string, "GET" | "POST"> = {
+  recapture: "POST",
+  "settlement-waiver": "GET",
+  "waive-settlement": "POST",
+};
+
+async function act(actions: RunActions, verb: string, runId: string, request: Request): Promise<object> {
+  if (verb === "recapture") {
+    await actions.recapture(runId);
+    return { requested: true };
+  }
+  if (!actions.waivers) throw new Refused(404, "this board has no waivers");
+  if (verb === "settlement-waiver") return actions.waivers.preview(runId);
+  return actions.waivers.waive(runId, await request.json().catch(() => null));
+}
+
 /**
- * handleRunApi answers `POST /api/runs/<id>/recapture`, or returns undefined for other paths. It needs the page's CSRF
- * token (`isAllowed`). Only a signed-in person reaches it: an agent session token never does.
+ * handleRunApi answers `POST /api/runs/<id>/recapture`, `GET .../settlement-waiver` and `POST .../waive-settlement`,
+ * or returns undefined for other paths. A POST needs `isAllowed` and a GET `hasToken`: both ask for the page's CSRF
+ * token. Only a signed-in person reaches them: an agent session token never does.
  */
 export async function handleRunApi(
   request: Request,
   actions: RunActions | undefined,
   isAllowed: (request: Request) => boolean,
+  hasToken: (request: Request) => boolean = () => false,
 ): Promise<Response | undefined> {
   const { pathname } = new URL(request.url);
   if (!pathname.startsWith("/api/runs/")) return undefined;
   if (!actions) return json(404, { error: "this board has no run evidence" });
   const [id, verb, ...rest] = pathname.slice("/api/runs/".length).split("/").filter(Boolean);
-  if (request.method !== "POST" || !id || verb !== "recapture" || rest.length > 0)
-    return json(405, { error: "method not allowed" });
-  if (!isAllowed(request)) return json(403, { error: "refused: not from this page" });
+  const method = verb && Object.hasOwn(VERBS, verb) ? VERBS[verb] : undefined;
+  if (request.method !== method || !id || !verb || rest.length > 0) return json(405, { error: "method not allowed" });
+  const fromPage = method === "GET" ? hasToken(request) : isAllowed(request);
+  if (!fromPage) return json(403, { error: "refused: not from this page" });
   try {
-    await actions.recapture(decodeURIComponent(id));
-    return json(200, { requested: true });
+    return json(200, await act(actions, verb, decodeURIComponent(id), request));
   } catch (error) {
     if (error instanceof Refused) return json(error.status, { error: error.message });
     return json(502, { error: error instanceof Error ? error.message : String(error) });

@@ -125,7 +125,12 @@ export async function handleAction(request: Request, actions: Actions | undefine
   }
   if (path === "/api/start-terms") return showTerms(request, actions);
   if (path === "/api/roles" && request.method === "GET") return showRoles(request, actions);
-  const runApi = await handleRunApi(request, actions?.runs, (r) => allowed(r, actions?.token ?? ""));
+  const runApi = await handleRunApi(
+    request,
+    actions?.runs,
+    (r) => allowed(r, actions?.token ?? ""),
+    (r) => !!actions?.token && r.headers.get("x-wboard-token") === actions.token,
+  );
   if (runApi) return runApi;
   const delegation = await handleDelegationApi(request, actions?.delegations, (r) => allowed(r, actions?.token ?? ""));
   if (delegation) return delegation;
