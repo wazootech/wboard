@@ -1,15 +1,30 @@
+import type { RunRecord } from "@/core/run.ts";
 import type { EventLog } from "@/worker/event-log.ts";
+import { handleOverrides, OVERRIDES_PATH } from "@/worker/override-route.ts";
+import { readRuns } from "@/worker/run-tables.ts";
 import { handleSealsAt, type SealStorage, SEALS_PATH } from "@/worker/seal-route.ts";
-import { handleVerdictsAt, VERDICTS_PATH } from "@/worker/verdict-route.ts";
+import { handleVerdictsAt, VERDICTS_PATH, verdictsAt } from "@/worker/verdict-route.ts";
 
-/** isEvidencePath is true for the internal routes of checkpoint seals and verdicts. */
+/** isEvidencePath is true for the internal routes of checkpoint seals, verdicts and gate overrides. */
 export function isEvidencePath(path: string): boolean {
-  return path.startsWith(SEALS_PATH) || path.startsWith(VERDICTS_PATH);
+  return [SEALS_PATH, VERDICTS_PATH, OVERRIDES_PATH].some((prefix) => path.startsWith(prefix));
 }
 
-/** handleEvidenceAt answers a seal or verdict request, so the Durable Object keeps one branch for both. */
+/** handleEvidenceAt answers a seal, verdict or override request, so the Durable Object keeps one branch for them. */
 export function handleEvidenceAt(request: Request, storage: SealStorage, log: EventLog): Promise<Response> {
   const path = new URL(request.url).pathname;
+  if (path.startsWith(OVERRIDES_PATH)) {
+    const runs = {
+      get: (id: string) => readRuns(storage.sql, "id = ?", [id])[0],
+      forTask: (task: string) => readRuns(storage.sql, "task = ?", [task]),
+      verdictHeads: (run: RunRecord) =>
+        verdictsAt(storage.sql, log)
+          .forWorkItem(run.task)
+          .filter((v) => v.verifier.runId === run.id)
+          .map((v) => v.headSha),
+    };
+    return handleOverrides(request, log, runs, storage.kv);
+  }
   return path.startsWith(SEALS_PATH)
     ? handleSealsAt(request, storage, log)
     : handleVerdictsAt(request, storage.sql, log);

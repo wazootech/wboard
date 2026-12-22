@@ -135,6 +135,24 @@ Worker's caller sees an error, not an HTTP 500), and a retried cron call finds n
   name it by `run_id` and its `seq`. A failed append writes neither: the sync retries once, then the claim stays
   `acting`, nothing is acted on twice, and after 10 minutes the sweep records `human` for it, still naming the record.
 
+## Override emission (#439)
+
+`gate_overridden` records that a person overrode a gate decision. It is a record only: nothing reads it to merge, and it
+changes no verdict, waiver or delegation.
+
+- **Actor** is the person's profile, taken from the signed-in account. **Subject** is the decision's, with
+  `supersedes_seq` set to the `gate_decided` event it answers.
+- **Detail.** `reason_category` (`finding_wrong`, `risk_accepted`, `verified_by_hand`, `urgent` or `other`), `head_sha`,
+  `patch_identity`, `own_run` when the person started the run, and `unreviewed_head`: `true` when no
+  verdict of the review was about this head, `false` when one was, `"unknown"` when no reviewed head is stored. The object checks each value, since detail cannot be redacted. The reason text is the sensitive field `why`, so a
+  tombstone redacts it.
+- **Routes.** `GET /api/runs/<review run>/gate-override` previews and `POST .../override-gate` records, for a signed-in
+  person with `write` on the work item's repository. The POST repeats `decisionSeq`, `headSha` and `patchIdentity` from
+  the preview. The profile and role are checked before anything about the decision is read. A `merge` decision, or one
+  replaced by a newer review of the pull request that is running or gave a verdict, cannot be overridden.
+- **Once each.** Each person holds one override of a decision, head and patch. It applies only to that head and patch.
+- A merge done by hand on GitHub is not logged: wboard does not read who merged.
+
 ## Verdict emission (#322)
 
 `VerdictStore.append` writes a row of the insert-only `verdicts` table and `verdict_recorded` in one transaction; a
