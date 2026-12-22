@@ -24,7 +24,7 @@ export interface HumanDecision {
 /** GapInput is everything gateGaps reads. */
 export interface GapInput {
   profile: ProviderProfile;
-  evaluation: ChangeEvaluation;
+  evaluation: Pick<ChangeEvaluation, "checks" | "review" | "mergeable">;
   needs: readonly GateNeed[];
   granted: readonly WriteCapability[];
 }

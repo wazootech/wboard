@@ -1279,7 +1279,8 @@
             : ` · merged on waived evidence (${review.waiverId})`);
         const deploy = review.deploy ? ` · deploy ${review.deploy}` : "";
         const label = `review round ${review.round}: ${REVIEW_TEXT[review.status] || review.status}${deploy}`;
-        const why = review.status === "needs-you" ? review.reason : review.summary;
+        const why =
+          review.status === "needs-you" ? [review.reason, review.question].filter(Boolean).join(" · ") : review.summary;
         const title = [review.reason, review.summary].filter(Boolean).join("\n");
         // The verdict record's labels (#323): metadata only, never finding text.
         const rec = review.record;

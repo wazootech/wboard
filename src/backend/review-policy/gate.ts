@@ -65,6 +65,8 @@ export interface GateResult {
   failureReason?: FailureReason;
   /** noObjection is set when the only reason a person merges is a policy switch (#439). */
   noObjection?: boolean;
+  /** ask is the decision a capability or fact gap leaves to a person (#251). */
+  ask?: { code: string; question: string };
 }
 
 /** MAX_PATHS caps the paths the gate matches, so a large pull request goes to a person instead of stalling it. */

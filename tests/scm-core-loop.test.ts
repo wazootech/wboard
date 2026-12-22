@@ -9,6 +9,7 @@ import { PresenceStore } from "@/presence/store.ts";
 import { parseInput } from "@/presence/input.ts";
 import { syncOrg } from "@/worker/cloud-sync.ts";
 import { CI_WAIT_MS } from "@/worker/review-act.ts";
+import { NO_MERGE } from "@/worker/review-gaps.ts";
 import { type LoopProvider, onForge, onGitHub } from "./fixtures/loop-providers.ts";
 import { MERGING } from "./fixtures/review-acting.ts";
 import { PR, TASK, world } from "./fixtures/review-world.ts";
@@ -129,6 +130,52 @@ for (const [name, provider] of [
       expect(r.action()).toMatchObject({ outcome: "human", reason });
     });
 
+    /** settle acts on a pass, lets the wait run out, and gives what was stored. */
+    const settle = async (change: (on: LoopProvider, r: Awaited<ReturnType<typeof start>>) => void) => {
+      const on = provider();
+      const r = await start(on);
+      change(on, r);
+      await r.say();
+      r.now.at += CI_WAIT_MS;
+      await syncOrg(r.deps);
+      expect(on.merges()).toEqual([]);
+      return r.action();
+    };
+
+    test("absent checks leave a person a named decision", async () => {
+      const action = await settle((on) => on.checks("absent"));
+      expect(action).toMatchObject({ outcome: "human", ask: { code: "human.checks.fact_absent" } });
+      expect(action?.reason).toStartWith("checks_unavailable: ");
+    });
+
+    test("unknown mergeability leaves a person a named decision", async () => {
+      const action = await settle((on) => on.unsure());
+      expect(action).toMatchObject({ outcome: "human", ask: { code: "human.mergeability.fact_unknown" } });
+    });
+
+    test("a provider without the merge capability is never asked to merge", async () => {
+      const action = await settle((_on, r) => {
+        const provider = r.deps.review!.provider;
+        const has = provider.profile.has.filter((c) => c !== "merge");
+        const profile = { ...provider.profile, has, lacks: { ...provider.profile.lacks, merge: "no merge here" } };
+        r.deps.review!.provider = { ...provider, profile };
+      });
+      const ask = { code: "human.merge.capability_lacking" };
+      expect(action).toMatchObject({ outcome: "human", reason: NO_MERGE, ask, noObjection: true });
+    });
+
+    test("a merge the provider does not grant names that decision", async () => {
+      const on = provider();
+      const r = await start(on);
+      const write = r.deps.review!.provider.write;
+      const merge = async () => ({ ok: false, refusal: "not_granted", detail: "none" }) as const;
+      r.deps.review!.provider = { ...r.deps.review!.provider, write: { ...write, merge } };
+      await r.say();
+      const ask = { code: "human.merge.write_not_granted" };
+      expect(r.action()).toMatchObject({ outcome: "human", ask, noObjection: true });
+      expect(r.action()?.reason).toContain("no merge credential");
+    });
+
     test("unreadable checks go to a person, at once when no retry would help", async () => {
       const on = provider();
       const r = await start(on);
@@ -136,6 +183,7 @@ for (const [name, provider] of [
       await r.say();
       // The detail differs: each provider words its own failure.
       expect(r.action()?.reason).toStartWith("wboard could not read the pull request: ");
+      expect(r.action()?.ask?.code).toBe("human.checks.fact_unknown");
       expect(on.merges()).toEqual([]);
     });
 

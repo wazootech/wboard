@@ -18,7 +18,7 @@ export interface Forge {
   item: { title: string; body: string };
   assignees: string[];
   checks: Record<string, Fact<CheckResult>>;
-  mergeable: boolean;
+  mergeable: boolean | "unknown";
   /** down fails the checks reads with a failure worth retrying. */
   down: boolean;
   /** lose drops a merge's answer: `answer` after the merge happened, `merge` with no way to tell. */

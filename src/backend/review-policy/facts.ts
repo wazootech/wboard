@@ -7,6 +7,7 @@ import { modeProblem, movedTo } from "@/core/verdict/modes.ts";
 import { headModesOf, known, repoIn, type RepoReader } from "@/core/scm/repo-reader.ts";
 import { pullIn } from "@/backend/review-policy/pull.ts";
 import type { ReviewRecord } from "@/backend/review-policy/record.ts";
+import type { GapInput } from "@/core/scm/gap.ts";
 import { absentOf } from "@/core/scm/fact.ts";
 import { ownChange } from "@/core/scm/own-change.ts";
 import { isTransient, TransientError } from "@/core/scm/transient.ts";
@@ -34,6 +35,8 @@ export interface ReviewFacts extends PullFacts {
   /** baseRef is the branch the pull request merges into, and baseSha its `base.sha`. */
   baseRef: string;
   baseSha: string;
+  /** evaluation is the checks and mergeability as read, which gateGaps looks for gaps in (#251). */
+  evaluation: GapInput["evaluation"];
   /** reviewedCi is CI at the reviewed commit, read only when the head has moved off it: the record states that. */
   reviewedCi?: CheckState;
 }
@@ -106,6 +109,7 @@ export async function readFacts(read: RepoReader, task: string, review: ReviewRe
     files,
     baseRef: view.target,
     baseSha: view.pin.base.id,
+    evaluation: { checks, review: view.evaluation.review, mergeable: view.evaluation.mergeable },
     ...(reviewedCi && { reviewedCi }),
   };
   try {

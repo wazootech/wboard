@@ -1,5 +1,5 @@
 import type { TestSettings } from "./review-settings.ts";
-import { presentOf, unknownOf } from "@/core/scm/fact.ts";
+import { absentOf, presentOf, unknownOf } from "@/core/scm/fact.ts";
 import { type Forge, newForge, push, tipOf } from "./fake-forge.ts";
 import { forgeDirectory, forgeRepoReader, forgeProvider } from "./fake-provider.ts";
 import { DIFF, fakeGitHub, FILES, HEAD_SHA, MERGE_SHA } from "./fake-github.ts";
@@ -9,8 +9,8 @@ import type { SourceWriter } from "@/core/scm/provider.ts";
 import type { RepoDirectory } from "@/core/scm/directory.ts";
 import { PR } from "./review-world.ts";
 
-/** Checks is how a case leaves the head's checks: a result, a list the provider will not show, or an outage. */
-export type Checks = "failed" | "pending" | "unreadable" | "down";
+/** Checks is how a case leaves the head's checks: none, a result, a list the provider will not show, or an outage. */
+export type Checks = "absent" | "failed" | "pending" | "unreadable" | "down";
 
 /** LoopProvider is one provider under the core loop, with the changes a case makes to it. */
 export interface LoopProvider {
@@ -24,6 +24,8 @@ export interface LoopProvider {
   rebase(): void;
   checks(state: Checks): void;
   unmergeable(): void;
+  /** unsure leaves the provider not yet saying whether it can merge. */
+  unsure(): void;
   lose(what: "answer" | "merge"): void;
   /** merges is the head each merge asked for. */
   merges(): string[];
@@ -51,9 +53,14 @@ export function onForge(over: Parameters<typeof newForge>[0] = {}): LoopProvider
       if (state === "down") forge.down = true;
       else
         forge.checks[tipOf(forge, "wboard-7")] =
-          state === "unreadable" ? unknownOf("forge.test would not show the checks") : presentOf(state);
+          state === "unreadable"
+            ? unknownOf("forge.test would not show the checks")
+            : state === "absent"
+              ? absentOf("no checks ran")
+              : presentOf(state);
     },
     unmergeable: () => void (forge.mergeable = false),
+    unsure: () => void (forge.mergeable = "unknown"),
     lose: (what) => void (forge.lose = what),
     merges: () => forge.merges,
     writer: { write: provider.write, directory },
@@ -107,10 +114,12 @@ export function onGitHub(): LoopProvider {
     },
     checks: (state) => {
       if (state === "failed") gh.options.runs = run("completed", "failure");
+      else if (state === "absent") gh.options.runs = [];
       else if (state === "pending") gh.options.runs = run("in_progress", null);
       else gh.options.checksStatus = state === "down" ? 502 : 404;
     },
     unmergeable: () => void (gh.options.pull = { mergeable: false, mergeable_state: "dirty" }),
+    unsure: () => void (gh.options.pull = { mergeable: null }),
     lose: (what) => void (lost = what),
     merges: () => gh.calls.filter((call) => call.method === "PUT").map((call) => String(JSON.parse(call.body!).sha)),
     writer: {

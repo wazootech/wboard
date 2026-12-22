@@ -14,8 +14,16 @@ export interface PatchFacts {
 const CI: Record<CheckResult, CheckState> = { passed: "green", pending: "pending", failed: "red" };
 
 /** unreadable is the error an unknown fact throws: ChecksUnreadable for a cut-short list, else the original reason. */
-const unreadable = (reason: string): Error =>
-  reason === new ChecksUnreadable().message ? new ChecksUnreadable() : new Error(reason);
+const unreadable = (reason: string): Error => {
+  const error = reason === new ChecksUnreadable().message ? new ChecksUnreadable() : new Error(reason);
+  unknownChecks.add(error);
+  return error;
+};
+
+const unknownChecks = new WeakSet<object>();
+
+/** isUnknownChecks is true for an error thrown because a fact about checks was unknown. */
+export const isUnknownChecks = (error: unknown): boolean => error instanceof Error && unknownChecks.has(error);
 
 /** ciOf reads a checks fact as a CI state. Unknown checks throw, never green. */
 export function ciOf(checks: Fact<CheckResult>): CheckState {
@@ -34,10 +42,10 @@ export function factsFrom(
   patch: PatchFacts,
   checks: Fact<CheckResult>,
   required: Fact<number>,
-): Omit<ReviewFacts, "files" | "baseRef" | "baseSha"> {
+): Omit<ReviewFacts, "files" | "baseRef" | "baseSha" | "evaluation"> {
   const ci = ciOf(checks);
   const { mergeable } = view.evaluation;
-  const facts: Omit<ReviewFacts, "files" | "baseRef" | "baseSha"> = {
+  const facts: Omit<ReviewFacts, "files" | "baseRef" | "baseSha" | "evaluation"> = {
     mergeable: mergeable.state === "present" && mergeable.value,
     mergeKnown: mergeable.state !== "unknown",
     paths: patch.paths,

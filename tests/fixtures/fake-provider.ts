@@ -1,7 +1,7 @@
 import { UNCONFIRMED_MERGE } from "@/core/log/override.ts";
 import { CAPABILITIES, CapabilityError, type ProviderProfile } from "@/core/scm/capability.ts";
 import type { RepoDirectory } from "@/core/scm/directory.ts";
-import { absentOf, presentOf } from "@/core/scm/fact.ts";
+import { absentOf, presentOf, unknownOf } from "@/core/scm/fact.ts";
 import type { SourceProvider, SourceReader, SourceWriter } from "@/core/scm/provider.ts";
 import type { RepoReader } from "@/core/scm/repo-reader.ts";
 import { TransientError } from "@/core/scm/transient.ts";
@@ -42,7 +42,7 @@ function viewOf(forge: Forge, repo: RepoRef): ChangeView {
       at: head,
       checks: absentOf("not read with the change"),
       review: absentOf("no review rule"),
-      mergeable: presentOf(forge.mergeable),
+      mergeable: forge.mergeable === "unknown" ? unknownOf("still working it out") : presentOf(forge.mergeable),
       requested: [],
     },
     messages: [],
