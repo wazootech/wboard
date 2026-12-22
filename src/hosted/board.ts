@@ -11,6 +11,7 @@ import type { Config } from "@/config/types.ts";
 import { viewerTeams } from "@/github/teams.ts";
 import { readFactory } from "@/github/factory-read.ts";
 import { githubRepoReader } from "@/github/repo-reader.ts";
+import { readRepositoryId } from "@/github/repository-id.ts";
 import { buildBoard } from "@/core/board.ts";
 import type { Fetch } from "@/core/fetch.ts";
 import { boardConfig } from "@/hosted/board-config.ts";
@@ -92,6 +93,7 @@ function liveFeed(deps: BoardDeps): NonNullable<WebDeps["subscribe"]> {
 export function hostedBoard(deps: BoardDeps): WebDeps {
   const { org, session } = deps;
   const factory: FactoryReader = (repo) => readFactory(repo, session.accessToken, deps.fetch);
+  const repositoryId = (task: string) => readRepositoryId(task, session.accessToken, deps.fetch);
   const presence = createPresenceClient(INTERNAL, session.accessToken, toPresence(deps));
   const stream: BoardStream = async (emit) => {
     const config = await boardConfig(org, session.accessToken, deps.fetch);
@@ -130,7 +132,7 @@ export function hostedBoard(deps: BoardDeps): WebDeps {
     subscribe: liveFeed(deps),
     actions: {
       token: session.csrf,
-      ...cloudActions({ ...deps, readFactory: factory }, presence),
+      ...cloudActions({ ...deps, readFactory: factory, readRepositoryId: repositoryId }, presence),
       delegations: boardDelegations(deps),
       runs: runActions({ ...deps, read: githubRepoReader({ fetch: deps.fetch, token: session.accessToken }) }),
       message: humanMessage(createMessageClient(INTERNAL, session.accessToken, "", toPresence(deps))),
