@@ -99,7 +99,10 @@ export function createTools(deps: ToolDeps): Tool[] {
       name: "wboard_release",
       description: "Release a work item when you stop working on it, finished or not.",
       inputSchema: { type: "object", properties: { task: TASK }, required: ["task"] },
-      run: async (args) => (await deps.presence().release(text(args.task) ?? ""), `released ${text(args.task)}`),
+      run: async (args) => (
+        await deps.presence().release(text(args.task) ?? "", deps.session),
+        `released ${text(args.task)}`
+      ),
     },
     ...(deps.messages ? createMessageTools({ messages: deps.messages, note: deps.note }) : []),
   ];

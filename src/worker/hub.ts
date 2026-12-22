@@ -4,47 +4,13 @@ import { authenticate, handlePresence, type RouterDeps } from "@/presence/router
 import { RunnerRegistry } from "@/presence/runners.ts";
 import { acceptHello, registeredText, snapshotText, SOCKET_PATHS } from "@/presence/sockets.ts";
 import { closeOlder } from "@/worker/host-socket.ts";
-import type { SocketTag } from "@/worker/socket-tag.ts";
-import { LeaseEndings } from "@/worker/lease-endings.ts";
+import type { HubHost, HubSocket } from "@/worker/hub-host.ts";
+import { lapsesOf, LeaseEndings } from "@/worker/lease-endings.ts";
 import { PresenceStore } from "@/presence/store.ts";
 import { eventOnWire, type PresenceEvent, type PresenceRecord } from "@/presence/types.ts";
 
+export type { Accepted, HubHost, HubSocket } from "@/worker/hub-host.ts";
 export type { SocketTag } from "@/worker/socket-tag.ts";
-
-/** HubSocket is one accepted WebSocket that may outlive the hub's memory. */
-export interface HubSocket {
-  send(text: string): void;
-  close(code: number, reason: string): void;
-  /** tag reads what the socket remembers, or undefined if it remembers nothing. */
-  tag(): SocketTag | undefined;
-  /** retag replaces what the socket remembers. */
-  retag(tag: SocketTag): void;
-}
-
-/** Accepted is a socket the runtime just accepted and the response that completes the upgrade. */
-export interface Accepted {
-  socket: HubSocket;
-  response: Response;
-}
-
-/** HubHost is what a presence hub needs from the runtime it runs in. */
-export interface HubHost {
-  /** sockets returns every open socket, including those accepted before the hub last left memory. */
-  sockets(): HubSocket[];
-  /** accept upgrades the current request to a socket that remembers `tag`. */
-  accept(tag: SocketTag): Accepted;
-  /** load returns the records saved by `save`, or none. */
-  load(): PresenceRecord[];
-  save(records: PresenceRecord[]): void;
-  /** wakeAt asks for `alarm` to run at a time, or cancels it when undefined. */
-  wakeAt(time: number | undefined): void;
-  /** ended hears that a task's lease ended, and how, so the run registry can end its run too. */
-  ended?(task: string, by: "release" | "lease-expiry", run?: string): void;
-  /** checkedIn hears that a login claimed or renewed a task, so the board can tell its first session connected. */
-  checkedIn?(login: string): void;
-  /** profileOf names the profile of the account behind a token that just verified, to stamp the leases it claims. */
-  profileOf?(token: string | undefined): Promise<ProfileId | undefined>;
-}
 
 /**
  * PresenceHub serves one org's presence API on a runtime whose memory can be dropped between requests, as a hibernating
@@ -73,6 +39,11 @@ export class PresenceHub {
   private readonly broadcast = (event: PresenceEvent): void => {
     const text = JSON.stringify(eventOnWire(event));
     for (const socket of this.host.sockets()) if (socket.tag()?.kind === "watch") socket.send(text);
+  };
+
+  private readonly left = (task: string): void => {
+    this.broadcast({ type: "release", task });
+    this.stillHeld(task);
   };
 
   /** fetch answers one HTTP request, or upgrades it to a watcher or host socket. */
@@ -104,12 +75,23 @@ export class PresenceHub {
     verify: Verify,
     profileOf: RouterDeps["profileOf"] = this.host.profileOf?.bind(this.host),
   ): Promise<Response> {
-    const broadcast = (event: PresenceEvent) => {
+    const broadcast = (event: PresenceEvent, run?: string) => {
       this.broadcast(event);
-      if (event.type === "release") this.host.ended?.(event.task, "release");
+      if (event.type === "release") {
+        this.stillHeld(event.task);
+        this.host.ended?.(event.task, "release", run);
+      }
       if (event.type === "put") this.host.checkedIn?.(event.record.login);
     };
-    const deps: RouterDeps = { store: this.store, runners: this.runners, verify, broadcast, profileOf };
+    const deps: RouterDeps = {
+      store: this.store,
+      runners: this.runners,
+      verify,
+      broadcast,
+      profileOf,
+      repoOf: this.host.repoOf,
+      left: this.left,
+    };
     const response = await handlePresence(request, deps);
     if (request.method === "PUT" || request.method === "DELETE") this.persist();
     return response;
@@ -154,8 +136,10 @@ export class PresenceHub {
   /** releaseHeld lets go of a task a session holds, when its sync sees it end. Like renewHeld, it touches no one else's. */
   releaseHeld(task: string, session: string): boolean {
     const held = this.store.list().find((record) => record.task === task && record.session === session);
-    if (!held || this.store.release(held.login, task, held.profile) !== "released") return false;
+    if (!held) return false;
+    this.store.drop(held);
     this.broadcast({ type: "release", task });
+    this.stillHeld(task);
     // Only the run that held it: another on this name keeps going.
     this.host.ended?.(task, "release", session);
     this.persist();
@@ -164,8 +148,8 @@ export class PresenceHub {
 
   /** alarm drops lapsed leases, tells watchers, and asks to wake again for the next lease to lapse. */
   alarm(): void {
-    const lapsed = this.store.expire();
-    for (const task of lapsed) this.broadcast({ type: "release", task });
+    const lapsed = lapsesOf(this.store);
+    for (const { task } of lapsed) this.left(task);
     // The lapse is saved before the registry hears of it: an ending that throws (a refused log append) must not leave
     // the lease dropped in memory but live in storage. The ending is retried at the next alarm.
     this.persist();
@@ -173,8 +157,14 @@ export class PresenceHub {
     this.persist();
   }
 
+  // Watchers drop a name on a release, so a lease another repository still holds under it is sent again.
+  private stillHeld(task: string): void {
+    for (const record of this.store.list()) if (record.task === task) this.broadcast({ type: "put", record });
+  }
+
   private persist(): void {
-    const records = this.store.list();
+    // Lapsed leases are saved until the alarm has told of them, and ask for it at once.
+    const records = this.store.all();
     this.host.save(records);
     const next = records.length ? Math.min(...records.map((record) => record.expiresAt)) : undefined;
     this.host.wakeAt(this.endings.wakeAt(next, this.now()));

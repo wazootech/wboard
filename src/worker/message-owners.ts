@@ -1,5 +1,8 @@
 import type { Address, MessageOwners, MessageRecord, Owner } from "@/core/message.ts";
 import type { ProfileId } from "@/core/profile.ts";
+import type { RepoId } from "@/core/scm/types.ts";
+import { sameTask } from "@/core/task.ts";
+import type { InboxAddress } from "@/worker/message-reach.ts";
 import type { Identity } from "@/presence/auth.ts";
 import { type Caller, reaches, type Registry } from "@/worker/mailbox.ts";
 
@@ -40,13 +43,14 @@ const same = (a: Address, b: Address) => a.kind === b.kind && a.id === b.id;
 
 // The people behind an address now. A registered cloud session's ID is its own, so a lease that reuses it adds
 // no owner; for a task, every holder counts: its leases and the live cloud sessions working on it.
-function holders(to: Address, registry: Registry, profiles: Profiles): (ProfileId | undefined)[] {
+function holders(to: InboxAddress, registry: Registry, profiles: Profiles): (ProfileId | undefined)[] {
   if (to.kind === "person") return [to.id as ProfileId];
   const bySession = to.kind === "session";
-  const cloud = registry.live.filter((record) => (bySession ? record.id : record.task) === to.id);
+  const item = (task: string, repo?: RepoId) => sameTask(task, repo, to.id, to.repo);
+  const cloud = registry.live.filter((r) => (bySession ? r.id === to.id : item(r.task, registry.repoOf?.(r.id))));
   const ofCloud = cloud.map((record) => profiles.account(record.userId));
   if (bySession && cloud.length > 0) return ofCloud;
-  const leases = registry.held.filter((record) => (bySession ? record.session : record.task) === to.id);
+  const leases = registry.held.filter((r) => (bySession ? r.session === to.id : item(r.task, r.repo)));
   // A lease owns by the profile stamped when it was claimed, never by its login: a lease claimed before profiles has none.
   return [...ofCloud, ...leases.map((record) => record.profile)];
 }
@@ -56,7 +60,12 @@ function holders(to: Address, registry: Registry, profiles: Profiles): (ProfileI
  * address right now. A recipient with no profile gets no owner, so its body fails closed on the board (it still
  * reaches the recipient's inbox, which goes by address).
  */
-export function stampOwners(sender: ProfileId, to: Address, registry: Registry, profiles: Profiles): MessageOwners {
+export function stampOwners(
+  sender: ProfileId,
+  to: InboxAddress,
+  registry: Registry,
+  profiles: Profiles,
+): MessageOwners {
   const ids = holders(to, registry, profiles).filter((id): id is ProfileId => id !== undefined);
   return { from: [sender], to: [...new Set(ids)] };
 }
@@ -76,5 +85,5 @@ export function canReadBody(message: MessageRecord, { who, profile, caller }: Vi
   const sent = owns(owners.from);
   const received = owns(owners.to);
   if (caller.from.kind === "person") return sent || received;
-  return (sent && same(message.from, caller.from)) || (received && reaches(caller, message.to));
+  return (sent && same(message.from, caller.from)) || (received && reaches(caller, message));
 }

@@ -68,7 +68,7 @@ function world(org: string) {
 }
 
 describe("a Start never touches another run's lease (#250)", () => {
-  test.each(["cloud", "host"] as const)("a %s Start where the name moved is refused before reserving", async (how) => {
+  test.each(["cloud", "host"] as const)("a %s Start where the name moved leaves the old lease alone", async (how) => {
     const w = world(`lease-moved-${how}`);
     await w.cloud();
     const [old] = w.runs();
@@ -78,11 +78,12 @@ describe("a Start never touches another run's lease (#250)", () => {
     expect(same.fix).not.toContain("another repository");
     w.github.id = "8";
     w.later();
-    await expect(w[how]()).rejects.toThrow(`${APP} is held by ada's run ${old!.id} until `);
-    await expect(w[how]()).rejects.toThrow("It may be a run of another repository");
-    await expect(w[how]()).rejects.toThrow(/until \d{4}-\d\d-\d\dT[\d:.]+Z unless renewed/);
-    expect(w.runs().map((run) => [run.id, run.state])).toEqual([[old!.id, "running"]]);
-    expect(await w.holders()).toEqual([old!.id]);
+    // The host is not connected, so that Start fails after it reserved; its cleanup must still touch only its own.
+    await w[how]().catch(() => {});
+    expect(w.runs().find((run) => run.id === old!.id)?.state).toBe("running");
+    const holders = await w.holders();
+    expect(holders).toContain(old!.id);
+    expect(holders).toHaveLength(how === "cloud" ? 2 : 1);
   });
 
   test.each(["cloud", "host"] as const)("a %s Start that loses the claim releases nobody else's", async (how) => {
@@ -142,10 +143,29 @@ test("a preview reads the repository once, so an earlier name's delegation can b
   expect(w.runs().filter((run) => run.task === "acme/web#7")).toHaveLength(1);
 });
 
+test("a lease left by the same repository under its earlier name refuses the Start", async () => {
+  const w = world("lease-renamed");
+  await w.cloud();
+  w.sql.exec("UPDATE sessions SET state = 'completed'");
+  w.github.name = "acme/web";
+  w.later();
+  await expect(w.cloud("acme/web#7")).rejects.toThrow("acme/app#7 is held by ada's run");
+  expect(w.runs()).toHaveLength(1);
+});
+
 test("one person's preview read never serves another's", async () => {
   const w = world("lease-two-people");
   const ask = { runner: "cloud", task: APP, harness: MODEL };
   await w.actions.terms!(ask);
   await w.actionsOf(43).terms!(ask);
   expect(w.github.reads).toBe(2);
+});
+
+test("a claim whose run has no repository recorded may be another repository's", async () => {
+  const w = world("lease-unrecorded");
+  createRunTables(w.sql);
+  saveRun(w.sql, session({ id: "ws_bare", intentKey: "bare", task: APP, pilot: "ada", state: "running" }), true);
+  await w.real.put({ task: APP, session: "ws_bare", harness: "claude-code", activity: "coding" });
+  const offered = await w.actions.terms!({ runner: "cloud", task: APP, harness: MODEL });
+  expect(offered.fix).toContain("It may be a run of another repository");
 });

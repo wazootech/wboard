@@ -56,6 +56,15 @@ export function taskId(repo: string, number: number): string {
 
 const TASK_ID = /^([a-z0-9][a-z0-9-]*)\/([a-z0-9._-]+)#([1-9][0-9]{0,9})$/;
 
+/**
+ * sameTask says whether two work items are one (#250). With the repository known on both sides, that and the number
+ * decide, whatever the names say. With either unknown, only the very same name does.
+ */
+export function sameTask(a: string, repoA: string | undefined, b: string, repoB: string | undefined): boolean {
+  if (repoA === undefined || repoB === undefined) return a === b;
+  return repoA === repoB && a.split("#")[1] === b.split("#")[1];
+}
+
 /** branchFor names the branch a session pushes for a task, such as `wboard-123`. */
 export const branchFor = (task: string): string => `wboard-${task.split("#")[1]}`;
 
