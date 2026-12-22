@@ -53,8 +53,12 @@ export async function recordVerdict(deps: SyncDeps, reviewer: RunRecord, read?: 
   if (all.some((v) => v.verifier.runId === reviewer.id)) return;
   const writer = await internal.get(review.writer);
   const { head, baseSha, syncHash, syncBase } = review;
-  if (!writer?.profile || !head || !baseSha || !syncHash || !syncBase)
-    throw new NoRecord(`no inputs for ${reviewer.id}`);
+  if (!writer?.profile || !head || !baseSha || !syncHash || !syncBase) {
+    const lost = !writer?.profile
+      ? "the writer names no profile"
+      : "review start did not read the patch and base branch";
+    throw new NoRecord(`no inputs for ${reviewer.id}: ${lost}`);
+  }
   const covered = review.covered;
   const seals = (await internal.sealsFor?.(writer.id)) ?? [];
   const made = fromReviewer({

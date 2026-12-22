@@ -20,9 +20,13 @@ export interface FakeGitHubOptions {
   pull?: Record<string, unknown>;
   /** files is the pull request's file list; one plain file by default. */
   files?: Record<string, unknown>[];
+  /** commitFiles is the file list of a comparison ending at a commit, when it differs from `files`. */
+  commitFiles?: Record<string, Record<string, unknown>[]>;
   /** runs are the check runs on the head, and deployRuns those on the merge commit; one passed run by default. */
   runs?: CheckRun[];
   deployRuns?: CheckRun[];
+  /** commitRuns are one commit's check runs, or the HTTP status its check runs answer. */
+  commitRuns?: Record<string, CheckRun[] | number>;
   /** checksStatus answers the check runs with this HTTP status instead. */
   checksStatus?: number;
   /** statuses are the commit statuses on every commit; none by default. */
@@ -87,6 +91,9 @@ export interface CheckSuite {
 /** GREEN is one passed check run, `ci` from GitHub Actions. */
 export const GREEN: CheckRun[] = [{ status: "completed", conclusion: "success", name: "ci", app: { id: 15368 } }];
 
+/** isFileList says whether a request is for the files changed between two commits, not for their diff. */
+export const isFileList = (url: string) => url.includes(`...${HEAD_SHA}?per_page=1`);
+
 /**
  * fakeGitHub answers the issue, the pull request, its files and checks, the diff between its commits, and merges, and
  * records every request. It reads `options` on each request, so a test can change them between syncs.
@@ -126,7 +133,9 @@ export function fakeGitHub(options: FakeGitHubOptions = {}) {
     }
     if (path.endsWith("/check-runs")) {
       if (options.checksStatus) return new Response("no", { status: options.checksStatus });
-      const runs = (path.includes(MERGE_SHA) ? options.deployRuns : options.runs) ?? GREEN;
+      const own = Object.entries(options.commitRuns ?? {}).find(([sha]) => path.includes(sha))?.[1];
+      if (typeof own === "number") return new Response("no", { status: own });
+      const runs = own ?? (path.includes(MERGE_SHA) ? options.deployRuns : options.runs) ?? GREEN;
       return Response.json({ total_count: runs.length, check_runs: runs });
     }
     if (path.endsWith("/status")) {
@@ -147,6 +156,13 @@ export function fakeGitHub(options: FakeGitHubOptions = {}) {
     if (path.includes("/git/trees/")) {
       if (options.treeStatus) return new Response("no", { status: options.treeStatus });
       return Response.json({ tree: options.tree ?? [], truncated: false });
+    }
+    const head = (pull().head as { sha?: string }).sha;
+    const range = /\/compare\/[0-9a-z]+\.\.\.([0-9a-z]+)$/.exec(path)?.[1];
+    const listing = range !== undefined && (range === head || options.commitFiles?.[range] !== undefined);
+    if (listing && new URL(url).searchParams.has("per_page")) {
+      options.during?.files?.();
+      return Response.json({ files: options.commitFiles?.[range] ?? options.files ?? FILES });
     }
     if (path.includes("/compare/") && new URL(url).searchParams.has("per_page"))
       return Response.json(options.baseCompare ?? { status: "ahead", total_commits: 0, files: [] });

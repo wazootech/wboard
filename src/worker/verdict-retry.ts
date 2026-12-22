@@ -18,7 +18,7 @@ async function attempt(deps: SyncDeps, reviewer: RunRecord, read: FirstRead): Pr
   try {
     await recordVerdict(deps, reviewer, read);
   } catch (error) {
-    if (error instanceof NoRecord) await note(deps, reviewer, { state: "never" });
+    if (error instanceof NoRecord) await note(deps, reviewer, { state: "never", why: error.message });
     throw error;
   }
   await note(deps, reviewer, { state: "saved" });
@@ -56,7 +56,7 @@ export async function retryRecord(deps: SyncDeps, reviewer: RunRecord): Promise<
   deps.acted?.add(reviewer.id);
   if (!review.firstRead) {
     console.error("wboard verdict:", `the first read of ${reviewer.id} was not kept`);
-    return void (await note(deps, reviewer, { state: "never" }));
+    return void (await note(deps, reviewer, { state: "never", why: "the first read was not kept" }));
   }
   // The time of the try sends it to the back of the queue, so one that keeps failing never blocks the others.
   await note(deps, reviewer, { triedAt: deps.now() });

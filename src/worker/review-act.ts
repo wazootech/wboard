@@ -36,13 +36,12 @@ async function merge(
   settings: ReviewSettings,
   reviewer: RunRecord,
   decision: GateResult,
-  head?: string,
+  head: string,
 ): Promise<ActResult> {
-  const { pullRequest } = reviewer.review ?? {};
-  const pull = pullRequest === undefined ? undefined : pullIn(reviewer.task, pullRequest);
+  // Only the gate's merge gets here: it read this pull request's facts, and checked that `head` is a full SHA.
+  const pull = pullIn(reviewer.task, reviewer.review!.pullRequest)!;
   const repo = await repoOf(settings, reviewer.task);
   if (!repo) return human("the policy allows the merge, but wboard has no merge credential for this org");
-  if (pull === undefined || !head) return human("the pull request or checked head is unknown");
   const result = await settings.provider.write.merge({
     change: { repo, id: String(pull) },
     expect: { repo, id: head },
@@ -89,7 +88,7 @@ function carryOut(
   reviewer: RunRecord,
   decision: GateResult,
   fix: FixAccess,
-  head?: string,
+  head: string,
 ): Promise<ActResult> {
   if (decision.outcome === "merge")
     return deps.review ? merge(deps.review, reviewer, decision, head) : Promise.resolve(human("review is off"));
@@ -105,7 +104,8 @@ function carryOut(
 function mustWait(verdict: Verdict, reading: Reading): boolean {
   if ("error" in reading) return isTransient(reading.error);
   const { ci, mergeKnown, reviewedCi } = reading.facts;
-  return verdict === "merge" && (ci === "pending" || reviewedCi === "pending" || ci === "unavailable" || !mergeKnown);
+  const unfinished = [ci, reviewedCi].some((state) => state === "pending" || state === "unavailable");
+  return verdict === "merge" && (unfinished || !mergeKnown);
 }
 
 /** fixAccess gets the org's fix credential for a task, or why it could not. */
@@ -148,7 +148,7 @@ export async function actOnReview(deps: SyncDeps, reviewer: RunRecord): Promise<
   // A fixer's token is had before the claim, so a transient failure to mint it waits for a later tick, as a read does.
   const fix = decision.outcome === "iterate" ? await fixAccess(settings, reviewer.task) : {};
   if (young && "error" in fix && isTransient(fix.error)) return;
-  const waiverId = decision.outcome === "merge" ? decided.waiverId : undefined;
+  const { waiverId } = decided;
   const action: ReviewAction = {
     stage: "acting",
     claim: crypto.randomUUID(),

@@ -26,14 +26,14 @@ export function evidenceFor({ seals, waivers, record, head, identity, now }: Pro
   const replaced = new Set(seals.map((s) => s.supersedesSealId));
   const named = record.checkpointId;
   const seal = named === null ? sealAt(seals, head) : seals.find((s) => s.id === named && !replaced.has(s.id));
-  if (named !== null && !seal) return {};
   const unsettled = (seal?.scopes ?? [])
     .filter((s) => s.status !== "ready" || s.patchIdentity !== identity)
     .map((s) => s.repository);
   const state = seal ? rollup(seal.scopes, { endedAt: seal.capturedAt, now }) : "not_applicable";
   const target = { sealId: seal?.id ?? null, unsettled, patchIdentity: identity };
   const waiver = waivers.find((w) => waiverCovers(w, target, now));
-  const settled = named !== null && state === "evidence_settled" && unsettled.length === 0;
+  // A waiver is named only when the seal alone does not settle the patch.
+  const settled = !!seal && unsettled.length === 0;
   // v1 writes one scope per seal; a seal of any other shape has no identity to bind by.
   const bound = seal?.scopes.length === 1 ? (seal.scopes[0]?.patchIdentity ?? null) : null;
   return {

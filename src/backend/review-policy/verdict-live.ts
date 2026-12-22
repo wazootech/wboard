@@ -18,10 +18,10 @@ export async function liveState(
   facts: ReviewFacts,
   record?: VerdictRecord,
 ): Promise<LiveState> {
-  const state = { identity: facts.patchIdentity ?? null, paths: facts.paths, files: facts.files ?? [] };
+  const state = { identity: facts.patchIdentity ?? null, paths: facts.paths, files: facts.files };
   if (!record) return { ...state, baseTip: "", baseChanges: undefined };
-  const ref = parseTask(task);
-  if (!ref || !facts.baseRef) throw new Error("the base branch is unknown");
+  // readFacts parsed this task to read the facts.
+  const ref = parseTask(task)!;
   const read = await readerFor(settings, ref.repo, ref.owner);
   const branch = await githubGet(read, ref, `/branches/${encodeURIComponent(facts.baseRef)}`, JSON_TYPE);
   const tip = ((await branch.json()) as { commit?: { sha?: unknown } }).commit?.sha;

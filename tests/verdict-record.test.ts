@@ -62,7 +62,10 @@ describe("recording the verdict object (#323)", () => {
     }
     expect(stored).toEqual([]);
     expect(lines.some((l) => l[0] === "wboard verdict:")).toBe(true);
-    expect(r.action()).toMatchObject({ outcome: "human", reason: "there is no saved verdict record for this review" });
+    expect(r.action()).toMatchObject({
+      outcome: "human",
+      reason: "there is no saved verdict record: none was saved for this review",
+    });
     expect(r.merges()).toEqual([]);
   });
 

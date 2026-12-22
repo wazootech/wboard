@@ -32,7 +32,7 @@ export async function livePatch(run: RunRecord, token: string, fetcher: Fetch): 
     if (count === undefined || count < 1 || count > MAX_PATHS) throw new Error("its changed files cannot be listed");
     const range = `/compare/${head.baseSha}...${head.headSha}`;
     const [{ files }, diff] = await Promise.all([
-      readFiles(read, ref, pull, count),
+      readFiles(read, ref, head.baseSha, head.headSha, count),
       githubGet(read, ref, range, "application/vnd.github.diff").then((r) => r.text()),
     ]);
     const modes = await headModes(read, ref, head.headSha, diff);

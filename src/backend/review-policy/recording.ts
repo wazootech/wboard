@@ -20,6 +20,8 @@ export interface RecordingChange {
   firstRead?: FirstRead;
   triedAt?: number;
   state?: "saved" | "never";
+  /** why says what keeps a `never` review from having a record. */
+  why?: string;
 }
 
 /** owesRecord is true for a review whose verdict record is still to be saved; the sweep tries again. */
@@ -34,7 +36,7 @@ export function owesRecord(review: ReviewRecord | undefined): boolean {
 export function applyRecording(review: ReviewRecord, change: RecordingChange): ReviewRecord {
   if (review.verdictRecord !== "due") return review;
   const { firstRead, ...rest } = review;
-  if (change.state) return { ...rest, verdictRecord: change.state };
+  if (change.state) return { ...rest, verdictRecord: change.state, ...(change.why && { recordRefusal: change.why }) };
   const kept = firstRead ?? change.firstRead;
   const triedAt = change.triedAt ?? review.recordTriedAt;
   return { ...rest, ...(kept && { firstRead: kept }), ...(triedAt !== undefined && { recordTriedAt: triedAt }) };

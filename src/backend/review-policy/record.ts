@@ -106,6 +106,8 @@ export interface ReviewRecord {
    * gate judges a stamped review from its record.
    */
   verdictRecord?: "due" | "saved" | "never";
+  /** recordRefusal says why none can be made, when wboard knows. */
+  recordRefusal?: string;
   /** firstRead is what a due record is built from, and recordTriedAt when the sweep last retried it. */
   firstRead?: FirstRead;
   recordTriedAt?: number;

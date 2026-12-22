@@ -5,7 +5,7 @@ import { syncOrg } from "@/worker/cloud-sync.ts";
 import { CI_WAIT_MS } from "@/worker/review-act.ts";
 import { DEPLOY_SETTLE_MS } from "@/worker/review-followup.ts";
 import { NoRecord, recordVerdict } from "@/worker/verdict-record.ts";
-import { type FakeGitHubOptions, HEAD_SHA } from "./fixtures/fake-github.ts";
+import { type FakeGitHubOptions, HEAD_SHA, isFileList } from "./fixtures/fake-github.ts";
 import { reviewed } from "./fixtures/review-acting.ts";
 import { scope, seal } from "./fixtures/seal-fixtures.ts";
 
@@ -65,7 +65,7 @@ describe("a retry stores what the first try would have (#326)", () => {
       expect(w.stored[0]?.coverage.covers.length).toBeGreaterThan(0);
       expect([w.state(), w.review().firstRead]).toEqual(["saved", undefined]);
       // The retry reads nothing from the pull request.
-      expect(w.r.gh.calls.slice(calls).filter((c) => c.url.includes("/pulls/9/files"))).toEqual([]);
+      expect(w.r.gh.calls.slice(calls).filter((c) => isFileList(c.url))).toEqual([]);
     });
 
   test("a pull request closed before the first read still records what an uncut review covered", async () => {

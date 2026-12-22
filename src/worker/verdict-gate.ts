@@ -6,6 +6,7 @@ import { verdictPull } from "@/core/verdict/card-record.ts";
 import { carryOf } from "@/core/verdict/carry.ts";
 import { gateVerdict } from "@/core/verdict/gate.ts";
 import { verdictContentHash } from "@/core/verdict/hash.ts";
+import { statusOutcome } from "@/core/verdict/status-outcome.ts";
 import type { VerdictId } from "@/core/verdict/ids.ts";
 import type { VerdictRecord } from "@/core/verdict/record.ts";
 import type { ValidationContext } from "@/core/verdict/validate.ts";
@@ -36,6 +37,13 @@ function standing(all: readonly VerdictRecord[], pullRequest: string | undefined
   return current.length === 1 && current[0]!.verifier.runId === reviewer ? current[0]! : ("superseded" as const);
 }
 
+/** altered is true when a stored record no longer says what was stored under its ID, or is not about this run. */
+function altered(deps: SyncDeps, record: VerdictRecord, reviewer: RunRecord): boolean {
+  const { org } = deps.internal;
+  const same = record.id === `vrd_${verdictContentHash(record)}` && record.workItem === reviewer.task;
+  return !same || (org !== undefined && record.org !== org) || record.authorRunId !== reviewer.review!.writer;
+}
+
 /** carry stores the receipt that moves a verdict to the live head, and returns it; else the record unchanged. */
 async function carry(
   deps: SyncDeps,
@@ -46,21 +54,20 @@ async function carry(
   const draft = carryOf(record, live, deps.now(), "vrd_" as VerdictId);
   if (!draft) return record;
   const carried = { ...draft, id: `vrd_${verdictContentHash(draft)}` as VerdictId };
-  if (!deps.internal.appendVerdict) throw new Error("wboard keeps no verdicts");
-  await deps.internal.appendVerdict(carried, context);
+  await deps.internal.appendVerdict!(carried, context);
   return carried;
 }
 
 /**
- * judgeVerdict decides from the review's stored record. It answers undefined while `due` says the record may still be
- * saved. It throws when it cannot read what it needs or cannot store a carry.
+ * judgeVerdict decides from the review's stored record. It answers undefined while `stored.due` says the record may still
+ * be saved; with no record, only findings about the reviewed commit itself still go to a fixer. It throws when it cannot read what it needs or cannot store a carry.
  */
 export async function judgeVerdict(
   deps: SyncDeps,
   settings: ReviewSettings,
   reviewer: RunRecord,
   facts: ReviewFacts,
-  due: boolean,
+  stored: { due: boolean; refusal?: string },
 ): Promise<Judged | undefined> {
   const review = reviewer.review!;
   // Today's gate comes first, with the evidence left to the record and the org's permissions to the end: the record can
@@ -72,8 +79,17 @@ export async function judgeVerdict(
   const pullRequest = verdictPull(reviewer.task, review.pullRequest);
   const all = (await deps.internal.verdicts?.(reviewer.task)) ?? [];
   const found = standing(all, pullRequest, reviewer.id);
-  if (found === "missing") return due ? undefined : human("there is no saved verdict record for this review");
+  if (found === "missing") {
+    if (stored.due) return undefined;
+    // The reviewer's findings are about this very commit, so the fixer needs no record to judge them against.
+    if (review.verdict === "iterate" && facts.head === review.head) return { decision: basic };
+    return human(`there is no saved verdict record: ${stored.refusal ?? "none was saved for this review"}`);
+  }
   if (found === "superseded") return human("a newer verdict superseded this review's");
+  if (altered(deps, found, reviewer)) {
+    console.error("wboard verdict gate:", reviewer.id, `the stored record ${found.id} is not the one saved`);
+    return human("the stored verdict record does not match what was saved for this run");
+  }
   const writer = await deps.internal.get(review.writer);
   if (!writer) return human("the run that wrote the pull request is unknown");
   const context = {
@@ -87,8 +103,11 @@ export async function judgeVerdict(
   const live = await liveState(settings, reviewer.task, facts, merging ? found : undefined);
   const seals = (await deps.internal.sealsFor?.(writer.id)) ?? [];
   const checkpointId = sealAt(seals, facts.head) ?? found.checkpointId;
-  const next = { ...live, headSha: facts.head, baseSha: facts.baseSha ?? "", checkpointId };
+  const next = { ...live, headSha: facts.head, baseSha: facts.baseSha, checkpointId };
   const record = merging ? await carry(deps, found, next, context) : found;
+  // The record may only narrow what the reviewer said: a MERGE with notes above nit is not a request for a fixer.
+  if (merging && statusOutcome(record).verdict === "iterate")
+    return human("the reviewer passed it, but with notes above nit, or notes wboard did not get");
   const waivers = (await deps.internal.waiversFor?.(writer.id)) ?? [];
   const now = deps.now();
   const evidence = evidenceFor({ seals, waivers, record, head: facts.head, identity, now });
@@ -98,8 +117,10 @@ export async function judgeVerdict(
     { ...facts, ...proof, patchIdentity: identity, definitionHash: context.definitionHash, live, context, now },
     settings.policy,
   );
-  // The record may only narrow what the reviewer said: a MERGE with notes above nit is not a request for a fixer.
-  if (result.outcome !== "human" && result.outcome !== review.verdict)
-    return human("the reviewer passed it, but with notes above nit, or notes wboard did not get");
-  return { decision: { outcome: result.outcome, reason: result.reason }, ...(waiverId && { waiverId }) };
+  // After a rebase the record still states the reviewed commit's CI, not the head's.
+  const ofChecks = result.reason.startsWith("checks_")
+    ? ` (CI of the reviewed commit ${review.head?.slice(0, 7)})`
+    : "";
+  const reason = `${result.reason}${ofChecks}`;
+  return { decision: { outcome: result.outcome, reason }, ...(waiverId && { waiverId }) };
 }

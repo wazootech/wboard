@@ -32,6 +32,25 @@ describe("pushes while the gate works (#326)", () => {
   });
 });
 
+describe("a branch moved to the reviewed commit and back while files are listed (#326)", () => {
+  const blob = (digit: string) => [{ filename: "src/x.ts", status: "modified", sha: digit.repeat(40) }];
+  const binary =
+    "diff --git a/src/x.ts b/src/x.ts\nindex 1111111..2222222 100644\nBinary files a/src/x.ts and b/src/x.ts differ\n";
+  const moved = DIFF.replace("@@ -0,0 +1 @@", "@@ -8,0 +9 @@");
+  for (const [name, reviewed, unreviewed, reason] of [
+    ["a changed binary", binary, binary, "the patch changed"],
+    ["the same hunk moved within a file", DIFF, moved, "coverage_stale"],
+  ] as const)
+    test(`does not merge ${name}: blobs are read at the judged head`, async () => {
+      const r = await ready({ files: blob("1"), diff: reviewed });
+      // The pull request's own file list still shows the reviewed commit; the head's commit holds another blob.
+      Object.assign(r.gh.options, { pull: AT_NEW_HEAD, diff: unreviewed, commitFiles: { [NEW_HEAD]: blob("2") } });
+      await r.tick();
+      expect(r.action()).toMatchObject({ outcome: "human", reason: expect.stringContaining(reason) });
+      expect([r.merged(), r.records().length]).toEqual([[], 1]);
+    });
+});
+
 describe("a rebase (#326)", () => {
   test("with the same patch carries the verdict, with a receipt, and merges at the new head", async () => {
     const r = await ready();
