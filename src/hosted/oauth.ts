@@ -1,4 +1,4 @@
-import type { Fetch } from "@/github/client.ts";
+import type { Fetch } from "@/core/fetch.ts";
 import { githubGet } from "@/presence/auth.ts";
 
 /** OAuthApp is the GitHub App's OAuth credentials and the key that seals cookies, from Worker secrets. */

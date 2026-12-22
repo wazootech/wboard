@@ -16,7 +16,7 @@ import { handleRun, stopRun } from "@/host/run.ts";
 import { gitShow } from "@/host/role-instructions.ts";
 import { runLine } from "@/host/run-line.ts";
 import { SeenRuns, seenFile } from "@/host/seen.ts";
-import type { Fetch } from "@/github/client.ts";
+import type { Fetch } from "@/core/fetch.ts";
 import { githubSource } from "@/github/review-source.ts";
 
 /** StartDeps is what handling a start touches, replaceable in tests. */

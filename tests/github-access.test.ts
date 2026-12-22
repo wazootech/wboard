@@ -3,7 +3,7 @@ import type { GitHubAccess } from "@/backend/contract.ts";
 import { githubAccess } from "@/github/access.ts";
 import { knownDirectory } from "@/github/directory.ts";
 import { githubMerge } from "@/github/merge.ts";
-import type { Fetch } from "@/github/client.ts";
+import type { Fetch } from "@/core/fetch.ts";
 
 const TOKEN = "secret-token";
 const SHA = "a".repeat(40);

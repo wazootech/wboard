@@ -3,7 +3,8 @@ import { parseConfig } from "@/config/parse.ts";
 import { GITHUB } from "@/core/scm/github.ts";
 import type { RepoDirectory } from "@/core/scm/directory.ts";
 import type { RepoRef } from "@/core/scm/types.ts";
-import { createGitHub, type Fetch } from "@/github/client.ts";
+import type { Fetch } from "@/core/fetch.ts";
+import { createGitHub } from "@/github/client.ts";
 import { githubListWorkItems, githubPollEvents } from "@/github/list.ts";
 
 const REPO: RepoRef = { repo: "repo_00000000-0000-4000-8000-000000000001", binding: { provider: GITHUB, id: "42" } };

@@ -9,7 +9,7 @@ import type { WebSocket as CfWebSocket } from "@cloudflare/workers-types";
 import type { Config } from "@/config/types.ts";
 import { viewerTeams } from "@/github/teams.ts";
 import { buildBoard } from "@/core/board.ts";
-import type { Fetch } from "@/github/client.ts";
+import type { Fetch } from "@/core/fetch.ts";
 import { boardConfig } from "@/hosted/board-config.ts";
 import type { Session } from "@/hosted/session.ts";
 import { provenance, readTaskEvidence, readTaskReviews, readTaskSpend } from "@/hosted/spend.ts";

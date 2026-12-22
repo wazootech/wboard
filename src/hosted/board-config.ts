@@ -2,7 +2,7 @@ import { parse as parseYaml } from "yaml";
 import { ConfigError, parseConfig } from "@/config/parse.ts";
 import type { Config } from "@/config/types.ts";
 import { sourceOf } from "@/core/definition/build.ts";
-import type { Fetch } from "@/github/client.ts";
+import type { Fetch } from "@/core/fetch.ts";
 import { keyedCache } from "@/web/cache.ts";
 
 /** ConfigRead is a parsed `wboard.yml` and the identity of the raw bytes it came from. */

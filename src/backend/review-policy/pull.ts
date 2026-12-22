@@ -1,7 +1,7 @@
 import { branchFor } from "@/backend/goal.ts";
 import { parseTask, type TaskRef } from "@/backend/managed-agents-map.ts";
 import { ProviderAnswerError } from "@/core/scm/transient.ts";
-import type { Fetch } from "@/github/client.ts";
+import type { Fetch } from "@/core/fetch.ts";
 
 /**
  * Which pull request a review is bound to (#140). wboard reviews only the writer's own pull request: open, in the

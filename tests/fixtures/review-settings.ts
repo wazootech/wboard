@@ -2,7 +2,7 @@ import type { GitHubAccess } from "@/backend/contract.ts";
 import { DEFAULT_REVIEW_POLICY } from "@/backend/review-policy/policy.ts";
 import type { ReviewSettings } from "@/backend/review-policy/reviewer.ts";
 import type { GitHubApp } from "@/github/app-token.ts";
-import type { Fetch } from "@/github/client.ts";
+import type { Fetch } from "@/core/fetch.ts";
 import { githubWriteSide } from "@/github/review-settings.ts";
 
 /** TestSettings are review settings a test gives as GitHub credentials, which `testSettings` turns into a provider. */

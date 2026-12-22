@@ -1,6 +1,6 @@
 import { GITHUB_TIMEOUT_MS, GitHubError, type GitHubRead } from "@/backend/review-policy/pull.ts";
 import { isTransient } from "@/core/scm/transient.ts";
-import type { Fetch } from "@/github/client.ts";
+import type { Fetch } from "@/core/fetch.ts";
 import { ConfigReadError, fetchBoardConfig } from "@/hosted/board-config.ts";
 
 /**

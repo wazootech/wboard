@@ -1,4 +1,4 @@
-import type { Fetch } from "@/github/client.ts";
+import type { Fetch } from "@/core/fetch.ts";
 import { githubGet } from "@/presence/auth.ts";
 import type { Internal } from "@/worker/internal.ts";
 

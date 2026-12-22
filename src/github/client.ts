@@ -25,8 +25,6 @@ export function githubToken(): string {
   return token;
 }
 
-export type { Fetch };
-
 /** GitHub runs GraphQL queries with one token. */
 export interface GitHub {
   graphql(query: string, variables: Record<string, unknown>): Promise<unknown>;
