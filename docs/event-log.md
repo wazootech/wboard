@@ -143,12 +143,14 @@ changes no verdict, waiver or delegation.
 - **Actor** is the person's profile, taken from the signed-in account. **Subject** is the decision's, with
   `supersedes_seq` set to the `gate_decided` event it answers.
 - **Detail.** `reason_category` (`finding_wrong`, `risk_accepted`, `verified_by_hand`, `urgent` or `other`), `head_sha`,
-  `patch_identity`, and `own_run` when the person started the run. The reason text is the sensitive field `why`, so a
+  `patch_identity`, `own_run` when the person started the run, and `unreviewed_head` when the head is not the one the
+  gate's verdict was about. The object checks each value, since detail cannot be redacted. The reason text is the sensitive field `why`, so a
   tombstone redacts it.
 - **Routes.** `GET /api/runs/<review run>/gate-override` previews and `POST .../override-gate` records, for a signed-in
   person with `write` on the work item's repository. The POST repeats `decisionSeq`, `headSha` and `patchIdentity` from
-  the preview. A `merge` decision, or one a newer review of the pull request replaced, cannot be overridden.
-- **Once.** One decision, head and patch hold one override. It applies only to that head and patch.
+  the preview. The profile and role are checked before anything about the decision is read. A `merge` decision, or one
+  replaced by a newer review of the pull request that is running or gave a verdict, cannot be overridden.
+- **Once each.** Each person holds one override of a decision, head and patch. It applies only to that head and patch.
 - A merge done by hand on GitHub is not logged: wboard does not read who merged.
 
 ## Verdict emission (#322)

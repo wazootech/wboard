@@ -14,6 +14,8 @@ export interface GateOverride {
   reasonCategory: OverrideCategory;
   headSha: string;
   patchIdentity: string;
+  /** unreviewedHead is true when that head is not the one the gate's verdict was about. */
+  unreviewedHead: boolean;
   /** at is when it was recorded, in ms. */
   at: number;
 }

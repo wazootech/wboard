@@ -3,6 +3,7 @@ import { dashboard } from "@/hosted/dashboard.ts";
 import { EventLog } from "@/worker/event-log.ts";
 import { internalFor } from "@/worker/internal.ts";
 import { profileFor } from "@/worker/profile.ts";
+import { createVerdictTables } from "@/worker/verdict-rows.ts";
 import { BOARD, CSRF, HEAD, waiverWorld, type Options } from "./waiver-world.ts";
 
 export const PULL = "https://github.com/acme/app/pull/5";
@@ -16,6 +17,7 @@ export interface Shown {
   overrides: { by: string; applies: boolean; headSha: string }[];
   seq: number;
   by: string;
+  unreviewedHead: boolean;
 }
 
 /** said is a POST body that repeats what a preview showed. */
@@ -29,12 +31,30 @@ export const said = ({ decisionSeq, headSha, patchIdentity }: Partial<Shown>, ov
 });
 
 /** overrideWorld is waiverWorld's board with a review the gate has decided, logged by the real object. */
-export async function overrideWorld(outcome: GateOutcome | "undecided" = "human", options: Options = {}) {
+export async function overrideWorld(
+  outcome: GateOutcome | "undecided" = "human",
+  options: Options = {},
+  /** carried is the head of a verdict record the gate decided from, when it used one. */
+  carried?: string,
+) {
   const review = { pullRequest: PULL, round: 1, writer: "ws_0", head: HEAD, verdict: "human" as const };
   const w = await waiverWorld({ ...options, run: { done: undefined, review, ...options.run } });
   const internal = internalFor("acme", w.object);
   if (outcome !== "undecided") {
-    const act = { claim: "claim-1", outcome, reason: "the reviewer asks for a person", at: Date.now() };
+    const verdictId = carried ? "vd_carried" : undefined;
+    if (carried) {
+      createVerdictTables(w.sql);
+      const columns = "id, content_hash, work_item, pull_request, recorded_at, detail";
+      const detail = JSON.stringify({ id: verdictId, headSha: carried });
+      w.sql.exec(
+        `INSERT INTO verdicts (${columns}) VALUES (?, 'h', ?, ?, 0, ?)`,
+        verdictId!,
+        w.record.task,
+        PULL,
+        detail,
+      );
+    }
+    const act = { claim: "claim-1", outcome, reason: "the reviewer asks for a person", at: Date.now(), verdictId };
     await internal.update(w.record.id, { act: { ...act, stage: "acting" } });
     await internal.update(w.record.id, { act: { ...act, stage: "done" } });
   }
@@ -70,5 +90,14 @@ export async function overrideWorld(outcome: GateOutcome | "undecided" = "human"
     };
     return profileFor(store, { login: "grace", userId }).id;
   };
-  return { ...w, internal, log, events, send, person };
+  /** post asks the object to record directly, as only the Worker can. */
+  const post = async (over: object = {}) => {
+    const state = (await send("gate-override")).body;
+    const headers = { "x-wboard-org": "acme" };
+    const body = JSON.stringify(said(state, { userId: 42, ...over }));
+    const url = `https://presence.internal/internal/overrides/${w.record.id}`;
+    const response = await w.object.fetch(new Request(url, { method: "POST", headers, body }));
+    return { status: response.status, body: (await response.json()) as Shown };
+  };
+  return { ...w, internal, log, events, send, person, post };
 }

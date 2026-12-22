@@ -14,9 +14,12 @@ export interface WaiverActionDeps {
 }
 
 /** signer is the signed-in person's account ID and profile ID, once they have a profile on this board. */
-export async function signer(deps: WaiverActionDeps): Promise<{ userId: number; profile: string }> {
+export async function signer(
+  deps: WaiverActionDeps,
+  doing = "waive evidence",
+): Promise<{ userId: number; profile: string }> {
   const { userId } = deps.session;
-  if (userId === undefined) throw new Refused(403, "sign out and in again to waive evidence");
+  if (userId === undefined) throw new Refused(403, `sign out and in again to ${doing}`);
   const request = new Request(`https://presence.internal${PROFILE_PATH}${userId}`);
   request.headers.set(ORG_HEADER, deps.org);
   const found = await deps.presence.fetch(request);

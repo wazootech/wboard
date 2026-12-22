@@ -40,7 +40,7 @@ export async function handleOverrides(
   try {
     const runId = decodeURIComponent(new URL(request.url).pathname.slice(OVERRIDES_PATH.length));
     if (request.method === "GET") {
-      const { run, event, outcome } = decisionOf(log, runs, runId);
+      const { run, event, outcome, reviewedHead } = decisionOf(log, runs, runId);
       const review = run.review!;
       const state: OverrideState = {
         decisionSeq: event.seq,
@@ -48,7 +48,7 @@ export async function handleOverrides(
         reason: review.action?.reason ?? "",
         task: run.task,
         pullRequest: review.pullRequest,
-        reviewedHead: review.head ?? null,
+        reviewedHead,
         startedBy: run.userId ?? null,
         overrides: overridesOf(log, run.id),
       };
