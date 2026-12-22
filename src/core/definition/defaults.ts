@@ -3,7 +3,7 @@
  * always-human globs are a floor: an org can add to them but never remove one.
  */
 
-import { WBOARD_ALWAYS_HUMAN } from "@/backend/review-policy/wboard-paths.ts";
+import { WBOARD_ALWAYS_HUMAN } from "@/core/definition/wboard-paths.ts";
 
 /**
  * DEFAULT_PAIRING has a different family review each writer. Opus reviews Sonnet, the default writer, which costs less

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { ReviewPolicy } from "@/backend/review-policy/policy.ts";
+import type { ReviewPolicy } from "@/core/definition/policy.ts";
 import {
   definitionOf,
   envelopeOf,

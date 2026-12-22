@@ -1,7 +1,9 @@
 import type { Fact } from "@/core/scm/fact.ts";
+import type { BaseChanges } from "@/core/verdict/staleness.ts";
 import type { ProviderProfile, WriteCapability } from "@/core/scm/capability.ts";
 import type {
   AccountView,
+  ChangedFiles,
   ChangeView,
   CheckResult,
   Cursor,
@@ -27,6 +29,17 @@ export interface SourceReader {
   readWorkItemText(item: WorkItemRef): Promise<WorkItemText>;
   readChange(change: ChangeRef): Promise<ChangeView>;
   readPatch(pin: ChangeState): Promise<PatchRead>;
+  /**
+   * readChangedFiles lists what changed from `pin.base` to `pin.head`, by revision and never by change number, so a
+   * later push cannot change the answer. Unknown unless exactly `count` files are listed; a failed request throws.
+   */
+  readChangedFiles(pin: ChangeState, count: number): Promise<Fact<ChangedFiles>>;
+  /** readHeadModes reads the modes of `paths` in head's tree, leaving out unlisted ones; unknown unless read in full. */
+  readHeadModes(head: RevisionRef, paths: string[]): Promise<Fact<Record<string, string>>>;
+  /** readBranchTip reads the branch's newest revision; unknown when the answer names none, and a failed request throws. */
+  readBranchTip(repo: RepoRef, branch: string): Promise<Fact<RevisionRef>>;
+  /** readBaseChanges lists what changed from `since` to `tip`, `cut` when the list may be short; a failure throws. */
+  readBaseChanges(since: RevisionRef, tip: RevisionRef): Promise<BaseChanges>;
   /** readChecks reads one revision's checks; `target` names the line whose required checks also count, or null. */
   readChecks(revision: RevisionRef, target: string | null): Promise<Fact<CheckResult>>;
   /** readRequiredChecks counts the checks `target` requires; the gate blocks on zero. */

@@ -1,4 +1,4 @@
-import type { ReviewMechanism } from "@/backend/review-policy/policy.ts";
+import type { ReviewMechanism } from "@/core/definition/policy.ts";
 import type { PermissionBits } from "@/core/delegation/types.ts";
 import type { Payer } from "@/core/spend.ts";
 

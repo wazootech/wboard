@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { AllowlistUnavailable } from "@/backend/review-policy/allowlist.ts";
+import { AllowlistUnavailable } from "@/core/scm/transient.ts";
 import { reviewSettingsFor } from "@/github/review-settings.ts";
 import type { Fetch } from "@/core/fetch.ts";
 import { syncOrg } from "@/worker/cloud-sync.ts";

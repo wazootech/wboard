@@ -1,5 +1,7 @@
 import type { TaskRef } from "@/backend/managed-agents-map.ts";
 import type { Fetch } from "@/core/fetch.ts";
+import type { RepoDirectory } from "@/core/scm/directory.ts";
+import type { RepoRef } from "@/core/scm/types.ts";
 import { ProviderAnswerError } from "@/core/scm/transient.ts";
 
 /** How wboard reads GitHub's REST API for a review: GET only, each request bounded in time. */
@@ -23,6 +25,13 @@ export class GitHubStatusError extends ProviderAnswerError {
     // A rate limit (403, 429) or a server error may pass.
     super(`GitHub returned HTTP ${status} for ${path}`, status === 403 || status === 429 || status >= 500);
   }
+}
+
+/** refIn names a repository for githubGet from the directory that resolved it, and throws for any other. */
+export function refIn(directory: RepoDirectory, repo: RepoRef): TaskRef {
+  const [owner, name] = (directory.locatorOf(repo) ?? "").split("/");
+  if (!owner || !name) throw new Error("the repository is not known to this directory");
+  return { owner, repo: name, number: 0 };
 }
 
 /** githubGet makes one GET request to a repository's API, and throws on any answer but 2xx. */

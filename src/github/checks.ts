@@ -1,7 +1,6 @@
-import type { TaskRef } from "@/backend/managed-agents-map.ts";
 import { readChecks } from "@/github/ci.ts";
 import { ChecksUnreadable, type CheckState } from "@/core/scm/check-state.ts";
-import { type GitHubRead, githubGet } from "@/github/rest.ts";
+import { type GitHubRead, githubGet, refIn } from "@/github/rest.ts";
 import { readRequired } from "@/github/required-checks.ts";
 import type { RepoDirectory } from "@/core/scm/directory.ts";
 import { absentOf, type Fact, presentOf, unknownOf } from "@/core/scm/fact.ts";
@@ -46,11 +45,7 @@ interface BaseJson {
 
 /** githubChecksReader reads a revision's checks and its target's required checks with GET requests only. */
 export function githubChecksReader(deps: ChecksDeps): ChecksReader {
-  const refOf = (repo: RepoRef): TaskRef => {
-    const [owner, name] = (deps.directory.locatorOf(repo) ?? "").split("/");
-    if (!owner || !name) throw new Error("the repository is not known to this directory");
-    return { owner, repo: name, number: 0 };
-  };
+  const refOf = (repo: RepoRef) => refIn(deps.directory, repo);
   return {
     readChecks: async (revision, target) =>
       readChecks(deps, refOf(revision.repo), revision.id, target ?? undefined).then(

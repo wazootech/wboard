@@ -1,4 +1,4 @@
-import { familyOf, sameFamily, vendor } from "@/backend/review-policy/pairing.ts";
+import { familyOf, sameFamily, vendor } from "@/core/definition/pairing.ts";
 import { sha256Hex } from "@/core/log/hash.ts";
 import { verdictContentHash } from "@/core/verdict/hash.ts";
 import { agentProfileOf, type AgentProfileId, type VerdictId } from "@/core/verdict/ids.ts";

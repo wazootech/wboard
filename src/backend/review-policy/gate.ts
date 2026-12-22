@@ -1,9 +1,9 @@
 import type { CheckState } from "@/core/scm/check-state.ts";
-import { DEFAULT_ALWAYS_HUMAN } from "@/backend/review-policy/defaults.ts";
+import { DEFAULT_ALWAYS_HUMAN } from "@/core/definition/defaults.ts";
 import { FACTORY_ALWAYS_HUMAN } from "@/backend/review-policy/factory-paths.ts";
-import { BudgetSpent, compileGlob, splitPath, type WorkBudget } from "@/backend/review-policy/glob.ts";
+import { BudgetSpent, compileGlob, splitPath, type WorkBudget } from "@/core/definition/glob.ts";
 import { unsafePath } from "@/backend/review-policy/path.ts";
-import { MAX_ORG_GLOBS, MAX_ROUNDS, type ReviewPolicy } from "@/backend/review-policy/policy.ts";
+import { MAX_ORG_GLOBS, MAX_ROUNDS, type ReviewPolicy } from "@/core/definition/policy.ts";
 import type { FailureReason } from "@/core/log/enums.ts";
 import type { GateSettlement } from "@/core/seal/gate-input.ts";
 import type { Verdict } from "@/backend/review-policy/verdict.ts";

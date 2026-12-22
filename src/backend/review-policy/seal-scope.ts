@@ -1,10 +1,10 @@
-import { branchFor } from "@/backend/goal.ts";
 import { parseTask } from "@/backend/managed-agents-map.ts";
 import { readerFor } from "@/backend/review-policy/reader-for.ts";
 import { pullIn } from "@/backend/review-policy/pull.ts";
 import type { ReviewSettings } from "@/backend/review-policy/reviewer.ts";
 import { isFinal } from "@/core/lifecycle.ts";
 import type { RunRecord } from "@/core/run.ts";
+import { branchFor } from "@/core/task.ts";
 import { TransientError } from "@/core/scm/transient.ts";
 import { captureScope } from "@/core/seal/capture.ts";
 import { contentHashOf } from "@/core/seal/hash.ts";
