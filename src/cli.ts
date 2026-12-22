@@ -65,7 +65,10 @@ async function run(command: string, args: string[], values: Values, rest?: strin
     const flags = { ...hold, session: values.session };
     const assign = !values["no-assign"];
     const act = { claim: (id: string) => claim(id, { ...flags, assign }), update: (id: string) => update(id, flags) };
-    return eachTask(await taskArgs(args), command === "release" ? (id) => release(id, { config }) : act[command]);
+    return eachTask(
+      await taskArgs(args),
+      command === "release" ? (id) => release(id, { config, session: values.session }) : act[command],
+    );
   } else if (command === "attach") {
     const flags = { ...hold, session: values.session, assign: !values["no-assign"], clear: values.clear };
     await (await import("@/commands/attach.ts")).attach(task, flags);

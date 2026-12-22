@@ -83,9 +83,10 @@ export async function update(task: string, options: HoldOptions): Promise<void> 
 }
 
 /** release lets go of a task. */
-export async function release(task: string, options: { config?: string }): Promise<void> {
+export async function release(task: string, options: { config?: string; session?: string }): Promise<void> {
   const id = parseTaskId(task)?.id;
   if (!id) throw new ConfigError(`not a work item ID: ${task} (expected owner/repo#123)`);
-  await presenceFor(options.config).client.release(id);
+  // Only a session the caller knows is sent, never the made-up default of a claim.
+  await presenceFor(options.config).client.release(id, options.session ?? process.env.WBOARD_SESSION);
   process.stdout.write(`released ${id}\n`);
 }

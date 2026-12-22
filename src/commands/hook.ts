@@ -98,7 +98,7 @@ export async function runHook(payload: HookPayload, deps: HookDeps): Promise<Hoo
   const target = action === "none" ? undefined : hookTarget(payload, deps);
   if (!target) return "none";
   const { task, session } = target;
-  if (action === "end") return (await deps.presence().release(task), action);
+  if (action === "end") return (await deps.presence().release(task, session), action);
   if (action === "beat" && throttled(session, deps.now())) return "none";
   const note = action === "start" ? "session started" : undefined;
   const from = hookSource(payload);

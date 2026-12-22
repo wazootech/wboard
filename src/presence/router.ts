@@ -19,6 +19,8 @@ export interface RouterDeps {
   profileOf?: (token: string | undefined) => Promise<ProfileId | undefined>;
   /** repoOf names the repository of the run a session is, when it is a live run of this login on this task (#250). */
   repoOf?: (session: string, task: string, login: string) => RepoId | undefined;
+  /** left hears of a name a claim is no longer held under. It ends nothing. */
+  left?: (task: string) => void;
 }
 
 const TASK_PATH = /^\/v1\/presence\/([^/]+)\/([^/]+)\/([0-9]+)$/;
@@ -48,14 +50,21 @@ async function put(
   }
   const result = deps.store.put(login, input, profile, deps.repoOf?.(input.session, input.task, login));
   if (!result.ok) return Response.json({ error: "held", holder: onWire(result.holder) }, { status: 409 });
+  for (const old of result.left) deps.left?.(old);
   deps.broadcast({ type: "put", record: result.record });
   return Response.json(onWire(result.record));
 }
 
-function release(login: string, profile: ProfileId | undefined, task: string, deps: RouterDeps): Response {
+function release(request: Request, login: string, profile: ProfileId | undefined, task: string, deps: RouterDeps) {
+  const session = new URL(request.url).searchParams.get("session") ?? undefined;
   let run: string | undefined;
-  const result = deps.store.release(login, task, profile, (held) => (run = held.repo && held.session));
+  const result = deps.store.release(login, task, profile, session, (held) => (run = held.repo && held.session));
   if (result === "forbidden") return error(403, "only the holder's login may release this work item");
+  if (result === "unclear") {
+    const mine = deps.store.list().filter((r) => r.task === task && r.login === login);
+    const runs = mine.map((r) => r.session).join(", ");
+    return error(409, `nothing was released: name the run that holds ${task} (${runs}) with --session`);
+  }
   if (result === "released") deps.broadcast({ type: "release", task }, run);
   return new Response(null, { status: 204 });
 }
@@ -79,5 +88,5 @@ export async function handlePresence(request: Request, deps: RouterDeps): Promis
   if (request.method !== "PUT" && request.method !== "DELETE") return error(405, "method not allowed");
   const profile = await deps.profileOf?.(bearer(request));
   if (request.method === "PUT") return put(request, login, profile, task, deps);
-  return release(login, profile, task, deps);
+  return release(request, login, profile, task, deps);
 }

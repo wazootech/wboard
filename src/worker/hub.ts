@@ -5,7 +5,7 @@ import { RunnerRegistry } from "@/presence/runners.ts";
 import { acceptHello, registeredText, snapshotText, SOCKET_PATHS } from "@/presence/sockets.ts";
 import { closeOlder } from "@/worker/host-socket.ts";
 import type { HubHost, HubSocket } from "@/worker/hub-host.ts";
-import { type Lapsed, LeaseEndings } from "@/worker/lease-endings.ts";
+import { lapsesOf, LeaseEndings } from "@/worker/lease-endings.ts";
 import { PresenceStore } from "@/presence/store.ts";
 import { eventOnWire, type PresenceEvent, type PresenceRecord } from "@/presence/types.ts";
 
@@ -39,6 +39,11 @@ export class PresenceHub {
   private readonly broadcast = (event: PresenceEvent): void => {
     const text = JSON.stringify(eventOnWire(event));
     for (const socket of this.host.sockets()) if (socket.tag()?.kind === "watch") socket.send(text);
+  };
+
+  private readonly left = (task: string): void => {
+    this.broadcast({ type: "release", task });
+    this.stillHeld(task);
   };
 
   /** fetch answers one HTTP request, or upgrades it to a watcher or host socket. */
@@ -85,6 +90,7 @@ export class PresenceHub {
       broadcast,
       profileOf,
       repoOf: this.host.repoOf,
+      left: this.left,
     };
     const response = await handlePresence(request, deps);
     if (request.method === "PUT" || request.method === "DELETE") this.persist();
@@ -142,12 +148,8 @@ export class PresenceHub {
 
   /** alarm drops lapsed leases, tells watchers, and asks to wake again for the next lease to lapse. */
   alarm(): void {
-    const lapsed: Lapsed[] = [];
-    this.store.expire(({ task, repo, session }) => lapsed.push({ task, ...(repo && { run: session }) }));
-    for (const { task } of lapsed) {
-      this.broadcast({ type: "release", task });
-      this.stillHeld(task);
-    }
+    const lapsed = lapsesOf(this.store);
+    for (const { task } of lapsed) this.left(task);
     // The lapse is saved before the registry hears of it: an ending that throws (a refused log append) must not leave
     // the lease dropped in memory but live in storage. The ending is retried at the next alarm.
     this.persist();
@@ -161,7 +163,8 @@ export class PresenceHub {
   }
 
   private persist(): void {
-    const records = this.store.list();
+    // Lapsed leases are saved until the alarm has told of them, and ask for it at once.
+    const records = this.store.all();
     this.host.save(records);
     const next = records.length ? Math.min(...records.map((record) => record.expiresAt)) : undefined;
     this.host.wakeAt(this.endings.wakeAt(next, this.now()));
