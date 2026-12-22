@@ -1,5 +1,5 @@
-import { DEFAULT_PAIRING } from "@/backend/review-policy/defaults.ts";
-import type { ReviewPolicy } from "@/backend/review-policy/policy.ts";
+import { DEFAULT_PAIRING } from "@/core/definition/defaults.ts";
+import type { ReviewPolicy } from "@/core/definition/policy.ts";
 
 /**
  * Who reviews whom (#140). A pairing maps a writer's model family to the model that reviews it, and never pairs a

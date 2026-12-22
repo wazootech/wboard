@@ -56,6 +56,9 @@ export function taskId(repo: string, number: number): string {
 
 const TASK_ID = /^([a-z0-9][a-z0-9-]*)\/([a-z0-9._-]+)#([1-9][0-9]{0,9})$/;
 
+/** branchFor names the branch a session pushes for a task, such as `wboard-123`. */
+export const branchFor = (task: string): string => `wboard-${task.split("#")[1]}`;
+
 /** parseTaskId checks a task id against a strict pattern and returns it normalized, or undefined. */
 export function parseTaskId(text: string): { id: string; owner: string; repo: string; number: number } | undefined {
   const match = TASK_ID.exec(text.trim().toLowerCase());

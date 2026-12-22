@@ -1,6 +1,6 @@
 import { expect, spyOn, test } from "bun:test";
 import { IMPLICIT_POLICY } from "@/backend/org-policy.ts";
-import { orgReviewPolicy } from "@/backend/review-policy/policy.ts";
+import { orgReviewPolicy } from "@/core/definition/policy.ts";
 import { definitionOf, envelopeOf, sourceOf } from "@/core/definition/build.ts";
 import { stampOf } from "@/core/definition/hash.ts";
 import { cloudStart } from "@/hosted/cloud-start.ts";

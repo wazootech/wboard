@@ -1,6 +1,6 @@
-import { DEFAULT_ALWAYS_HUMAN, DEFAULT_PAIRING } from "@/backend/review-policy/defaults.ts";
-import { normaliseGlob } from "@/backend/review-policy/glob.ts";
-import { parsePairing } from "@/backend/review-policy/pairing.ts";
+import { DEFAULT_ALWAYS_HUMAN, DEFAULT_PAIRING } from "@/core/definition/defaults.ts";
+import { normaliseGlob } from "@/core/definition/glob.ts";
+import { parsePairing } from "@/core/definition/pairing.ts";
 
 /**
  * How an org reviews the pull requests its cloud sessions open (#140): who reviews, how many rounds, and what may merge

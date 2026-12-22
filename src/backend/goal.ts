@@ -65,9 +65,6 @@ export function goalFor(task: string, branch: string, budgetCents: number): stri
   ].join("\n");
 }
 
-/** branchFor names the branch a session pushes for a task, such as `wboard-123`. */
-export const branchFor = (task: string): string => `wboard-${task.split("#")[1]}`;
-
 /**
  * readReport finds the last report line in a session's message. A done report counts only with a GitHub pull request
  * link, so a session cannot mark itself done without one.

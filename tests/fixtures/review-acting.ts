@@ -1,6 +1,6 @@
 import type { NativeStatus } from "@/backend/contract.ts";
 import type { RunRecord } from "@/core/run.ts";
-import { DEFAULT_REVIEW_POLICY, type ReviewPolicy } from "@/backend/review-policy/policy.ts";
+import { DEFAULT_REVIEW_POLICY, type ReviewPolicy } from "@/core/definition/policy.ts";
 import type { TestSettings } from "./review-settings.ts";
 import type { Verdict } from "@/backend/review-policy/verdict.ts";
 import { binaryShasOf } from "@/backend/review-policy/binary-shas.ts";

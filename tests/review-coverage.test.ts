@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import { readdirSync } from "node:fs";
 import { join, relative } from "node:path";
-import { DEFAULT_ALWAYS_HUMAN } from "@/backend/review-policy/defaults.ts";
-import { matchesGlob } from "@/backend/review-policy/glob.ts";
+import { DEFAULT_ALWAYS_HUMAN } from "@/core/definition/defaults.ts";
+import { matchesGlob } from "@/core/definition/glob.ts";
 
 const root = join(import.meta.dir, "..");
 const human = (path: string) => DEFAULT_ALWAYS_HUMAN.some((glob) => matchesGlob(path, glob));

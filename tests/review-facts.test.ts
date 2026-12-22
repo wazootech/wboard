@@ -3,7 +3,7 @@ import { readFacts } from "@/backend/review-policy/facts.ts";
 import { fixGoalFor, fixKey } from "@/backend/review-policy/fixer.ts";
 import { orgSecret } from "@/github/access.ts";
 import { reviewSettingsFor } from "@/github/review-settings.ts";
-import { diffFiles, modeProblem } from "@/backend/review-policy/modes.ts";
+import { diffFiles, modeProblem } from "@/core/verdict/modes.ts";
 import { applyAction, type ReviewAction, type ReviewRecord } from "@/backend/review-policy/record.ts";
 import { fakeGitHub, HEAD_SHA } from "./fixtures/fake-github.ts";
 import { PR, TASK } from "./fixtures/review-world.ts";

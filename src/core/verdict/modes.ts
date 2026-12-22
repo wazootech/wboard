@@ -46,6 +46,11 @@ export function modeless(diff: string): DiffFile[] {
   return diffFiles(diff).filter((file) => file.modes.length === 0);
 }
 
+/** movedTo lists the new paths of the renames and copies whose header gives no mode, so the head tree must give it. */
+export function movedTo(diff: string): string[] {
+  return modeless(diff).flatMap((file) => (file.renamedTo === undefined ? [] : [file.renamedTo]));
+}
+
 /**
  * modeProblem says why a diff cannot merge without a person, or undefined when it lists exactly `count` files and each
  * is a plain file or an executable. A file whose header gives no mode, such as a pure rename, takes its mode from

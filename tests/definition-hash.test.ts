@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { DEFAULT_REVIEW_POLICY, type ReviewPolicy } from "@/backend/review-policy/policy.ts";
+import { DEFAULT_REVIEW_POLICY, type ReviewPolicy } from "@/core/definition/policy.ts";
 import { definitionOf, envelopeOf, sourceOf } from "@/core/definition/build.ts";
 import { canonicalInput, stampOf } from "@/core/definition/hash.ts";
 import { SHIPPED_DEFAULTS } from "@/core/delegation/resolve.ts";

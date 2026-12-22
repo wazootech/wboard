@@ -2,7 +2,7 @@ import { describe, expect, spyOn, test } from "bun:test";
 import type { NativeStatus } from "@/backend/contract.ts";
 import { DIFF_MAX } from "@/backend/review-policy/material.ts";
 import { pullIn } from "@/backend/review-policy/pull.ts";
-import { DEFAULT_REVIEW_POLICY } from "@/backend/review-policy/policy.ts";
+import { DEFAULT_REVIEW_POLICY } from "@/core/definition/policy.ts";
 import { MIN_REVIEW_CENTS, startReview } from "@/backend/review-policy/reviewer.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { Fetch } from "@/core/fetch.ts";
