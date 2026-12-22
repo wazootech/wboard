@@ -67,16 +67,11 @@ describe("a card's records follow its repository (#250)", () => {
     expect([...placed.reviews.data.keys()]).toEqual([WEB]);
   });
 
-  test("two repositories that both left a name keep it whole, whose runs are interleaved", async () => {
-    const w = world();
-    const writer = (id: string, ago: number, repo: typeof w.one) =>
-      w.run(id, { state: "completed", startedAt: Date.now() - ago }, repo);
-    writer("ws_old", 3000, w.one);
-    writer("ws_w2", 2000, w.reused());
-    writer("ws_w", 1000, w.one);
+  test("when two repositories leave a name, the card there, a third's, shows neither", async () => {
+    const w = renamedWorld();
+    w.run("ws_w2", { state: "completed", startedAt: Date.now() - 1000 }, w.reused());
     const placed = await on(w, [item(APP, "3"), item(WEB, "1"), item("acme/new#7", "2")]);
     expect(Object.fromEntries([...placed.evidence.data].map(([task, e]) => [task, e.runId]))).toEqual({
-      [APP]: "ws_w",
       [WEB]: "ws_w",
       "acme/new#7": "ws_w2",
     });

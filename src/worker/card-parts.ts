@@ -18,9 +18,8 @@ function partsOf<T>(runs: readonly RunRecord[], repos: CardRepos, read: Read<T>)
     for (const [repo, own] of Map.groupBy(there, (run) => repos(run.id)?.repo)) {
       const said = repo === undefined ? undefined : read(own);
       if (repo === undefined || !said) continue;
-      const rest = read(there.filter((run) => !own.includes(run)));
       const { keys } = repos(own[0]!.id)!;
-      parts.push({ task, repo, keys, ...said, ...(rest && { rest: rest.value, restAt: rest.at }) });
+      parts.push({ task, repo, keys, ...said });
     }
   }
   return { data, at, parts };

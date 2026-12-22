@@ -44,11 +44,7 @@ export function shownReviews(
   return {
     data: Object.fromEntries(Object.entries(data).map(([task, review]) => [task, shown(task, review)])),
     at,
-    parts: parts.map(({ value, rest, ...part }) => ({
-      ...part,
-      value: shown(part.task, value),
-      ...(rest && { rest: shown(part.task, rest) }),
-    })),
+    parts: parts.map((part) => ({ ...part, value: shown(part.task, part.value) })),
   };
 }
 

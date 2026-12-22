@@ -1,7 +1,8 @@
 import { githubUrl } from "@/core/scm/github.ts";
 import { parseTask } from "@/backend/managed-agents-map.ts";
 import type { CardReview } from "@/backend/review-policy/card.ts";
-import type { Column } from "@/core/board.ts";
+import { type Column, recordsOnCard } from "@/core/board.ts";
+import type { WaiverView } from "@/core/seal/revocation.ts";
 import type { CardEvidence } from "@/core/seal/view.ts";
 import { type Displaced, shownIds } from "@/hosted/card-place.ts";
 
@@ -25,10 +26,14 @@ export interface OffBoard {
    */
   review?: Partial<CardReview>;
   evidence?: CardEvidence;
+  /** head is the live head of the card's pull request, which a displaced record is read against. */
+  head?: string;
+  /** waiver is the one a displaced review's merge relied on. */
+  waiver?: WaiverView;
 }
 
 /** DISPLACED_NOTE says why a record is listed apart from its card. */
-export const DISPLACED_NOTE = "Not on its card: a renamed repository brought it another run's.";
+export const DISPLACED_NOTE = "This run isn't on the card: after a rename, the card shows another run.";
 
 /** OFF_BOARD_MAX bounds the list: the newest are kept. */
 export const OFF_BOARD_MAX = 10;
@@ -45,24 +50,33 @@ const issueUrl = (task: string) => {
 /** Displacements are the records that placing left off their cards. */
 export interface Displacements {
   reviews: { data: ReadonlyMap<string, CardReview>; displaced: Displaced<CardReview>[] };
-  evidence: { displaced: Displaced<CardEvidence>[] };
+  evidence: { data?: ReadonlyMap<string, CardEvidence>; displaced: Displaced<CardEvidence>[] };
 }
 
-/** displacedOf lists each record a shown card does not show, one entry each, under that card's work item. */
-function displacedOf({ reviews, evidence }: Displacements): OffBoard[] {
-  const entry = (task: string, rest: Partial<OffBoard>): OffBoard[] => {
-    const url = issueUrl(task);
-    return url ? [{ task, url, note: DISPLACED_NOTE, ...rest }] : [];
+/**
+ * displacedOf lists each record a shown card does not show, one entry each, under that card's work item. Each goes
+ * through the same steps as a record on the card.
+ */
+function displacedOf({ reviews, evidence }: Displacements, columns: readonly Column[]): OffBoard[] {
+  const tasks = new Map(columns.flatMap((c) => c.cards.map(({ task }) => [task.id, task] as const)));
+  const seals = [...(evidence.data?.values() ?? []), ...evidence.displaced.map(({ value }) => value)];
+  const entry = (id: string, review?: CardReview, sealed?: CardEvidence): OffBoard[] => {
+    const [url, task] = [issueUrl(id), tasks.get(id)];
+    if (!url || !task) return [];
+    const head = task.pull?.head;
+    const waiver = review?.waiverId ? seals.find((s) => s.waiver?.id === review.waiverId)?.waiver : undefined;
+    const records = recordsOnCard(task, review, sealed);
+    return [{ task: id, url, note: DISPLACED_NOTE, ...records, ...(head && { head }), ...(waiver && { waiver }) }];
   };
   return [
-    ...reviews.displaced.flatMap(({ task, value: { overrideFor: _server, ...review } }) => entry(task, { review })),
-    ...evidence.displaced.flatMap(({ task, value }) => entry(task, { evidence: value })),
+    ...reviews.displaced.flatMap(({ task, value: { overrideFor: _server, ...review } }) => entry(task, review)),
+    ...evidence.displaced.flatMap(({ task, value }) => entry(task, undefined, value)),
   ];
 }
 
 /** offBoard is the page's whole list: displaced records, then the viewer's overridable decisions no card shows. */
 export function offBoard(placed: Displacements, columns: readonly Column[], userId: number | undefined): OffBoard[] {
-  return [...displacedOf(placed), ...offBoardOf(placed.reviews.data, columns, userId)];
+  return [...displacedOf(placed, columns), ...offBoardOf(placed.reviews.data, columns, userId)];
 }
 
 /** offBoardOf picks the viewer's own decisions by account ID, never login, for work items no shown card has. */

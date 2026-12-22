@@ -130,25 +130,31 @@ test("the list is bounded, newest first", () => {
 });
 
 describe("records a rename left off their card (#250)", () => {
-  const review = { pullRequest: "p", round: 1, status: "needs-you", pilot: "ada", override: "ws_r" } as CardReview;
-  const held = { ...review, overrideFor: { userId: 42, at: 1 } };
+  const review = { pullRequest: "p", round: 1, status: "needs-you", pilot: "ada", override: "ws_r", head: "a" };
+  const held = { ...review, waiverId: "wv_1", overrideFor: { userId: 42, at: 1 } } as CardReview;
+  const waiver = { id: "wv_1", signer: "gh:1", signerLogin: "bea", reasonCategory: "other" };
+  const sealed = { runId: "ws_old", state: "settlement_failed", unsettled: ["ci"], ready: [] } as never;
+  const onCard = { runId: "ws_new", state: "not_applicable", waiver } as never;
   const placed = {
     reviews: { data: new Map(), displaced: [{ task: "acme/app#7", value: held }] },
-    evidence: { displaced: [] },
+    evidence: { data: new Map([["acme/app#7", onCard]]), displaced: [{ task: "acme/app#7", value: sealed }] },
   };
+  const pull = { number: 9, url: "p", state: "open", draft: false, head: "b" } as const;
+  const columns = buildBoard([{ ...task("open"), pull }]);
 
-  test("they are listed with a note, and say whom no run acted for", () => {
-    const items = offBoard(placed, buildBoard([task("open")]), 43);
-    expect(items).toHaveLength(1);
-    expect(items[0]).toMatchObject({ task: "acme/app#7", note: DISPLACED_NOTE, review: { override: "ws_r" } });
+  test("they go through the same steps as a card's own, and say whom no run acted for", () => {
+    const items = offBoard(placed, columns, 43);
+    expect(items.map((i) => i.note)).toEqual([DISPLACED_NOTE, DISPLACED_NOTE]);
+    expect(items[0]).toMatchObject({ head: "b", review: { status: "updated" }, waiver: { id: "wv_1" } });
+    expect(items[1]!.evidence).toMatchObject({ line: "evidence failed: ci" } as never);
     expect(JSON.stringify(items)).not.toContain("overrideFor");
   });
 
-  test("the page draws them under a heading of their own, with the note", () => {
-    const page = waiverPage(() => Response.json({}));
-    page.render([], true, offBoard(placed, buildBoard([task("open")]), 42));
-    expect(page.section.textContent).toContain("Not on a card");
-    expect(page.section.textContent).toContain(DISPLACED_NOTE);
-    expect(page.section.textContent).toContain("review round 1");
+  test("the page draws their lines and buttons under a heading of their own", () => {
+    const page = waiverPage(() => Response.json({}), "/signout", true);
+    page.render([], true, offBoard(placed, columns, 43));
+    for (const text of ["Not on a card", DISPLACED_NOTE, "updated since", "by bea", "evidence failed: ci"])
+      expect(page.section.textContent).toContain(text);
+    expect(page.section.has("button", "Recapture evidence")).toBe(true);
   });
 });

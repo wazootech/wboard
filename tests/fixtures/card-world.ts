@@ -39,7 +39,7 @@ export function world() {
 }
 
 /** item is a task as the board reads it from GitHub, with its repository's ID there. */
-export const item = (id: string, repoId?: string, state: Task["state"] = "open"): Task => ({
+export const item = (id: string, repoId?: string, state: Task["state"] = "open", pull?: Task["pull"]): Task => ({
   id,
   kind: "issue",
   repo: id.split("#")[0]!,
@@ -51,9 +51,20 @@ export const item = (id: string, repoId?: string, state: Task["state"] = "open")
   labels: [],
   updatedAt: "2026-01-01",
   ...(repoId && { repoId }),
+  ...(pull && { pull }),
 });
 
-export const evidenceOf = (run: RunRecord) => ({ runId: run.id }) as CardEvidence;
+/** evidenceOf is a run's evidence in one of the states a card draws differently, naming the run where it can. */
+export function evidenceOf(run: RunRecord): CardEvidence {
+  const states = [
+    { state: "settlement_failed", unsettled: [run.id] },
+    { state: "evidence_settled", endRef: "a" },
+    { state: "evidence_settled", endRef: "b" },
+    { state: "evidence_pending", partial: true },
+  ];
+  const kind = states[Number(run.id.replace(/\D/g, "")) % states.length];
+  return { runId: run.id, unsettled: [], ready: [], ...kind } as unknown as CardEvidence;
+}
 
 /** reads are the three card reads as the Worker answers them. */
 export async function reads(w: ReturnType<typeof world>, sessions: SessionSpend[] = [], recordFor?: RecordFor) {

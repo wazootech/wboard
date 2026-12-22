@@ -58,15 +58,16 @@ export function place<T>(read: Records<T>, cards: Cards, open: (value: T) => boo
   const at = { ...read.at };
   const displaced: Displaced<T>[] = [];
   const moved = moving(read.parts ?? [], cards);
-  // A name that two repositories leave keeps what it said whole: no part's rest is without the other.
-  for (const [task, [first, second]] of Map.groupBy(moved, ({ part }) => part.task)) {
-    if (second) continue;
-    const { rest, restAt } = first!.part;
-    if (rest === undefined) data.delete(task);
-    else {
-      data.set(task, rest);
-      at[task] = restAt!;
-    }
+  // A name that showed the part that left shows only what is proven of its own card's repository. Never an older
+  // record of an unproven or third repository, which the newer one had replaced.
+  for (const { part } of moved) {
+    const { task } = part;
+    if (JSON.stringify(read.data.get(task)) !== JSON.stringify(part.value)) continue;
+    const own = read.parts!.find((other) => other.task === task && cards(other) === task);
+    if (own) {
+      data.set(task, own.value);
+      at[task] = own.at;
+    } else data.delete(task);
   }
   for (const [to, arriving] of Map.groupBy(moved, (entry) => entry.to)) {
     const [{ part }, ...older] = arriving.toSorted((a, b) => b.part.at - a.part.at) as typeof arriving;

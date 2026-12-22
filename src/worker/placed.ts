@@ -8,9 +8,6 @@ export interface Part<T> {
   /** at is when the run that `value` is read from started. */
   at: number;
   value: T;
-  /** rest is what the other runs under the name say, without this part's. */
-  rest?: T;
-  restAt?: number;
 }
 
 /** Placed is each name's records as its runs say them, and the parts a card of the same repository may take. */

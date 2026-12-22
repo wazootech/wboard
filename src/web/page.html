@@ -1407,13 +1407,13 @@
       // What no card shows: the viewer's own decisions, such as one a merge closed (#439), and, with a note, records
       // a card does not show because a rename brought it another run's (#250). The server picks them.
       function movedRecords(item) {
-        const { review, evidence } = item;
+        const { review, evidence, head } = item;
         return [
           el("div", { className: "meta" }, item.note),
-          reviewLine(review, evidence && evidence.waiver),
+          reviewLine(review, item.waiver || (evidence && evidence.waiver)),
           evidenceControl(evidence),
-          signOut ? waiverControl(evidence) : undefined,
-          signOut ? overrideControl(review) : undefined,
+          signOut ? waiverControl(evidence, head) : undefined,
+          signOut ? overrideControl(review, head) : undefined,
         ].filter(Boolean);
       }
       function showOffBoard(items) {

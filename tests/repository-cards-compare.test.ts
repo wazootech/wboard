@@ -1,14 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import { type CardReview, reviewsByTask } from "@/backend/review-policy/card.ts";
-import { buildBoard } from "@/core/board.ts";
+import { buildBoard, type Column } from "@/core/board.ts";
 import type { RunRecord } from "@/core/run.ts";
 import { groupByTask, type SessionSpend, type TaskSpend } from "@/core/spend.ts";
 import { placeReads } from "@/hosted/card-place.ts";
-import { offBoard } from "@/hosted/off-board.ts";
+import { type OffBoard, offBoard } from "@/hosted/off-board.ts";
 import { cardRepos } from "@/worker/card-repos.ts";
 import { spendParts } from "@/worker/card-spend.ts";
 import { RunStore } from "@/worker/runs.ts";
 import { APP, evidenceOf, item, reads, WEB, world } from "./fixtures/card-world.ts";
+import { waiverPage } from "./fixtures/waiver-card.ts";
 
 const ITEMS = [APP, WEB, "acme/new#7"];
 const PULL = "https://github.com/acme/app/pull/9";
@@ -20,11 +21,12 @@ function random(seed: number) {
   return <T>(...of: T[]): T => of[next() % of.length]!;
 }
 
-const reviewRun = (pick: ReturnType<typeof random>): Partial<RunRecord> => {
-  const review = { writer: pick("ws_w", "ws_none"), round: pick(1, 2), pullRequest: PULL, head: "a" };
+/** reviewRun is a reviewer, fixer or writer. Its round is the step, so that a drawn line says which run it is. */
+const reviewRun = (pick: ReturnType<typeof random>, step: number): Partial<RunRecord> => {
+  const review = { writer: pick("ws_w", "ws_none"), round: step, pullRequest: PULL, head: "a" };
   const outcome = pick("merge", "human", "iterate");
   const action = { stage: "done", outcome, reason: outcome, verdictId: "vd_0" } as never;
-  const fixes = { reviewer: "ws_r", round: 1, pullRequest: PULL } as never;
+  const fixes = { reviewer: "ws_r", round: step, pullRequest: PULL } as never;
   return pick<Partial<RunRecord>>(
     { state: "running", review },
     { state: "failed", review },
@@ -47,12 +49,13 @@ function history(seed: number, rows: boolean, ids: (string | undefined)[]) {
     if (pick(true, false)) w.see(pick("1", "2"), pick("acme/app", "acme/Web", "acme/new"), 20 + step);
     const task = pick(...ITEMS);
     const repo = rows ? pick(0, 1, undefined) : undefined;
-    const run = { ...reviewRun(pick), task, startedAt: start + pick(step, 500 - step) };
+    const run = { ...reviewRun(pick, step), task, startedAt: start + pick(step, 500 - step) };
     w.run(`ws_${step}`, run, repo === undefined ? undefined : repos[repo]);
     if (repo !== undefined) of.set(`ws_${step}`, String(repo + 1));
     sessions.push({ ...w.spend(`ws_${step}`), task, startedAt: start + step });
   }
-  const tasks = ITEMS.filter(() => pick(true, true, false)).map((id) => item(id, pick(...ids)));
+  const pull = { number: 9, url: PULL, state: "open" as const, draft: false, head: pick("a", "b") };
+  const tasks = ITEMS.filter(() => pick(true, true, false)).map((id) => item(id, pick(...ids), "open", pull));
   return { ...w, sessions, tasks, of };
 }
 
@@ -67,6 +70,21 @@ function before(h: ReturnType<typeof history>) {
     evidence: new Map([...latest].map(([task, run]) => [task, evidenceOf(run)])),
     spend: groupByTask(h.sessions),
   };
+}
+
+/** drawn is every line and button the page draws, apart from the spend totals, which add up what moved. */
+function drawn(columns: Column[], off: OffBoard[]): Set<string> {
+  const page = waiverPage(() => Response.json({}), "/signout", true);
+  page.render(columns, true, off);
+  const cards = [page.board, page.section].flatMap((root) => root.querySelectorAll(".card"));
+  return new Set(
+    cards.flatMap((card) => [
+      ...card.children.flatMap((c) =>
+        typeof c === "string" || c.className === "meta spend" ? [] : [c.textContent.trim()],
+      ),
+      ...card.querySelectorAll("button").map((b) => `button ${b.textContent}`),
+    ]),
+  );
 }
 
 /** said is what a person reads of a review, whichever run of a card's it came with. */
@@ -88,14 +106,31 @@ describe("against the board before (#250)", () => {
       const off = offBoard(placed, columns, undefined);
       listed += off.length;
       const cards = <T>(data: ReadonlyMap<string, T>) => h.tasks.flatMap(({ id }) => data.get(id) ?? []);
-      const reviews = [...cards(placed.reviews.data), ...off.flatMap((o) => o.review ?? [])];
+      const reviews = [...cards(placed.reviews.data), ...placed.reviews.displaced.map((d) => d.value)];
       const seen = {
         reviews: reviews.map(said),
         overrides: reviews.map((r) => r.override),
         evidence: [...cards(placed.evidence.data), ...off.flatMap((o) => o.evidence ?? [])].map((e) => e.runId),
         spend: lines(cards(placed.spend)),
       };
+      const page = drawn(buildBoard(h.tasks, undefined, placed.spend, placed.reviews.data, placed.evidence.data), off);
+      const was = drawn(buildBoard(h.tasks, undefined, main.spend, main.reviews, main.evidence), []);
+      expect([seed, [...was].filter((line) => !page.has(line))]).toEqual([seed, []]);
+      // A record a card or the list shows that main did not show under that item is one the board's ID proves for it.
       for (const { id, repoId } of h.tasks) {
+        const gained = <T extends { runId?: string; round?: number }>(now: (T | undefined)[], old?: T) =>
+          now.filter((r) => r && JSON.stringify(r) !== JSON.stringify(old));
+        const under = <T>(data: ReadonlyMap<string, T>, list: { task: string; value: T }[]) => [
+          data.get(id),
+          ...list.filter((d) => d.task === id).map((d) => d.value),
+        ];
+        const runs = [
+          ...gained(under(placed.reviews.data, placed.reviews.displaced), main.reviews.get(id)).map(
+            (r) => r!.runId ?? `ws_${r!.round}`,
+          ),
+          ...gained(under(placed.evidence.data, placed.evidence.displaced), main.evidence.get(id)).map((e) => e!.runId),
+        ];
+        for (const run of runs) expect([seed, id, h.of.get(run)]).toEqual([seed, id, repoId!]);
         const review = main.reviews.get(id);
         const wanted = [seed, id, said(review)];
         if (review) expect([seed, id, seen.reviews.find((s) => s === said(review))]).toEqual(wanted);

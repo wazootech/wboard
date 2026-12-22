@@ -54,6 +54,18 @@ export function byPriority(a: Task, b: Task): number {
   return rank(a.priority) - rank(b.priority) || b.updatedAt.localeCompare(a.updatedAt);
 }
 
+/** recordsOnCard is a review and evidence as they show for a task, against its live pull request. */
+export function recordsOnCard(
+  task: Task,
+  review?: CardReview,
+  sealed?: CardEvidence,
+): Pick<Card, "review" | "evidence"> {
+  return {
+    ...(review && { review: current(review, task.pull) }),
+    ...(sealed && { evidence: evidenceOnCard(sealed, task.pull?.head) }),
+  };
+}
+
 /** buildBoard groups tasks into columns, in board order, applying presence, recorded spend and reviews. */
 export function buildBoard(
   tasks: Task[],
@@ -64,16 +76,12 @@ export function buildBoard(
 ): Column[] {
   const cards = tasks.toSorted(byPriority).map((task): Card => {
     const holder = holders.get(task.id);
-    const found = reviews.get(task.id);
-    const review = found && current(found, task.pull);
-    const sealed = evidence.get(task.id);
     return {
       task,
       column: boardColumn(task, holder?.activity),
       holder,
       spend: spend.get(task.id),
-      ...(review && { review }),
-      ...(sealed && { evidence: evidenceOnCard(sealed, task.pull?.head) }),
+      ...recordsOnCard(task, reviews.get(task.id), evidence.get(task.id)),
     };
   });
   return COLUMNS.map((name) => ({ name, cards: cards.filter((card) => card.column === name) }));
