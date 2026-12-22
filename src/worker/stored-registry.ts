@@ -46,7 +46,7 @@ export async function readRegistry(sql: SpendSql, at: number): Promise<Registry>
     spans.set(key, { id, name, first: Math.min(span.first, first), last: Math.max(span.last, last), from: vouched });
   };
   // A run is recorded just after it starts, so its own start is when its row vouches from.
-  const runs = sql.exec("SELECT 1 FROM sqlite_master WHERE name = 'sessions'").toArray().length > 0;
+  const runs = sql.exec("SELECT 1 FROM sqlite_master WHERE name = ?", "sessions").toArray().length > 0;
   const started = runs ? "(SELECT started_at FROM sessions WHERE id = run_id)" : "NULL";
   const counts = new Map<string, Map<string, KnownRepository & { count: number }>>();
   await eachRow(sql, "repository_runs", "run_id", `repo_id, asked_name, at, ${started} AS started`, (row) => {
