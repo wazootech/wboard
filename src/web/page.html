@@ -384,47 +384,31 @@
         };
         return strip(a) === strip(b);
       };
-      // Only a reply that carries a hash can be started from, so a failure or a fix is never kept: the next look asks
-      // again. A look already in flight is shared, and a payer named by a confirm asks fresh.
+      // Only plain looks are kept: a failure, a fix, or terms for a named payer or a replacement are asked for again.
+      // A look already in flight is shared.
       // An entry fetched in an earlier hour is dropped, since its times are rounded to the hour it was read in.
       function makeTermsCache(fetchTerms, clock = Date.now) {
         const ready = new Map();
         const pending = new Map();
-        // What each task's card has picked. An offer, its kept terms and any reply belong to that one pick (host or
-        // cloud model, and role; a payer lives in the entry), so a changed pick drops them all.
-        const picked = new Map();
         const hourOf = () => Math.floor(clock() / 3_600_000);
         return {
           peek: (key) => ready.get(key),
-          set: (key, entry) => ready.set(key, { ...entry, hour: hourOf() }),
           drop: (key) => ready.delete(key),
-          // token stands for the current pick; a reply that began under another token is for a pick that is gone.
-          token: (task) => picked.get(task),
-          // choose records the pick and says whether it changed.
-          choose(task, pick) {
-            const last = picked.get(task);
-            if (last && last.pick === pick) return false;
-            picked.set(task, { pick });
-            if (!last) return false;
-            for (const kept of [ready, pending]) {
-              for (const key of kept.keys()) if (key.startsWith(`${task}|`)) kept.delete(key);
-            }
-            return true;
-          },
           load(task, choice, payer, supersedes) {
             const key = `${task}|${choice}`;
-            const made = picked.get(task);
             const fresh = payer || supersedes;
             if (ready.has(key) && ready.get(key).hour !== hourOf()) ready.delete(key);
             if (!fresh && ready.has(key)) return Promise.resolve(ready.get(key));
             if (!fresh && pending.has(key)) return pending.get(key);
             const asked = fetchTerms(task, choice, payer, supersedes).then((shown) => {
               const entry = { ...shown, payer, supersedes };
-              if (picked.get(task) !== made) return entry;
+              if (fresh) {
+                // The kept entry may name a delegation that has ended, so a refused fresh look drops it.
+                if (!entry.termsHash) ready.delete(key);
+                return entry;
+              }
               if (entry.termsHash) ready.set(key, { ...entry, hour: hourOf() });
-              // The kept entry may name a delegation that has ended, so a refused fresh look drops it.
-              else if (fresh) ready.delete(key);
-              if (pending.get(key) === asked) pending.delete(key);
+              pending.delete(key);
               return entry;
             });
             if (!fresh) pending.set(key, asked);
@@ -446,58 +430,54 @@
           .then((r) => r.json())
           .catch(() => ({}));
       });
-      async function start(task, choice, button, line, role) {
+      // A click may send only what its card shows. `show` paints the line and the button and records both on the card.
+      function show(card, painted) {
+        const { entry, label, text } = painted;
+        card.shown = painted;
+        card.line.textContent = text ?? termsLine(entry);
+        card.line.title = text === undefined ? termsTitle(entry) : "";
+        // While a Start is in flight, the button is its own.
+        if (card.busy) return;
+        card.button.textContent = label;
+        card.button.disabled = false;
+      }
+      // The POST is built from what the card painted, never from the cache; with nothing painted for the pick in the
+      // menus, the click only shows terms.
+      async function start(card) {
+        const { task, button, line, shown } = card;
+        // Every changed pick repaints, so no record means its terms are still loading.
+        if (!shown) return card.paint();
+        const { choice, role, label } = shown;
+        let { entry } = shown;
         const [runner, harness] = choice.split("|");
-        if (role && runner === "cloud") {
-          line.textContent = "Roles run on a host; start this role on one of your hosts.";
-          return;
-        }
-        const key = `${task}|${choice}`;
-        const wantsNew = button.dataset.supersede === "1";
-        delete button.dataset.supersede;
-        button.disabled = true;
-        button.textContent = "Starting…";
-        // A pick changed while this Start was in flight: what comes back is not offered for the new one.
-        const made = shownTerms.token(task);
-        const moved = () => {
-          if (shownTerms.token(task) === made) return false;
-          button.disabled = false;
-          button.textContent = "Start";
-          return true;
+        const cloud = runner === "cloud";
+        if (cloud && !entry.termsHash) return card.paint();
+        // `turn` moves whenever the card paints a changed pick; a reply from before that offers nothing.
+        const turn = card.turn;
+        const busy = () => {
+          card.busy = true;
+          button.disabled = true;
+          button.textContent = "Starting…";
         };
-        // The open delegation refused this Start: the person asks for new terms, sees them, then starts on them.
-        const offerNew = (next) => {
-          line.textContent = termsLine(next);
-          line.title = termsTitle(next);
-          button.dataset.supersede = "1";
-          button.disabled = false;
-          button.textContent = "Start with new terms";
-        };
-        // A presence-only start (a local host, a claim, a hook) has no delegation: nothing to show or grant.
-        let shown = runner === "cloud" ? await shownTerms.load(task, choice) : undefined;
-        if (moved()) return;
-        // A host has no terms to show first: its refusal offered new terms, and this click supersedes the open one.
-        const refused = runner === "cloud" ? undefined : shownTerms.peek(key);
-        if (wantsNew && refused && refused.continues) shown = { supersedes: refused.continues.delegation };
-        if (shown && !shown.termsHash && !shown.supersedes) {
-          line.textContent = termsLine(shown);
-          line.title = "";
-          button.disabled = false;
+        const offer = (next, label, text) => {
+          card.busy = false;
+          if (card.turn === turn) return show(card, { choice, role, entry: next, label, text });
           button.textContent = "Start";
-          return;
-        }
-        if (shown && shown.continues && shown.changed && shown.reason && !shown.supersedes) {
-          if (!wantsNew) return offerNew(shown);
-          shown = await shownTerms.load(task, choice, shown.payer, shown.continues.delegation);
-          if (moved()) return;
-          line.textContent = termsLine(shown);
-          line.title = termsTitle(shown);
           button.disabled = false;
-          button.textContent = shown.termsHash ? "Start with these terms" : "Start";
-          return;
+        };
+        const newTerms = label === "Start with new terms";
+        // The open delegation refuses these terms: offer new ones first, and show them before they can be started.
+        if (cloud && !entry.supersedes && entry.continues && entry.changed && entry.reason) {
+          if (!newTerms) return offer(entry, "Start with new terms");
+          busy();
+          const next = await shownTerms.load(task, choice, entry.payer, entry.continues.delegation);
+          return offer(next, next.termsHash ? "Start with these terms" : "Start");
         }
+        busy();
+        // A host has no terms to show first: its refusal offered to supersede the open delegation.
+        const supersedes = cloud ? entry.supersedes : newTerms ? entry.continues.delegation : undefined;
         for (let attempt = 0; attempt < 2; attempt++) {
-          const payer = shown && shown.payer;
+          const payer = cloud ? entry.payer : undefined;
           const response = await fetch("api/start", {
             method: "POST",
             headers: { "content-type": "application/json", "x-wboard-token": token },
@@ -507,41 +487,31 @@
               harness,
               payer,
               role: role || undefined,
-              termsHash: shown && shown.termsHash,
-              supersedes: shown && shown.supersedes,
+              termsHash: cloud ? entry.termsHash : undefined,
+              supersedes,
             }),
           });
           const body = await response.json().catch(() => ({}));
-          // A refusal or a payer to confirm is an offer; a sent or failed Start is still reported.
-          if (response.status === 409 && moved()) return;
           if (response.status === 409 && body.changed) {
-            const next = { ...body, payer, supersedes: shown && shown.supersedes };
-            shownTerms.set(key, next);
-            if (next.continues && !next.supersedes && next.reason) return offerNew(next);
+            shownTerms.drop(`${task}|${choice}`);
+            const next = { ...body, payer, supersedes };
+            if (next.continues && !next.supersedes && next.reason) return offer(next, "Start with new terms");
             // Only the hour rolled over: grant the same terms again without a word.
-            if (attempt === 0 && sameButTime(shown, next)) {
-              shown = next;
+            if (attempt === 0 && card.turn === turn && sameButTime(entry, next)) {
+              entry = next;
               line.textContent = termsLine(next);
               line.title = termsTitle(next);
               continue;
             }
-            line.textContent = termsLine(next);
-            line.title = termsTitle(next);
-            button.disabled = false;
-            button.textContent = "Start with these terms";
-            return;
+            return offer(next, "Start with these terms");
           }
           if (response.status === 409 && body.confirm) {
             // Someone else would pay: show their terms, and the next click is the approval, as a one-run choice.
             const next = await shownTerms.load(task, choice, body.confirm.instead);
-            if (moved()) return;
-            line.textContent = next.termsHash ? termsLine(next) : body.confirm.reason;
-            line.title = termsTitle(next);
-            button.disabled = false;
-            button.textContent = "Start with this payer";
-            return;
+            return offer(next, "Start with this payer", next.termsHash ? undefined : body.confirm.reason);
           }
-          shownTerms.drop(key);
+          // A sent or failed Start is reported even if the pick has moved on; the button stays off.
+          shownTerms.drop(`${task}|${choice}`);
           button.textContent = response.ok ? "Sent" : `Failed: ${body.error || response.status}`;
           return;
         }
@@ -711,45 +681,35 @@
         if (pick.choice && options.some((option) => option.value === pick.choice)) select.value = pick.choice;
         const button = el("button", { type: "button" }, "Start");
         const line = el("div", { className: "start-terms" });
+        const card = { task: task.id, button, line, turn: 0 };
         // Show the terms before the click; a presence-only choice says what it is instead.
         const paint = async () => {
-          const choice = select.value;
-          line.title = "";
+          const turn = ++card.turn;
+          const { choice, role } = card.pick();
+          card.shown = undefined;
           if (!choice.startsWith("cloud|")) {
             const [id, harness] = choice.split("|");
             const host = runners.find((runner) => runner.id === id);
-            line.textContent =
+            const text =
               signOut && host && host.runs && host.runs.includes(harness)
                 ? "Runs headless on your own subscription: a self-delegation at $0, recorded"
                 : "Presence only: no delegation, no spend recorded, no external write by wboard";
-            return;
+            return show(card, { choice, role, entry: {}, label: "Start", text });
           }
-          if (!shownTerms.peek(`${task.id}|${choice}`)) line.textContent = "Loading terms…";
-          const made = shownTerms.token(task.id);
-          const shown = await shownTerms.load(task.id, choice);
+          if (!card.busy) button.textContent = "Start";
+          if (!shownTerms.peek(`${task.id}|${choice}`)) {
+            line.textContent = "Loading terms…";
+            line.title = "";
+          }
+          const entry = await shownTerms.load(task.id, choice);
           // The person may have picked another choice while this loaded.
-          if (select.value !== choice || shownTerms.token(task.id) !== made) return;
-          line.textContent = termsLine(shown);
-          line.title = termsTitle(shown);
-        };
-        // The one place a changed pick drops the offer on the button, along with the cache's kept terms.
-        const choose = () => {
-          const role = select.value.startsWith("cloud|") ? "" : pick.role;
-          if (!shownTerms.choose(task.id, `${select.value}|${role}`)) return false;
-          if (!button.disabled) {
-            delete button.dataset.supersede;
-            button.textContent = "Start";
-          }
-          return true;
+          if (card.turn === turn) show(card, { choice, role, entry, label: "Start" });
         };
         select.addEventListener("change", () => {
           pick.choice = select.value;
           showRole();
-          choose();
           paint();
         });
-        choose();
-        paint();
         // A factory role to start as, offered only when the task's repository has one; its model wins.
         const role = el(
           "select",
@@ -779,9 +739,14 @@
           pick.role = role.value;
           pick.gone = undefined;
           showGone();
-          choose();
           paint();
         });
+        card.pick = () => {
+          const choice = select.value;
+          return { choice, role: choice.startsWith("cloud|") || role.hidden ? "" : role.value };
+        };
+        card.paint = paint;
+        paint();
         rolesFor(task.id).then((list) => {
           // A failed read says nothing about the roles: keep the pick and its option, since Start checks it.
           if (!list || list.reason) {
@@ -800,11 +765,10 @@
           names.forEach(addRole);
           role.value = pick.role;
           showRole();
-          if (choose()) paint();
+          // A dropped role is no longer what the card was painted for.
+          if (card.shown && card.shown.role !== card.pick().role) paint();
         });
-        button.addEventListener("click", () =>
-          start(task.id, select.value, button, line, role.hidden ? "" : role.value),
-        );
+        button.addEventListener("click", () => start(card));
         return el(
           "div",
           { className: "start-block" },

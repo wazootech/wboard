@@ -40,7 +40,10 @@ export class Node {
   set value(next: string) {
     this.chosen = next;
   }
-  setAttribute(): void {}
+  readonly attributes: Record<string, string> = {};
+  setAttribute(name: string, value: string): void {
+    this.attributes[name] = value;
+  }
   addEventListener(event: string, listener: () => void): void {
     this.listeners.set(event, listener);
   }
@@ -83,13 +86,12 @@ export function startPage(...replies: Reply[]) {
       ],
     }),
     // Cloud terms are not what these tests look at.
-    shownTerms: { peek: () => undefined, load: async () => ({}), choose: () => false, token: () => undefined },
-    termsLine: () => "",
-    termsTitle: () => "",
+    shownTerms: { peek: () => undefined, load: async () => ({}) },
+    show: (card: { shown: unknown }, painted: unknown) => (card.shown = painted),
     runners: [{ id: "m1", harnesses: ["claude-code"], runs: ["claude-code"] }],
     plan: undefined,
     signOut: "/signout",
-    start: (_task: string, _choice: string, _button: Node, _line: Node, role: string) => void sent.push(role),
+    start: (card: { pick(): { role: string } }) => void sent.push(card.pick().role),
   };
   const startControl = new Function(...Object.keys(globals), `${SOURCE}\nreturn startControl;`)(
     ...Object.values(globals),
@@ -110,7 +112,7 @@ const OFFER_SOURCE = [
   cut(/\/\/ startPicksStart\n[\s\S]*?\/\/ startControlEnd/),
 ].join("\n");
 
-/** offerPage renders one Start control with the page's own terms cache and Start, answered by `server`. */
+/** offerPage renders the Start control with the page's own terms cache and Start, answered by `server`. */
 export async function offerPage(server: (url: string, body?: Record<string, unknown>) => Promise<Response>) {
   const globals = {
     document: { createElement: (tag: string) => new Node(tag) },
@@ -126,18 +128,34 @@ export async function offerPage(server: (url: string, body?: Record<string, unkn
   const startControl = new Function(...Object.keys(globals), `${OFFER_SOURCE}\nreturn startControl;`)(
     ...Object.values(globals),
   ) as (task: { id: string }) => Node;
-  const [row, line] = startControl({ id: "acme/app#7" }).options as [Node, Node];
-  const [host, role, button] = row.options as [Node, Node, Node];
-  /** pick changes a menu as a person does, and waits for what follows. */
-  const pick = async (menu: Node, value: string) => {
-    menu.value = value;
-    menu.fire("change");
-    await Bun.sleep(5);
+  /** settle lets everything that does not wait on a held reply run. */
+  const settle = async () => {
+    for (let turn = 0; turn < 3; turn++) await new Promise((done) => setImmediate(done));
   };
-  const click = async () => {
-    button.fire("click");
-    await Bun.sleep(5);
+  const draw = () => {
+    const [row, line] = startControl({ id: "acme/app#7" }).options as [Node, Node];
+    const [host, role, button] = row.options as [Node, Node, Node];
+    return { host, role, button, line };
   };
-  await Bun.sleep(5);
-  return { host, role, button, line, pick, click };
+  const page = {
+    ...draw(),
+    settle,
+    /** refresh rebuilds the card, as a board refresh does. */
+    refresh: async () => {
+      Object.assign(page, draw());
+      await settle();
+    },
+    /** pick changes a menu as a person does, and waits for what follows. */
+    pick: async (menu: Node, value: string) => {
+      menu.value = value;
+      menu.fire("change");
+      await settle();
+    },
+    click: async () => {
+      if (!page.button.disabled) page.button.fire("click");
+      await settle();
+    },
+  };
+  await settle();
+  return page;
 }
