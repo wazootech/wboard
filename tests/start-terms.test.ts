@@ -4,7 +4,8 @@ import { type CloudDeps, cloudStart } from "@/hosted/cloud-start.ts";
 import { cloudStartWithTerms, cloudTerms } from "@/hosted/cloud-terms.ts";
 import type { PersonBindings } from "@/hosted/person-bindings.ts";
 import { type Actions, handleAction } from "@/web/actions.ts";
-import { handleStartGrant, startGrant } from "@/worker/start-grant.ts";
+import { startGrant } from "@/worker/start-grant.ts";
+import { handleStartGrant } from "@/worker/start-grant-route.ts";
 import { startWorld } from "./fixtures/start-world.ts";
 
 const TASK = "acme/app#7";
@@ -145,11 +146,9 @@ test("handleStartGrant answers each result with its status code", async () => {
         method,
         body: method === "POST" ? JSON.stringify(body) : undefined,
       }),
-      grants.delegations,
-      store,
+      { delegations: grants.delegations, sessions: store, kv: grants.kv, held: () => [] },
       { SESSION_SECRET: "start-secret" },
       "acme",
-      grants.kv,
     );
   expect((await call({}, "GET")).status).toBe(405);
   expect((await call({ run, models: [MODEL], preview: true })).status).toBe(200);

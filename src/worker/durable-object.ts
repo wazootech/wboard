@@ -26,7 +26,8 @@ import { EVENTS_PATH, routeEvents } from "@/worker/events-route.ts";
 import { handleVault, VAULT_PATH } from "@/worker/vault.ts";
 import { BINDINGS_PATH, handleBindings } from "@/worker/bindings.ts";
 import { actingAs } from "@/worker/acting-as.ts";
-import { handleStartGrant, START_GRANT_PATH } from "@/worker/start-grant.ts";
+import { START_GRANT_PATH } from "@/worker/start-grant.ts";
+import { handleStartGrant } from "@/worker/start-grant-route.ts";
 import { openRuns } from "@/worker/delegation-guard.ts";
 import type { DelegationStore } from "@/worker/delegations.ts";
 import { DELEGATIONS_PATH, handleDelegations, openDelegations, sweepDelegations } from "@/worker/delegations-route.ts";
@@ -119,8 +120,10 @@ export class PresenceObject {
     return (this.waiverStore ??= openWaivers(this.ctx.storage.sql, this.events(), this.env.SESSION_SECRET));
   }
 
-  private events = (): EventLog =>
-    (this.eventLog ??= new EventLog(durableLogSql(this.ctx.storage), () => this.org || this.ctx.id.name || ""));
+  // The org a request named, or the object's own name when none has yet.
+  private readonly orgName = () => this.org || this.ctx.id.name || "";
+
+  private events = (): EventLog => (this.eventLog ??= new EventLog(durableLogSql(this.ctx.storage), this.orgName));
 
   /** fetch serves a request the Worker routed here, which names the org in a header. */
   fetch(request: Request): Promise<Response> {
@@ -135,8 +138,11 @@ export class PresenceObject {
     if (path.startsWith(CODES_PATH))
       return Promise.resolve(handleCodes(request, (this.codeStore ??= new CodeStore(this.ctx.storage.sql))));
     if (path.startsWith(EVENTS_PATH)) return routeEvents(request, this.events());
-    if (path === START_GRANT_PATH)
-      return handleStartGrant(request, this.delegations(), this.sessions(), this.env, this.org, this.ctx.storage.kv);
+    if (path === START_GRANT_PATH) {
+      const [delegations, sessions, kv] = [this.delegations(), this.sessions(), this.ctx.storage.kv];
+      const stores = { delegations, sessions, kv, held: () => this.hub.held() };
+      return handleStartGrant(request, stores, this.env, this.org);
+    }
     if (path.startsWith(DELEGATIONS_PATH)) return handleDelegations(request, this.delegations(), this.events());
     if (path.startsWith(WAIVERS_PATH)) return handleWaivers(request, this.waivers());
     if (isWaiverSignPath(path)) return handleWaiverSign(request, this.waivers(), this.ctx.storage.kv);
@@ -162,11 +168,8 @@ export class PresenceObject {
       });
     }
     if (isExportApi(path)) {
-      const org = () => this.org || this.ctx.id.name || "";
-      return handleExport(
-        request,
-        exportDeps({ org, log: () => this.events(), kv: this.ctx.storage.kv, identify: this.identify }),
-      );
+      const deps = { org: this.orgName, log: () => this.events(), kv: this.ctx.storage.kv, identify: this.identify };
+      return handleExport(request, exportDeps(deps));
     }
     if (isMessagesApi(path)) return handleMessagesApi(request, api(this.identify));
     if (path.startsWith(LEASES_PATH)) return handleLeases(request, this.hub);

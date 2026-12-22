@@ -18,7 +18,10 @@ export interface Label {
 export interface Meant {
   label: Label;
   repo: Resolved;
-  /** proven is set only for what a Start itself has just read from the server: no stored name or sighting is proof. */
+  /**
+   * proven is set for what is known and not guessed: the repository a fresh read gave, or a record's own run row. No
+   * stored name, sighting or link is proof.
+   */
   proven?: boolean;
 }
 
@@ -36,13 +39,13 @@ export const sameLabel = (a: Label, b: Label): boolean =>
 
 /**
  * belongs is the one answer to whether a stored record is of the wanted repository (#250). One ID on both sides makes
- * it so. A guess may add a record, never set one aside: under the very label wanted, only a proven other repository
- * does. Where an ID is unknown, the record counts only under that label, as before there were IDs.
+ * it so. A guess may add a record, never set one aside: under the very label wanted, only another repository does,
+ * proven on both sides. Where an ID is unknown, the record counts only under that label, as before there were IDs.
  */
 export function belongs(record: Meant, wanted: Meant): boolean {
   if (isId(record.repo) && isId(wanted.repo)) {
     if (record.repo === wanted.repo) return true;
-    if (wanted.proven) return false;
+    if (wanted.proven && record.proven) return false;
   }
   return sameLabel(record.label, wanted.label);
 }
