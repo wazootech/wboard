@@ -101,16 +101,22 @@ jobs:
         with:
           deno-version: "2.9.10"
       - run: bun install --frozen-lockfile --ignore-scripts
-      # A new version can take a few minutes to reach every registry cache.
+      # npm keeps a listing for five minutes and does not ask again when the version is missing from it, so an early
+      # try would spoil every one after it. Wait first, then check.
+      - name: Wait until the registry lists the version
+        env:
+          VERSION: ${{ needs.publish.outputs.published }}
+        run: bun scripts/wait_listed.ts "$NAME" "$VERSION"
       - name: Install the published version and check it again
         env:
           VERSION: ${{ needs.publish.outputs.published }}
+          npm_config_prefer_online: "true"
         run: |
-          for attempt in 1 2 3 4 5 6 7 8 9 10; do
+          for attempt in 1 2 3; do
             if bun run check:package node "$NAME@$VERSION" && bun run check:package bun "$NAME@$VERSION" &&
               bun run check:package deno "$NAME@$VERSION"; then exit 0; fi
             echo "Attempt $attempt failed; trying again in 30 seconds."
             sleep 30
           done
-          echo "::error::$NAME@$VERSION was published, but it does not install and run from npm."
+          echo "::error::$NAME@$VERSION is listed, but it does not install and run from npm."
           exit 1

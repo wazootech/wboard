@@ -63,7 +63,8 @@ function release(request: Request, login: string, profile: ProfileId | undefined
   if (result === "unclear") {
     const mine = deps.store.list().filter((r) => r.task === task && r.login === login);
     const runs = mine.map((r) => r.session).join(", ");
-    return error(409, `nothing was released: name the run that holds ${task} (${runs}) with --session`);
+    const how = "with --session on the command line, or wboard_release's session argument";
+    return error(409, `nothing was released: name the run that holds ${task} (${runs}), ${how}`);
   }
   if (result === "released") deps.broadcast({ type: "release", task }, run);
   return new Response(null, { status: 204 });

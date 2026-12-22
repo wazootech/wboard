@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import { belongs } from "@/core/scm/belongs.ts";
 import { GITHUB, renamed } from "@/core/scm/github.ts";
 import type { RepoId } from "@/core/scm/types.ts";
@@ -161,9 +161,17 @@ describe("only proof sets a record aside (#250)", () => {
 });
 
 const NAMES = ["acme/app", "acme/web", "acme/api"];
+// One clock for the histories, the resolver and the counts, so a slow computer reads them as a fast one does.
+const NOW = 1_800_000_000_000;
+afterEach(() => void setSystemTime());
 
 /** history is a random registry over three repositories and names, its clock ahead of or behind the resolver's. */
 function history(seed: number) {
+  setSystemTime(NOW);
+  // Repository IDs that follow from the seed: a link picks among them in their stored order.
+  let minted = 0;
+  const uuid = () => `00000000-0000-4000-8000-${String(seed * 1000 + ++minted).padStart(12, "0")}` as const;
+  const ids = spyOn(crypto, "randomUUID").mockImplementation(uuid);
   let state = seed;
   const pick = (n: number) => (state = (state * 48271) % 2147483647) % n;
   const sql = memorySql();
@@ -172,7 +180,7 @@ function history(seed: number) {
   let at = 0;
   const registry = new RepositoryRegistry(sql, () => at);
   const see = (id: string, name: string, runId: string) => {
-    at = Date.now() + ([-60_000, 0, 60_000][pick(3)] as number);
+    at = NOW + ([-60_000, 0, 60_000][pick(3)] as number);
     const sighting = { provider: GITHUB, id, name, providerCreatedAt: 1, readAt: at, runId, askedName: name };
     registry.record(sighting);
   };
@@ -201,6 +209,7 @@ function history(seed: number) {
       if (pick(3) === 0) link(name);
     }
   }
+  ids.mockRestore();
   return { sql, tasks };
 }
 
@@ -213,7 +222,7 @@ test("with no fresh read, whatever the exact name blocks is blocked, over random
       const rows = sql.exec("SELECT id FROM sessions WHERE task = ?", task).toArray() as { id: string }[];
       const name = task.split("#")[0] as string;
       const sighting = "SELECT 1 FROM repository_names WHERE name = ? AND first_seen <= ? AND last_seen >= ?";
-      covered += sql.exec(sighting, name, Date.now(), Date.now()).toArray().length > 0 ? 1 : 0;
+      covered += sql.exec(sighting, name, NOW, NOW).toArray().length > 0 ? 1 : 0;
       expect(reserveStart(store, session({ id: "ws_new", task, intentKey: "new" })).kind).toBe("conflict");
       for (const meaning of [{}, { live: true }, { delegation: SEEDED }]) {
         const found = idsOfItem(sql, "sessions", task, meaning);
