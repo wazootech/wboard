@@ -6,7 +6,7 @@ import { authoredPathsHash, contentHashOf } from "@/core/seal/hash.ts";
 import type { CheckpointSeal, SealScope } from "@/core/seal/types.ts";
 import { saveDelegation } from "@/worker/delegation-rows.ts";
 import { EventLog } from "@/worker/event-log.ts";
-import { namesProblem } from "@/worker/repository-names.ts";
+import { namesProblem } from "@/worker/repository-name-check.ts";
 import { RepositoryRegistry } from "@/worker/repository-registry.ts";
 import { saveRun } from "@/worker/run-tables.ts";
 import { SealEvents } from "@/worker/seal-events.ts";

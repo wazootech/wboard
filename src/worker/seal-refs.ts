@@ -1,6 +1,6 @@
 import { sameRef } from "@/core/scm/key.ts";
 import type { SealScope } from "@/core/seal/types.ts";
-import { namesProblem } from "@/worker/repository-names.ts";
+import { namesProblem } from "@/worker/repository-name-check.ts";
 import type { SpendSql } from "@/worker/spend.ts";
 
 /**
