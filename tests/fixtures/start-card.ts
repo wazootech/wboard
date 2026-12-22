@@ -17,6 +17,8 @@ export class Node {
   hidden = false;
   textContent = "";
   title = "";
+  disabled = false;
+  dataset: Record<string, string> = {};
   private chosen: string | undefined;
   private readonly listeners = new Map<string, () => void>();
   constructor(readonly tag: string) {}
@@ -38,6 +40,10 @@ export class Node {
   set value(next: string) {
     this.chosen = next;
   }
+  readonly attributes: Record<string, string> = {};
+  setAttribute(name: string, value: string): void {
+    this.attributes[name] = value;
+  }
   addEventListener(event: string, listener: () => void): void {
     this.listeners.set(event, listener);
   }
@@ -48,6 +54,8 @@ export class Node {
 
 /** Card is one rendered Start control. */
 export interface Card {
+  /** host is the menu of hosts, harnesses and cloud models. */
+  host: Node;
   role: Node;
   button: Node;
   /** message is the line under the control that names a gone role or why roles could not be read. */
@@ -71,11 +79,19 @@ export function startPage(...replies: Reply[]) {
   const globals = {
     document: { createElement: (tag: string) => new Node(tag) },
     fetch: fetchRoles,
-    startOptions: () => ({ options: [{ value: "m1|claude-code", text: "laptop" }] }),
+    startOptions: () => ({
+      options: [
+        { value: "m1|claude-code", text: "laptop" },
+        { value: "cloud|m", text: "cloud" },
+      ],
+    }),
+    // Cloud terms are not what these tests look at.
+    shownTerms: { peek: () => undefined, load: async () => ({}) },
+    show: (card: { shown: unknown }, painted: unknown) => (card.shown = painted),
     runners: [{ id: "m1", harnesses: ["claude-code"], runs: ["claude-code"] }],
     plan: undefined,
     signOut: "/signout",
-    start: (_task: string, _choice: string, _button: Node, _line: Node, role: string) => void sent.push(role),
+    start: (card: { pick(): { role: string } }) => void sent.push(card.pick().role),
   };
   const startControl = new Function(...Object.keys(globals), `${SOURCE}\nreturn startControl;`)(
     ...Object.values(globals),
@@ -83,9 +99,73 @@ export function startPage(...replies: Reply[]) {
   /** render draws the card as a board refresh does, and waits for the role list. */
   const render = async (): Promise<Card> => {
     const [row, , message] = startControl({ id: "acme/app#7" }).options as [Node, Node, Node];
-    const [, role, button] = row.options as [Node, Node, Node];
+    const [host, role, button] = row.options as [Node, Node, Node];
     await Bun.sleep(5);
-    return { role, button, message };
+    return { host, role, button, message };
   };
   return { render, sent, reads: () => reads };
+}
+
+const OFFER_SOURCE = [
+  cut(/const el = \(tag[\s\S]*?\n {6}\};\n/),
+  cut(/\/\/ startTermsStart\n[\s\S]*?\/\/ startOptionsStart/),
+  cut(/\/\/ startPicksStart\n[\s\S]*?\/\/ startControlEnd/),
+].join("\n");
+
+/** offerPage renders Start controls with the page's own terms cache and Start, answered by `server`. */
+export async function offerPage(server: (url: string, body?: Record<string, unknown>) => Promise<Response>) {
+  /** offers is what the board offers now; a test changes it and refreshes. */
+  const offers = { choices: ["m1|claude-code", "cloud|m"], selected: undefined as string | undefined };
+  const globals = {
+    document: { createElement: (tag: string) => new Node(tag) },
+    fetch: (url: string, init?: { body: string }) => server(url, init && JSON.parse(init.body)),
+    token: "tok",
+    startOptions: () => ({
+      options: offers.choices.map((value) => ({ value, text: value })),
+      selected: offers.selected,
+    }),
+    runners: [{ id: "m1", harnesses: ["claude-code"], runs: ["claude-code"] }],
+    plan: undefined,
+    signOut: "/signout",
+  };
+  const { startControl, dropStarts } = new Function(
+    ...Object.keys(globals),
+    `${OFFER_SOURCE}\nreturn { startControl, dropStarts };`,
+  )(...Object.values(globals)) as {
+    startControl(task: { id: string }): Node;
+    dropStarts(columns: { cards: { column: string; holder?: object; task: { id: string } }[] }[]): void;
+  };
+  /** settle lets everything that does not wait on a held reply run. */
+  const settle = async () => {
+    for (let turn = 0; turn < 3; turn++) await new Promise((done) => setImmediate(done));
+  };
+  const draw = (id = "acme/app#7") => {
+    const [row, line] = startControl({ id }).options as [Node, Node];
+    const [host, role, button] = row.options as [Node, Node, Node];
+    return { host, role, button, line };
+  };
+  const page = {
+    ...draw(),
+    settle,
+    draw,
+    offers,
+    dropStarts,
+    /** refresh draws the card again, as a board refresh does. */
+    refresh: async () => {
+      Object.assign(page, draw());
+      await settle();
+    },
+    /** pick changes a menu as a person does, and waits for what follows. */
+    pick: async (menu: Node, value: string) => {
+      menu.value = value;
+      menu.fire("change");
+      await settle();
+    },
+    click: async () => {
+      if (!page.button.disabled) page.button.fire("click");
+      await settle();
+    },
+  };
+  await settle();
+  return page;
 }
