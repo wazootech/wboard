@@ -7,7 +7,11 @@ import { exportHolders, exportPage, setGrant } from "@/worker/export-log.ts";
 export const EXPORT_PATH = "/v1/events/export";
 
 /** isExportApi says whether a path belongs to the export route or its grants. */
-export const isExportApi = (path: string): boolean => path === EXPORT_PATH || path.startsWith(`${EXPORT_PATH}/grants/`);
+export const isExportApi = (path: string): boolean =>
+  path === EXPORT_PATH || path === VERIFY_PATH || path.startsWith(`${EXPORT_PATH}/grants/`);
+
+/** VERIFY_PATH checks every stored hash, for an org owner (`verify-route.ts`). It is routed with the export. */
+export const VERIFY_PATH = "/v1/events/verify";
 
 /** ExportDeps is what the export route reads: who a token is, whether they own the org, and the log. */
 export interface ExportDeps {

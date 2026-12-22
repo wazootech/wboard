@@ -51,7 +51,7 @@ function carryFields(c: VerdictRecord["carry"]): Canonical {
 }
 
 /** verdictFields names every field of the record except `id`. Never a spread, so a stray field cannot be hashed. */
-function verdictFields(r: VerdictRecord): Canonical {
+export function verdictFields(r: VerdictRecord): Canonical {
   const req = r.requirement;
   return {
     org: r.org,
