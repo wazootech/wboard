@@ -120,6 +120,11 @@ bun install --frozen-lockfile && bun run ci
 The old names that still work do so for one release. If you run your own `wboard serve`, upgrade it with your
 `wboard host`: a 0.1.2 host reconnects to a 0.1.1 server every minute.
 
+With Bun and no Node on Linux or macOS, `wboard` no longer starts, so `wboard hook` and `wboard mcp` entries in agent
+settings stop too. Install Node, or change them to `bun ~/.bun/bin/wboard hook` and `bun ~/.bun/bin/wboard mcp`, with the
+full path where `~` is not expanded, as in Codex's `config.toml` and `notify`. On Windows plain `wboard` still works
+without Node, and `bun ~/.bun/bin/wboard` does not.
+
 ### Releasing
 
 Merging a new `version` in `package.json` to `main` publishes it to npm through
