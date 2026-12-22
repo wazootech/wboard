@@ -39,9 +39,18 @@ const latestOf = (seals: readonly CheckpointSeal[]) => {
 /** evidenceView reads a run's evidence, or undefined for a reviewer or other read-only run, which shows nothing. */
 export function evidenceView(input: EvidenceInput): EvidenceView | undefined {
   if (input.role === "read") return undefined;
-  const base = { unsettled: [] as string[], partial: false, nothingPushed: false, head: "unchecked" as HeadCheck };
+  const base = {
+    unsettled: [] as string[],
+    partial: false,
+    nothingPushed: false,
+    head: "unchecked" as HeadCheck,
+  };
   if (input.role === "predates") return { ...base, state: "not_applicable", predates: true };
-  const projection = settlementOf(input.seals, { applicable: true, endedAt: input.endedAt, now: input.now });
+  const projection = settlementOf(input.seals, {
+    applicable: true,
+    endedAt: input.endedAt,
+    now: input.now,
+  });
   if (!("scopes" in projection)) return { ...base, state: projection.state };
   const scopes = latestOf(input.seals)?.scopes ?? [];
   const nothingPushed = scopes.length > 0 && scopes.every((s) => s.status === "ready" && s.endRef === null);
@@ -67,6 +76,8 @@ export interface CardEvidence extends EvidenceView {
   runId: string;
   /** endRef is the commit the seal recorded; the board compares it with the pull request's live head. Absent when nothing was pushed or sealed. */
   endRef?: string;
+  /** recaptureRefused says why the last recapture a person asked for stored nothing, and won't on a retry. */
+  recaptureRefused?: string;
   /** waiver is the run's current signed waiver, withdrawn or not (#315). */
   waiver?: WaiverView;
 }
@@ -86,12 +97,14 @@ export function evidenceOnCard(evidence: CardEvidence, liveHead?: string): CardE
 }
 
 /** evidenceLine is the one line a card shows for a run's evidence, or undefined when it shows nothing. */
-export function evidenceLine(view: EvidenceView | undefined): string | undefined {
+export function evidenceLine(view: (EvidenceView & { recaptureRefused?: string }) | undefined): string | undefined {
   if (!view) return undefined;
   if (view.state === "not_applicable") return view.predates ? "no seal (predates seals)" : undefined;
   const partial = view.partial ? " (partial)" : "";
   const ready = view.ready?.length ? `; ready: ${view.ready.join(", ")}` : "";
-  if (view.state === "settlement_failed") return `evidence failed: ${view.unsettled.join(", ")}${ready}${partial}`;
+  const refused = view.recaptureRefused ? `; recapture refused: ${view.recaptureRefused}` : "";
+  if (view.state === "settlement_failed")
+    return `evidence failed: ${view.unsettled.join(", ")}${ready}${partial}${refused}`;
   if (view.state !== "evidence_settled") return `evidence pending${partial}`;
   if (view.nothingPushed) return "nothing pushed";
   if (view.head === "stale") return "evidence stale";

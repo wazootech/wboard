@@ -7,6 +7,7 @@ import type { CheckpointSeal, SealScope, SealSettlement } from "@/core/seal/type
 import type { RunRecord } from "@/core/run.ts";
 import type { SealEvents } from "@/worker/seal-events.ts";
 import { rebuildSettlements } from "@/worker/seal-rebuild.ts";
+import { referredScopes } from "@/worker/seal-refs.ts";
 import { createSealTables, loadAllSeals, loadSeals, saveSeal, sealsSince, supersededBy } from "@/worker/seal-rows.ts";
 import { lastAttemptId, latestSeal, providerEndOf, sameScopes } from "@/worker/seal-run.ts";
 import { createRunTables, readRuns } from "@/worker/run-tables.ts";
@@ -72,6 +73,7 @@ export class SealStore {
     if (seal.delegationId !== run.delegation) throw new Error("seal refused: its delegation is not the run's");
     const prior = this.forRun(seal.runId);
     const latest = latestSeal(prior);
+    const scopes = referredScopes(this.sql, seal.scopes, latest?.scopes ?? []);
     // A `force` (a person's recapture, #313) writes a superseding seal even for equal scopes, and logs the settlement again.
     if (latest && !force && sameScopes(latest, seal)) return latest;
     // A slow failing read from an overlapping tick never replaces a settled seal.
@@ -81,6 +83,7 @@ export class SealStore {
       return latest;
     const linked = {
       ...seal,
+      scopes,
       providerEnd: providerEndOf(run),
       attemptId: lastAttemptId(run),
       supersedesSealId: latest?.id ?? null,

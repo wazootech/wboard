@@ -20,6 +20,9 @@ export const GITHUB_RULES: ProviderRules = {
   nameKey: githubNameKey,
   latestCreation: (stated) => Math.floor(stated / 1000) * 1000 + 999,
   namesItem: (name, id) => name.endsWith(`#${id}`),
+  // Issues and pull requests share one numbering, and a record holds only the name, so every work item is an issue.
+  itemKind: () => "issue",
+  repositoryKey: (text) => repositoryName(text) ?? referenceName(text),
 };
 
 const OWNER_REPO = String.raw`([a-z0-9][a-z0-9-]*\/(?!\.{1,2}(?![a-z0-9._-]))[a-z0-9._-]+)`;
