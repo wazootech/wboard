@@ -1,4 +1,5 @@
 import { signRevocation, verifiedRevocation, type WaiverRevocation, type WaiverView } from "@/core/seal/revocation.ts";
+import type { RunRecord } from "@/core/run.ts";
 import type { SettlementWaiver } from "@/core/seal/waiver.ts";
 import { profileName } from "@/worker/profile.ts";
 import { loadRevocation, saveRevocation, waiverEventSeq } from "@/worker/revocation-rows.ts";
@@ -19,7 +20,12 @@ export interface Withdrawing {
  * withdrawWaiver records, signed, that a person withdrew a verified waiver, and logs it in the same transaction. A
  * second withdrawal returns the first. A stored one that does not verify is refused by name and never replaced.
  */
-export function withdrawWaiver(deps: Withdrawing, waiver: SettlementWaiver, person: string): WaiverRevocation {
+export function withdrawWaiver(
+  deps: Withdrawing,
+  waiver: SettlementWaiver,
+  person: string,
+  run: RunRecord,
+): WaiverRevocation {
   const { sql, events, key } = deps;
   const held = loadRevocation(sql, waiver.id);
   if (held) {
@@ -36,7 +42,7 @@ export function withdrawWaiver(deps: Withdrawing, waiver: SettlementWaiver, pers
   });
   return events.atomically(() => {
     saveRevocation(sql, revocation);
-    events.withdrawn(revocation, waiver, waiverEventSeq(sql, waiver.runId, waiver.id));
+    events.withdrawn(revocation, waiver, run, waiverEventSeq(sql, waiver.runId, waiver.id));
     return revocation;
   });
 }

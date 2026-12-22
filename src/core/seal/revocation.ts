@@ -44,7 +44,10 @@ export function signRevocation(key: Uint8Array, body: Omit<WaiverRevocation, "si
   return { ...body, signature: signFields(key, body) };
 }
 
-/** verifiedRevocation is true when the signature matches and the record names this org, run and waiver. */
+/**
+ * verifiedRevocation is true when the signature matches and the record names this org, run and waiver. A record that
+ * has no canonical form is false, never a throw.
+ */
 export function verifiedRevocation(
   key: Uint8Array,
   revocation: WaiverRevocation,
@@ -52,5 +55,9 @@ export function verifiedRevocation(
 ): boolean {
   const { signature, ...body } = revocation;
   if (body.org !== of.org || body.runId !== of.runId || body.waiverId !== of.id) return false;
-  return sameText(signature, signFields(key, body));
+  try {
+    return sameText(signature, signFields(key, body));
+  } catch {
+    return false;
+  }
 }

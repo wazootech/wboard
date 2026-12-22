@@ -3,7 +3,7 @@ import { evidenceView } from "@/core/seal/view.ts";
 import type { CaptureFailure, SettlementView } from "@/core/seal/types.ts";
 import { MAX_WHY, REASON_CATEGORIES, type ReasonCategory } from "@/core/seal/waiver.ts";
 import type { RunRecord } from "@/core/run.ts";
-import { signer, type WaiverActionDeps, withdraw } from "@/hosted/waiver-signer.ts";
+import { signer, type WaiverActionDeps, withdraw, withdrawnWaivers } from "@/hosted/waiver-signer.ts";
 import { boardMayWaive } from "@/hosted/waiver-rules.ts";
 import { livePatch } from "@/hosted/waiver-live.ts";
 import { Refused } from "@/web/delegation-routes.ts";
@@ -21,6 +21,8 @@ export interface WaiverTerms {
   patchIdentity: string;
   /** ownRun is true when the signer started the run: "waived by the person who started it". */
   ownRun: boolean;
+  /** withdrawn lists the run's withdrawn waivers; signing is refused if one was withdrawn after this. */
+  withdrawn: string[];
 }
 
 /** unsettledRun is an ended write run whose evidence failed or that can have none, or a 404 or 409. */
@@ -60,7 +62,8 @@ async function prepare(deps: WaiverActionDeps, runId: string) {
     unsettled.map((s) => s.repository),
     ownRun,
   );
-  const terms: WaiverTerms = { runId: run.id, state, sealId: seal?.id ?? null, unsettled, ...live, ownRun };
+  const withdrawn = await withdrawnWaivers(deps, run.id);
+  const terms: WaiverTerms = { runId: run.id, state, sealId: seal?.id ?? null, unsettled, ...live, ownRun, withdrawn };
   return { terms, seals, userId };
 }
 
@@ -79,15 +82,16 @@ function reasonOf(body: unknown): { reasonCategory: ReasonCategory; why: string 
  * is signed is always what the server read.
  */
 function sameAsShown(body: unknown, terms: WaiverTerms): void {
-  const { patchIdentity, sealId, unsettled } = (body ?? {}) as Record<string, unknown>;
+  const { patchIdentity, sealId, unsettled, withdrawn } = (body ?? {}) as Record<string, unknown>;
   const again = "; read the preview again";
   if (
     patchIdentity === undefined ||
     sealId === undefined ||
     !Array.isArray(unsettled) ||
-    !unsettled.every((name) => typeof name === "string")
+    !unsettled.every((name) => typeof name === "string") ||
+    !Array.isArray(withdrawn)
   )
-    throw new Refused(409, `send patchIdentity, sealId and unsettled from the preview${again}`);
+    throw new Refused(409, `send patchIdentity, sealId, unsettled and withdrawn from the preview${again}`);
   if (patchIdentity !== terms.patchIdentity) throw new Refused(409, `the patch changed since the preview${again}`);
   if (sealId !== terms.sealId) throw new Refused(409, `the evidence seal changed since the preview${again}`);
   const now = terms.unsettled.map((s) => s.repository).sort();
@@ -113,6 +117,7 @@ export function waiverActions(deps: WaiverActionDeps): WaiverActions {
         patchIdentity: terms.patchIdentity,
         headSha: terms.headSha,
         scopes: terms.unsettled.map((s) => s.repository),
+        withdrawn: (body as { withdrawn: string[] }).withdrawn,
       });
       const input = { waivers: [waiver], patchIdentity: terms.patchIdentity };
       const settlement = settlementFor(seals, terms.headSha, Date.now(), input);

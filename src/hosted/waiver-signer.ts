@@ -24,6 +24,15 @@ export async function signer(deps: WaiverActionDeps): Promise<{ userId: number; 
   return { userId, profile: ((await found.json()) as { id: string }).id };
 }
 
+/** withdrawnWaivers lists the ids of a run's waivers that a withdrawal stops, for the preview. */
+export async function withdrawnWaivers(deps: WaiverActionDeps, runId: string): Promise<string[]> {
+  const internal = internalFor(deps.org, deps.presence);
+  // All first: a waiver signed between the two reads must not look withdrawn.
+  const signed = (await internal.signedWaivers?.(runId)) ?? [];
+  const counted = new Set(((await internal.waiversFor?.(runId)) ?? []).map((w) => w.id));
+  return signed.flatMap((w) => (counted.has(w.id) ? [] : [w.id])).sort();
+}
+
 /**
  * withdraw withdraws one waiver of a run. Its signer may; anyone else needs the role `waivers.minimumRole` names on
  * every waived repository. `ownRuns` does not apply: withdrawing only closes the gate.

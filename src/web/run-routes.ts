@@ -6,7 +6,7 @@ export interface WaiverActions {
   preview(runId: string): Promise<object>;
   /**
    * waive reads everything again, then signs. The body gives `reasonCategory` and `why`, and repeats the preview's
-   * `patchIdentity`, `sealId` and `unsettled` repositories, which are only compared.
+   * `patchIdentity`, `sealId`, `unsettled` repositories and `withdrawn` waivers, which are only compared.
    */
   waive(runId: string, body: unknown): Promise<object>;
   /** withdraw withdraws the waiver the body names as `waiverId`: its signer may, or anyone who could sign it. */

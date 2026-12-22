@@ -105,12 +105,16 @@ export function sameText(a: unknown, b: string): boolean {
   return diff === 0;
 }
 
-/** verifiedWaiver is true when the signature matches every other field. */
+/** verifiedWaiver is true when the signature matches every other field. A damaged record is false, never a throw. */
 export function verifiedWaiver(key: Uint8Array, waiver: SettlementWaiver): boolean {
-  const { signature, why, whySalt, ...rest } = waiver;
-  if (why !== undefined && (typeof whySalt !== "string" || !sameText(rest.whyDigest, digestWhy(why, whySalt))))
+  try {
+    const { signature, why, whySalt, ...rest } = waiver;
+    if (why !== undefined && (typeof whySalt !== "string" || !sameText(rest.whyDigest, digestWhy(why, whySalt))))
+      return false;
+    return sameText(signature, signFields(key, rest));
+  } catch {
     return false;
-  return sameText(signature, signFields(key, rest));
+  }
 }
 
 /** WaiverTarget is what a waiver must cover: the seal, the unsettled scopes and the live patch. */

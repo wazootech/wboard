@@ -86,13 +86,15 @@ export interface Answer {
   patchIdentity: string;
   waiverId: string;
   sealId: string | null;
+  withdrawn: string[];
 }
 
 /** echo is a POST body that repeats what a preview showed. */
 export function echo(shown: Partial<Answer>) {
   const unsettled = (shown.unsettled as { repository: string }[] | undefined)?.map((s) => s.repository);
-  const { patchIdentity, sealId } = shown;
-  return { reasonCategory: "capture_unavailable", why: "checked the diff by hand", patchIdentity, sealId, unsettled };
+  const { patchIdentity, sealId, withdrawn } = shown;
+  const why = "checked the diff by hand";
+  return { reasonCategory: "capture_unavailable", why, patchIdentity, sealId, unsettled, withdrawn };
 }
 
 /** Options shape the run and its seals. */
@@ -190,6 +192,7 @@ export async function waiverWorld(options: Options = {}) {
       scopes: ["acme/app"],
       reasonCategory: "other",
       why: "because",
+      withdrawn: [],
       ...over,
     };
     const url = `https://presence.internal/internal/seals/${record.id}/waiver`;

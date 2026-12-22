@@ -1,3 +1,4 @@
+import type { RunRecord } from "@/core/run.ts";
 import type { WaiverRevocation } from "@/core/seal/revocation.ts";
 import type { SettlementWaiver } from "@/core/seal/waiver.ts";
 import type { EventLog } from "@/worker/event-log.ts";
@@ -56,15 +57,15 @@ export class WaiverEvents {
   }
 
   /** withdrawn logs a withdrawal, superseding the event that recorded the waiver. It has no sensitive fields. */
-  withdrawn(revocation: WaiverRevocation, waiver: SettlementWaiver, supersedes: number | null): void {
+  withdrawn(revocation: WaiverRevocation, waiver: SettlementWaiver, run: RunRecord, supersedes: number | null): void {
     this.log.append({
       kind: "verdict_waiver_recorded",
       actor: { kind: "human", profile_id: revocation.withdrawnBy, agent_profile_id: null },
       subject: {
-        work_item: null,
+        work_item: run.task,
         run_id: waiver.runId,
         attempt_id: null,
-        delegation_id: null,
+        delegation_id: run.delegation ?? null,
         message_id: null,
         verdict_id: null,
         checkpoint_id: waiver.sealId,

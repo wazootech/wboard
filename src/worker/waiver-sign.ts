@@ -14,6 +14,8 @@ export interface WaiverRequest {
   scopes: string[];
   reasonCategory: ReasonCategory;
   why: string;
+  /** withdrawn is the withdrawn waivers the preview showed. */
+  withdrawn: string[];
 }
 
 /** WithdrawRequest is a withdrawal the Worker asks the object to sign, after it has checked the person. */
@@ -59,7 +61,7 @@ export async function handleWaiverSign(request: Request, store: WaiverStore, kv:
       signedAt: now,
       expiresAt: now + MAX_WAIVER_MS,
     };
-    return Response.json(store.sign(waiver, asked.userId));
+    return Response.json(store.sign(waiver, asked.userId, asked.withdrawn ?? []));
   } catch (error) {
     return Response.json({ error: error instanceof Error ? error.message : String(error) }, { status: 409 });
   }

@@ -436,7 +436,13 @@ GitHub merge in flight or undo a merge.
 A revoking record that does not verify, or names another org, run or waiver, never revives a waiver:
 a waiver with any stored record does not count. It is not silent either: the run shows the waiver as
 withdrawn and unverified, the Worker logs it, and withdrawing again is refused. Only wboard writes
-these records, so this means the store was damaged; the person signs a new waiver.
+these records, so this means the store was damaged; the person signs a new waiver. A withdrawal the
+event log holds counts the same way when its record is gone. Losing both revives the waiver until it
+expires.
+
+A preview lists the run's withdrawn waivers, and signing repeats them. A withdrawal after the preview
+refuses the signature in the same transaction as the write, so a request in flight or sent again
+signs nothing; the person previews again.
 
 A person signs or withdraws a waiver only in a browser signed in to the board, with the page's CSRF token (#315),
 never from a message, the MCP tools, the CLI, a run's token (`wbs_...`), or a run. Signing takes merge authority on

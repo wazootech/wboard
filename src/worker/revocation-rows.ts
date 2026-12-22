@@ -32,6 +32,18 @@ export function loadRevocation(sql: SpendSql, waiverId: string): WaiverRevocatio
   }
 }
 
+/** loggedWithdrawal is true when the event log holds a withdrawal of this waiver, whatever became of its row. */
+export function loggedWithdrawal(sql: SpendSql, runId: string, waiverId: string): boolean {
+  const rows = sql.exec(
+    `SELECT 1 FROM events WHERE kind = 'verdict_waiver_recorded' AND run_id = ?
+     AND json_extract(envelope, '$.detail.waiver_id') = ?
+     AND json_extract(envelope, '$.detail.waiver_kind') = 'settlement_withdrawn' LIMIT 1`,
+    runId,
+    waiverId,
+  );
+  return rows.toArray().length > 0;
+}
+
 /** waiverEventSeq is the sequence of the event that recorded a waiver, or null. */
 export function waiverEventSeq(sql: SpendSql, runId: string, waiverId: string): number | null {
   const rows = sql.exec(
