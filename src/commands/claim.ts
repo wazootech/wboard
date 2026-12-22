@@ -40,7 +40,8 @@ export function presenceFor(configPath?: string): { client: PresenceClient; serv
 /** holdInput builds a claim body from flags and the environment (WBOARD_SESSION, WBOARD_HARNESS, WBOARD_AGENT). */
 export function holdInput(task: string, options: HoldOptions, defaultActivity: Activity): PresenceInput {
   const harness = options.harness ?? process.env.WBOARD_HARNESS ?? "human";
-  const session = options.session ?? process.env.WBOARD_SESSION ?? `${machineName()}:${harness}`;
+  // An empty one, as from an unset shell variable, counts as left out.
+  const session = options.session || process.env.WBOARD_SESSION || `${machineName()}:${harness}`;
   const agent = options.agent ?? process.env.WBOARD_AGENT;
   return holdBody(task, { ...options, harness, agent, session, machine: machineName() }, defaultActivity);
 }
@@ -87,6 +88,6 @@ export async function release(task: string, options: { config?: string; session?
   const id = parseTaskId(task)?.id;
   if (!id) throw new ConfigError(`not a work item ID: ${task} (expected owner/repo#123)`);
   // Only a session the caller knows is sent, never the made-up default of a claim.
-  await presenceFor(options.config).client.release(id, options.session ?? process.env.WBOARD_SESSION);
+  await presenceFor(options.config).client.release(id, options.session || process.env.WBOARD_SESSION);
   process.stdout.write(`released ${id}\n`);
 }
