@@ -5,6 +5,7 @@ import type { Task } from "@/core/task.ts";
 import { hostedBoard } from "@/hosted/board.ts";
 import { cardReviews, OFF_BOARD_MAX, offBoardOf } from "@/hosted/off-board.ts";
 import type { BoardView } from "@/web/server.ts";
+import { ORG_HEADER } from "@/worker/route.ts";
 import { saveRun } from "@/worker/run-tables.ts";
 import { overrideWorld, said } from "./fixtures/override-world.ts";
 import { CSRF, HEAD, MERGE_SHA, waiverWorld } from "./fixtures/waiver-world.ts";
@@ -29,21 +30,24 @@ async function board() {
   const w = await overrideWorld("human", {}, [record], { verdictId: "vd_0" });
   const run = (await w.internal.get(w.record.id))!;
   saveRun(w.sql, { ...run, startedAt: Date.now() }, false);
+  // The board's config is cached by org for a minute across tests, so this board is asked for under its own name.
   const presence = {
-    fetch: (request: Request) =>
-      new URL(request.url).pathname.startsWith("/internal/") ? w.object.fetch(request) : Response.json([]),
+    fetch: (request: Request) => {
+      request.headers.set(ORG_HEADER, "acme");
+      return new URL(request.url).pathname.startsWith("/internal/") ? w.object.fetch(request) : Response.json([]);
+    },
   };
+  const github = ((url: string, init?: RequestInit) =>
+    w.githubFetch(String(url).replace("/repos/off-board/", "/repos/acme/"), init)) as typeof fetch;
   /** view is what the person of an account is streamed, for the tasks GitHub gave them. */
   const view = async (userId: number | undefined, tasks: Task[] = [], done = true) => {
     // A partial view is followed by the whole one, as on a cold load; the first is what is asked for.
     const snapshots = done ? [true] : [false, true];
     const lines = snapshots.map((whole) => `${JSON.stringify({ tasks, readAt: 1, done: whole })}\n`).join("");
     const session = { login: "ada", userId, accessToken: `gh-${userId}`, csrf: CSRF };
-    const deps = { org: "acme", session, presence, board: { fetch: async () => new Response(lines) } };
+    const deps = { org: "off-board", session, presence, board: { fetch: async () => new Response(lines) } };
     const views: BoardView[] = [];
-    await hostedBoard({ ...deps, fetch: w.githubFetch } as Parameters<typeof hostedBoard>[0]).stream!((v) =>
-      views.push(v),
-    );
+    await hostedBoard({ ...deps, fetch: github } as Parameters<typeof hostedBoard>[0]).stream!((v) => views.push(v));
     return views[0]!;
   };
   return { ...w, view };
