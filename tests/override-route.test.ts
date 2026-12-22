@@ -110,7 +110,12 @@ describe("who may not", () => {
     const app = { ...w.deps.app, sessionKey: key };
     const runs = [
       session({ id: "ws_0", intentKey: "writer", state: "running" }),
-      session({ id: "ws_9", intentKey: "coordinator", state: "running", factoryRole: { name: "foreman", sha: "c".repeat(40), promptHash: "h" } }),
+      session({
+        id: "ws_9",
+        intentKey: "coordinator",
+        state: "running",
+        factoryRole: { name: "foreman", sha: "c".repeat(40), promptHash: "h" },
+      }),
     ];
     for (const run of runs) {
       saveRun(w.sql, run, true);
@@ -124,7 +129,7 @@ describe("who may not", () => {
         const deps = { app, presence: () => w.object, now: Date.now };
         const answer = await serveSessionApi("acme", request, path, deps);
         expect(answer.status).toBe(403);
-        expect(await answer.text()).toContain("only the message API");
+        expect(await answer.json()).toEqual({ error: "a session token reaches only the message API" });
       }
     }
     expect(w.events()).toEqual([]);

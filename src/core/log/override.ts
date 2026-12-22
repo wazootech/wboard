@@ -1,11 +1,5 @@
 /** OVERRIDE_CATEGORIES is why a person may say they overrode the gate. The words they add are stored apart (#439). */
-export const OVERRIDE_CATEGORIES = [
-  "finding_wrong",
-  "risk_accepted",
-  "verified_by_hand",
-  "urgent",
-  "other",
-] as const;
+export const OVERRIDE_CATEGORIES = ["finding_wrong", "risk_accepted", "verified_by_hand", "urgent", "other"] as const;
 
 /** OverrideCategory is one of OVERRIDE_CATEGORIES. */
 export type OverrideCategory = (typeof OVERRIDE_CATEGORIES)[number];
