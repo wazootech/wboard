@@ -387,7 +387,7 @@ another browser.
 #### Waivers
 
 A run whose evidence cannot settle can be waived by a person, for one exact patch and at most 7 days. The server routes
-are in place; the card's button is not built yet
+to sign and to withdraw one are in place; the card's buttons are not built yet
 ([#315](https://github.com/wazootech/wboard/issues/315)). Only a person signed in to the board in a browser can sign, never an
 agent, a run's token (`wbs_...`), the MCP tools or the CLI. `<org>/.github/wboard.yml` on its default branch says who may:
 
@@ -401,6 +401,9 @@ A missing key takes the default shown. An invalid value or an unknown key refuse
 role is read from GitHub with the person's own token. A custom role counts as the legacy permission it is based on,
 so one based on maintain counts as `write`. Signing repeats what the preview showed, and is refused if the patch, the
 seal or the unsettled repositories have changed.
+
+A waiver can be withdrawn before it expires, by its signer or by anyone who could sign it (`ownRuns` does not apply).
+It stops counting at once, and a new one may be signed. A merge already under way is not stopped.
 
 #### Spend
 

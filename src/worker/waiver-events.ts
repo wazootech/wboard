@@ -1,7 +1,8 @@
+import type { WaiverRevocation } from "@/core/seal/revocation.ts";
 import type { SettlementWaiver } from "@/core/seal/waiver.ts";
 import type { EventLog } from "@/worker/event-log.ts";
 
-/** WaiverEvents appends `verdict_waiver_recorded` in the transaction of the row it records. */
+/** WaiverEvents appends `verdict_waiver_recorded` in the transaction of the row it records, waiver or withdrawal. */
 export class WaiverEvents {
   constructor(private readonly log: EventLog) {}
 
@@ -51,6 +52,33 @@ export class WaiverEvents {
       content_hashes: [],
       // The salt goes with the text, so redaction deletes both and the row's digest cannot be guessed back.
       sensitive: { why: waiver.why ?? "", labels: { why_salt: waiver.whySalt ?? "" } },
+    });
+  }
+
+  /** withdrawn logs a withdrawal, superseding the event that recorded the waiver. It has no sensitive fields. */
+  withdrawn(revocation: WaiverRevocation, waiver: SettlementWaiver, supersedes: number | null): void {
+    this.log.append({
+      kind: "verdict_waiver_recorded",
+      actor: { kind: "human", profile_id: revocation.withdrawnBy, agent_profile_id: null },
+      subject: {
+        work_item: null,
+        run_id: waiver.runId,
+        attempt_id: null,
+        delegation_id: null,
+        message_id: null,
+        verdict_id: null,
+        checkpoint_id: waiver.sealId,
+        target_run_id: null,
+        supersedes_seq: supersedes,
+      },
+      terminal_code: null,
+      failure_reason: null,
+      activity: null,
+      definition_hash: null,
+      observed_at: revocation.signedAt,
+      detail: { waiver_kind: "settlement_withdrawn", waiver_id: waiver.id },
+      content_hashes: [],
+      sensitive: null,
     });
   }
 }

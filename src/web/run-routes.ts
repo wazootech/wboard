@@ -9,6 +9,8 @@ export interface WaiverActions {
    * `patchIdentity`, `sealId` and `unsettled` repositories, which are only compared.
    */
   waive(runId: string, body: unknown): Promise<object>;
+  /** withdraw withdraws the waiver the body names as `waiverId`: its signer may, or anyone who could sign it. */
+  withdraw(runId: string, body: unknown): Promise<object>;
 }
 
 /** RunActions is what the web view does with a run's evidence, as the signed-in person. */
@@ -24,6 +26,7 @@ const VERBS: Record<string, "GET" | "POST"> = {
   recapture: "POST",
   "settlement-waiver": "GET",
   "waive-settlement": "POST",
+  "withdraw-waiver": "POST",
 };
 
 async function act(actions: RunActions, verb: string, runId: string, request: Request): Promise<object> {
@@ -33,12 +36,13 @@ async function act(actions: RunActions, verb: string, runId: string, request: Re
   }
   if (!actions.waivers) throw new Refused(404, "this board has no waivers");
   if (verb === "settlement-waiver") return actions.waivers.preview(runId);
-  return actions.waivers.waive(runId, await request.json().catch(() => null));
+  const body = await request.json().catch(() => null);
+  return verb === "withdraw-waiver" ? actions.waivers.withdraw(runId, body) : actions.waivers.waive(runId, body);
 }
 
 /**
- * handleRunApi answers `POST /api/runs/<id>/recapture`, `GET .../settlement-waiver` and `POST .../waive-settlement`,
- * or returns undefined for other paths. A POST needs `isAllowed` and a GET `hasToken`: both ask for the page's CSRF
+ * handleRunApi answers `POST /api/runs/<id>/recapture`, `GET .../settlement-waiver`, `POST .../waive-settlement` and
+ * `POST .../withdraw-waiver`, or returns undefined for other paths. A POST needs `isAllowed` and a GET `hasToken`: both ask for the page's CSRF
  * token. Only a signed-in person reaches them: an agent session token never does.
  */
 export async function handleRunApi(

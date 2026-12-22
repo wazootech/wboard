@@ -1,0 +1,65 @@
+import { signRevocation, verifiedRevocation, type WaiverRevocation, type WaiverView } from "@/core/seal/revocation.ts";
+import type { SettlementWaiver } from "@/core/seal/waiver.ts";
+import { profileName } from "@/worker/profile.ts";
+import { loadRevocation, saveRevocation, waiverEventSeq } from "@/worker/revocation-rows.ts";
+import type { SpendSql } from "@/worker/spend.ts";
+import type { VaultStorage } from "@/worker/vault.ts";
+import type { WaiverEvents } from "@/worker/waiver-events.ts";
+import type { WaiverStore } from "@/worker/waiver-store.ts";
+
+/** Withdrawing is what recording a withdrawal needs: the store's SQL, events, revocation key and clock. */
+export interface Withdrawing {
+  sql: SpendSql;
+  events: WaiverEvents;
+  key: Uint8Array;
+  now: number;
+}
+
+/**
+ * withdrawWaiver records, signed, that a person withdrew a verified waiver, and logs it in the same transaction. A
+ * second withdrawal returns the first. A stored one that does not verify is refused by name and never replaced.
+ */
+export function withdrawWaiver(deps: Withdrawing, waiver: SettlementWaiver, person: string): WaiverRevocation {
+  const { sql, events, key } = deps;
+  const held = loadRevocation(sql, waiver.id);
+  if (held) {
+    if (verifiedRevocation(key, held, waiver)) return held;
+    throw new Error("withdrawal refused: a stored withdrawal does not verify; the waiver already does not count");
+  }
+  const revocation = signRevocation(key, {
+    id: `revocation_${crypto.randomUUID()}`,
+    org: events.org(),
+    runId: waiver.runId,
+    waiverId: waiver.id,
+    withdrawnBy: person,
+    signedAt: deps.now,
+  });
+  return events.atomically(() => {
+    saveRevocation(sql, revocation);
+    events.withdrawn(revocation, waiver, waiverEventSeq(sql, waiver.runId, waiver.id));
+    return revocation;
+  });
+}
+
+/**
+ * waiverView is the run's current waiver for its card: the newest one that is neither withdrawn nor expired, else the
+ * newest, so a withdrawal shows. A run with no verified waiver has none.
+ */
+export function waiverView(store: WaiverStore, kv: VaultStorage, runId: string): WaiverView | undefined {
+  const newest = store.signedForRun(runId).reverse();
+  const counted = new Set(store.verifiedForRun(runId).map((w) => w.id));
+  const waiver = newest.find((w) => counted.has(w.id) && w.expiresAt > Date.now()) ?? newest[0];
+  if (!waiver) return undefined;
+  const login = profileName(kv, waiver.waivedBy);
+  const { id, waivedBy, reasonCategory, expiresAt } = waiver;
+  const state = store.withdrawalOf(waiver);
+  return {
+    id,
+    signer: waivedBy,
+    ...(login && { signerLogin: login }),
+    reasonCategory,
+    expiresAt,
+    withdrawn: state !== "none",
+    ...(state === "unverified" && { unverified: true as const }),
+  };
+}

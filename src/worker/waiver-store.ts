@@ -1,3 +1,4 @@
+import { revocationKey, verifiedRevocation, type WaiverRevocation } from "@/core/seal/revocation.ts";
 import {
   type SettlementWaiver,
   signWaiver,
@@ -7,6 +8,8 @@ import {
   waiverProblem,
 } from "@/core/seal/waiver.ts";
 import { createRunTables, readRuns } from "@/worker/run-tables.ts";
+import { createRevocationTable, loadRevocation } from "@/worker/revocation-rows.ts";
+import { withdrawWaiver } from "@/worker/waiver-withdraw.ts";
 import { changedSince } from "@/worker/waiver-current.ts";
 import type { SpendSql } from "@/worker/spend.ts";
 import type { WaiverEvents } from "@/worker/waiver-events.ts";
@@ -22,10 +25,12 @@ import {
 
 /**
  * WaiverStore is the org's signed settlement waivers in its PresenceObject. The `seal_waivers` table is insert-only. A
- * waiver supersedes a settlement and never edits it. With no secret the store refuses to record and verifies nothing.
+ * waiver supersedes a settlement and never edits it, and a signed withdrawal supersedes a waiver the same way. With no
+ * secret the store refuses to record and verifies nothing.
  */
 export class WaiverStore {
   private readonly key: Uint8Array | null;
+  private readonly revoking: Uint8Array | null;
 
   constructor(
     private readonly sql: SpendSql,
@@ -34,6 +39,8 @@ export class WaiverStore {
     private readonly now: () => number = Date.now,
   ) {
     this.key = secret === "" ? null : waiverKey(secret);
+    this.revoking = secret === "" ? null : revocationKey(secret);
+    createRevocationTable(sql);
     createRunTables(sql);
     createWaiverTables(sql);
   }
@@ -43,10 +50,36 @@ export class WaiverStore {
     return loadWaivers(this.sql, runId);
   }
 
-  /** verifiedForRun returns only the waivers whose signature verifies. The gate reads these. */
-  verifiedForRun(runId: string): SettlementWaiver[] {
+  /** signedForRun returns the waivers whose signature verifies, withdrawn ones included. */
+  signedForRun(runId: string): SettlementWaiver[] {
     const key = this.key;
     return key ? this.forRun(runId).filter((w) => verifiedWaiver(key, w)) : [];
+  }
+
+  /**
+   * verifiedForRun returns the waivers that count: verified and not withdrawn. The gate reads these. Any stored
+   * withdrawal, verified or not, stops a waiver counting: a damaged one must not revive it.
+   */
+  verifiedForRun(runId: string): SettlementWaiver[] {
+    return this.signedForRun(runId).filter((w) => this.withdrawalOf(w) === "none");
+  }
+
+  /** withdrawalOf says how a waiver's stored withdrawal stands; an unverified one is logged, never ignored. */
+  withdrawalOf(waiver: SettlementWaiver): "none" | "withdrawn" | "unverified" {
+    const held = loadRevocation(this.sql, waiver.id);
+    if (!held) return "none";
+    if (this.revoking && verifiedRevocation(this.revoking, held, waiver)) return "withdrawn";
+    console.error(`wboard: the withdrawal of ${waiver.id} does not verify; the waiver does not count`);
+    return "unverified";
+  }
+
+  /** withdraw records that a person withdrew a run's waiver; the Worker has already checked that they may. */
+  withdraw(runId: string, waiverId: string, person: string): WaiverRevocation {
+    if (!this.revoking) throw new Error("withdrawal refused: no signing key");
+    const waiver = this.signedForRun(runId).find((w) => w.id === waiverId);
+    if (!waiver) throw new Error("withdrawal refused: the run has no such waiver");
+    const deps = { sql: this.sql, events: this.events, key: this.revoking, now: this.now() };
+    return withdrawWaiver(deps, waiver, person);
   }
 
   /**
