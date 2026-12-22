@@ -13,6 +13,7 @@ import { readFactory } from "@/github/factory-read.ts";
 import { githubRepoReader } from "@/github/repo-reader.ts";
 import { readRepositoryId } from "@/github/repository-id.ts";
 import { buildBoard } from "@/core/board.ts";
+import type { RepositoryIdReader } from "@/core/scm/repository.ts";
 import type { Fetch } from "@/core/fetch.ts";
 import { boardConfig } from "@/hosted/board-config.ts";
 import { cardReviews, offBoardOf } from "@/hosted/off-board.ts";
@@ -52,6 +53,12 @@ export interface CloudBackend {
   /** tools gives sessions the wboard MCP server, with a session-scoped token each (#131). */
   tools?: CloudDeps["tools"];
 }
+
+/** repositoryReader reads a work item's repository from GitHub as the person whose token it is. */
+export const repositoryReader =
+  (token: string, fetcher: Fetch): RepositoryIdReader =>
+  (task) =>
+    readRepositoryId(task, token, fetcher);
 
 /** toPresence sends a request to the org's PresenceObject as the signed-in person, so its own checks apply. */
 const toPresence =
@@ -93,7 +100,7 @@ function liveFeed(deps: BoardDeps): NonNullable<WebDeps["subscribe"]> {
 export function hostedBoard(deps: BoardDeps): WebDeps {
   const { org, session } = deps;
   const factory: FactoryReader = (repo) => readFactory(repo, session.accessToken, deps.fetch);
-  const repositoryId = (task: string) => readRepositoryId(task, session.accessToken, deps.fetch);
+  const repositoryId = repositoryReader(session.accessToken, deps.fetch);
   const presence = createPresenceClient(INTERNAL, session.accessToken, toPresence(deps));
   const stream: BoardStream = async (emit) => {
     const config = await boardConfig(org, session.accessToken, deps.fetch);

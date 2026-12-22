@@ -126,8 +126,8 @@ export class PresenceObject {
   fetch(request: Request): Promise<Response> {
     this.org = request.headers.get(ORG_HEADER) ?? this.org;
     const path = new URL(request.url).pathname;
-    // The repository registry of #250. Nothing reads it yet.
-    if (path === REPOSITORIES_PATH) return handleRepositories(request, durableLogSql(this.ctx.storage));
+    // The repository registry of #250, and the names its backfill report lists.
+    if (path === REPOSITORIES_PATH) return handleRepositories(request, this.ctx.storage);
     if (path.startsWith(PROFILE_PATH)) return Promise.resolve(handleProfile(request, this.ctx.storage.kv));
     if (path.startsWith(VAULT_PATH)) return handleVault(request, this.ctx.storage.kv);
     if (path.startsWith(CONNECTED_PATH)) return Promise.resolve(handleConnected(request, this.ctx.storage.kv));

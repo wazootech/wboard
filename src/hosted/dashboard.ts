@@ -6,7 +6,8 @@ import { allowedModels, modelsFor } from "@/hosted/models.ts";
 import type { Config } from "@/config/types.ts";
 import { sessionTokenIssuer } from "@/worker/session-token.ts";
 import type { Fetch } from "@/core/fetch.ts";
-import { hostedBoard } from "@/hosted/board.ts";
+import { handleBackfill } from "@/hosted/backfill.ts";
+import { hostedBoard, repositoryReader } from "@/hosted/board.ts";
 import { boardConfig } from "@/hosted/board-config.ts";
 import { bindingStore } from "@/hosted/bindings.ts";
 import { isOrgOwner } from "@/hosted/org-role.ts";
@@ -121,6 +122,14 @@ export async function dashboard(org: string, request: Request, path: string, dep
   const settings = settingsFor(org, current.session, deps, deps.app.vaultKey);
   const answer = await handleSettings(inner, path, settings);
   if (answer) return withCookies(answer, [current.setCookie]);
+  const report = await handleBackfill(inner, path, {
+    org,
+    presence: deps.presence(org),
+    read: repositoryReader(current.session.accessToken, deps.fetch),
+    isOwner: () => isOrgOwner(org, current.session.accessToken, deps.fetch),
+    now: deps.now,
+  });
+  if (report) return withCookies(report, [current.setCookie]);
   const board = deps.boards(org, current.session.login.toLowerCase());
   const session = current.session;
   const web = hostedBoard({
