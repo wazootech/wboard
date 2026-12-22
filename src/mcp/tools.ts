@@ -101,7 +101,7 @@ export function createTools(deps: ToolDeps): Tool[] {
       description: "Release a work item when you stop working on it, finished or not.",
       inputSchema: { type: "object", properties: { task: TASK, session: SESSION }, required: ["task"] },
       run: async (args) => (
-        await deps.presence().release(text(args.task) ?? "", text(args.session) ?? deps.session),
+        await deps.presence().release(text(args.task) ?? "", text(args.session) || deps.session),
         `released ${text(args.task)}`
       ),
     },
