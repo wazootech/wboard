@@ -305,12 +305,14 @@
         const under = continues
           ? [`Continue under ${continues.delegation} · ${continues.writeRuns} of ${continues.max} write runs used`]
           : [];
+        const replaces = shown.supersedes ? [`Replaces ${shown.supersedes}`] : [];
         const refused =
           shown.continues && shown.changed && shown.reason
             ? [`Refused: ${shown.changed.join(", ")} ${shown.reason}`]
             : [];
         return [
           ...under,
+          ...replaces,
           ...refused,
           terms.workItem,
           labels.payer,
@@ -391,6 +393,8 @@
             const asked = fetchTerms(task, choice, payer, supersedes).then((shown) => {
               const entry = { ...shown, payer, supersedes };
               if (entry.termsHash) ready.set(key, { ...entry, hour: hourOf() });
+              // The kept entry may name a delegation that has ended, so a refused fresh look drops it.
+              else if (fresh) ready.delete(key);
               if (pending.get(key) === asked) pending.delete(key);
               return entry;
             });

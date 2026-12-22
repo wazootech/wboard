@@ -6,6 +6,9 @@ const MAX_TEXT = 200;
 
 const HASH = /^[0-9a-f]{64}$/;
 
+/** DELEGATION_ID is a delegation ID as wboard mints it: `dlg_` and a UUID. It goes into the intent key, so its length is bounded. */
+const DELEGATION_ID = /^dlg_[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
 /** checked says why a Start request is malformed, or undefined when it is sound. */
 export function checked(request: StartGrantRequest): string | undefined {
   const { run, models } = request;
@@ -15,7 +18,9 @@ export function checked(request: StartGrantRequest): string | undefined {
   if (run.payer !== "org" && run.payer !== "personal") return "pick who pays";
   if (!Array.isArray(models) || !models.includes(run.model)) return `${run.model} is not allowed`;
   if (request.termsHash !== undefined && typeof request.termsHash !== "string") return "termsHash is a string";
-  if (request.supersedes !== undefined && typeof request.supersedes !== "string") return "supersedes is a string";
+  const { supersedes } = request;
+  if (supersedes !== undefined && (typeof supersedes !== "string" || !DELEGATION_ID.test(supersedes)))
+    return "supersedes is a delegation ID";
   return checkStamp(request.definition);
 }
 

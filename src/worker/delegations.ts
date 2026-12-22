@@ -116,7 +116,7 @@ export class DelegationStore {
   narrow(id: string, change: Pick<Narrowing, "term" | "to" | "by">, clearsBinding = false): Delegation {
     if (!NARROWABLE.includes(change.term)) throw new Error(`${String(change.term)} is not a term that narrows`);
     const d = this.mustGet(id);
-    if (!OPEN.includes(d.status)) throw new Error(`a ${d.status} delegation cannot be narrowed`);
+    if (!OPEN.includes(d.status)) throw new Error(`this delegation is ${d.status}, so it cannot be narrowed`);
     const at = this.now();
     const result = applyNarrowing(d.effective, change.term, change.to);
     if (!result.ok) throw new Error(result.reason);
@@ -131,7 +131,7 @@ export class DelegationStore {
   /** park refuses new runs until a person decides, naming which limit bound. A live run is left to end. */
   park(id: string, binding: Parked["binding"], decision: Parked["decision"] = "narrow"): Delegation {
     const d = this.mustGet(id);
-    if (d.status !== "granted") throw new Error(`a ${d.status} delegation cannot be parked`);
+    if (d.status !== "granted") throw new Error(`this delegation is ${d.status}, so it cannot be parked`);
     const at = this.now();
     const next: Delegation = { ...d, status: "parked", parked: { at, binding, decision } };
     return this.events.atomically(() => {
@@ -145,7 +145,7 @@ export class DelegationStore {
   retract(id: string, by: string, reason: string): Delegation {
     const d = this.mustGet(id);
     if (d.status !== "draft" && !OPEN.includes(d.status))
-      throw new Error(`a ${d.status} delegation cannot be retracted`);
+      throw new Error(`this delegation is ${d.status}, so it cannot be retracted`);
     const next = retractedCopy(d, by, reason, this.now());
     return this.events.atomically(() => {
       saveDelegation(this.sql, next);
@@ -158,7 +158,7 @@ export class DelegationStore {
   guard(id: DelegationId): Delegation {
     const d = this.mustGet(id);
     this.check(d);
-    if (d.status !== "granted") throw new Error(`a ${d.status} delegation takes no new runs`);
+    if (d.status !== "granted") throw new Error(`this delegation is ${d.status}, so it takes no new runs`);
     return d;
   }
 

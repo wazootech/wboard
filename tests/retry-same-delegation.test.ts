@@ -3,6 +3,9 @@ import { newRecord } from "@/backend/records.ts";
 import { cloudStart } from "@/hosted/cloud-start.ts";
 import { cloudTerms } from "@/hosted/cloud-terms.ts";
 import { type HostStartDeps, hostStart, startOnHost } from "@/hosted/host-start.ts";
+import { signatureOf, termsHash } from "@/core/delegation/sign.ts";
+import type { DelegationId } from "@/core/delegation/types.ts";
+import { saveDelegation } from "@/worker/delegation-rows.ts";
 import { startGrant } from "@/worker/start-grant.ts";
 import { signedDelegation } from "./fixtures/delegation-fixture.ts";
 import { FakeAdapter } from "./fixtures/fake-adapter.ts";
@@ -224,4 +227,71 @@ test("starting with new terms right after a failed Start is its own intent, not 
   finish(w);
   const result = startGrant(w.grants, { ...wanted(w), supersedes: first!.delegation! });
   expect(result.kind).toBe("new");
+});
+
+test("a superseding grant closes both open delegations the old code could leave on a work item", async () => {
+  const w = startWorld();
+  await cloudStart(w.deps, TASK, MODEL);
+  finish(w);
+  w.now.at += 120_000;
+  const [first] = w.delegations.forTask(TASK);
+  // The store refuses a second open delegation now, so the row is copied under another ID as the old code left it.
+  const second = { ...first!, id: `dlg_${crypto.randomUUID()}` as DelegationId, intentKey: "old code" };
+  saveDelegation(w.sql, second, true);
+  expect(w.delegations.forTask(TASK).map((d) => d.status)).toEqual(["granted", "granted"]);
+  expect(startGrant(w.grants, { ...wanted(w), supersedes: first!.id }).kind).toBe("new");
+  const all = w.delegations.forTask(TASK);
+  const next = all.find((d) => d.status === "granted")!;
+  expect(all.filter((d) => d.status === "superseded").map((d) => d.supersededBy)).toEqual([next.id, next.id]);
+  expect(all).toHaveLength(3);
+});
+
+/** openOnTwoModels leaves the work item under one open delegation whose terms allow MODEL and "other". */
+async function openOnTwoModels(w: ReturnType<typeof startWorld>) {
+  await cloudStart(w.deps, TASK, MODEL);
+  finish(w);
+  w.now.at += 120_000;
+  const [first] = w.delegations.forTask(TASK);
+  w.delegations.retract(first!.id, first!.delegator, "replaced by two models");
+  const { granted, delegator } = first!;
+  const terms = { ...granted, model: { ...granted.model, value: { allow: [MODEL, "other"], chosen: MODEL } } };
+  const base = {
+    org: "acme",
+    id: `dlg_${crypto.randomUUID()}` as DelegationId,
+    delegator,
+    termsHash: termsHash(terms),
+  };
+  const signature = signatureOf(w.grants.key!, base);
+  const next = { ...first!, ...base, granted: terms, effective: terms, signature, intentKey: "two models" };
+  return w.delegations.grant(next, delegator);
+}
+
+test("the model is part of a Start's intent: another allowed model in the same minute is not a double click", async () => {
+  const w = startWorld();
+  const open = await openOnTwoModels(w);
+  const [a, b] = [wanted(w), wanted(w, { model: "other" })];
+  for (const request of [a, b]) request.run.budgetCents = 1;
+  expect(startGrant(w.grants, a).kind).toBe("new");
+  finish(w);
+  expect(startGrant(w.grants, a).kind).toBe("existing");
+  expect(startGrant(w.grants, b).kind).toBe("new");
+  const runs = w.store.forTask(TASK).filter((run) => run.delegation === open.id);
+  expect(runs.map((run) => run.model)).toEqual([MODEL, "other"]);
+  expect(w.delegations.forTask(TASK).filter((d) => d.status === "granted")).toHaveLength(1);
+});
+
+test("superseding a delegation that has ended is refused at the preview and at the Start", async () => {
+  const w = startWorld();
+  await cloudStart(w.deps, TASK, MODEL);
+  finish(w);
+  w.now.at += 120_000;
+  const [old] = w.delegations.forTask(TASK);
+  w.delegations.retract(old!.id, old!.delegator, "stopped");
+  const request = { ...wanted(w), supersedes: old!.id };
+  for (const preview of [true, false])
+    expect(startGrant(w.grants, { ...request, preview })).toMatchObject({
+      kind: "refused",
+      reason: "the delegation to supersede is no longer open on this work item; start again",
+    });
+  expect(w.delegations.forTask(TASK)).toHaveLength(1);
 });
