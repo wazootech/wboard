@@ -98,6 +98,7 @@ describe("DEFAULT_ALWAYS_HUMAN", () => {
     ["docs/ARCHITECTURE.md", "docs/ARCHITECTURE.md"],
     ["docs/glossary.yml", "docs/glossary.yml"],
     ["tests/verdict-*", "tests/verdict-gate.test.ts"],
+    ["tests/__snapshots__/verdict-*.snap", "tests/__snapshots__/verdict-reads.test.ts.snap"],
     ["tests/seal-*", "tests/seal-rollup.test.ts"],
     ["tests/waiver-*", "tests/waiver-withdraw.test.ts"],
     ["tests/override-*", "tests/override-route.test.ts"],

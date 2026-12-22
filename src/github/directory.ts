@@ -96,7 +96,7 @@ export function knownDirectory(): RepoDirectory {
  * fixedDirectory is a directory of one repository whose locator is already known, for code that holds `owner/repo` and
  * reads it with no lookup. Its ref is process-local and never stored.
  */
-export function fixedDirectory(locator: string): RepoDirectory & { ref: RepoRef } {
+function fixedDirectory(locator: string): RepoDirectory & { ref: RepoRef } {
   const name = locator.toLowerCase();
   const ref: RepoRef = { repo: mintRepoId(), binding: { provider: GITHUB, id: name } };
   return {

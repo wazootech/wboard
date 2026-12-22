@@ -41,6 +41,7 @@ test("the sensitive files outside those folders are protected (#427)", () => {
     "src/host/run-prep.ts",
     "src/host/prompts.ts",
     "tests/github-boundary.test.ts",
+    "tests/__snapshots__/verdict-reads.test.ts.snap",
     "tests/scm-fact.test.ts",
     "tests/waiver-withdraw.test.ts",
     "docs/ARCHITECTURE.md",

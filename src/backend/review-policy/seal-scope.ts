@@ -32,11 +32,11 @@ export async function scopeFor(review: ReviewSettings, run: RunRecord, now: numb
   const ref = parseTask(run.task);
   if (!ref) return undefined;
   const repository = `${ref.owner}/${ref.repo}`;
-  // A failure to get a token is transient, like any GitHub outage.
-  const source = await readerFor(review, ref.repo).then(
-    async (read) => read.scope(await repoIn(read, repository)),
-    () => unreadable(),
-  );
+  // A failure to get a token is transient, like any GitHub outage. So is a repository the reader will not name: a throw
+  // here would store no seal, and such runs would fill every sweep.
+  const source = await readerFor(review, ref.repo)
+    .then(async (read) => read.scope(await repoIn(read, repository)))
+    .catch(() => unreadable());
   const pull = run.done ? pullIn(run.task, run.done) : undefined;
   const scope = await captureScope(source, { repository, branch: branchFor(run.task), ...(pull && { pull }) });
   const late = now - (run.endedAt ?? now) >= CAPTURE_DEADLINE_MS;

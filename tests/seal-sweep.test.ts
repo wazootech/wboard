@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { hostAdapter } from "@/backend/host-adapter.ts";
 import { syncSession } from "@/worker/cloud-sync.ts";
+import { knownDirectory } from "@/github/directory.ts";
 import { sweepSeals } from "@/worker/seal-sweep.ts";
 import { NOW } from "./fixtures/event-draft.ts";
 import { down, gh, good, sealWorld } from "./fixtures/seal-world.ts";
@@ -111,4 +112,22 @@ test("the sweep seals a run of the host adapter", async () => {
   put("ws_host", { adapter: "host" } as never);
   await sweepSeals(deps);
   expect(store.forRun("ws_host")).toHaveLength(1);
+});
+
+test("runs whose repository cannot be named are sealed, and never hold back the next one (#365)", async () => {
+  gh.source = good();
+  const { deps, put, store } = sealWorld();
+  const reader = deps.review!.reader;
+  deps.review!.reader = async (repo) => {
+    const read = await reader(repo);
+    // As the settings' own directory answers: a repository named `.` is not one.
+    return repo === "." ? { ...read, directory: knownDirectory() } : read;
+  };
+  const bad = Array.from({ length: 10 }, (_, i) => `ws_bad${i}`);
+  for (const id of bad) put(id, { task: "acme/.#7" });
+  put("ws_good");
+  await sweepSeals(deps);
+  await sweepSeals(deps);
+  for (const id of bad) expect(store.forRun(id).at(-1)?.scopes[0]?.status).toBe("missing");
+  expect(store.forRun("ws_good").at(-1)?.scopes[0]?.status).toBe("ready");
 });
