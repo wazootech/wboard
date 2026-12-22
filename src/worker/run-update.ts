@@ -17,6 +17,8 @@ export interface RunUpdate {
   done?: string;
   /** What wboard did with a reviewer's verdict (#158). Applied even once the reviewer ended, under its claim. */
   act?: ReviewAction;
+  /** How saving the reviewer's verdict record ended (#326). Applied even once the reviewer ended, only while due. */
+  verdictRecord?: "saved" | "never";
   /** When the run's new GitHub token expires, once wboard rotated it (#183). Ignored once the run ended. */
   githubExpiresAt?: number;
 }

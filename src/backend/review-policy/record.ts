@@ -96,6 +96,12 @@ export interface ReviewRecord {
   findings?: FindingsReport;
   /** outputHash is the SHA-256 of the reviewer's last message as read; absent on an older run. */
   outputHash?: string;
+  /**
+   * verdictRecord is where the review's verdict record (#326) stands. It is stamped `due` with the verdict, so a review
+   * without it ended before the stamp existed. `saved` means the record is stored; `never`, that none can be made. The
+   * gate does not read it yet.
+   */
+  verdictRecord?: "due" | "saved" | "never";
   /** action is what wboard did with the verdict (#158), once a sync claimed it. */
   action?: ReviewAction;
 }
@@ -108,6 +114,16 @@ export function awaitsAction(review: ReviewRecord | undefined): boolean {
   if (!review?.verdict) return false;
   const action = review.action;
   return !action || action.stage === "acting" || action.deploy === "pending";
+}
+
+/** owesRecord is true for a review whose verdict record is still to be saved; the sweep tries again (#326). */
+export function owesRecord(review: ReviewRecord | undefined): boolean {
+  return review?.verdict !== undefined && review.verdictRecord === "due";
+}
+
+/** applyRecord settles a `due` verdict record; a settled one never changes. */
+export function applyRecord(review: ReviewRecord, state: "saved" | "never"): ReviewRecord {
+  return review.verdictRecord === "due" ? { ...review, verdictRecord: state } : review;
 }
 
 /** FixRecord marks a writer session started to fix a pull request after a review asked for changes (#158). */
@@ -182,6 +198,7 @@ export function readReviewer(review: ReviewRecord, status: NativeStatus): Review
     review: {
       ...review,
       verdict: verdict.verdict,
+      verdictRecord: "due",
       summary: verdict.summary,
       ...(verdict.findings && { findings: verdict.findings }),
       ...(verdict.outputHash && { outputHash: verdict.outputHash }),

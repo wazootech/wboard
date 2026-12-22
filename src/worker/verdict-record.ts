@@ -28,6 +28,15 @@ function current(all: readonly VerdictRecord[], pullRequest: string): VerdictRec
   return all.find((v) => v.pullRequest === pullRequest && !replaced.has(v.id));
 }
 
+/** NoRecord is a refusal no retry can change: this review never gets a record. */
+export class NoRecord extends Error {}
+
+/** outranked is true when the current record's review is of a later round than this one, or its round is unknown. */
+async function outranked(internal: SyncDeps["internal"], before: VerdictRecord, round: number): Promise<boolean> {
+  const run = before.verifier.runId ? await internal.get(before.verifier.runId) : undefined;
+  return !(run?.review !== undefined && run.review.round <= round);
+}
+
 /** ciOf is the checks as read, and unavailable, never green, when the pull request could not be read. */
 function ciOf(facts: ReviewFacts | undefined): CheckState {
   return facts?.ci ?? "unavailable";
@@ -35,8 +44,8 @@ function ciOf(facts: ReviewFacts | undefined): CheckState {
 
 /**
  * recordVerdict records the verdict object for a completed review, once: it returns without a write when a record of
- * this reviewer run exists, and a later round supersedes the pull request's current record. It throws on a failure; the
- * caller logs it and goes on.
+ * this reviewer run exists, and a later round supersedes the pull request's current record. A late record from an older
+ * round is refused (#326). It throws on a failure, NoRecord when a retry would end the same way; the caller logs it.
  */
 export async function recordVerdict(deps: SyncDeps, reviewer: RunRecord, facts?: ReviewFacts): Promise<void> {
   const { internal } = deps;
@@ -44,12 +53,13 @@ export async function recordVerdict(deps: SyncDeps, reviewer: RunRecord, facts?:
   if (!internal.verdicts || !internal.appendVerdict || !review?.verdict || !review.writer) return;
   const task = reviewer.task;
   const pullRequest = verdictPull(task, review.pullRequest);
-  if (pullRequest === undefined) return;
+  if (pullRequest === undefined) throw new NoRecord("the pull request is not in the repository");
   const all = await internal.verdicts(task);
   if (all.some((v) => v.verifier.runId === reviewer.id)) return;
   const writer = await internal.get(review.writer);
   const { head, baseSha, syncHash, syncBase } = review;
-  if (!writer?.profile || !head || !baseSha || !syncHash || !syncBase) throw new Error(`no inputs for ${reviewer.id}`);
+  if (!writer?.profile || !head || !baseSha || !syncHash || !syncBase)
+    throw new NoRecord(`no inputs for ${reviewer.id}`);
   const covered = review.covered;
   const seals = (await internal.sealsFor?.(writer.id)) ?? [];
   const made = fromReviewer({
@@ -94,8 +104,10 @@ export async function recordVerdict(deps: SyncDeps, reviewer: RunRecord, facts?:
     checkpointId: sealAt(seals, head),
     now: deps.now(),
   });
-  if (!made.ok) throw new Error(`verdict refused: ${made.refusal}`);
+  if (!made.ok) throw new NoRecord(`verdict refused: ${made.refusal}`);
   const before = current(all, pullRequest);
+  if (before && (await outranked(internal, before, review.round)))
+    throw new NoRecord(`${reviewer.id} is an older round`);
   // The org is the one this access reaches, as a seal's is: the store refuses a record that names another.
   const org = internal.org ?? made.record.org;
   const record = { ...made.record, org, ...(before && { supersedes: before.id }) };

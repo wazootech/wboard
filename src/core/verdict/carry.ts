@@ -7,6 +7,8 @@ import { syncHashOf } from "@/core/verdict/sync-hash.ts";
 export interface CarryLive extends LiveState {
   headSha: string;
   baseSha: string;
+  /** The writer's seal at the new head, or null when it has none; the old head's seal is never carried (#326). */
+  checkpointId: string | null;
 }
 
 /**
@@ -30,6 +32,7 @@ export function carryOf(
     supersedes: verdict.id,
     headSha: live.headSha,
     baseSha: live.baseSha,
+    checkpointId: live.checkpointId,
     coverage: { covers: [...covers], syncHash: syncHashOf(coveredFiles(covers, live.files)), syncBase: live.baseTip },
     carry: {
       fromVerdict: verdict.id,

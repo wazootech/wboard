@@ -41,6 +41,23 @@ const facts = (over: Partial<VerdictFacts> = {}): VerdictFacts => ({
 const human = (code: string) => ({ outcome: "human", reason: expect.stringContaining(code) });
 
 describe("gateVerdict, the verdict's own conditions", () => {
+  test("a pass whose checks do not all hold never merges, but findings still reach the writer (#326)", () => {
+    const check = (status: "holds" | "broken" | "not_checked") => ({ name: "required_checks", status });
+    const bare = { evidence: [] };
+    for (const [checks, code] of [
+      [[check("not_checked")], "checks_unavailable"],
+      [[check("holds"), { name: "scope_not_checked", status: "not_checked" as const }], "checks_unavailable"],
+      [[], "checks_unavailable"],
+    ] as const) {
+      const result = gateVerdict(verdict({ ...bare, checks: [...checks] }), facts(), open);
+      expect(result).toMatchObject({ ...human(code), failureReason: "checks_unavailable" });
+    }
+    const broken = verdict({ ...bare, status: "pass_with_notes", checks: [check("broken")] });
+    expect(gateVerdict(broken, facts(), open)).toMatchObject(human("checks_failed"));
+    const fail = verdict({ ...bare, status: "fail", checks: [check("not_checked")] });
+    expect(gateVerdict(fail, facts(), open).outcome).toBe("iterate");
+  });
+
   test("a pass with every other condition green merges", () => {
     expect(gateVerdict(verdict(), facts(), open)).toMatchObject({ outcome: "merge", definition: "unstamped" });
   });

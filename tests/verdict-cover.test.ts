@@ -42,13 +42,18 @@ async function world(real = false) {
   });
   r.say("fake_2", "merge");
   await syncOrg(r.deps);
-  return { r, stored, store };
+  // Every record's reviewer run is in the registry, as in production: a later record reads its round there.
+  const runs = new Map<string, RunRecord>();
+  const get = r.deps.internal.get;
+  r.deps.internal.get = async (id) => runs.get(id) ?? get(id);
+  return { r, stored, store, runs };
 }
 
 /** later records the review again as a new reviewer run with `review` changed. */
 async function later(w: Awaited<ReturnType<typeof world>>, id: string, review: Partial<RunRecord["review"]> = {}) {
   const run = w.r.reviewers()[0] as RunRecord;
   const next = { ...run, id, review: { ...run.review!, ...review } };
+  w.runs.set(id, next);
   await recordVerdict(w.r.deps, next, facts());
   return w.stored.at(-1);
 }
@@ -171,6 +176,16 @@ describe("what the record keeps of the review (#323)", () => {
     expect(again?.supersedes).toBe(first.id);
     // A third round follows the second, not the first that was already superseded.
     expect((await later(w, "ws_third", { round: 3 }))?.supersedes).toBe(again!.id);
+  });
+
+  test("a late record from an older round never supersedes a newer round's (#326)", async () => {
+    const w = await world();
+    const second = await later(w, "ws_two", { round: 2 });
+    await expect(later(w, "ws_late", { round: 1 })).rejects.toThrow("ws_late is an older round");
+    expect(w.stored.at(-1)).toBe(second!);
+    // A current record whose run cannot be read has no known round, so nothing supersedes it.
+    w.runs.delete("ws_two");
+    await expect(later(w, "ws_three", { round: 3 })).rejects.toThrow("older round");
   });
 
   test("the record names the org the store belongs to, which refuses any other", async () => {
