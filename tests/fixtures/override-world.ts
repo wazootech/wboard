@@ -17,7 +17,7 @@ export interface Shown {
   overrides: { by: string; applies: boolean; headSha: string }[];
   seq: number;
   by: string;
-  unreviewedHead: boolean;
+  unreviewedHead: boolean | "unknown";
 }
 
 /** said is a POST body that repeats what a preview showed. */
@@ -34,27 +34,21 @@ export const said = ({ decisionSeq, headSha, patchIdentity }: Partial<Shown>, ov
 export async function overrideWorld(
   outcome: GateOutcome | "undecided" = "human",
   options: Options = {},
-  /** carried is the head of a verdict record the gate decided from, when it used one. */
-  carried?: string,
+  /** verdicts are stored verdict records: the head each is about, and the run that gave it, this one by default. */
+  verdicts: { headSha: string; runId?: string }[] = [],
 ) {
   const review = { pullRequest: PULL, round: 1, writer: "ws_0", head: HEAD, verdict: "human" as const };
   const w = await waiverWorld({ ...options, run: { done: undefined, review, ...options.run } });
   const internal = internalFor("acme", w.object);
   if (outcome !== "undecided") {
-    const verdictId = carried ? "vd_carried" : undefined;
-    if (carried) {
-      createVerdictTables(w.sql);
-      const columns = "id, content_hash, work_item, pull_request, recorded_at, detail";
-      const detail = JSON.stringify({ id: verdictId, headSha: carried });
-      w.sql.exec(
-        `INSERT INTO verdicts (${columns}) VALUES (?, 'h', ?, ?, 0, ?)`,
-        verdictId!,
-        w.record.task,
-        PULL,
-        detail,
-      );
-    }
-    const act = { claim: "claim-1", outcome, reason: "the reviewer asks for a person", at: Date.now(), verdictId };
+    createVerdictTables(w.sql);
+    const columns = "id, content_hash, work_item, pull_request, recorded_at, detail";
+    verdicts.forEach(({ headSha, runId = w.record.id }, i) => {
+      const detail = JSON.stringify({ id: `vd_${i}`, headSha, verifier: { runId } });
+      const insert = `INSERT INTO verdicts (${columns}) VALUES (?, ?, ?, ?, 0, ?)`;
+      w.sql.exec(insert, `vd_${i}`, `h${i}`, w.record.task, PULL, detail);
+    });
+    const act = { claim: "claim-1", outcome, reason: "the reviewer asks for a person", at: Date.now() };
     await internal.update(w.record.id, { act: { ...act, stage: "acting" } });
     await internal.update(w.record.id, { act: { ...act, stage: "done" } });
   }

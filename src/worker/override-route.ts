@@ -15,7 +15,7 @@ export interface OverrideState {
   reason: string;
   task: string;
   pullRequest: string;
-  reviewedHead: string | null;
+  reviewedHeads: string[];
   /** startedBy is the GitHub account that started the run. */
   startedBy: number | null;
   overrides: GateOverride[];
@@ -40,7 +40,7 @@ export async function handleOverrides(
   try {
     const runId = decodeURIComponent(new URL(request.url).pathname.slice(OVERRIDES_PATH.length));
     if (request.method === "GET") {
-      const { run, event, outcome, reviewedHead } = decisionOf(log, runs, runId);
+      const { run, event, outcome, reviewedHeads } = decisionOf(log, runs, runId);
       const review = run.review!;
       const state: OverrideState = {
         decisionSeq: event.seq,
@@ -48,7 +48,7 @@ export async function handleOverrides(
         reason: review.action?.reason ?? "",
         task: run.task,
         pullRequest: review.pullRequest,
-        reviewedHead,
+        reviewedHeads,
         startedBy: run.userId ?? null,
         overrides: overridesOf(log, run.id),
       };
@@ -57,6 +57,8 @@ export async function handleOverrides(
     if (request.method !== "POST") return Response.json({ error: "method not allowed" }, { status: 405 });
     const { userId, decisionSeq, headSha, patchIdentity, reasonCategory, why } =
       (await request.json()) as OverrideRequest;
+    // A string would still find the profile, and then never match the account that started the run.
+    if (!Number.isInteger(userId) || userId <= 0) throw new Error("override refused: not a GitHub account ID");
     const person = profileOfAccount(kv, userId);
     if (!person || !profileHas(kv, person)) throw new Error("override refused: no person profile records it");
     const decision = decisionOf(log, runs, runId);

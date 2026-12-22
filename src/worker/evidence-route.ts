@@ -1,9 +1,9 @@
+import type { RunRecord } from "@/core/run.ts";
 import type { EventLog } from "@/worker/event-log.ts";
 import { handleOverrides, OVERRIDES_PATH } from "@/worker/override-route.ts";
 import { readRuns } from "@/worker/run-tables.ts";
-import { loadVerdict } from "@/worker/verdict-rows.ts";
 import { handleSealsAt, type SealStorage, SEALS_PATH } from "@/worker/seal-route.ts";
-import { handleVerdictsAt, VERDICTS_PATH } from "@/worker/verdict-route.ts";
+import { handleVerdictsAt, VERDICTS_PATH, verdictsAt } from "@/worker/verdict-route.ts";
 
 /** isEvidencePath is true for the internal routes of checkpoint seals, verdicts and gate overrides. */
 export function isEvidencePath(path: string): boolean {
@@ -17,7 +17,11 @@ export function handleEvidenceAt(request: Request, storage: SealStorage, log: Ev
     const runs = {
       get: (id: string) => readRuns(storage.sql, "id = ?", [id])[0],
       forTask: (task: string) => readRuns(storage.sql, "task = ?", [task]),
-      verdictHead: (id: string) => loadVerdict(storage.sql, id)?.headSha,
+      verdictHeads: (run: RunRecord) =>
+        verdictsAt(storage.sql, log)
+          .forWorkItem(run.task)
+          .filter((v) => v.verifier.runId === run.id)
+          .map((v) => v.headSha),
     };
     return handleOverrides(request, log, runs, storage.kv);
   }

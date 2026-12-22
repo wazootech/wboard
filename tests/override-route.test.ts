@@ -41,6 +41,7 @@ describe("recording an override", () => {
       head_sha: w.gh.head,
       patch_identity: shown.body.patchIdentity,
       own_run: true,
+      unreviewed_head: false,
     });
     expect(event!.sensitive).toEqual({ why: "the finding is about dead code" });
     // A record only: the run, its action and the decision are as they were, and no waiver or other event appears.
@@ -89,12 +90,35 @@ describe("recording an override", () => {
     expect(w.events()).toHaveLength(1);
   });
 
-  test("a verdict carried to a new head counts that head as reviewed", async () => {
-    const w = await overrideWorld("human", {}, "d".repeat(40));
-    w.gh.head = "d".repeat(40);
-    expect((await w.send("gate-override")).body.unreviewedHead).toBe(false);
-    await w.send("override-gate");
-    expect(w.events()[0]!.detail.unreviewed_head).toBeUndefined();
+  test("every head a verdict of this review was about counts as reviewed, and no other run's", async () => {
+    const [read, middle, last, others] = ["a", "b", "d", "e"].map((c) => c.repeat(40)) as [
+      string,
+      string,
+      string,
+      string,
+    ];
+    const records = [{ headSha: middle }, { headSha: last }, { headSha: others, runId: "ws_other" }];
+    const w = await overrideWorld("human", {}, records);
+    // Back at the head the reviewer read, the middle of two carries, the last one, and another run's.
+    for (const [head, unreviewed] of [
+      [read, false],
+      [middle, false],
+      [last, false],
+      [others, true],
+    ] as const) {
+      w.gh.head = head;
+      expect((await w.send("gate-override")).body.unreviewedHead).toBe(unreviewed);
+      await w.send("override-gate");
+      expect(w.events().at(-1)!.detail.unreviewed_head).toBe(unreviewed);
+    }
+  });
+
+  test("with no reviewed head stored, the preview and the event say unknown", async () => {
+    const review = { pullRequest: PULL, round: 1, writer: "ws_0", verdict: "human" as const };
+    const w = await overrideWorld("human", { run: { review } });
+    expect((await w.send("gate-override")).body.unreviewedHead).toBe("unknown");
+    expect((await w.send("override-gate")).body.unreviewedHead).toBe("unknown");
+    expect(w.events()[0]!.detail.unreviewed_head).toBe("unknown");
   });
 
   test("each person holds their own override", async () => {
@@ -128,7 +152,7 @@ describe("recording an override", () => {
     w.gh.head = "d".repeat(40);
     expect((await w.send("gate-override")).body.unreviewedHead).toBe(true);
     await w.send("override-gate");
-    expect(w.events().map((e) => e.detail.unreviewed_head)).toEqual<unknown[]>([undefined, true]);
+    expect(w.events().map((e) => e.detail.unreviewed_head)).toEqual<unknown[]>([false, true]);
   });
 
   test("two different reasons at once record one", async () => {
@@ -221,6 +245,29 @@ describe("who may not", () => {
     expect(got).toMatchObject({ status: 403, body: { error: "sign out and in again to record an override" } });
   });
 
+  test("a role taken away during the reads records nothing", async () => {
+    const w = await overrideWorld();
+    const body = said((await w.send("gate-override")).body);
+    let reads = 0;
+    w.gh.onPermission = () => {
+      if (++reads === 2) w.gh.permission = { permission: "read", role_name: "read" };
+    };
+    expect((await w.send("override-gate", { body })).status).toBe(403);
+    expect(reads).toBe(2);
+    expect(w.events()).toEqual([]);
+  });
+
+  test("the object takes only a positive whole account ID", async () => {
+    const w = await overrideWorld();
+    const profile = w.kv.get("github-profile:42");
+    for (const userId of ["42", 0, -1, 1.5]) {
+      w.kv.set(`github-profile:${userId}`, profile);
+      const got = await w.post({ userId });
+      expect(got).toMatchObject({ status: 409, body: { error: expect.stringContaining("account ID") } });
+    }
+    expect(w.events()).toEqual([]);
+  });
+
   test("someone without write learns nothing about the decision", async () => {
     const w = await overrideWorld("merge");
     w.gh.permission = { permission: "read", role_name: "read" };
@@ -283,6 +330,14 @@ describe("what cannot be overridden", () => {
     }
   });
 
+  test("an older review of the pull request replaces nothing", async () => {
+    const w = await overrideWorld();
+    const review = { pullRequest: PULL, round: 0, writer: "ws_0", verdict: "merge" as const };
+    const older = { id: "ws_2", intentKey: "r0", startedAt: w.record.startedAt - 1, state: "completed" as const };
+    saveRun(w.sql, session({ ...older, review }), true);
+    expect((await w.send("override-gate")).status).toBe(200);
+  });
+
   test("a newer review that ended without a verdict, or of another pull request, replaces nothing", async () => {
     const review = { pullRequest: PULL, round: 2, writer: "ws_0" };
     const other = { ...review, pullRequest: "https://github.com/acme/app/pull/6" };
@@ -318,7 +373,7 @@ describe("what cannot be overridden", () => {
 
 test("an override applies only where both its head and its patch still hold", () => {
   const override = { seq: 2, decisionSeq: 1, by: "p", reasonCategory: "other" as const, at: 0 };
-  const named = { ...override, headSha: "a", patchIdentity: "x", unreviewedHead: false };
+  const named = { ...override, headSha: "a", patchIdentity: "x", unreviewedHead: false as const };
   expect(overrideApplies(named, { headSha: "a", patchIdentity: "x" })).toBe(true);
   expect(overrideApplies(named, { headSha: "b", patchIdentity: "x" })).toBe(false);
   expect(overrideApplies(named, { headSha: "a", patchIdentity: "y" })).toBe(false);

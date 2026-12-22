@@ -143,8 +143,8 @@ changes no verdict, waiver or delegation.
 - **Actor** is the person's profile, taken from the signed-in account. **Subject** is the decision's, with
   `supersedes_seq` set to the `gate_decided` event it answers.
 - **Detail.** `reason_category` (`finding_wrong`, `risk_accepted`, `verified_by_hand`, `urgent` or `other`), `head_sha`,
-  `patch_identity`, `own_run` when the person started the run, and `unreviewed_head` when the head is not the one the
-  gate's verdict was about. The object checks each value, since detail cannot be redacted. The reason text is the sensitive field `why`, so a
+  `patch_identity`, `own_run` when the person started the run, and `unreviewed_head`: `true` when no
+  verdict of the review was about this head, `false` when one was, `"unknown"` when no reviewed head is stored. The object checks each value, since detail cannot be redacted. The reason text is the sensitive field `why`, so a
   tombstone redacts it.
 - **Routes.** `GET /api/runs/<review run>/gate-override` previews and `POST .../override-gate` records, for a signed-in
   person with `write` on the work item's repository. The POST repeats `decisionSeq`, `headSha` and `patchIdentity` from

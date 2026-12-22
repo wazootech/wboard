@@ -1,5 +1,11 @@
 import { pullKey } from "@/backend/review-policy/pull.ts";
-import { type GateOverride, OVERRIDE_CATEGORIES, type OverrideCategory } from "@/core/log/override.ts";
+import {
+  type GateOverride,
+  OVERRIDE_CATEGORIES,
+  type OverrideCategory,
+  type Unreviewed,
+  unreviewedOf,
+} from "@/core/log/override.ts";
 import type { LogEvent } from "@/core/log/types.ts";
 import { isFinal } from "@/core/lifecycle.ts";
 import type { RunRecord } from "@/core/run.ts";
@@ -12,8 +18,8 @@ import { joinSensitive } from "@/worker/redact.ts";
 export interface RunsRead {
   get(id: string): RunRecord | undefined;
   forTask(task: string): RunRecord[];
-  /** verdictHead is the head a verdict record names: the one it was carried to, after a carry. */
-  verdictHead(verdictId: string): string | undefined;
+  /** verdictHeads lists the head of every verdict record a review run produced, carried ones included. */
+  verdictHeads(run: RunRecord): string[];
 }
 
 /** Decision is the gate's stored answer a person may override. */
@@ -21,8 +27,8 @@ export interface Decision {
   run: RunRecord;
   event: LogEvent;
   outcome: string;
-  /** reviewedHead is the head the gate's verdict was about, or null when none is stored. */
-  reviewedHead: string | null;
+  /** reviewedHeads is every head a verdict of this review was about: the one read, and each one carried to. */
+  reviewedHeads: string[];
 }
 
 /** Signing is one override to record, for the profile the object found for the signed-in account. */
@@ -81,9 +87,9 @@ export function decisionOf(log: EventLog, runs: RunsRead, runId: string): Decisi
       (!isFinal(r.state) || r.review.verdict),
   );
   if (newer) throw new Error("a newer review replaced this decision");
-  const judged = event.subject.verdict_id;
-  const reviewedHead = (judged ? runs.verdictHead(judged) : undefined) ?? run.review.head ?? null;
-  return { run, event, outcome, reviewedHead };
+  const read = run.review.head ? [run.review.head] : [];
+  const reviewedHeads = [...new Set([...read, ...runs.verdictHeads(run)])];
+  return { run, event, outcome, reviewedHeads };
 }
 
 const viewOf = (event: LogEvent): GateOverride => ({
@@ -93,7 +99,7 @@ const viewOf = (event: LogEvent): GateOverride => ({
   reasonCategory: event.detail.reason_category as OverrideCategory,
   headSha: String(event.detail.head_sha),
   patchIdentity: String(event.detail.patch_identity),
-  unreviewedHead: event.detail.unreviewed_head === true,
+  unreviewedHead: event.detail.unreviewed_head as Unreviewed,
   at: event.recorded_at,
 });
 
@@ -110,7 +116,7 @@ export function recordOverride(log: EventLog, decision: Decision, asked: Signing
   return log.transactionSync(() => {
     const problem = problemWith(asked);
     if (problem) throw new Error(`override refused: ${problem}`);
-    const { run, event, reviewedHead } = decision;
+    const { run, event, reviewedHeads } = decision;
     if (asked.decisionSeq !== event.seq) throw new Error("the gate decision changed since the preview");
     const held = eventsOf(log, "gate_overridden", run.id).find((e) => {
       const v = viewOf(e);
@@ -136,7 +142,7 @@ export function recordOverride(log: EventLog, decision: Decision, asked: Signing
         head_sha: asked.headSha,
         patch_identity: asked.patchIdentity,
         ...(asked.ownRun && { own_run: true }),
-        ...(asked.headSha !== reviewedHead && { unreviewed_head: true }),
+        unreviewed_head: unreviewedOf(asked.headSha, reviewedHeads),
       },
       content_hashes: [],
       sensitive: { why: asked.why },

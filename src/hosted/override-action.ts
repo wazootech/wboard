@@ -1,5 +1,5 @@
 import { MAX_WHY } from "@/core/seal/waiver.ts";
-import { OVERRIDE_CATEGORIES, overrideApplies, type GateOverride } from "@/core/log/override.ts";
+import { OVERRIDE_CATEGORIES, overrideApplies, unreviewedOf, type GateOverride } from "@/core/log/override.ts";
 import { repoPermission, roleAtLeast } from "@/hosted/repo-permission.ts";
 import { livePatch } from "@/hosted/waiver-live.ts";
 import { signer, type WaiverActionDeps } from "@/hosted/waiver-signer.ts";
@@ -22,6 +22,13 @@ async function call<T>(deps: WaiverActionDeps, runId: string, body?: object): Pr
   return answer;
 }
 
+/** mayRecord refuses unless the person holds `write` on the repository now. */
+async function mayRecord(deps: WaiverActionDeps, repository: string, userId: number): Promise<void> {
+  const { login, accessToken } = deps.session;
+  const role = await repoPermission(login, repository, accessToken, deps.fetch, userId);
+  if (!roleAtLeast(role, "write")) throw new Refused(403, `recording an override needs write on ${repository}`);
+}
+
 /**
  * prepare reads fresh everything an override rests on, and refuses unless this person may record one. They need a
  * profile, then `write` on the work item's repository, what merging on GitHub needs: both are checked before anything
@@ -29,17 +36,15 @@ async function call<T>(deps: WaiverActionDeps, runId: string, body?: object): Pr
  */
 async function prepare(deps: WaiverActionDeps, runId: string) {
   const { userId } = await signer(deps, "record an override");
-  const { login, accessToken } = deps.session;
   const run = await internalFor(deps.org, deps.presence).get(runId);
   if (!run) throw new Refused(409, "nothing to override: no such review");
   const repository = run.task.split("#")[0] as string;
-  const role = await repoPermission(login, repository, accessToken, deps.fetch, userId);
-  if (!roleAtLeast(role, "write")) throw new Refused(403, `recording an override needs write on ${repository}`);
+  await mayRecord(deps, repository, userId);
   const { startedBy, overrides, task, ...decision } = await call<OverrideState>(deps, runId);
-  const live = await livePatch({ task, done: decision.pullRequest }, accessToken, deps.fetch);
+  const live = await livePatch({ task, done: decision.pullRequest }, deps.session.accessToken, deps.fetch);
   const shown = overrides.map((o: GateOverride) => ({ ...o, applies: overrideApplies(o, live) }));
-  const marks = { ownRun: startedBy === userId, unreviewedHead: live.headSha !== decision.reviewedHead };
-  return { userId, terms: { runId, ...decision, ...live, ...marks, overrides: shown } };
+  const marks = { ownRun: startedBy === userId, unreviewedHead: unreviewedOf(live.headSha, decision.reviewedHeads) };
+  return { userId, repository, terms: { runId, ...decision, ...live, ...marks, overrides: shown } };
 }
 
 /** reasonOf takes the two things a person says; nothing else in the body is ever recorded. */
@@ -61,7 +66,7 @@ export function overrideActions(deps: WaiverActionDeps): OverrideActions {
     preview: async (runId) => (await prepare(deps, runId)).terms,
     async record(runId, body) {
       const said = reasonOf(body);
-      const { userId, terms } = await prepare(deps, runId);
+      const { userId, repository, terms } = await prepare(deps, runId);
       const seen = (body ?? {}) as Record<string, unknown>;
       const again = "; read the preview again";
       if (seen.headSha !== terms.headSha) throw new Refused(409, `the head changed since the preview${again}`);
@@ -70,6 +75,8 @@ export function overrideActions(deps: WaiverActionDeps): OverrideActions {
       // The object compares the decision, in the transaction of the write.
       const { headSha, patchIdentity } = terms;
       const decisionSeq = seen.decisionSeq as number;
+      // Again just before the write: the role may have been taken away during the reads above.
+      await mayRecord(deps, repository, userId);
       return call<GateOverride>(deps, runId, { ...said, userId, decisionSeq, headSha, patchIdentity });
     },
   };
