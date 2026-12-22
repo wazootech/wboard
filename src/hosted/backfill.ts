@@ -1,4 +1,5 @@
 import { REPORT_VERSION, reportDigest } from "@/core/scm/backfill-digest.ts";
+import { GITHUB_RULES } from "@/core/scm/github.ts";
 import { type Read, UNANSWERED } from "@/core/scm/backfill-refusal.ts";
 import { decideAll, type ReportEntry } from "@/core/scm/backfill.ts";
 import type { RepositoryIdReader } from "@/core/scm/repository.ts";
@@ -51,7 +52,7 @@ export interface Report {
 async function resolve(names: NamedRecords[], deps: BackfillDeps): Promise<Read[]> {
   const { most, atOnce, forMs } = deps.reads ?? READS;
   const started = deps.now();
-  const reads: Read[] = names.map(() => ({ ok: false, why: "not read" }));
+  const reads: Read[] = names.map(() => ({ ok: false, reason: "not_read" }));
   let next = 0;
   const worker = async () => {
     while (next < Math.min(names.length, most) && deps.now() - started < forMs) {
@@ -77,7 +78,7 @@ export async function backfillReport(deps: BackfillDeps, at?: Cutoff): Promise<R
   if (!response.ok) throw new Error(`the stored names were not read: HTTP ${response.status}`);
   const stored = (await response.json()) as StoredNames;
   const { cutoff, cut, unreadable } = stored;
-  const entries = decideAll(stored, await resolve(stored.names, deps));
+  const entries = decideAll(stored, await resolve(stored.names, deps), GITHUB_RULES);
   const missed = entries.some((e) => UNANSWERED.has(e.refusal));
   const complete = !missed && cut.length === 0 && Object.keys(unreadable).length === 0;
   const digest = reportDigest({ org: deps.org, cutoff, cut, unreadable, entries });

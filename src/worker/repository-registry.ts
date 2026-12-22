@@ -1,4 +1,5 @@
 import { idProblem, storableBindingProblem } from "@/core/scm/check.ts";
+import { providerRules, type ProviderRules } from "@/core/scm/naming.ts";
 import { mintRepoId } from "@/core/scm/repository.ts";
 import type { BindingRef, ProviderRef, RepoId, RepoRef } from "@/core/scm/types.ts";
 import type { LogSql } from "@/worker/event-log.ts";
@@ -9,17 +10,15 @@ import { createRepositoryTables } from "@/worker/repository-tables.ts";
 
 type Row = Record<string, unknown>;
 
-const isName = (name: unknown): boolean =>
-  typeof name === "string" && name.length <= 200 && /^[^/\s]+\/[^/\s]+$/.test(name);
-
 /**
  * RepositoryRegistry is an org's repositories in its PresenceObject (#250): a wboard ID for each, found by the
- * provider's own ID, and the names it was seen under. Nothing is removed, and names compare ignoring case.
+ * provider's own ID, and the names it was seen under. Nothing is removed, and each provider's rules say what a name is and which spellings are one.
  */
 export class RepositoryRegistry {
   constructor(
     private readonly sql: LogSql,
     private readonly now: () => number = Date.now,
+    private readonly rules: (provider: ProviderRef) => ProviderRules = providerRules,
   ) {
     createRepositoryTables(sql);
   }
@@ -33,6 +32,7 @@ export class RepositoryRegistry {
     const binding: BindingRef = { provider: { kind: provider.kind, instance: provider.instance }, id };
     const problem = storableBindingProblem(binding, "repository sighting") ?? idProblem(runId);
     if (problem) throw new Error(problem);
+    const { isName } = this.rules(binding.provider);
     if (!isName(name) || !isName(askedName)) throw new Error("repository sighting has no owner/repo name");
     if (!Number.isSafeInteger(readAt)) throw new Error("repository sighting has no read time");
     return this.sql.transactionSync(() => {
@@ -97,7 +97,7 @@ export class RepositoryRegistry {
        AND first_seen <= ? AND last_seen >= ?`,
       provider.kind,
       provider.instance,
-      name.toLowerCase(),
+      this.rules(provider).nameKey(name),
       at,
       at,
     );
@@ -135,8 +135,9 @@ export class RepositoryRegistry {
   // A period goes on only while it is the latest both for its repository and for its name. Anything seen in between, a
   // rename or another holder of the name, starts a new one. An answer read before the latest sighting of the name but
   // stored after it says nothing new about who holds the name now, so it is left out.
-  private see({ kind, instance }: ProviderRef, repo: RepoId, name: string, at: number): void {
-    const key = name.toLowerCase();
+  private see(provider: ProviderRef, repo: RepoId, name: string, at: number): void {
+    const { kind, instance } = provider;
+    const key = this.rules(provider).nameKey(name);
     const own = this.rows("SELECT seq FROM repository_names WHERE repo_id = ? ORDER BY seq DESC LIMIT 1", repo)[0];
     const held = this.rows(
       `SELECT seq, last_seen FROM repository_names WHERE kind = ? AND instance = ? AND name_key = ?

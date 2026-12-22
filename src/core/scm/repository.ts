@@ -3,16 +3,22 @@ import type { BindingRef, GovernedArea, RepoId, RepoRef, Repository } from "@/co
 
 const AREAS: GovernedArea[] = ["work_items", "changes", "definition"];
 
-function bindingKey(b: BindingRef): string {
+/** bindingKey is one text for a binding, so that a map can be keyed by it. */
+export function bindingKey(b: BindingRef): string {
   return JSON.stringify([b.provider.kind, b.provider.instance, b.id]);
 }
 
+/** ReadFailure is why a provider did not give a repository, in terms any provider has. */
+export type ReadFailure = "signed_out" | "forbidden" | "rate_limited" | "not_visible" | "legal" | "read_failed";
+
 /**
  * RepositoryIdRead is what a provider says of a work item's repository: its own ID, current name, and when it was
- * created there (ms, or null when it did not say), or why they were not read.
+ * created there (ms, or null when it did not say), or why they were not read: `reason` for wboard to act on, and
+ * `why` for a log line, in the provider's own terms.
  */
 export type RepositoryIdRead =
-  { ok: true; id: string; name: string; providerCreatedAt: number | null } | { ok: false; why: string };
+  | { ok: true; id: string; name: string; providerCreatedAt: number | null }
+  | { ok: false; reason: ReadFailure; why: string };
 
 /** RepositoryIdReader reads the repository of a work item as the starting person. It never throws. */
 export type RepositoryIdReader = (task: string) => Promise<RepositoryIdRead>;

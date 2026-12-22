@@ -1,10 +1,11 @@
-import { GITHUB } from "@/core/scm/github.ts";
+import { GITHUB, GITHUB_RULES, referenceName } from "@/core/scm/github.ts";
+import { bindingKey } from "@/core/scm/repository.ts";
 import { describe, expect, test } from "bun:test";
 import { type Approved, reportDigest } from "@/core/scm/backfill-digest.ts";
-import { type Read, WHY } from "@/core/scm/backfill-refusal.ts";
+import { type Read, whyOf } from "@/core/scm/backfill-refusal.ts";
 import { decideAll } from "@/core/scm/backfill.ts";
 import type { RepoId } from "@/core/scm/types.ts";
-import { collectNames, type NamedRecords, referenceName } from "@/core/scm/stored-names.ts";
+import { collectNames, type NamedRecords } from "@/core/scm/stored-names.ts";
 
 const A = "repo_00000000-0000-4000-8000-00000000000a" as RepoId;
 const B = "repo_00000000-0000-4000-8000-00000000000b" as RepoId;
@@ -21,10 +22,11 @@ const record = (over: Partial<NamedRecords> = {}): NamedRecords => ({
 const found: Read = { ok: true, id: "7", name: "acme/app", providerCreatedAt: 0 };
 type Known = Parameters<typeof decideAll>[0]["known"];
 const judge = (over: Partial<NamedRecords> = {}, read: Read = found, known: Known = {}) =>
-  decideAll({ names: [record(over)], known }, [read])[0]!;
+  decideAll({ names: [record(over)], known }, [read], GITHUB_RULES)[0]!;
 const confirmed = { runs: [{ repo: A, id: "7", count: 3 }], seen: [{ repo: A, id: "7" }] };
 /** since is a registry that first recorded ID 7 under `name` at `first`. */
-const since = (first: number, name = "acme/app") => ({ "7": [{ name, first, last: first }] });
+const key = bindingKey({ provider: GITHUB, id: "7" });
+const since = (first: number, name = "acme/app") => ({ [key]: [{ name, first, last: first }] });
 
 describe("what the backfill dry run proposes (#250)", () => {
   test("an older repository with nothing against it is linked, with what a person needs to judge it", () => {
@@ -58,7 +60,7 @@ describe("what the backfill dry run proposes (#250)", () => {
       { name: "acme/app", first: 1500, last: 1500 },
       { name: "acme/app", first: 900, last: 900 },
     ];
-    expect(judge({}, found, { "7": spans })).toMatchObject({ flags: [], confirmedSince: 900 });
+    expect(judge({}, found, { [key]: spans })).toMatchObject({ flags: [], confirmedSince: 900 });
   });
 
   test("the registry confirms a link only back to where its evidence starts", () => {
@@ -72,8 +74,8 @@ describe("what the backfill dry run proposes (#250)", () => {
       record({ name, newest: 1100, runs: [{ repo: A, id: String(7 + i), count: 1 }] }),
     );
     const known = {
-      "7": [{ name: "acme/app", first: 1200, last: 1200 }],
-      "8": [{ name: "acme/web", first: 1200, last: 1200 }],
+      [key]: [{ name: "acme/app", first: 1200, last: 1200 }],
+      [bindingKey({ provider: GITHUB, id: "8" })]: [{ name: "acme/web", first: 1200, last: 1200 }],
     };
     const reads = names.map((n, i): Read => ({
       ...found,
@@ -82,18 +84,21 @@ describe("what the backfill dry run proposes (#250)", () => {
       name: n.name,
       providerCreatedAt: 0,
     }));
-    expect(decideAll({ names, known }, reads).map((e) => e.flags)).toEqual([["confirmed_since"], ["confirmed_since"]]);
+    expect(decideAll({ names, known }, reads, GITHUB_RULES).map((e) => e.flags)).toEqual([
+      ["confirmed_since"],
+      ["confirmed_since"],
+    ]);
   });
 
   const refusals: [string, Partial<NamedRecords>, Read][] = [
-    ["not_visible", {}, { ok: false, why: "HTTP 404" }],
-    ["signed_out", {}, { ok: false, why: "HTTP 401" }],
-    ["forbidden", {}, { ok: false, why: "HTTP 403" }],
-    ["rate_limited", {}, { ok: false, why: "HTTP 403 rate limit" }],
-    ["rate_limited", {}, { ok: false, why: "HTTP 429" }],
-    ["legal", {}, { ok: false, why: "HTTP 451" }],
-    ["read_failed", {}, { ok: false, why: "HTTP 500" }],
-    ["not_read", {}, { ok: false, why: "not read" }],
+    ["not_visible", {}, { ok: false, reason: "not_visible", why: "" }],
+    ["signed_out", {}, { ok: false, reason: "signed_out", why: "" }],
+    ["forbidden", {}, { ok: false, reason: "forbidden", why: "" }],
+    ["rate_limited", {}, { ok: false, reason: "rate_limited", why: "" }],
+    ["rate_limited", {}, { ok: false, reason: "rate_limited", why: "" }],
+    ["legal", {}, { ok: false, reason: "legal", why: "" }],
+    ["read_failed", {}, { ok: false, reason: "read_failed", why: "" }],
+    ["not_read", {}, { ok: false, reason: "not_read" }],
     ["no_record_date", { undated: true }, found],
     ["no_record_date", { oldest: null }, found],
     ["no_created_date", {}, { ...found, providerCreatedAt: null }],
@@ -118,7 +123,7 @@ describe("what the backfill dry run proposes (#250)", () => {
     const entry = judge(over, read);
     expect(entry).toMatchObject({ decision: "refused", refusal, id: null, currentName: null, createdAt: null });
     expect(entry.flags).toEqual([]);
-    expect(WHY[entry.refusal!]).toBeTruthy();
+    expect(whyOf("GitHub")[entry.refusal!]).toBeTruthy();
   });
 
   test("a repository created the second before the oldest record is linked", () => {
@@ -134,7 +139,7 @@ describe("what the backfill dry run proposes (#250)", () => {
   });
 
   test("a repository known by another name at the time of the records is refused", () => {
-    const known = (first: number, last: number) => ({ "7": [{ name: "acme/web", first, last }] });
+    const known = (first: number, last: number) => ({ [key]: [{ name: "acme/web", first, last }] });
     expect(judge({}, found, known(1500, 1600))).toMatchObject({
       refusal: "other_name",
       detail:
@@ -143,7 +148,9 @@ describe("what the backfill dry run proposes (#250)", () => {
     expect(judge({}, found, known(2000, 3000)).refusal).toBe("other_name");
     expect(judge({}, found, known(2001, 3000)).decision).toBe("link");
     expect(judge({}, found, known(1, 999)).decision).toBe("link");
-    expect(judge({}, found, { "8": known(1500, 1600)["7"] }).decision).toBe("link");
+    expect(judge({}, found, { [bindingKey({ provider: GITHUB, id: "8" })]: known(1500, 1600)[key]! }).decision).toBe(
+      "link",
+    );
   });
 
   test("a deleted name and a repository later renamed to it, both used then, are both refused", () => {
@@ -153,7 +160,7 @@ describe("what the backfill dry run proposes (#250)", () => {
       record({ oldest: days, newest: 3 * days }),
       record({ name: "acme/web", oldest: 2 * days, newest: 4 * days }),
     ];
-    const entries = decideAll({ names, known: {} }, [found, found]);
+    const entries = decideAll({ names, known: {} }, [found, found], GITHUB_RULES);
     const app = "acme/app 1970-01-02 to 1970-01-04";
     const web = "acme/web 1970-01-03 to 1970-01-05";
     const redirect = "GitHub redirects acme/web to acme/app.";
@@ -165,7 +172,7 @@ describe("what the backfill dry run proposes (#250)", () => {
 
   test("two names for one repository at different times are linked, each with a flag", () => {
     const names = [record(), record({ name: "acme/web", oldest: 3000, newest: 4000 })];
-    const entries = decideAll({ names, known: {} }, [found, found]);
+    const entries = decideAll({ names, known: {} }, [found, found], GITHUB_RULES);
     expect(entries.map((e) => [e.decision, e.flags])).toEqual([
       ["link", ["shared", "unconfirmed"]],
       ["link", ["renamed", "shared", "unconfirmed"]],

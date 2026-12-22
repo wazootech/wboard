@@ -1,5 +1,5 @@
 import type { Fetch } from "@/core/fetch.ts";
-import type { RepositoryIdRead } from "@/core/scm/repository.ts";
+import type { ReadFailure, RepositoryIdRead } from "@/core/scm/repository.ts";
 import { parseTaskId } from "@/core/task.ts";
 
 /** TIMEOUT_MS is short, since a Start waits for this read and goes on without it. */
@@ -43,6 +43,24 @@ async function limited(response: Response): Promise<boolean> {
   return /rate limit/i.test(await message(response));
 }
 
+const REASONS: Partial<Record<number, ReadFailure>> = {
+  401: "signed_out",
+  403: "forbidden",
+  404: "not_visible",
+  429: "rate_limited",
+  451: "legal",
+};
+
+/** failed is a response that was not ok, as a reason and a log detail. */
+async function failed(response: Response): Promise<RepositoryIdRead> {
+  const passing = await limited(response);
+  const reason = passing ? "rate_limited" : (REASONS[response.status] ?? "read_failed");
+  return { ok: false, reason, why: `HTTP ${response.status}${passing ? " rate limit" : ""}` };
+}
+
+/** unread is a read that got no usable answer. */
+const unread = (why: string): RepositoryIdRead => ({ ok: false, reason: "read_failed", why });
+
 /**
  * readRepositoryId asks GitHub for the repository of a work item, as the token's owner. It costs one GET. GitHub
  * redirects a renamed repository's old name, so `name` is the current one and may differ from the one asked for. It
@@ -50,19 +68,18 @@ async function limited(response: Response): Promise<boolean> {
  */
 export async function readRepositoryId(task: string, token: string, fetcher: Fetch): Promise<RepositoryIdRead> {
   const parsed = parseTaskId(task);
-  if (!parsed || parsed.repo === "." || parsed.repo === "..") return { ok: false, why: "not a work item" };
+  if (!parsed || parsed.repo === "." || parsed.repo === "..") return unread("not a work item");
   try {
     const response = await fetcher(`https://api.github.com/repos/${parsed.owner}/${parsed.repo}`, {
       headers: { authorization: `bearer ${token}`, accept: "application/vnd.github+json", "user-agent": "wboard" },
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
-    if (!response.ok)
-      return { ok: false, why: `HTTP ${response.status}${(await limited(response)) ? " rate limit" : ""}` };
+    if (!response.ok) return await failed(response);
     const body = (await response.json()) as { id?: unknown; full_name?: unknown; created_at?: unknown } | null;
     const { id, full_name: name } = body ?? {};
-    if (!Number.isSafeInteger(id) || typeof name !== "string") return { ok: false, why: "an unexpected answer" };
+    if (!Number.isSafeInteger(id) || typeof name !== "string") return unread("an unexpected answer");
     return { ok: true, id: String(id), name, providerCreatedAt: createdAt(body?.created_at) };
   } catch {
-    return { ok: false, why: "no readable answer" };
+    return unread("no readable answer");
   }
 }
