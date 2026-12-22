@@ -62,6 +62,26 @@ describe("gateVerdict, the verdict's own conditions", () => {
     expect(gateVerdict(fail, facts(), open).outcome).toBe("iterate");
   });
 
+  test("no identity on either side is no match, for a fixer or a merge", () => {
+    const none = verdict({ patchIdentity: null, status: "fail" });
+    const moved = facts({ patchIdentity: null, head: "f".repeat(40) });
+    expect(gateVerdict(none, moved, open)).toMatchObject(human("the patch changed"));
+    const passed = gateVerdict(verdict({ patchIdentity: null }), facts({ patchIdentity: null }), open);
+    expect(passed).toMatchObject(human("has no identity to compare"));
+  });
+
+  test("a waiver never settles a provisional verdict beside settled evidence", () => {
+    const waiver = {
+      repositories: ["o/r"],
+      patchIdentity: IDENTITY,
+      reason: "checked by hand",
+      approver: "prof_1",
+      expiresAt: 200,
+    };
+    const result = gateVerdict(verdict({ checkpointId: null }), facts({ seal: undefined, waiver }), open);
+    expect(result).toMatchObject(human("provisional"));
+  });
+
   test("a pass with every other condition green merges", () => {
     expect(gateVerdict(verdict(), facts(), open)).toMatchObject({ outcome: "merge", definition: "unstamped" });
   });

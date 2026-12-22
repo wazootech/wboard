@@ -60,7 +60,7 @@ describe("readFacts", () => {
 
   test("a review without a head, or a truncated one, is never read as complete", async () => {
     const read = { fetch: fakeGitHub().fetcher };
-    await expect(readFacts(read, TASK, { ...review, head: undefined })).rejects.toThrow("changed after its review");
+    await expect(readFacts(read, TASK, { ...review, head: undefined })).rejects.toThrow("head commit is unknown");
     expect((await readFacts(read, TASK, { ...review, truncated: undefined })).truncated).toBe(true);
     await expect(readFacts(read, TASK, { ...review, pullRequest: "https://github.com/x/y/pull/9" })).rejects.toThrow();
   });

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { syncOrg } from "@/worker/cloud-sync.ts";
 import { CI_WAIT_MS } from "@/worker/review-act.ts";
 import { ACT_STALE_MS, DEPLOY_SETTLE_MS, DEPLOY_WAIT_MS } from "@/worker/review-followup.ts";
-import { type FakeGitHubOptions, HEAD_SHA, MERGE_SHA } from "./fixtures/fake-github.ts";
+import { DIFF, type FakeGitHubOptions, HEAD_SHA, MERGE_SHA } from "./fixtures/fake-github.ts";
 import { CREDENTIALS, FINDINGS, MERGING, reviewed } from "./fixtures/review-acting.ts";
 import { PR, TASK } from "./fixtures/review-world.ts";
 
@@ -42,12 +42,13 @@ describe("merging what the gate passes (#158)", () => {
     expect(slow.action()?.deploy).toBe("unavailable");
   });
 
-  test("a head that moved after the review goes to a person, and nothing merges", async () => {
+  test("a push of another patch after the review goes to a person, and nothing merges", async () => {
     const r = await reviewed();
+    r.gh.options.diff = DIFF.replace("x = 1", "x = 2");
     r.gh.options.pull = { head: { sha: "e".repeat(40), ref: "wboard-7", repo: { full_name: "acme/app" } } };
     r.say("fake_2", "merge");
     await syncOrg(r.deps);
-    expect(r.action()).toMatchObject({ outcome: "human", reason: expect.stringContaining("changed after its review") });
+    expect(r.action()).toMatchObject({ outcome: "human", reason: expect.stringContaining("the patch changed") });
     expect(r.merges()).toEqual([]);
   });
 

@@ -7,7 +7,10 @@ import { syncHashOf } from "@/core/verdict/sync-hash.ts";
 export interface CarryLive extends LiveState {
   headSha: string;
   baseSha: string;
-  /** The writer's seal at the new head, or null when it has none; the old head's seal is never carried (#326). */
+  /**
+   * The writer's seal for the new head: one ending there, else the old one, which the gate accepts only while its patch
+   * identity equals the live one (#326). Null when there is neither.
+   */
   checkpointId: string | null;
 }
 

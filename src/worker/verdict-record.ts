@@ -10,8 +10,8 @@ import type { VerdictRecord } from "@/core/verdict/record.ts";
 import type { SyncDeps } from "@/worker/cloud-sync.ts";
 
 /**
- * Recording a reviewer's verdict object (#323). It runs in shadow beside the legacy verdict: the gate does not read the
- * record. It keeps metadata only, never finding text.
+ * Recording a reviewer's verdict object (#323). The merge gate decides from the record
+ * (#326). It keeps metadata only, never finding text.
  */
 
 /** sealAt is the ID of the writer's seal that nothing supersedes and whose scope ends at the reviewed head, or null. */
@@ -53,8 +53,12 @@ export async function recordVerdict(deps: SyncDeps, reviewer: RunRecord, read?: 
   if (all.some((v) => v.verifier.runId === reviewer.id)) return;
   const writer = await internal.get(review.writer);
   const { head, baseSha, syncHash, syncBase } = review;
-  if (!writer?.profile || !head || !baseSha || !syncHash || !syncBase)
-    throw new NoRecord(`no inputs for ${reviewer.id}`);
+  if (!writer?.profile || !head || !baseSha || !syncHash || !syncBase) {
+    const lost = !writer?.profile
+      ? "the writer names no profile"
+      : "review start did not read the patch and base branch";
+    throw new NoRecord(`no inputs for ${reviewer.id}: ${lost}`);
+  }
   const covered = review.covered;
   const seals = (await internal.sealsFor?.(writer.id)) ?? [];
   const made = fromReviewer({

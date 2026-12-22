@@ -120,6 +120,8 @@ export async function startFixer(
   const reservation = await internal.reserve({
     ...newRecord(intent, adapter, deps.now()),
     ...carried.record,
+    // The next round's verdict record names the person behind the pushed head (#326).
+    ...(writer.profile && { profile: writer.profile }),
     budgetCents,
     intentKey,
     fixes,

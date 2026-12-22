@@ -16,7 +16,7 @@ describe("binding a review to the writer's pull request", () => {
       "/repos/acme/app/issues/7",
       `/repos/acme/app/compare/${"b".repeat(40)}...${HEAD_SHA}`,
       "/repos/acme/app/branches/main",
-      "/repos/acme/app/pulls/9/files",
+      `/repos/acme/app/compare/${"b".repeat(40)}...${HEAD_SHA}`,
       // Read again after the file list, to see that the head did not move (#326).
       "/repos/acme/app/pulls/9",
     ]);

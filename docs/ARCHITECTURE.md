@@ -393,8 +393,10 @@ producer (#199, #200, #194).
 The gate authorizes merge only when current patch identity equals the verdict patch identity,
 definition_hash equals the pinned resolved hash, the verdict is non-stale under coverage and sync
 hash, the seal is settled or waived as below, checks are green, and org policy allows merge. Head
-and base SHAs are display evidence only, and a head or base change alone never blocks merge when the
-diff hash is unchanged and the carry receipt links old and new base. A diff hash change, including
+and base SHAs are display evidence only. A head change alone never blocks merge when the diff hash is
+unchanged and the carry receipt links old and new base. A base change blocks it, hash unchanged or not,
+when the base changed a covered file since the review, or when wboard cannot read the whole list of what
+changed there (a failed read, 300 files or more, or a rewound branch). A diff hash change, including
 tests, docs, or lint config only, and a definition hash mismatch each block merge until a fresh
 verdict exists (#140, #199).
 
@@ -458,9 +460,8 @@ Claiming a person or run for such a producer, or using an unregistered producer,
 gate, and the producer agent profile must differ from the author's. Findings, per-check status,
 coverage, and evidence are required, because a bare green status is not a verdict (#140, #199). A
 pass_with_notes verdict merges only when no finding is above nit and every other gate condition
-holds, with notes readable on the card and gate record. Above nit it never merges, routing to
-iterate within the round cap or to a person when risky, at the cap, or where policy requires one
-(#140).
+holds, with notes readable on the card and gate record. Above nit it never merges: a MERGE with such
+notes goes to a person, and a fixer starts only when the reviewer asked for changes (#140, #326).
 
 Cancelled checks are checks unavailable, neither green nor a failing finding, and empty checks also
 read as checks_unavailable, which never reads as clean. The gate does not merge while checks are
@@ -486,6 +487,30 @@ A MERGE also needs the writer's evidence seal settled. The gate binds the seal b
 reads the seal the verdict names and requires that seal's patch identity to equal the verdict's. It
 refuses with `evidence_unsettled` unless that seal is settled or a settlement waiver above covers it
 (#199, #312, #314).
+
+For each review stamped to have a record, the gate runs in this order, and any unknown goes to a person (#326):
+
+1. Today's gate, over facts read fresh at the live head, so its rules (the always-human list, modes, CI) still apply and
+   the record can only narrow them. The diff, the changed files with their blob shas, the modes and the checks are all
+   read by commit SHA, never by pull request number, so a branch moved and moved back cannot mix two commits. The pull
+   request is read again afterwards; a push in between is read again later.
+1. The record of this review, which no other review's record supersedes. While its save is due, the gate waits up to 30
+   minutes; a review is not claimed until what its record is built from is kept. With no record, an ITERATE at exactly the
+   reviewed head still starts a fixer, and everything else goes to a person, with the reason when wboard knows it. A
+   record whose content no longer matches its ID, or that names another org, work item or author run, goes to a person
+   and is logged.
+1. On a moved head with the same patch identity and coverage that is not stale, a superseding carry receipt is stored
+   before anything acts. It names the seal ending at the new head, or else the old one, which holds only while its patch
+   identity equals the live one. Keeping the old seal is deliberate, although #326 asked for a seal of the new head or
+   none: the seal binds by patch identity, not by head. The record keeps the reviewed commit's CI, so that CI must also
+   pass: the gate waits while it runs, was cancelled or cannot be read for a moment, and names the commit if it blocks.
+1. The record's own conditions above, then the org's policy. A provisional verdict is settled only by a waiver of the
+   run's latest seal, or of no seal.
+1. The merge is pinned to the head the gate checked. The base branch can still move in between; only its required
+   checks guard that.
+
+A fixer starts only from findings about the live head or the same patch; evidence and coverage gate only a merge. A
+review from before the stamp is judged from its verdict, at the head it read.
 
 ## 10. Event log, projections, and message privacy
 

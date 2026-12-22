@@ -1,7 +1,7 @@
 import type { GitHubAccess } from "@/backend/contract.ts";
 import { parseTask } from "@/backend/managed-agents-map.ts";
 import { startFixer } from "@/backend/review-policy/fixer.ts";
-import { gate, type GateResult } from "@/backend/review-policy/gate.ts";
+import type { GateResult } from "@/backend/review-policy/gate.ts";
 import { isTransient, pullIn } from "@/backend/review-policy/pull.ts";
 import type { ReviewAction } from "@/backend/review-policy/record.ts";
 import type { ReviewSettings } from "@/backend/review-policy/reviewer.ts";
@@ -9,6 +9,7 @@ import type { Verdict } from "@/backend/review-policy/verdict.ts";
 import type { RunRecord } from "@/core/run.ts";
 import { type Reading, readFor, withSeals } from "@/worker/review-seals.ts";
 import type { SyncDeps } from "@/worker/cloud-sync.ts";
+import { decide } from "@/worker/review-decide.ts";
 import { settleRecord } from "@/worker/verdict-retry.ts";
 
 /**
@@ -31,12 +32,16 @@ type FixAccess = { access?: GitHubAccess } | { error: unknown };
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const human = (reason: string): GateResult => ({ outcome: "human", reason: reason.slice(0, 200) });
 
-async function merge(settings: ReviewSettings, reviewer: RunRecord, decision: GateResult): Promise<ActResult> {
-  const { pullRequest, head } = reviewer.review ?? {};
-  const pull = pullRequest === undefined ? undefined : pullIn(reviewer.task, pullRequest);
+async function merge(
+  settings: ReviewSettings,
+  reviewer: RunRecord,
+  decision: GateResult,
+  head: string,
+): Promise<ActResult> {
+  // Only the gate's merge gets here: it read this pull request's facts, and checked that `head` is a full SHA.
+  const pull = pullIn(reviewer.task, reviewer.review!.pullRequest)!;
   const repo = await repoOf(settings, reviewer.task);
   if (!repo) return human("the policy allows the merge, but wboard has no merge credential for this org");
-  if (pull === undefined || !head) return human("the reviewed pull request or head is unknown");
   const result = await settings.provider.write.merge({
     change: { repo, id: String(pull) },
     expect: { repo, id: head },
@@ -78,9 +83,15 @@ async function iterate(deps: SyncDeps, reviewer: RunRecord, decision: GateResult
   return { ...decision, fixer: fixer.id };
 }
 
-function carryOut(deps: SyncDeps, reviewer: RunRecord, decision: GateResult, fix: FixAccess): Promise<ActResult> {
+function carryOut(
+  deps: SyncDeps,
+  reviewer: RunRecord,
+  decision: GateResult,
+  fix: FixAccess,
+  head: string,
+): Promise<ActResult> {
   if (decision.outcome === "merge")
-    return deps.review ? merge(deps.review, reviewer, decision) : Promise.resolve(human("review is off"));
+    return deps.review ? merge(deps.review, reviewer, decision, head) : Promise.resolve(human("review is off"));
   if (decision.outcome === "iterate") return iterate(deps, reviewer, decision, fix);
   return Promise.resolve(decision);
 }
@@ -92,8 +103,9 @@ function carryOut(deps: SyncDeps, reviewer: RunRecord, decision: GateResult, fix
  */
 function mustWait(verdict: Verdict, reading: Reading): boolean {
   if ("error" in reading) return isTransient(reading.error);
-  const { ci, mergeKnown } = reading.facts;
-  return verdict === "merge" && (ci === "pending" || ci === "unavailable" || !mergeKnown);
+  const { ci, mergeKnown, reviewedCi } = reading.facts;
+  const unfinished = [ci, reviewedCi].some((state) => state === "pending" || state === "unavailable");
+  return verdict === "merge" && (unfinished || !mergeKnown);
 }
 
 /** fixAccess gets the org's fix credential for a task, or why it could not. */
@@ -113,9 +125,9 @@ async function fixAccess(settings: ReviewSettings, task: string): Promise<FixAcc
 }
 
 /**
- * actOnReview acts once on a completed reviewer's verdict: merge at the reviewed head, start a fixer, or hand it to a
- * person. Within CI_WAIT_MS of the review's end it waits when mustWait says so; it acts on a review at most once a
- * tick, however many paths reach it.
+ * actOnReview acts once on a completed reviewer's verdict: merge at the head the gate checked, start a fixer, or hand
+ * it to a person. Within CI_WAIT_MS of the review's end it waits when mustWait says so, or while its record is still
+ * due; it acts on a review at most once a tick, however many paths reach it.
  */
 export async function actOnReview(deps: SyncDeps, reviewer: RunRecord): Promise<void> {
   const settings = deps.review;
@@ -126,18 +138,17 @@ export async function actOnReview(deps: SyncDeps, reviewer: RunRecord): Promise<
   const reading = await withSeals(deps, reviewer, await readFor(settings, reviewer));
   const young = deps.now() - (reviewer.endedAt ?? reviewer.startedAt) < CI_WAIT_MS;
   if (young && mustWait(review.verdict, reading)) return;
-  // The verdict object is recorded in shadow (#323); a failure is logged, never stops the action, and is retried.
+  // A failure to record is logged and retried; a stamped review without its record never merges or iterates.
   await settleRecord(deps, reviewer, "facts" in reading ? reading.facts : undefined).catch((error: unknown) =>
     console.error("wboard verdict:", errorText(error)),
   );
-  const decision =
-    "error" in reading
-      ? human(`wboard could not read the pull request: ${errorText(reading.error)}`)
-      : gate(review.verdict, reading.facts, settings.policy);
+  const decided = await decide(deps, settings, reviewer, reading, young);
+  if (!decided) return;
+  const { decision, head } = decided;
   // A fixer's token is had before the claim, so a transient failure to mint it waits for a later tick, as a read does.
   const fix = decision.outcome === "iterate" ? await fixAccess(settings, reviewer.task) : {};
   if (young && "error" in fix && isTransient(fix.error)) return;
-  const waiverId = decision.outcome === "merge" && "facts" in reading ? reading.facts.settlement?.waiverId : null;
+  const { waiverId } = decided;
   const action: ReviewAction = {
     stage: "acting",
     claim: crypto.randomUUID(),
@@ -147,7 +158,7 @@ export async function actOnReview(deps: SyncDeps, reviewer: RunRecord): Promise<
   };
   const claimed = await deps.internal.update(reviewer.id, { act: action });
   if (claimed?.review?.action?.claim !== action.claim) return;
-  const result = await carryOut(deps, claimed, decision, fix).catch((error: unknown) =>
+  const result = await carryOut(deps, claimed, decision, fix, head).catch((error: unknown) =>
     human(`acting on the review failed: ${errorText(error)}`),
   );
   // The waiver ID names the waiver a merge relied on: a refused merge ends as `human` and drops it.

@@ -61,7 +61,6 @@ function answer(gh: Github, url: URL, accept: string): Response {
     return Response.json({ user: { id: gh.userId }, ...gh.permission }, { status: gh.permissionStatus });
   }
   if (path === "/user/memberships/orgs/acme") return Response.json({ role: gh.orgRole, state: "active" });
-  if (path === "/repos/acme/app/pulls/5/files") return Response.json([{ filename: "a.ts", sha: "c".repeat(40) }]);
   if (path === "/repos/acme/app/pulls/5")
     return Response.json({
       state: gh.pullState,
@@ -76,6 +75,8 @@ function answer(gh: Github, url: URL, accept: string): Response {
     return new Response(
       `diff --git a/a.ts b/a.ts\nindex 111..222 100644\n--- a/a.ts\n+++ b/a.ts\n@@ -1 +1 @@\n-zero\n+${gh.line}\n`,
     );
+  if (path.startsWith("/repos/acme/app/compare/"))
+    return Response.json({ files: [{ filename: "a.ts", sha: "c".repeat(40) }] });
   return new Response("not found", { status: 404 });
 }
 

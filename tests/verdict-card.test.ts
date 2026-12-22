@@ -28,7 +28,7 @@ async function world() {
     verdicts: async () => [...stored],
     appendVerdict: async (record: VerdictRecord) => void stored.push(record),
   });
-  r.say("fake_2", "merge", SENTINEL);
+  r.say("fake_2", "merge", SENTINEL, 50, null);
   await syncOrg(r.deps);
   return { r, stored };
 }

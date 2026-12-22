@@ -180,7 +180,8 @@ describe("waiting only where it helps (#158)", () => {
     const before = r.gh.calls.length;
     await syncOrg(r.deps);
     const reads = r.gh.calls.slice(before).filter((call) => call.url.endsWith("/pulls/9"));
-    expect(reads).toHaveLength(1);
+    // Once before the files are listed and once after, to see that no push came between.
+    expect(reads).toHaveLength(2);
     expect(r.action()).toBeUndefined();
   });
 

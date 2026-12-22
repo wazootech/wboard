@@ -80,7 +80,7 @@ describe("a host writer's reviewer starts only on settled evidence (#312)", () =
     expect(reviewers(w)).toMatchObject([{ state: "failed", reason: expect.stringContaining("never sealed") }]);
   });
 
-  test("a host MERGE on a seal that drifted goes to a person with an evidence_unsettled reason", async () => {
+  test("a host MERGE on a seal that drifted goes to a person, as any host verdict does", async () => {
     const w = hostWorld(answer, { policy: MERGING, ...CREDENTIALS });
     const id = await writerDone(w);
     await sweep(w);
@@ -89,6 +89,6 @@ describe("a host writer's reviewer starts only on settled evidence (#312)", () =
     await sweep(w);
     const review = reviewers(w)[0]?.review;
     expect(review).toMatchObject({ verdict: "merge", action: { outcome: "human" } });
-    expect(review?.action?.reason).toStartWith("evidence_unsettled");
+    expect(review?.action?.reason).toBe("a host verdict is advisory; a person merges");
   });
 });
