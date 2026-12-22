@@ -78,10 +78,28 @@ const INVISIBLE = /[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
  */
 export const plain = (text: string): string => text.normalize("NFKC").replace(INVISIBLE, "");
 
+/** LOOKALIKE are scripts with letters drawn like Latin ones, such as a Cyrillic \u043e for an o. */
+const LOOKALIKE = /[\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Armenian}\p{Script=Cherokee}]/u;
+
+/**
+ * severe is true when a line holds a severity word, or a word wboard cannot trust to spell what it looks like (#170):
+ * one mixing Latin letters with look-alike ones (`\u03bc`, as in microseconds, is allowed). Accents and the dotless or
+ * script forms of i and g are folded first.
+ */
+function severe(line: string): boolean {
+  const folded = plain(line)
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .replace(/\u0131/g, "i")
+    .replace(/\u0261/g, "g");
+  const mixed = (word: string) => /\p{Script=Latin}/u.test(word) && LOOKALIKE.test(word.replace(/\u03bc/g, ""));
+  return SEVERE.test(folded) || (folded.match(/\p{L}+/gu) ?? []).some(mixed);
+}
+
 /** passes is true when a review ends in the fixed MERGE form: no blockers counted, and no severity word above. */
 function passes(lines: string[]): boolean {
   const [count, findings] = [lines.at(-2), lines.slice(0, -2)];
-  return count !== undefined && ZERO.test(count) && !findings.some((line) => SEVERE.test(plain(line)));
+  return count !== undefined && ZERO.test(count) && !findings.some(severe);
 }
 
 /** reviewGoalFor is the goal for a reviewer session: an adversarial, read-only review that ends with a verdict line. */
