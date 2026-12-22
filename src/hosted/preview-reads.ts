@@ -17,8 +17,8 @@ interface Shared {
 const reads = new Map<string, Shared>();
 
 const within = (read: Shared["read"], ms: number) => {
-  let timer: Parameters<typeof clearTimeout>[0];
-  const limit = new Promise<undefined>((done) => (timer = setTimeout(done, ms)));
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<undefined>((done) => (timer = setTimeout(() => done(undefined), ms)));
   return Promise.race([read, limit]).finally(() => clearTimeout(timer));
 };
 
