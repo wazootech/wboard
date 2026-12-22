@@ -1,5 +1,5 @@
 import { GITHUB, GITHUB_RULES } from "@/core/scm/github.ts";
-import type { ProviderRef } from "@/core/scm/types.ts";
+import type { ProviderRef, WorkItemKind } from "@/core/scm/types.ts";
 
 /** ProviderRules are what a provider decides about its repositories' names and dates. */
 export interface ProviderRules {
@@ -14,6 +14,10 @@ export interface ProviderRules {
   latestCreation(stated: number): number;
   /** namesItem says whether a record's name for a work item or change is the item with this ID. Absent: unknown. */
   namesItem?(name: string, id: string): boolean;
+  /** itemKind is the one kind a record gives the work item of this name, so it always hashes the same. Absent: unknown. */
+  itemKind?(name: string): WorkItemKind;
+  /** repositoryKey is the name key of the repository a record's text is in, or undefined. Absent: unknown. */
+  repositoryKey?(text: string): string | undefined;
 }
 
 /**

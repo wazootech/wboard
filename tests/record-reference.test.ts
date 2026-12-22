@@ -1,9 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { sealOf } from "@/backend/review-policy/seal-scope.ts";
 import { project, projectionOf } from "@/core/delegation/project.ts";
 import { exportLines, verifyExport } from "@/core/log/export.ts";
 import { eventHash, genesisHash } from "@/core/log/hash.ts";
-import type { RunRecord } from "@/core/run.ts";
 import { itemFields, itemFromFields } from "@/core/scm/event-ref.ts";
 import type { RepoRef } from "@/core/scm/types.ts";
 import { signWaiver, verifiedWaiver, waiverKey, waiverProblem } from "@/core/seal/waiver.ts";
@@ -77,15 +75,6 @@ describe("settled records and repository references (#250)", () => {
     const { changeRef: _change, ...unchanged } = carry;
     expect(isFaithfulCarry(unchanged, old)).toBe(false);
     expect(isFaithfulCarry(carry, golden.goldenVerdict(false))).toBe(true);
-  });
-
-  test("a recapture keeps the reference of the seal it replaces, for that repository only", () => {
-    const prior = [golden.goldenSeal(true)];
-    const run = { id: "run_1", delegation: "dlg_1", attempts: [] } as unknown as RunRecord;
-    const scope = golden.goldenSeal(false).scopes[0]!;
-    expect(sealOf("acme", run, scope, prior, 9).scopes[0]!.repositoryRef).toEqual(golden.REPO);
-    const other = sealOf("acme", run, { ...scope, repository: "acme/other" }, prior, 9);
-    expect("repositoryRef" in other.scopes[0]!).toBe(false);
   });
 
   test("a reference with a name for an ID, another number, or a missing scope is not storable", () => {

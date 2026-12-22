@@ -2,7 +2,14 @@ import type { ReadEvent } from "@/core/log/types.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { WaiverView } from "@/core/seal/revocation.ts";
 import type { CardEvidence } from "@/core/seal/view.ts";
-import { clearRecapture, evidenceForCard, handleRecapture, type RecaptureKv } from "@/worker/seal-recapture.ts";
+import {
+  clearRecapture,
+  evidenceForCard,
+  handleRecapture,
+  type RecaptureKv,
+  refuseRecapture,
+} from "@/worker/seal-recapture.ts";
+import { LastingRefusal } from "@/worker/seal-refs.ts";
 import type { CheckpointSeal } from "@/core/seal/types.ts";
 import type { DelegationStore } from "@/worker/delegations.ts";
 import type { Registry } from "@/worker/mailbox.ts";
@@ -51,7 +58,7 @@ export function runsAt(
     const record = verdicts.latest(task, pullRequest);
     return record && cardRecord(record, verdicts.provisional(record), runExists);
   };
-  const evidence = sealEvidence(storage.sql, log);
+  const evidence = sealEvidence(storage, log);
   const waived = (run: RunRecord) => {
     const read = evidence(run);
     const waiver = read && waiverOf?.(run, storeAt(storage.sql, log).forRun(run.id));
@@ -67,8 +74,8 @@ function storeAt(sql: SpendSql, log: EventLog): SealStore {
 }
 
 /** sealEvidence reads a run's evidence from the org's seals, for the cards and run lines. */
-export function sealEvidence(sql: SpendSql, log: EventLog): (run: RunRecord) => CardEvidence | undefined {
-  return (run) => evidenceForCard(storeAt(sql, log), run, Date.now());
+export function sealEvidence(storage: SealStorage, log: EventLog): (run: RunRecord) => CardEvidence | undefined {
+  return (run) => evidenceForCard(storeAt(storage.sql, log), run, Date.now(), storage.kv);
 }
 
 /** registryOf is what identifying a caller reads, with each run's evidence read from the org's seals. */
@@ -83,11 +90,21 @@ export function registryOf(
     held: hub.held(),
     live: runs.live(),
     delegation: delegations.run,
-    evidence: sealEvidence(storage.sql, log),
+    evidence: sealEvidence(storage, log),
   };
 }
 
 const json = (status: number, body: unknown) => Response.json(body, { status });
+
+// A refusal no retry can change ends the person's request, so later sweeps don't meet it again.
+function captured(store: SealStore, seal: CheckpointSeal, force: boolean, kv?: RecaptureKv): CheckpointSeal {
+  try {
+    return store.capture(seal, force);
+  } catch (error) {
+    if (kv && force && error instanceof LastingRefusal) refuseRecapture(store, kv, seal.runId, error.message);
+    throw error;
+  }
+}
 
 /** sealEvents reads the log page by page, keeping only checkpoint events, without their sensitive fields. */
 export function sealEvents(log: EventLog): ReadEvent[] {
@@ -134,13 +151,15 @@ export async function handleSeals(
     if (request.method === "POST" && id === "") {
       const seal = (await request.json()) as CheckpointSeal;
       const before = latestSeal(store.forRun(seal.runId))?.id;
-      const stored = store.capture(seal, url.searchParams.has("force"));
+      const stored = captured(store, seal, url.searchParams.has("force"), kv);
       // The request is spent only once a new seal is stored; otherwise it waits for a later sweep.
       if (kv && stored.id !== before) clearRecapture(kv, seal.runId);
       return json(200, stored);
     }
     return json(405, { error: "method not allowed" });
   } catch (error) {
-    return json(409, { error: error instanceof Error ? error.message : String(error) });
+    return json(409, {
+      error: error instanceof Error ? error.message : String(error),
+    });
   }
 }
