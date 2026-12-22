@@ -3,6 +3,7 @@ import type { Inputs, Projected } from "@/core/log/inputs.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { CardEvidence } from "@/core/seal/view.ts";
 import { type CardRecord, verdictPull } from "@/core/verdict/card-record.ts";
+import type { CardKey } from "@/worker/card-key.ts";
 import { cursorOf } from "@/worker/cursor.ts";
 import type { DelegationStore } from "@/worker/delegations.ts";
 import type { EventLog } from "@/worker/event-log.ts";
@@ -42,11 +43,14 @@ const isRecord = (value: unknown): value is RunRecord => {
 function evidenceByTask(
   store: RunStore,
   evidenceFor: (run: RunRecord) => CardEvidence | undefined,
+  keyOf: CardKey,
 ): Record<string, CardEvidence> {
   const latest = new Map<string, RunRecord>();
   for (const run of store.writers()) {
-    const seen = latest.get(run.task);
-    if (!seen || run.startedAt > seen.startedAt) latest.set(run.task, run);
+    const key = keyOf(run.id, run.task);
+    if (key === undefined) continue;
+    const seen = latest.get(key);
+    if (!seen || run.startedAt > seen.startedAt) latest.set(key, run);
   }
   const out: Record<string, CardEvidence> = {};
   for (const [task, run] of latest) {
@@ -62,16 +66,19 @@ type RecordFor = (task: string, pullRequest: string, runExists: boolean) => Card
 /** withRecords joins each task's review with its pull request's latest verdict record (#323). */
 function withRecords(
   reviews: Record<string, CardReview>,
-  has: (runId: string) => boolean,
+  runOf: (runId: string) => RunRecord | undefined,
   recordFor?: RecordFor,
 ): Record<string, CardReview> {
   if (!recordFor) return reviews;
   const out: Record<string, CardReview> = {};
   for (const [task, review] of Object.entries(reviews)) {
-    const pull = verdictPull(task, review.pullRequest);
     // Only the record of the run the card was built from shows: another round's result is not this card's.
     const id = review.runId;
-    const record = pull === undefined || id === undefined ? undefined : recordFor(task, pull, has(id));
+    const run = id === undefined ? undefined : runOf(id);
+    // The record is under the name the run started with, which a renamed repository's card no longer has.
+    const own = run?.task ?? task;
+    const pull = verdictPull(own, review.pullRequest);
+    const record = pull === undefined || id === undefined ? undefined : recordFor(own, pull, run !== undefined);
     const { stale } = review;
     out[task] = record?.reviewerRunId === id ? { ...review, record: { ...record!, ...(stale && { stale }) } } : review;
   }
@@ -107,6 +114,7 @@ export async function handleRuns(
   delegations?: DelegationStore,
   evidenceFor?: (run: RunRecord) => CardEvidence | undefined,
   recordFor?: RecordFor,
+  keyOf: CardKey = (_, task) => task,
 ): Promise<Response> {
   const url = new URL(request.url);
   const prefix = url.pathname.startsWith(OLD_RUNS_PATH) ? OLD_RUNS_PATH : RUNS_PATH;
@@ -126,14 +134,14 @@ export async function handleRuns(
     const acting = url.searchParams.get("unacted");
     if (acting) return json(200, store.unacted(acting));
     if (url.searchParams.has("reviews")) {
-      const reviews = withoutRecorded(store.reviews(), log);
-      const data = withRecords(reviews, (id) => store.get(id) !== undefined, recordFor);
+      const reviews = withoutRecorded(store.reviews(keyOf), log);
+      const data = withRecords(reviews, (id) => store.get(id), recordFor);
       const inputs: Inputs = { registry: { evaluatedAt: Date.now(), tasks: Object.keys(data).length } };
       const body: Projected<Record<string, CardReview>> = { cursor: cursorOf(log), inputs, data };
       return json(200, body);
     }
     if (url.searchParams.has("evidence")) {
-      const data = evidenceFor ? evidenceByTask(store, evidenceFor) : {};
+      const data = evidenceFor ? evidenceByTask(store, evidenceFor, keyOf) : {};
       const inputs: Inputs = { registry: { evaluatedAt: Date.now(), tasks: Object.keys(data).length } };
       const body: Projected<Record<string, CardEvidence>> = { cursor: cursorOf(log), inputs, data };
       return json(200, body);
