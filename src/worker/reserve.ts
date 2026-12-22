@@ -38,7 +38,7 @@ export function reserveStart(store: RunStore, wanted: RunRecord, delegations?: D
   } catch (error) {
     return { kind: "refused", reason: error instanceof Error ? error.message : String(error) };
   }
-  const holder = store.live().find((record) => record.task === wanted.task);
+  const holder = store.liveOn(wanted.task, wanted.delegation);
   if (holder) return { kind: "conflict", holder };
   const full = writeRunRefusal(store, delegations, session);
   if (full) return { kind: "refused", reason: full };

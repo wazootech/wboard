@@ -7,6 +7,7 @@ import { applyRecording, owesRecord } from "@/backend/review-policy/recording.ts
 import { delegationSpend } from "@/core/delegation/spend.ts";
 import type { DelegationId, DelegationSpend, PermissionBits } from "@/core/delegation/types.ts";
 import type { RunRecord } from "@/core/run.ts";
+import { idsOfItem } from "@/worker/item-rows.ts";
 import { type MergeCheck, storable } from "@/worker/merge-grant.ts";
 import { noShowOf, restartKeyOf } from "@/worker/review-restart.ts";
 import type { RunUpdate } from "@/worker/run-update.ts";
@@ -78,6 +79,12 @@ export class RunStore {
   /** forTask returns every run that worked on a task, oldest first, ended ones included. */
   forTask(task: string): RunRecord[] {
     return this.rows("task = ?", task);
+  }
+
+  /** liveOn returns a live run on a work item, one started under an earlier name of its repository included (#250). */
+  liveOn(task: string, delegation?: string): RunRecord | undefined {
+    const ids = new Set(idsOfItem(this.sql, "sessions", task, delegation));
+    return this.live().find((record) => ids.has(record.id));
   }
 
   /** live returns the runs that have not ended. */

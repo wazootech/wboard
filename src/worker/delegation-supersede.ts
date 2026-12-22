@@ -25,7 +25,9 @@ export function supersedeOpen(deps: SupersedeDeps, next: Delegation, by: string,
   for (const id of [...named, ...extra.map((d) => d.id)]) {
     const old = deps.get(id);
     if (!OPEN.includes(old.status)) throw new Error(`this delegation is ${old.status}, so it cannot be superseded`);
-    if (old.org !== next.org || old.granted.workItem !== next.granted.workItem)
+    // One granted under an earlier name of the repository is the same work item (#250).
+    const mine = () => deps.forTask(next.granted.workItem).some((d) => d.id === old.id);
+    if (old.org !== next.org || (old.granted.workItem !== next.granted.workItem && !mine()))
       throw new Error("a delegation supersedes only one for the same work item");
     const done: Delegation = { ...old, status: "superseded", supersededBy: next.id };
     saveDelegation(deps.sql, done);

@@ -76,7 +76,7 @@ export function startGrant(deps: StartGrantDeps, request: StartGrantRequest): St
     : request.run;
   const same = deps.sessions.byIntent(run.intentKey);
   if (same && !request.preview) return { kind: "existing", session: same };
-  const holder = deps.sessions.live().find((record) => record.task === run.task);
+  const holder = deps.sessions.liveOn(run.task);
   if (holder && !request.preview) return { kind: "conflict", holder };
   const profile = profileFor(deps.kv, { login: run.pilot, userId: run.userId }, deps.now, { refreshLogin: false }).id;
   const all = deps.delegations.forTask(run.task);

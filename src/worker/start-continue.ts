@@ -31,10 +31,15 @@ export function continueUnder(
   const payerLabel = effective.payer.value.payer === "org" ? "the org pays" : "you pay";
   const labels = { bits: labelOf(effective.bits.value), payer: payerLabel };
   const view: StartTermsView = { terms: effective, termsHash: open.termsHash, labels, continues };
+  const asWas = open.granted.workItem;
+  if (asWas !== run.task) {
+    const reason = `the open delegation was granted as ${asWas}, an earlier name of this repository; start with new terms. What it spent does not carry over`;
+    return { kind: "changed", changed: ["repository"], reason, ...view };
+  }
   if (open.status === "parked")
     return { kind: "changed", changed: ["status"], reason: "needs a superseding delegation", ...view };
   // A preview during a live run says so, instead of blaming the budget its reserved cap uses up.
-  const live = deps.sessions.live().find((r) => r.task === run.task);
+  const live = deps.sessions.liveOn(run.task, open.id);
   if (live && request.preview) throw new Error(`${run.task} already has a run (${live.state})`);
   const { remainingCents } = deps.sessions.spendFor(open.id, effective.budgetCeilingCents.value);
   const check = retryWithin(effective, { ...run, remainingCents, host: run.adapter === HOST_ADAPTER });

@@ -11,7 +11,8 @@ import {
 import type { Delegation, DelegationId, Narrowing, Parked } from "@/core/delegation/types.ts";
 import { checkLoggable, type DelegationEvents } from "@/worker/delegation-events.ts";
 import { type SupersedeDeps, supersedeOpen } from "@/worker/delegation-supersede.ts";
-import { createDelegationTables, idsForWorkItem, loadDelegation, saveDelegation } from "@/worker/delegation-rows.ts";
+import { createDelegationTables, loadDelegation, saveDelegation } from "@/worker/delegation-rows.ts";
+import { idsOfItem } from "@/worker/item-rows.ts";
 import type { SpendSql } from "@/worker/spend.ts";
 
 /**
@@ -45,7 +46,7 @@ export class DelegationStore {
 
   /** forTask lists a work item's delegations, oldest first. */
   forTask(workItem: string): Delegation[] {
-    return idsForWorkItem(this.sql, workItem).map((id) => this.mustGet(id));
+    return idsOfItem(this.sql, "delegations", workItem).map((id) => this.mustGet(id));
   }
 
   private mustGet(id: string): Delegation {
