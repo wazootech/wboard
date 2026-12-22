@@ -1,8 +1,9 @@
 import type { SyncFile } from "@/core/verdict/sync-hash.ts";
 
-/** binaryShasOf maps each changed file's path to its blob sha, for the patch identity of a binary file. */
-export function binaryShasOf(files: SyncFile[]): Record<string, string> {
-  const shas: Record<string, string> = {};
-  for (const file of files) if (file.sha !== null) shas[file.path] = file.sha;
-  return shas;
+/**
+ * binaryShasOf maps each changed file's path to its blob sha, for the patch identity. A null sha is kept: patchIdentityOf
+ * refuses one on a file that was not removed and has hunks.
+ */
+export function binaryShasOf(files: SyncFile[]): Record<string, string | null> {
+  return Object.fromEntries(files.map((file) => [file.path, file.sha]));
 }

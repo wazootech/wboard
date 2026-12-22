@@ -32,7 +32,7 @@ export function githubGateReader(deps: GateReadDeps): GateReader {
     readBranchTip: async (repo, branch) => {
       const path = `/branches/${encodeURIComponent(branch)}`;
       const response = await githubGet(deps, refIn(deps.directory, repo), path, JSON_TYPE);
-      const tip = ((await response.json()) as { commit?: { sha?: unknown } }).commit?.sha;
+      const tip = ((await response.json()) as { commit?: { sha?: unknown } | null } | null)?.commit?.sha;
       return typeof tip === "string" && tip !== ""
         ? presentOf({ repo, id: tip })
         : unknownOf("GitHub gave no tip for the base branch");
