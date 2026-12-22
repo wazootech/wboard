@@ -34,7 +34,7 @@ export interface HostStartDeps {
   stamp?: (task?: string, commit?: string) => Promise<DefinitionStamp | undefined>;
   /** role resolves a factory role of the task's repository; absent while `WBOARD_FACTORY` is off. */
   role?: RoleResolver;
-  /** note records the reserved run's repository (#250). */
+  /** note reads the work item's repository before the run is reserved (#250). */
   note?: NoteRepository;
 }
 
@@ -77,12 +77,12 @@ export async function hostStart(
   const wanted = { ...placed, attempts: [firstAttempt(placed)] };
   const terms = supersedes ? { supersedes } : {};
   const shown = await withStamp(terms, deps.stamp, delegation, task, internal, pick?.sha);
-  const reservation = await reserveRun(internal, wanted, [model], delegation, shown);
+  const repo = await deps.note?.(task);
+  const reservation = await reserveRun(internal, wanted, [model], delegation, { ...shown, repo });
   if (reservation.kind === "existing") return;
   if (reservation.kind === "refused") throw new Error(`not started: ${reservation.reason}`);
   if (reservation.kind === "conflict") throw new Error(`${task} already has a run (${reservation.holder.state})`);
   const record = reservation.session;
-  await deps.note?.(record);
   try {
     await deps.presence.put(lease(record, place));
     const { budgetCents, intentKey: idempotencyKey } = record;

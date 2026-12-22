@@ -3,6 +3,7 @@ import { mintRepoId } from "@/core/scm/repository.ts";
 import type { BindingRef, ProviderRef, RepoId, RepoRef } from "@/core/scm/types.ts";
 import type { LogSql } from "@/worker/event-log.ts";
 import { registeredRepository } from "@/worker/repository-lookup.ts";
+import { seeName } from "@/worker/repository-names.ts";
 import { keepRunRepository, runRepository } from "@/worker/repository-runs.ts";
 import type { RegisteredRepository, RunRepository, Sighting } from "@/worker/repository-shapes.ts";
 import { createRepositoryTables } from "@/worker/repository-tables.ts";
@@ -27,16 +28,19 @@ export class RepositoryRegistry {
   /**
    * record stores a run's repository and the sighting of it in one step, and returns the repository's ref: the same ID
    * for the same binding every time. A run already recorded changes nothing, and is refused for another repository.
+   * Without a run it stores the sighting only: what a Start reads before it reserves one.
    */
   record(sighting: Sighting): RepoRef {
     const { provider, id, name, askedName, runId, readAt } = sighting;
     const binding: BindingRef = { provider: { kind: provider.kind, instance: provider.instance }, id };
-    const problem = storableBindingProblem(binding, "repository sighting") ?? idProblem(runId);
+    const problem =
+      storableBindingProblem(binding, "repository sighting") ?? (runId === undefined ? undefined : idProblem(runId));
     if (problem) throw new Error(problem);
-    if (!isName(name) || !isName(askedName)) throw new Error("repository sighting has no owner/repo name");
+    if (!isName(name) || (runId !== undefined && !isName(askedName)))
+      throw new Error("repository sighting has no owner/repo name");
     if (!Number.isSafeInteger(readAt)) throw new Error("repository sighting has no read time");
     return this.sql.transactionSync(() => {
-      const known = this.byRun(runId);
+      const known = runId === undefined ? undefined : this.byRun(runId);
       if (known) {
         if (known.repo !== this.bound(binding)) throw new Error("this run already has another repository");
         return { repo: known.repo, binding };
@@ -50,8 +54,8 @@ export class RepositoryRegistry {
         repo,
       );
       // The Worker's clock may run ahead. A time later than now would hold the name against later sightings.
-      this.see(binding.provider, repo, name, Math.min(readAt, at));
-      keepRunRepository(this.sql, runId, { repo, askedName, at });
+      seeName(this.sql, binding.provider, repo, name, Math.min(readAt, at));
+      if (runId !== undefined) keepRunRepository(this.sql, runId, { repo, askedName: askedName as string, at });
       return { repo, binding };
     });
   }
@@ -130,36 +134,5 @@ export class RepositoryRegistry {
       at,
     );
     return repo;
-  }
-
-  // A period goes on only while it is the latest both for its repository and for its name. Anything seen in between, a
-  // rename or another holder of the name, starts a new one. An answer read before the latest sighting of the name but
-  // stored after it says nothing new about who holds the name now, so it is left out.
-  private see({ kind, instance }: ProviderRef, repo: RepoId, name: string, at: number): void {
-    const key = name.toLowerCase();
-    const own = this.rows("SELECT seq FROM repository_names WHERE repo_id = ? ORDER BY seq DESC LIMIT 1", repo)[0];
-    const held = this.rows(
-      `SELECT seq, last_seen FROM repository_names WHERE kind = ? AND instance = ? AND name_key = ?
-       ORDER BY seq DESC LIMIT 1`,
-      kind,
-      instance,
-      key,
-    )[0];
-    if (held && at < Number(held.last_seen)) return;
-    if (own && held && own.seq === held.seq) {
-      this.rows("UPDATE repository_names SET name = ?, last_seen = ? WHERE seq = ?", name, at, Number(own.seq));
-      return;
-    }
-    this.rows(
-      `INSERT INTO repository_names (kind, instance, name, name_key, repo_id, first_seen, last_seen)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      kind,
-      instance,
-      name,
-      key,
-      repo,
-      at,
-      at,
-    );
   }
 }

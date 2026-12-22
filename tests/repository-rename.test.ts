@@ -167,7 +167,7 @@ describe("what finds an old record (#250)", () => {
     expect(s.of(APP)).toEqual(["ws_old"]);
     s.see("2", "acme/app");
     expect(s.of(APP)).toEqual([]);
-    expect(idsOfItem(s.sql, "sessions", APP, SEEDED)).toEqual(["ws_old", "ws_new"]);
+    expect(idsOfItem(s.sql, "sessions", APP, { delegation: SEEDED })).toEqual(["ws_old", "ws_new"]);
   });
 
   test("a transfer to another org gives that org nothing: its own store holds no records", () => {

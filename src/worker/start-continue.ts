@@ -39,7 +39,7 @@ export function continueUnder(
   if (open.status === "parked")
     return { kind: "changed", changed: ["status"], reason: "needs a superseding delegation", ...view };
   // A preview during a live run says so, instead of blaming the budget its reserved cap uses up.
-  const live = deps.sessions.liveOn(run.task, open.id);
+  const live = deps.sessions.liveOn(run.task, open.id, request.repo);
   if (live && request.preview) throw new Error(`${run.task} already has a run (${live.state})`);
   const { remainingCents } = deps.sessions.spendFor(open.id, effective.budgetCeilingCents.value);
   const check = retryWithin(effective, { ...run, remainingCents, host: run.adapter === HOST_ADAPTER });
@@ -55,5 +55,5 @@ export function continueUnder(
   if (request.preview) return { kind: "terms", ...view };
   if (request.termsHash !== undefined && request.termsHash !== open.termsHash)
     return { kind: "changed", changed: ["terms"], ...view };
-  return reserveStart(deps.sessions, { ...run, delegation: open.id, profile }, deps.delegations);
+  return reserveStart(deps.sessions, { ...run, delegation: open.id, profile }, deps.delegations, request.repo);
 }

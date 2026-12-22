@@ -29,12 +29,20 @@ function runRepos(sql: SpendSql, table: ItemTable, id: string): RepoId[] {
     .map((row) => row.repo_id as RepoId);
 }
 
+/** Meaning is what the asker knows of which repository it means. */
+export interface Meaning {
+  /** repo is the repository the Worker just read for the work item. */
+  repo?: RepoId;
+  /** delegation is the delegation asking, whose own runs say which repository is meant. */
+  delegation?: string;
+}
+
 /**
  * idsOfItem lists the IDs of the rows of a work item, oldest first, rows stored under its repository's earlier names
- * included (#250). `delegation` is the delegation asking, whose own runs say which repository is meant; without them
- * the reference's name does. It only reads. With nothing in the registry it is the rows of the exact reference.
+ * included (#250). The repository meant is the one `meant` gives, or else the reference's name says. It only reads. With
+ * nothing in the registry it is the rows of the exact reference.
  */
-export function idsOfItem(sql: SpendSql, table: ItemTable, task: string, delegation?: string): string[] {
+export function idsOfItem(sql: SpendSql, table: ItemTable, task: string, { repo, delegation }: Meaning = {}): string[] {
   const { item, at } = SHAPES[table];
   const select = `SELECT rowid AS n, id, ${item} AS item, ${at} AS at FROM ${table} WHERE`;
   const asked = bareReference(task);
@@ -44,7 +52,7 @@ export function idsOfItem(sql: SpendSql, table: ItemTable, task: string, delegat
   }
   const links = storedLinks(sql);
   const label = { provider: asked.provider, name: asked.name, at: Date.now() };
-  const own = onlyOf(delegation ? runRepos(sql, "delegations", delegation) : []);
+  const own = repo ?? onlyOf(delegation ? runRepos(sql, "delegations", delegation) : []);
   const wanted: Meant = { label, repo: own === "none" ? resolveRepository(sql, label) : own };
   const found = sql.exec(`${select} ${item} LIKE ? ORDER BY rowid`, asked.stored).toArray();
   const mine = found.filter((row) => {
@@ -52,8 +60,8 @@ export function idsOfItem(sql: SpendSql, table: ItemTable, task: string, delegat
     if (!bare) return false;
     const stored = { provider: bare.provider, name: bare.name, at: Number(row.at) };
     const position = { table, row: Number(row.n) };
-    const repo = resolveRecord(runRepos(sql, table, String(row.id)), links, stored, position);
-    return belongs({ label: stored, repo }, wanted);
+    const owner = resolveRecord(runRepos(sql, table, String(row.id)), links, stored, position);
+    return belongs({ label: stored, repo: owner }, wanted);
   });
   return mine.map((row) => String(row.id));
 }

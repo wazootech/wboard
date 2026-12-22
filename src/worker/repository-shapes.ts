@@ -1,6 +1,6 @@
 import type { BindingRef, ProviderRef, RepoId } from "@/core/scm/types.ts";
 
-/** Sighting is a repository as a provider answered for it when a run was started on it. */
+/** Sighting is a repository as a provider answered for it when a Start asked. */
 export interface Sighting {
   provider: ProviderRef;
   /** id is the provider's own repository ID. GitHub: the numeric `id`. */
@@ -11,9 +11,10 @@ export interface Sighting {
   providerCreatedAt: number | null;
   /** readAt is when the read that answered this started. */
   readAt: number;
-  runId: string;
-  /** askedName is the `owner/repo` the Start named, which may be an older name than `name`. */
-  askedName: string;
+  /** runId is the run started on it, absent for the read made before a run is reserved. */
+  runId?: string;
+  /** askedName is the `owner/repo` the Start named, which may be an older name than `name`. It goes with `runId`. */
+  askedName?: string;
 }
 
 /** RunRepository is the repository one run was started on. */

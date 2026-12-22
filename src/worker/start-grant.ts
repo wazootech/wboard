@@ -6,6 +6,7 @@ import { startTerms, type StartTermsView } from "@/core/delegation/start-terms.t
 import type { Delegation, DelegationId } from "@/core/delegation/types.ts";
 import type { ProfileId } from "@/core/profile.ts";
 import type { RunRecord } from "@/core/run.ts";
+import type { RepoId } from "@/core/scm/types.ts";
 import type { DelegationStore } from "@/worker/delegations.ts";
 import { supersedeRefusal } from "@/worker/delegation-supersede.ts";
 import { type Reservation, reserveStart } from "@/worker/reserve.ts";
@@ -35,6 +36,8 @@ export interface StartGrantRequest {
   owner?: boolean;
   /** definition is the identity the terms are stamped with (#303). */
   definition?: DefinitionStamp;
+  /** repo is the repository the Worker read for the work item before this request (#250). */
+  repo?: RepoId;
 }
 
 /** StartResult is a reservation, the terms a preview asked for, or the new terms when the shown ones no longer hold. */
@@ -76,10 +79,10 @@ export function startGrant(deps: StartGrantDeps, request: StartGrantRequest): St
     : request.run;
   const same = deps.sessions.byIntent(run.intentKey);
   if (same && !request.preview) return { kind: "existing", session: same };
-  const holder = deps.sessions.liveOn(run.task);
+  const holder = deps.sessions.liveOn(run.task, undefined, request.repo);
   if (holder && !request.preview) return { kind: "conflict", holder };
   const profile = profileFor(deps.kv, { login: run.pilot, userId: run.userId }, deps.now, { refreshLogin: false }).id;
-  const all = deps.delegations.forTask(run.task);
+  const all = deps.delegations.forTask(run.task, request.repo);
   const refusal = request.supersedes && supersedeRefusal(all, request.supersedes, profile, request.owner === true);
   if (refusal) return { kind: "refused", reason: refusal };
   const open = request.supersedes ? undefined : openFor(all);
@@ -126,8 +129,9 @@ function grantAndReserve(
   };
   try {
     return deps.delegations.events.atomically(() => {
-      const granted = deps.delegations.grant(delegation, profile);
-      const reservation = reserveStart(deps.sessions, { ...run, delegation: granted.id, profile }, deps.delegations);
+      const granted = deps.delegations.grant(delegation, profile, request.repo);
+      const wanted = { ...run, delegation: granted.id, profile };
+      const reservation = reserveStart(deps.sessions, wanted, deps.delegations, request.repo);
       if (reservation.kind !== "new") throw new Undo(reservation);
       return reservation;
     });

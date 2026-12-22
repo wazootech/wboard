@@ -7,6 +7,7 @@ import { applyRecording, owesRecord } from "@/backend/review-policy/recording.ts
 import { delegationSpend } from "@/core/delegation/spend.ts";
 import type { DelegationId, DelegationSpend, PermissionBits } from "@/core/delegation/types.ts";
 import type { RunRecord } from "@/core/run.ts";
+import type { RepoId } from "@/core/scm/types.ts";
 import { idsOfItem } from "@/worker/item-rows.ts";
 import { type MergeCheck, storable } from "@/worker/merge-grant.ts";
 import { noShowOf, restartKeyOf } from "@/worker/review-restart.ts";
@@ -42,8 +43,8 @@ export class RunStore {
     return readRuns(this.sql, where, bindings);
   }
 
-  private save(record: RunRecord, insert: boolean): void {
-    saveRun(this.sql, record, insert);
+  private save(record: RunRecord, insert: boolean, repo?: RepoId): void {
+    saveRun(this.sql, record, insert, repo);
   }
 
   /** spendFor sums the runs under a delegation against its ceiling, as one query (#268). */
@@ -72,8 +73,8 @@ export class RunStore {
   }
 
   /** liveOn returns a live run on a work item, one started under an earlier name of its repository included (#250). */
-  liveOn(task: string, delegation?: string): RunRecord | undefined {
-    const ids = new Set(idsOfItem(this.sql, "sessions", task, delegation));
+  liveOn(task: string, delegation?: string, repo?: RepoId): RunRecord | undefined {
+    const ids = new Set(idsOfItem(this.sql, "sessions", task, { delegation, repo }));
     return this.live().find((record) => ids.has(record.id));
   }
 
@@ -141,9 +142,9 @@ export class RunStore {
    * add registers a new run. It throws if the ID or intent key is taken, and never replaces a run. The run and
    * its reserved budget are logged in the same transaction.
    */
-  add(record: RunRecord): void {
+  add(record: RunRecord, repo?: RepoId): void {
     this.log.atomically(() => {
-      this.save(record, true);
+      this.save(record, true, repo);
       this.log.claimed(record);
     });
   }

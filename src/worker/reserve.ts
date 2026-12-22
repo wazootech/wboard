@@ -1,6 +1,7 @@
 import { HOST_ADAPTER } from "@/backend/host-adapter.ts";
 import { firstAttempt, withBits } from "@/core/attempt.ts";
 import type { RunRecord } from "@/core/run.ts";
+import type { RepoId } from "@/core/scm/types.ts";
 import type { DelegationId } from "@/core/delegation/types.ts";
 import type { DelegationStore } from "@/worker/delegations.ts";
 import type { RunStore } from "@/worker/runs.ts";
@@ -26,7 +27,12 @@ export type Reservation =
  * reserveStart registers a run for an intent unless one exists. It does no I/O between reading and writing, and a
  * Durable Object runs one request at a time, so two racing Starts for one task always leave one run.
  */
-export function reserveStart(store: RunStore, wanted: RunRecord, delegations?: DelegationStore): Reservation {
+export function reserveStart(
+  store: RunStore,
+  wanted: RunRecord,
+  delegations?: DelegationStore,
+  repo?: RepoId,
+): Reservation {
   const same = store.byIntent(wanted.intentKey);
   if (same) return { kind: "existing", session: same };
   if (!wanted.delegation) return { kind: "refused", reason: "a run needs a delegation" };
@@ -38,14 +44,14 @@ export function reserveStart(store: RunStore, wanted: RunRecord, delegations?: D
   } catch (error) {
     return { kind: "refused", reason: error instanceof Error ? error.message : String(error) };
   }
-  const holder = store.liveOn(wanted.task, wanted.delegation);
+  const holder = store.liveOn(wanted.task, wanted.delegation, repo);
   if (holder) return { kind: "conflict", holder };
   const full = writeRunRefusal(store, delegations, session);
   if (full) return { kind: "refused", reason: full };
   const over = ceilingRefusal(store, delegations, session);
   if (over) return { kind: "refused", reason: over };
   session = withPin(session, delegations);
-  store.add(session);
+  store.add(session, repo);
   return { kind: "new", session };
 }
 
