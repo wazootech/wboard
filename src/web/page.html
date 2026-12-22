@@ -390,19 +390,37 @@
       function makeTermsCache(fetchTerms, clock = Date.now) {
         const ready = new Map();
         const pending = new Map();
+        // What each task's card has picked. An offer, its kept terms and any reply belong to that one pick (host or
+        // cloud model, and role; a payer lives in the entry), so a changed pick drops them all.
+        const picked = new Map();
         const hourOf = () => Math.floor(clock() / 3_600_000);
         return {
           peek: (key) => ready.get(key),
           set: (key, entry) => ready.set(key, { ...entry, hour: hourOf() }),
           drop: (key) => ready.delete(key),
+          // token stands for the current pick; a reply that began under another token is for a pick that is gone.
+          token: (task) => picked.get(task),
+          // choose records the pick and says whether it changed.
+          choose(task, pick) {
+            const last = picked.get(task);
+            if (last && last.pick === pick) return false;
+            picked.set(task, { pick });
+            if (!last) return false;
+            for (const kept of [ready, pending]) {
+              for (const key of kept.keys()) if (key.startsWith(`${task}|`)) kept.delete(key);
+            }
+            return true;
+          },
           load(task, choice, payer, supersedes) {
             const key = `${task}|${choice}`;
+            const made = picked.get(task);
             const fresh = payer || supersedes;
             if (ready.has(key) && ready.get(key).hour !== hourOf()) ready.delete(key);
             if (!fresh && ready.has(key)) return Promise.resolve(ready.get(key));
             if (!fresh && pending.has(key)) return pending.get(key);
             const asked = fetchTerms(task, choice, payer, supersedes).then((shown) => {
               const entry = { ...shown, payer, supersedes };
+              if (picked.get(task) !== made) return entry;
               if (entry.termsHash) ready.set(key, { ...entry, hour: hourOf() });
               // The kept entry may name a delegation that has ended, so a refused fresh look drops it.
               else if (fresh) ready.delete(key);
@@ -439,6 +457,14 @@
         delete button.dataset.supersede;
         button.disabled = true;
         button.textContent = "Starting…";
+        // A pick changed while this Start was in flight: what comes back is not offered for the new one.
+        const made = shownTerms.token(task);
+        const moved = () => {
+          if (shownTerms.token(task) === made) return false;
+          button.disabled = false;
+          button.textContent = "Start";
+          return true;
+        };
         // The open delegation refused this Start: the person asks for new terms, sees them, then starts on them.
         const offerNew = (next) => {
           line.textContent = termsLine(next);
@@ -449,6 +475,7 @@
         };
         // A presence-only start (a local host, a claim, a hook) has no delegation: nothing to show or grant.
         let shown = runner === "cloud" ? await shownTerms.load(task, choice) : undefined;
+        if (moved()) return;
         // A host has no terms to show first: its refusal offered new terms, and this click supersedes the open one.
         const refused = runner === "cloud" ? undefined : shownTerms.peek(key);
         if (wantsNew && refused && refused.continues) shown = { supersedes: refused.continues.delegation };
@@ -462,6 +489,7 @@
         if (shown && shown.continues && shown.changed && shown.reason && !shown.supersedes) {
           if (!wantsNew) return offerNew(shown);
           shown = await shownTerms.load(task, choice, shown.payer, shown.continues.delegation);
+          if (moved()) return;
           line.textContent = termsLine(shown);
           line.title = termsTitle(shown);
           button.disabled = false;
@@ -484,6 +512,8 @@
             }),
           });
           const body = await response.json().catch(() => ({}));
+          // A refusal or a payer to confirm is an offer; a sent or failed Start is still reported.
+          if (response.status === 409 && moved()) return;
           if (response.status === 409 && body.changed) {
             const next = { ...body, payer, supersedes: shown && shown.supersedes };
             shownTerms.set(key, next);
@@ -504,6 +534,7 @@
           if (response.status === 409 && body.confirm) {
             // Someone else would pay: show their terms, and the next click is the approval, as a one-run choice.
             const next = await shownTerms.load(task, choice, body.confirm.instead);
+            if (moved()) return;
             line.textContent = next.termsHash ? termsLine(next) : body.confirm.reason;
             line.title = termsTitle(next);
             button.disabled = false;
@@ -672,6 +703,8 @@
           { title },
           ...options.map((option) => el("option", { value: option.value }, option.text)),
         );
+        select.setAttribute("aria-label", "Host and harness");
+        select.dataset.startMenu = `host ${task.id}`;
         if (selected) select.value = selected;
         // The pick survives a re-render, which rebuilds every card: restore the host choice and the role.
         const pick = pickFor(startPicks, task.id);
@@ -692,22 +725,30 @@
             return;
           }
           if (!shownTerms.peek(`${task.id}|${choice}`)) line.textContent = "Loading terms…";
+          const made = shownTerms.token(task.id);
           const shown = await shownTerms.load(task.id, choice);
           // The person may have picked another choice while this loaded.
-          if (select.value !== choice) return;
+          if (select.value !== choice || shownTerms.token(task.id) !== made) return;
           line.textContent = termsLine(shown);
           line.title = termsTitle(shown);
         };
-        select.addEventListener("change", () => {
-          pick.choice = select.value;
-          // An offer of new terms or another payer belongs to the choice it was made for.
+        // The one place a changed pick drops the offer on the button, along with the cache's kept terms.
+        const choose = () => {
+          const role = select.value.startsWith("cloud|") ? "" : pick.role;
+          if (!shownTerms.choose(task.id, `${select.value}|${role}`)) return false;
           if (!button.disabled) {
             delete button.dataset.supersede;
             button.textContent = "Start";
           }
+          return true;
+        };
+        select.addEventListener("change", () => {
+          pick.choice = select.value;
           showRole();
+          choose();
           paint();
         });
+        choose();
         paint();
         // A factory role to start as, offered only when the task's repository has one; its model wins.
         const role = el(
@@ -715,6 +756,8 @@
           { title: "Factory role (runs on a host)", hidden: true },
           el("option", { value: "" }, "No role"),
         );
+        role.setAttribute("aria-label", "Factory role");
+        role.dataset.startMenu = `role ${task.id}`;
         // A picked role shows at once, before the list has loaded.
         const addRole = (name) => role.append(el("option", { value: name }, `role: ${name}`));
         if (pick.role) {
@@ -736,6 +779,8 @@
           pick.role = role.value;
           pick.gone = undefined;
           showGone();
+          choose();
+          paint();
         });
         rolesFor(task.id).then((list) => {
           // A failed read says nothing about the roles: keep the pick and its option, since Start checks it.
@@ -755,6 +800,7 @@
           names.forEach(addRole);
           role.value = pick.role;
           showRole();
+          if (choose()) paint();
         });
         button.addEventListener("click", () =>
           start(task.id, select.value, button, line, role.hidden ? "" : role.value),
@@ -966,8 +1012,10 @@
         const active = document.activeElement;
         const typing = active && active.dataset ? active.dataset.messageTask : undefined;
         const caret = typing ? [active.selectionStart, active.selectionEnd] : undefined;
+        const menu = active && active.dataset ? active.dataset.startMenu : undefined;
         composers.clear();
         document.getElementById("board").replaceChildren(...shown.map(columnSection));
+        if (menu) [...document.querySelectorAll("select")].find((s) => s.dataset.startMenu === menu)?.focus();
         const box = typing && composers.get(typing);
         if (box) {
           box.input.focus();

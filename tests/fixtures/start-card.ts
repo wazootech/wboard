@@ -40,6 +40,7 @@ export class Node {
   set value(next: string) {
     this.chosen = next;
   }
+  setAttribute(): void {}
   addEventListener(event: string, listener: () => void): void {
     this.listeners.set(event, listener);
   }
@@ -82,7 +83,7 @@ export function startPage(...replies: Reply[]) {
       ],
     }),
     // Cloud terms are not what these tests look at.
-    shownTerms: { peek: () => undefined, load: async () => ({}) },
+    shownTerms: { peek: () => undefined, load: async () => ({}), choose: () => false, token: () => undefined },
     termsLine: () => "",
     termsTitle: () => "",
     runners: [{ id: "m1", harnesses: ["claude-code"], runs: ["claude-code"] }],
@@ -101,4 +102,42 @@ export function startPage(...replies: Reply[]) {
     return { host, role, button, message };
   };
   return { render, sent, reads: () => reads };
+}
+
+const OFFER_SOURCE = [
+  cut(/const el = \(tag[\s\S]*?\n {6}\};\n/),
+  cut(/\/\/ startTermsStart\n[\s\S]*?\/\/ startOptionsStart/),
+  cut(/\/\/ startPicksStart\n[\s\S]*?\/\/ startControlEnd/),
+].join("\n");
+
+/** offerPage renders one Start control with the page's own terms cache and Start, answered by `server`. */
+export async function offerPage(server: (url: string, body?: Record<string, unknown>) => Promise<Response>) {
+  const globals = {
+    document: { createElement: (tag: string) => new Node(tag) },
+    fetch: (url: string, init?: { body: string }) => server(url, init && JSON.parse(init.body)),
+    token: "tok",
+    startOptions: () => ({
+      options: ["m1|claude-code", "cloud|m"].map((value) => ({ value, text: value })),
+    }),
+    runners: [{ id: "m1", harnesses: ["claude-code"], runs: ["claude-code"] }],
+    plan: undefined,
+    signOut: "/signout",
+  };
+  const startControl = new Function(...Object.keys(globals), `${OFFER_SOURCE}\nreturn startControl;`)(
+    ...Object.values(globals),
+  ) as (task: { id: string }) => Node;
+  const [row, line] = startControl({ id: "acme/app#7" }).options as [Node, Node];
+  const [host, role, button] = row.options as [Node, Node, Node];
+  /** pick changes a menu as a person does, and waits for what follows. */
+  const pick = async (menu: Node, value: string) => {
+    menu.value = value;
+    menu.fire("change");
+    await Bun.sleep(5);
+  };
+  const click = async () => {
+    button.fire("click");
+    await Bun.sleep(5);
+  };
+  await Bun.sleep(5);
+  return { host, role, button, line, pick, click };
 }

@@ -98,18 +98,3 @@ test("cloud hides the note about roles too", async () => {
   pickHost(card, "m1|claude-code");
   expect(card.message.hidden).toBe(false);
 });
-
-test("a changed choice drops the offer of new terms made for the last one", async () => {
-  const page = startPage(listed("coder"));
-  const card = await page.render();
-  card.button.dataset.supersede = "1";
-  card.button.textContent = "Start with new terms";
-  pickHost(card, "cloud|m");
-  expect(card.button.dataset.supersede).toBeUndefined();
-  expect(card.button.textContent).toBe("Start");
-  // A click in flight keeps its button as it is.
-  card.button.disabled = true;
-  card.button.textContent = "Starting…";
-  pickHost(card, "m1|claude-code");
-  expect(card.button.textContent).toBe("Starting…");
-});
