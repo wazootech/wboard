@@ -35,6 +35,15 @@ describe("previews share a repository read (#250)", () => {
     expect(asked).toHaveLength(3);
   });
 
+  test("a read that never settles is dropped once a preview gives up on it", async () => {
+    let asked = 0;
+    const stuck = () => (asked++, new Promise<RepoId | undefined>(() => {}));
+    const preview = () => previewNoter(stuck, "e", Date.now, 5)("acme/four#1");
+    expect(await preview()).toBeUndefined();
+    expect(await preview()).toBeUndefined();
+    expect(asked).toBe(2);
+  });
+
   test("a read that gave nothing is not kept", async () => {
     const { asked, note } = reader("");
     const none = async (task: string) => void (await note(task));
@@ -58,10 +67,20 @@ describe("why a claimed work item refuses a Start (#250)", () => {
   });
 
   test("a live run may be of another repository, and says how to stop it", () => {
-    const run = session({ id: "ws_live", state: "running", delegation: "dlg_1" });
+    const url = "https://platform.claude.com/session/1";
+    const run = session({ id: "ws_live", state: "running", url });
     const said = leaseRefusal([lease({ session: "ws_live" })], ask, () => run);
     expect(said).toContain("another repository that had this name");
-    expect(said).toContain("retract its delegation dlg_1");
+    expect(said).toContain(`stop its cloud session in the Claude Console (${url})`);
+    expect(said).not.toContain("release");
+    expect(said).not.toContain("retract");
+  });
+
+  test("a run proven to be of this repository is not said to be another's, and a host run is stopped there", () => {
+    const run = session({ id: "ws_host", state: "running", kind: "local" });
+    const said = leaseRefusal([{ ...lease({ session: "ws_host" }), sameRepository: true }], ask, () => run);
+    expect(said).not.toContain("another repository");
+    expect(said).toContain("stop its process on its host, then start again");
   });
 
   test("someone else's own claim names who to ask", () => {

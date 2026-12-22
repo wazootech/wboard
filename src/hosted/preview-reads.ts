@@ -27,7 +27,12 @@ const within = (read: Shared["read"], ms: number) => {
  * does not read GitHub for each. A Start never uses it: its read is always its own. A read that gave nothing is not
  * kept. `who` names the org and the person.
  */
-export function previewNoter(note: NoteRepository, who: string, now: () => number = Date.now): NoteRepository {
+export function previewNoter(
+  note: NoteRepository,
+  who: string,
+  now: () => number = Date.now,
+  waitMs = PREVIEW_WAIT_MS,
+): NoteRepository {
   return (task) => {
     const ref = parseTask(task);
     if (!ref) return note(task);
@@ -37,10 +42,14 @@ export function previewNoter(note: NoteRepository, who: string, now: () => numbe
     if (!shared) {
       shared = { at: now(), read: note(task) };
       reads.set(key, shared);
-      const forget = () => void (reads.get(key) === shared && reads.delete(key));
-      shared.read.then((repo) => repo ?? forget(), forget);
     }
-    // Each waits on its own clock: the request that began the read may be gone.
-    return within(shared.read, PREVIEW_WAIT_MS);
+    const mine = shared;
+    const forget = () => void (reads.get(key) === mine && reads.delete(key));
+    // Each waits on its own clock: the request that began the read may be gone. A read that gave nothing, or nothing
+    // in time, is not kept.
+    return within(mine.read, waitMs).then(
+      (repo) => repo ?? void forget(),
+      (error) => (forget(), Promise.reject(error)),
+    );
   };
 }

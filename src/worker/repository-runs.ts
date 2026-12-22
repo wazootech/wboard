@@ -21,11 +21,15 @@ export function followedRepository(sql: SpendSql, { review, fixes }: RunRecord):
   return runRepository(sql, followed);
 }
 
+/** repositoryInRow is the repository in a run's own row, and undefined too before any run has one. */
+export function repositoryInRow(sql: SpendSql, run: string): RepoId | undefined {
+  const table = "SELECT 1 FROM sqlite_master WHERE name = 'repository_runs'";
+  return sql.exec(table).toArray().length === 0 ? undefined : runRepository(sql, run)?.repo;
+}
+
 /** ofAnotherRepository is true only when both runs have a row and the rows differ (#250). */
 export function ofAnotherRepository(sql: SpendSql, run: string, other: string): boolean {
-  const table = "SELECT 1 FROM sqlite_master WHERE name = 'repository_runs'";
-  if (sql.exec(table).toArray().length === 0) return false;
-  const [mine, theirs] = [runRepository(sql, run)?.repo, runRepository(sql, other)?.repo];
+  const [mine, theirs] = [repositoryInRow(sql, run), repositoryInRow(sql, other)];
   return mine !== undefined && theirs !== undefined && mine !== theirs;
 }
 
