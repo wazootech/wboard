@@ -1,38 +1,17 @@
 import { describe, expect, test } from "bun:test";
-import { scopeFor } from "@/backend/review-policy/seal-scope.ts";
-import type { Verdict } from "@/backend/review-policy/verdict.ts";
-import type { NativeStatus } from "@/backend/contract.ts";
 import { readReport } from "@/backend/goal.ts";
-import { DEFAULT_REVIEW_POLICY, type ReviewPolicy } from "@/core/definition/policy.ts";
-import { UNCONFIRMED_MERGE } from "@/core/log/override.ts";
+import { DEFAULT_REVIEW_POLICY } from "@/core/definition/policy.ts";
+import { OVERRIDE_CATEGORIES, UNCONFIRMED_MERGE } from "@/core/log/override.ts";
 import { PresenceStore } from "@/presence/store.ts";
 import { parseInput } from "@/presence/input.ts";
+import { handlePresence } from "@/presence/router.ts";
+import { RunnerRegistry } from "@/presence/runners.ts";
+import { problemWith } from "@/worker/override-checks.ts";
 import { syncOrg } from "@/worker/cloud-sync.ts";
 import { CI_WAIT_MS } from "@/worker/review-act.ts";
-import { type LoopProvider, onForge, onGitHub } from "./fixtures/loop-providers.ts";
-import { MERGING } from "./fixtures/review-acting.ts";
-import { PR, TASK, world } from "./fixtures/review-world.ts";
-import { seal } from "./fixtures/seal-fixtures.ts";
-
-/** start runs the writer to done, seals what it pushed, and starts its reviewer. */
-async function start(on: LoopProvider, policy: ReviewPolicy = MERGING) {
-  const w = world({}, { ...on.settings, policy });
-  const writer = { ...w.writer, done: on.link, endedAt: w.now.at };
-  const sealed = (await scopeFor(w.deps.review!, writer, w.now.at))!;
-  w.deps.internal.sealsFor = async (runId) => [seal({ runId, scopes: [sealed] })];
-  w.finish({ state: "idle", reason: "end_turn", report: { kind: "done", detail: on.link } });
-  await syncOrg(w.deps);
-  /** say ends the reviewer with `verdict` and lets wboard act. */
-  const say = async (verdict: Verdict = "merge") => {
-    const review = { verdict, summary: "", findings: { blocking: 0, minor: 0, nit: 0, items: [] } };
-    w.adapter.sessions.get("fake_2")!.status = { state: "idle", reason: "end_turn", review } as NativeStatus;
-    w.now.at += 1_000;
-    await syncOrg(w.deps);
-  };
-  const reviewer = () => w.reviewers()[0]!;
-  const action = () => reviewer().review?.action;
-  return { ...w, sealed, say, reviewer, action };
-}
+import { onForge, onGitHub } from "./fixtures/loop-providers.ts";
+import { start } from "./fixtures/loop-start.ts";
+import { PR, TASK } from "./fixtures/review-world.ts";
 
 const MERGED = "the reviewer passed it, CI is green, and the policy allows the merge";
 
@@ -41,20 +20,6 @@ for (const [name, provider] of [
   ["the fake provider", onForge],
 ] as const) {
   describe(`the core loop on ${name} (#251)`, () => {
-    test("a claim holds for one person, and the provider assigns a free item once", async () => {
-      const { write, directory } = provider().writer;
-      const presence = new PresenceStore(() => 1_000);
-      const claim = (login: string) =>
-        presence.put(login, parseInput(TASK, { session: `${login}:cli`, harness: "human" })).ok;
-      expect([claim("ada"), claim("bob")]).toEqual([true, false]);
-      const item = { repo: (await directory.resolve("acme/app"))!, kind: "issue" as const, id: "7" };
-      const assign = () => write.assign({ item, account: "ada", handle: "ada", onlyIfFree: true });
-      expect([await assign(), await assign()]).toMatchObject([
-        { value: { assigned: true } },
-        { value: { assigned: false } },
-      ]);
-    });
-
     test("a pass merges at the reviewed head, once the policy allows it", async () => {
       const on = provider();
       const r = await start(on);
@@ -178,6 +143,24 @@ for (const [name, provider] of [
   });
 }
 
+// The server's claim route is the same whatever provider holds the work item. The `claim` command then assigns through
+// GitHub's adapter alone (commands/claim.ts), so assigning is covered by the contract cases, not here.
+test("the claim route gives a work item to one person (#251)", async () => {
+  const deps = {
+    store: new PresenceStore(() => 1_000),
+    runners: new RunnerRegistry(),
+    verify: async (token: string) => token,
+    broadcast: () => {},
+  };
+  const claim = async (login: string) => {
+    const body = JSON.stringify({ session: `${login}:cli`, harness: "human" });
+    const headers = { authorization: `Bearer ${login}` };
+    const request = new Request("https://h/v1/presence/acme/app/7", { method: "PUT", headers, body });
+    return (await handlePresence(request, deps)).status;
+  };
+  expect([await claim("ada"), await claim("bob")]).toEqual([200, 409]);
+});
+
 // Each of these says what core does today with the fake's own shapes. When a slice closes one, its test fails: remove
 // it, and the workaround it names in fixtures/loop-providers.ts.
 describe("known gaps: core still assumes GitHub (#250 slices S8 to S10)", () => {
@@ -189,6 +172,12 @@ describe("known gaps: core still assumes GitHub (#250 slices S8 to S10)", () => 
   test("a writer cannot report another provider's link as done (goal.ts)", () => {
     expect(readReport("WBOARD: DONE https://forge.test/acme/app/changes/9")?.kind).not.toBe("done");
     expect(readReport(`WBOARD: DONE ${PR}`)?.kind).toBe("done");
+  });
+
+  test("an override of a 64 digit revision cannot be signed (override-checks.ts)", () => {
+    const signing = { reasonCategory: OVERRIDE_CATEGORIES[0], why: "w", patchIdentity: "" };
+    const wide = { ...signing, headSha: "a".repeat(64) } as Parameters<typeof problemWith>[0];
+    expect(problemWith(wide)).toBe("not a commit SHA");
   });
 
   test("a revision ID that is not a 40 or 64 digit hash never merges (gate.ts)", async () => {

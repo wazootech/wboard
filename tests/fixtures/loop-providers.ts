@@ -22,8 +22,26 @@ export interface LoopProvider {
   pushAnother(): void;
   /** rebase moves the base without touching a covered file, and puts the same patch on it. */
   rebase(): void;
+  /** checks sets the current head's checks, and no other commit's. */
   checks(state: Checks): void;
   unmergeable(): void;
+  /** unsure leaves the provider not yet saying whether it can merge, and sure lets it say yes. */
+  unsure(): void;
+  sure(): void;
+  /** refuse adds a branch rule that refuses the merge. */
+  refuse(): void;
+  /** required sets how many checks the target requires. */
+  required(count: 0 | "unknown"): void;
+  /** pushDuringRead lands another patch while the changed files are next read. */
+  pushDuringRead(): void;
+  /** shortList has the provider list fewer changed files than it counts. */
+  shortList(): void;
+  /** touch adds a file to the change, before its review. */
+  touch(path: string): void;
+  /** moveBase changes a covered file on the base branch. */
+  moveBase(): void;
+  fork(): void;
+  otherBranch(): void;
   lose(what: "answer" | "merge"): void;
   /** merges is the head each merge asked for. */
   merges(): string[];
@@ -36,12 +54,13 @@ export function onForge(over: Parameters<typeof newForge>[0] = {}): LoopProvider
   const forge = newForge({ link: PR, ...over });
   const directory = forgeDirectory(forge);
   const provider = forgeProvider(forge);
+  const pushAnother = () => void push(forge, "wboard-7", { "src/x.ts": "export const x = 2;" });
   return {
     forge,
     settings: { provider, directory, reader: async () => forgeRepoReader(forge, directory) },
     link: forge.link,
     head: () => tipOf(forge, "wboard-7"),
-    pushAnother: () => void push(forge, "wboard-7", { "src/x.ts": "export const x = 2;" }),
+    pushAnother,
     rebase: () => {
       const patch = forge.commits[tipOf(forge, "wboard-7")]!.files["src/x.ts"]!;
       forge.branches["wboard-7"] = push(forge, "main", { "docs/other.md": "other" });
@@ -54,6 +73,24 @@ export function onForge(over: Parameters<typeof newForge>[0] = {}): LoopProvider
           state === "unreadable" ? unknownOf("forge.test would not show the checks") : presentOf(state);
     },
     unmergeable: () => void (forge.mergeable = false),
+    unsure: () => void (forge.mergeable = "unknown"),
+    sure: () => void (forge.mergeable = true),
+    refuse: () => void (forge.refuses = true),
+    required: (count) => void (forge.required = count),
+    pushDuringRead: () => {
+      forge.during = () => {
+        delete forge.during;
+        pushAnother();
+      };
+    },
+    shortList: () => void (forge.short = true),
+    touch: (path) => void push(forge, "wboard-7", { [path]: "touched" }),
+    moveBase: () => void push(forge, "main", { "src/x.ts": "theirs" }),
+    fork: () => void (forge.change.fromFork = true),
+    otherBranch: () => {
+      forge.branches.other = tipOf(forge, "wboard-7");
+      forge.change.source = "other";
+    },
     lose: (what) => void (forge.lose = what),
     merges: () => forge.merges,
     writer: { write: provider.write, directory },
@@ -76,13 +113,28 @@ export function onGitHub(): LoopProvider {
   const gh = fakeGitHub();
   let lost: "answer" | "merge" | undefined;
   let head = HEAD_SHA;
-  const at = (sha: string) => ({ head: { sha, ref: "wboard-7", repo: { full_name: "acme/app" } } });
+  /** Once set, the branch rules are readable one more time, for the checks, and then not for the count of them. */
+  let rulesReads: number | undefined;
+  const at = (sha: string, ref = "wboard-7", full_name = "acme/app") => ({
+    head: { sha, ref, repo: { full_name } },
+  });
+  /** answer changes what GitHub says of the pull request, keeping earlier changes. */
+  const answer = (over: Record<string, unknown>) => void (gh.options.pull = { ...gh.options.pull, ...over });
+  const pushAnother = () => {
+    gh.options.diff = DIFF.replace("x = 1", "x = 2");
+    answer(at((head = "e".repeat(40))));
+  };
+  const baseMoved = (filename: string) => {
+    gh.options.branch = { commit: { sha: "f".repeat(40) } };
+    gh.options.baseCompare = { status: "ahead", total_commits: 1, files: [{ filename }] };
+  };
   const fetch: typeof gh.fetcher = async (url, init) => {
     const { pathname, searchParams } = new URL(url);
     // What a seal's capture also reads: the repository, and the compare's merge base.
     if (pathname === "/repos/acme/app") return Response.json({ default_branch: "main" });
     if (pathname.includes("/compare/main...") && searchParams.has("page"))
       return Response.json({ merge_base_commit: { sha: "b".repeat(40) }, files: gh.options.files ?? FILES });
+    if (pathname.includes("/rules/") && rulesReads !== undefined && rulesReads++ > 0) return Response.json(null);
     const response = await gh.fetcher(url, init);
     if (init.method !== "PUT" || !lost) return response;
     if (lost === "answer")
@@ -96,21 +148,42 @@ export function onGitHub(): LoopProvider {
     settings: { fetch, ...credentials },
     link: PR,
     head: () => head,
-    pushAnother: () => {
-      gh.options.diff = DIFF.replace("x = 1", "x = 2");
-      gh.options.pull = at((head = "e".repeat(40)));
-    },
+    pushAnother,
     rebase: () => {
-      gh.options.pull = at((head = "e".repeat(40)));
-      gh.options.branch = { commit: { sha: "f".repeat(40) } };
-      gh.options.baseCompare = { status: "ahead", total_commits: 1, files: [{ filename: "docs/other.md" }] };
+      answer(at((head = "e".repeat(40))));
+      baseMoved("docs/other.md");
     },
     checks: (state) => {
-      if (state === "failed") gh.options.runs = run("completed", "failure");
-      else if (state === "pending") gh.options.runs = run("in_progress", null);
-      else gh.options.checksStatus = state === "down" ? 502 : 404;
+      const answers = {
+        failed: run("completed", "failure"),
+        pending: run("in_progress", null),
+        unreadable: 404,
+        down: 502,
+      };
+      gh.options.commitRuns = { ...gh.options.commitRuns, [head]: answers[state] };
     },
-    unmergeable: () => void (gh.options.pull = { mergeable: false, mergeable_state: "dirty" }),
+    unmergeable: () => answer({ mergeable: false, mergeable_state: "dirty" }),
+    unsure: () => answer({ mergeable: null }),
+    sure: () => answer({ mergeable: true }),
+    refuse: () => void (gh.options.mergeStatus = 405),
+    required: (count) => void (count === 0 ? (gh.options.rules = []) : (rulesReads = 0)),
+    pushDuringRead: () => {
+      gh.options.during = {
+        files: () => {
+          delete gh.options.during;
+          pushAnother();
+        },
+      };
+    },
+    shortList: () => answer({ changed_files: 2 }),
+    touch: (path) => {
+      gh.options.files = [...FILES, { filename: path, status: "added", sha: "9".repeat(40) }];
+      const added = `new file mode 100644\nindex 0000000..3333333\n--- /dev/null\n+++ b/${path}\n@@ -0,0 +1 @@\n+x\n`;
+      gh.options.diff = `${DIFF}diff --git a/${path} b/${path}\n${added}`;
+    },
+    moveBase: () => baseMoved("src/x.ts"),
+    fork: () => answer(at(head, "wboard-7", "bob/app")),
+    otherBranch: () => answer(at(head, "other")),
     lose: (what) => void (lost = what),
     merges: () => gh.calls.filter((call) => call.method === "PUT").map((call) => String(JSON.parse(call.body!).sha)),
     writer: {
