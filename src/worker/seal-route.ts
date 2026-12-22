@@ -14,7 +14,7 @@ import type { CheckpointSeal } from "@/core/seal/types.ts";
 import type { DelegationStore } from "@/worker/delegations.ts";
 import type { Registry } from "@/worker/mailbox.ts";
 import type { EventLog } from "@/worker/event-log.ts";
-import { repoOfRun } from "@/worker/run-repo.ts";
+import { repositoryInRow } from "@/worker/repository-runs.ts";
 import { cardRecord } from "@/core/verdict/card-record.ts";
 import { verdictsAt } from "@/worker/verdict-route.ts";
 import { handleRuns } from "@/worker/runs-route.ts";
@@ -91,7 +91,7 @@ export function registryOf(
     held: hub.held(),
     live: runs.live(),
     delegation: delegations.run,
-    repoOf: (id) => repoOfRun(storage.sql, id),
+    repoOf: (id) => repositoryInRow(storage.sql, id),
     evidence: sealEvidence(storage, log),
   };
 }

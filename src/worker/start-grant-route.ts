@@ -22,8 +22,8 @@ export async function handleStartGrant(
   if (request.method !== "POST") return Response.json({ error: "method not allowed" }, { status: 405 });
   try {
     const key = env.SESSION_SECRET ? signingKey(env.SESSION_SECRET) : null;
-    const deps = { ...stores, key, org, now: Date.now };
-    const result = startGrant(deps, (await request.json()) as StartGrantRequest);
+    const asked = (await request.json()) as StartGrantRequest;
+    const result = startGrant({ ...stores, key, org, now: Date.now }, asked);
     const status = { new: 201, existing: 200, terms: 200, conflict: 409, changed: 409, refused: 403 }[result.kind];
     return Response.json(result, { status });
   } catch (error) {
