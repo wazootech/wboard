@@ -7,6 +7,7 @@ import { type HostStartDeps, startOnHost } from "@/hosted/host-start.ts";
 import { hostedRoles, hostedStamp, type StampDeps } from "@/hosted/hosted-stamp.ts";
 import type { RepositoryIdReader } from "@/core/scm/repository.ts";
 import { repositoryNoter } from "@/hosted/note-repository.ts";
+import { previewNoter } from "@/hosted/preview-reads.ts";
 import { askingOwner, isOrgOwner } from "@/hosted/org-role.ts";
 import type { PresenceClient } from "@/presence/client.ts";
 import type { Actions, StartRequest } from "@/web/actions.ts";
@@ -56,6 +57,10 @@ export function cloudActions(
     },
     start: async (request) =>
       request.runner !== CLOUD_RUNNER ? local.start(request) : cloudStartWithTerms(cloudDeps, deps.bindings, request),
-    terms: (request) => cloudTerms(cloudDeps, deps.bindings, request),
+    terms: (request) => {
+      // Previews share a read; the click above makes its own.
+      const shared = previewNoter(note, JSON.stringify([org, session.userId]));
+      return cloudTerms({ ...cloudDeps, note: shared }, deps.bindings, request);
+    },
   };
 }

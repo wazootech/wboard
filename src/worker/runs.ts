@@ -8,7 +8,7 @@ import type { DelegationId, DelegationSpend, PermissionBits } from "@/core/deleg
 import type { RunRecord } from "@/core/run.ts";
 import type { RepoId } from "@/core/scm/types.ts";
 import { idsOfItem, runsOfItem } from "@/worker/item-rows.ts";
-import { followedRepository, ofAnotherRepository } from "@/worker/repository-runs.ts";
+import { followedRepository, ofAnotherRepository, repositoryInRow } from "@/worker/repository-runs.ts";
 import { runsForWriter } from "@/worker/writer-runs.ts";
 import { type MergeCheck, storable } from "@/worker/merge-grant.ts";
 import { missedReview } from "@/worker/missed-review.ts";
@@ -77,6 +77,11 @@ export class RunStore {
   /** ofAnotherRepository is true only when both runs have a row and the rows differ. */
   ofAnotherRepository(run: string, other: string): boolean {
     return ofAnotherRepository(this.sql, run, other);
+  }
+
+  /** repositoryOf returns the repository in a run's own row. */
+  repositoryOf(run: string): RepoId | undefined {
+    return repositoryInRow(this.sql, run);
   }
 
   /** followed returns the repository of the run a reviewer or fixer follows. */

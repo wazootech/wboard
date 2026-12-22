@@ -42,26 +42,29 @@ function world(org: string) {
   const presence: PresenceClient = { ...real, runners: async () => [HOST] };
   const github = { id: "7", name: "acme/app", reads: 0 };
   const adapter = new FakeAdapter();
-  const actions = cloudActions(
-    {
-      org,
-      session: { login: "ada", userId: 42, csrf: "c", accessToken: "gh", expiresAt: Date.now() + 60_000 },
-      presence: object,
-      fetch: async () => new Response("sources:\n  - project: 1\n"),
-      readFactory: async () => ({ found: false }),
-      readRepositoryId: async () => {
-        github.reads++;
-        return { ok: true, id: github.id, name: github.name, providerCreatedAt: null };
-      },
-      cloud: { adapter, models: async () => ({ models: [{ id: MODEL, name: "Sonnet" }] }) },
-    } as unknown as Parameters<typeof cloudActions>[0],
-    presence,
-  );
+  /** actionsOf are one person's board actions; every person shares the org, the object and GitHub. */
+  const actionsOf = (userId: number) =>
+    cloudActions(
+      {
+        org,
+        session: { login: "ada", userId, csrf: "c", accessToken: "gh", expiresAt: Date.now() + 60_000 },
+        presence: object,
+        fetch: async () => new Response("sources:\n  - project: 1\n"),
+        readFactory: async () => ({ found: false }),
+        readRepositoryId: async () => {
+          github.reads++;
+          return { ok: true, id: github.id, name: github.name, providerCreatedAt: null };
+        },
+        cloud: { adapter, models: async () => ({ models: [{ id: MODEL, name: "Sonnet" }] }) },
+      } as unknown as Parameters<typeof cloudActions>[0],
+      presence,
+    );
+  const actions = actionsOf(42);
   const cloud = (task = APP) => actions.start({ runner: "cloud", task, harness: MODEL });
   const host = (task = APP) => actions.start({ runner: "h1", task, harness: "claude-code" });
   const runs = () => readRuns(sql, "1 = ?", [1]);
   const holders = async () => (await real.list()).map((record) => record.session);
-  return { later, sql, github, actions, presence, real, call, cloud, host, runs, holders };
+  return { later, sql, github, actions, actionsOf, presence, real, call, cloud, host, runs, holders };
 }
 
 describe("a Start never touches another run's lease (#250)", () => {
@@ -69,9 +72,14 @@ describe("a Start never touches another run's lease (#250)", () => {
     const w = world(`lease-moved-${how}`);
     await w.cloud();
     const [old] = w.runs();
+    // A preview that reads the same repository knows the run is this repository's; one that reads another does not.
+    const same = await w.actions.terms!({ runner: "cloud", task: APP, harness: MODEL });
+    expect(same.fix).toContain("stop it in the Claude Console");
+    expect(same.fix).not.toContain("another repository");
     w.github.id = "8";
     w.later();
-    await expect(w[how]()).rejects.toThrow(`${APP} is held by ada (${old!.id}) until `);
+    await expect(w[how]()).rejects.toThrow(`${APP} is held by ada's run ${old!.id} until `);
+    await expect(w[how]()).rejects.toThrow("It may be a run of another repository");
     await expect(w[how]()).rejects.toThrow(/until \d{4}-\d\d-\d\dT[\d:.]+Z unless renewed/);
     expect(w.runs().map((run) => [run.id, run.state])).toEqual([[old!.id, "running"]]);
     expect(await w.holders()).toEqual([old!.id]);
@@ -88,6 +96,17 @@ describe("a Start never touches another run's lease (#250)", () => {
     await expect(w[how]()).rejects.toThrow("already held");
     expect(w.runs().map((run) => run.state)).toEqual(["failed"]);
     expect(await w.holders()).toEqual(["other"]);
+  });
+
+  test.each(["cloud", "host"] as const)("a %s Start meets your own claim before reserving anything", async (how) => {
+    const w = world(`lease-own-${how}`);
+    await w.real.put({ task: APP, session: "box:human", harness: "human", activity: "coding" });
+    await expect(w[how]()).rejects.toThrow(`you hold ${APP} from box:human; run \`wboard release ${APP}\``);
+    expect(w.runs()).toEqual([]);
+    await w.real.release(APP);
+    // The world connects no host, so only what happens up to the reservation counts.
+    await w[how]().catch(() => {});
+    expect(w.runs()).toHaveLength(1);
   });
 
   test("releasing a run's lease by its ID ends no other run on the name", async () => {
@@ -117,8 +136,16 @@ test("a preview reads the repository once, so an earlier name's delegation can b
   expect(offered.reason).toContain("an earlier name");
   const terms = await w.actions.terms!({ ...ask, supersedes: first!.delegation });
   expect(terms.ends).toEqual([{ delegation: first!.delegation!, workItem: APP }]);
-  expect(w.github.reads).toBe(before + 2);
+  expect(w.github.reads).toBe(before + 1);
   await w.actions.start({ ...ask, supersedes: first!.delegation, termsHash: terms.termsHash });
-  expect(w.github.reads).toBe(before + 3);
+  expect(w.github.reads).toBe(before + 2);
   expect(w.runs().filter((run) => run.task === "acme/web#7")).toHaveLength(1);
+});
+
+test("one person's preview read never serves another's", async () => {
+  const w = world("lease-two-people");
+  const ask = { runner: "cloud", task: APP, harness: MODEL };
+  await w.actions.terms!(ask);
+  await w.actionsOf(43).terms!(ask);
+  expect(w.github.reads).toBe(2);
 });
