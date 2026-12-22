@@ -17,6 +17,8 @@ export class Node {
   hidden = false;
   textContent = "";
   title = "";
+  disabled = false;
+  dataset: Record<string, string> = {};
   private chosen: string | undefined;
   private readonly listeners = new Map<string, () => void>();
   constructor(readonly tag: string) {}
@@ -48,6 +50,8 @@ export class Node {
 
 /** Card is one rendered Start control. */
 export interface Card {
+  /** host is the menu of hosts, harnesses and cloud models. */
+  host: Node;
   role: Node;
   button: Node;
   /** message is the line under the control that names a gone role or why roles could not be read. */
@@ -71,7 +75,16 @@ export function startPage(...replies: Reply[]) {
   const globals = {
     document: { createElement: (tag: string) => new Node(tag) },
     fetch: fetchRoles,
-    startOptions: () => ({ options: [{ value: "m1|claude-code", text: "laptop" }] }),
+    startOptions: () => ({
+      options: [
+        { value: "m1|claude-code", text: "laptop" },
+        { value: "cloud|m", text: "cloud" },
+      ],
+    }),
+    // Cloud terms are not what these tests look at.
+    shownTerms: { peek: () => undefined, load: async () => ({}) },
+    termsLine: () => "",
+    termsTitle: () => "",
     runners: [{ id: "m1", harnesses: ["claude-code"], runs: ["claude-code"] }],
     plan: undefined,
     signOut: "/signout",
@@ -83,9 +96,9 @@ export function startPage(...replies: Reply[]) {
   /** render draws the card as a board refresh does, and waits for the role list. */
   const render = async (): Promise<Card> => {
     const [row, , message] = startControl({ id: "acme/app#7" }).options as [Node, Node, Node];
-    const [, role, button] = row.options as [Node, Node, Node];
+    const [host, role, button] = row.options as [Node, Node, Node];
     await Bun.sleep(5);
-    return { role, button, message };
+    return { host, role, button, message };
   };
   return { render, sent, reads: () => reads };
 }

@@ -77,6 +77,10 @@
         gap: var(--wz-space-3);
         overflow-x: auto;
       }
+      /* Only the todo column, the first one, has Start controls: wider, so a picked host or model is readable. */
+      main:has(.start) {
+        grid-template-columns: minmax(min(20rem, 100%), 1.5fr);
+      }
       section h2 {
         padding: var(--wz-space-1) 0;
         font-size: var(--wz-text-caption);
@@ -159,6 +163,9 @@
         gap: var(--wz-space-1-5);
         margin-top: var(--wz-space-1-5);
       }
+      .start {
+        flex-wrap: wrap;
+      }
       .start-terms {
         margin-top: var(--wz-space-0-5);
         color: var(--wz-text-muted);
@@ -188,6 +195,10 @@
       .compose input {
         min-width: 0;
         flex: 1 1 auto;
+      }
+      /* Each menu has its own row, since a native select cuts off what it cannot fit. */
+      .start select {
+        flex-basis: 100%;
       }
       .start button,
       .compose button {
@@ -689,6 +700,12 @@
         };
         select.addEventListener("change", () => {
           pick.choice = select.value;
+          // An offer of new terms or another payer belongs to the choice it was made for.
+          if (!button.disabled) {
+            delete button.dataset.supersede;
+            button.textContent = "Start";
+          }
+          showRole();
           paint();
         });
         paint();
@@ -703,12 +720,18 @@
         if (pick.role) {
           addRole(pick.role);
           role.value = pick.role;
-          role.hidden = false;
         }
         const goneLine = el("div", { className: "start-terms" });
         const showGone = () =>
           (goneLine.textContent = pick.gone ? `Role ${pick.gone} is no longer in the factory; pick another` : "");
         showGone();
+        // Roles run on hosts only, so on cloud the menu and its note are hidden; the pick waits for a host.
+        const showRole = () => {
+          const cloud = select.value.startsWith("cloud|");
+          role.hidden = cloud || role.options.length < 2;
+          goneLine.hidden = cloud;
+        };
+        showRole();
         role.addEventListener("change", () => {
           pick.role = role.value;
           pick.gone = undefined;
@@ -731,9 +754,11 @@
           role.replaceChildren(role.options[0]);
           names.forEach(addRole);
           role.value = pick.role;
-          role.hidden = names.length === 0;
+          showRole();
         });
-        button.addEventListener("click", () => start(task.id, select.value, button, line, role.value));
+        button.addEventListener("click", () =>
+          start(task.id, select.value, button, line, role.hidden ? "" : role.value),
+        );
         return el(
           "div",
           { className: "start-block" },
