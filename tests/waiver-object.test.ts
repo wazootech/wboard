@@ -68,6 +68,51 @@ describe("inside the object", () => {
     }
   });
 
+  test("another signer's waiver is never handed back", async () => {
+    const w = await waiverWorld();
+    w.kv.set("github-profile:7", "prof_00000000-0000-4000-8000-000000000007");
+    w.kv.set("profile:prof_00000000-0000-4000-8000-000000000007", {});
+    const first = await w.sign();
+    const other = await w.sign({ userId: 7 });
+    expect(other.status).toBe(200);
+    expect(other.body.id).not.toBe(first.body.id);
+    expect(other.body.waivedBy).not.toBe(first.body.waivedBy);
+  });
+
+  test("a waiver of an earlier seal is not handed back for a later one", async () => {
+    const w = await waiverWorld();
+    const first = await w.sign();
+    const later = { id: "seal_2", contentHash: "y", supersedesSealId: "seal_1", capturedAt: Date.now() + 1000 };
+    w.supersede(seal({ ...later, runId: w.record.id, scopes: [failedScope()] }));
+    const next = await w.sign({ sealId: "seal_2" });
+    expect(next.status).toBe(200);
+    expect(next.body.id).not.toBe(first.body.id);
+  });
+
+  test("an existing waiver is not handed back once the evidence changed", async () => {
+    const w = await waiverWorld();
+    expect((await w.sign()).status).toBe(200);
+    w.supersede(settledSeal(w.record.id));
+    const again = await w.sign();
+    expect(again.status).toBe(409);
+    expect(again.body.error).toContain("evidence changed");
+  });
+
+  test("a repeat with another category or reason is a 409 that says until when", async () => {
+    const w = await waiverWorld();
+    const first = await w.sign();
+    const until = new Date(first.body.expiresAt).toISOString();
+    for (const over of [{ why: "another" }, { reasonCategory: "verified_out_of_band" as const }]) {
+      const got = await w.sign(over);
+      expect(got.status).toBe(409);
+      expect(got.body.error).toBe(
+        `waiver refused: the evidence is already waived until ${until}; nothing new was signed`,
+      );
+    }
+    expect((await w.sign()).body.id).toBe(first.body.id);
+    expect(w.rows()).toHaveLength(1);
+  });
+
   test("the signer needs a profile record, not only an account link", async () => {
     const w = await waiverWorld();
     w.kv.delete(`profile:${String(w.kv.get("github-profile:42"))}`);

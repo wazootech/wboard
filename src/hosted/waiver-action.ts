@@ -101,7 +101,12 @@ function reasonOf(body: unknown): { reasonCategory: ReasonCategory; why: string 
 function sameAsShown(body: unknown, terms: WaiverTerms): void {
   const { patchIdentity, sealId, unsettled } = (body ?? {}) as Record<string, unknown>;
   const again = "; read the preview again";
-  if (patchIdentity === undefined || sealId === undefined || !Array.isArray(unsettled))
+  if (
+    patchIdentity === undefined ||
+    sealId === undefined ||
+    !Array.isArray(unsettled) ||
+    !unsettled.every((name) => typeof name === "string")
+  )
     throw new Refused(409, `send patchIdentity, sealId and unsettled from the preview${again}`);
   if (patchIdentity !== terms.patchIdentity) throw new Refused(409, `the patch changed since the preview${again}`);
   if (sealId !== terms.sealId) throw new Refused(409, `the evidence seal changed since the preview${again}`);

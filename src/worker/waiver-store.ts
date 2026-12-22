@@ -15,6 +15,7 @@ import {
   isSettlementOf,
   lastSettlement,
   loadWaivers,
+  recordedWhy,
   saveWaiver,
   sealOfRun,
 } from "@/worker/waiver-rows.ts";
@@ -50,8 +51,8 @@ export class WaiverStore {
 
   /**
    * sign fills in the org and the settlement it supersedes, signs for account `userId`, and records the waiver. It
-   * refuses one the run's stored evidence no longer matches, and answers the signer's unexpired waiver of the same
-   * run, seal and patch instead of writing a second.
+   * refuses one the run's stored evidence no longer matches. Where the signer already holds an unexpired waiver of the
+   * same run, seal and patch, it answers that one if the category and reason match, and refuses if they do not.
    */
   sign(asked: Omit<UnsignedWaiver, "org" | "supersedes">, userId: number): SettlementWaiver {
     if (!this.key) throw new Error("waiver refused: no signing key");
@@ -72,6 +73,11 @@ export class WaiverStore {
     if (!held) return this.record(waiver, userId, current);
     const changed = current();
     if (changed) throw new Error(`waiver refused: ${changed}`);
+    const why = recordedWhy(this.sql, held.runId, held.id);
+    if (held.reasonCategory !== waiver.reasonCategory || why !== waiver.why) {
+      const until = new Date(held.expiresAt).toISOString();
+      throw new Error(`waiver refused: the evidence is already waived until ${until}; nothing new was signed`);
+    }
     return held;
   }
 

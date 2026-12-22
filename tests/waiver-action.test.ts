@@ -89,6 +89,8 @@ describe("signing a waiver", () => {
       ["sealId", null, "seal changed"],
       ["unsettled", ["acme/other"], "repositories changed"],
       ["unsettled", [], "repositories changed"],
+      ["unsettled", [{ toString: null }], "from the preview"],
+      ["unsettled", ["acme/app", 1], "from the preview"],
       ["patchIdentity", undefined, "from the preview"],
       ["sealId", undefined, "from the preview"],
       ["unsettled", undefined, "from the preview"],
