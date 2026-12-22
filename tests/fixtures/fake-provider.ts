@@ -65,7 +65,7 @@ function viewOf(forge: Forge, ref: ChangeRef): ChangeView {
       at: head,
       checks: absentOf("not read with the change"),
       review: absentOf("no review rule"),
-      mergeable: presentOf(forge.mergeable),
+      mergeable: forge.mergeable === "unknown" ? unknownOf("still working it out") : presentOf(forge.mergeable),
       requested: [],
     },
     messages: [],
@@ -73,8 +73,8 @@ function viewOf(forge: Forge, ref: ChangeRef): ChangeView {
     source: change.source,
     target: change.target,
     targetIsDefault: change.target === "main",
-    fromFork: false,
-    changedCount: presentOf(forgeFiles(forge, tipOf(forge, change.target), head.id).length),
+    fromFork: change.fromFork === true,
+    changedCount: presentOf(forgeFiles(forge, tipOf(forge, change.target), head.id).length + (forge.short ? 1 : 0)),
     ...(change.mergeCommit && { merge: { sha: change.mergeCommit } }),
   };
 }
@@ -93,6 +93,7 @@ export function forgeReader(forge: Forge): SourceReader {
     },
     readChangedFiles: async (pin, count) => {
       const files = forgeFiles(forge, ...between(forge, pin));
+      forge.during?.();
       if (files.length !== count) return unknownOf("forge.test did not list every file");
       return presentOf({ paths: files.map((file) => file.path), files });
     },

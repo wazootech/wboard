@@ -14,11 +14,15 @@ export interface Forge {
   opaque: boolean;
   commits: Record<string, { parent?: string; files: Files }>;
   branches: Record<string, string>;
-  change: { id: string; source: string; target: string; mergeCommit?: string; mergedHead?: string };
+  change: { id: string; source: string; target: string; mergeCommit?: string; mergedHead?: string; fromFork?: boolean };
   item: { title: string; body: string };
   assignees: string[];
   checks: Record<string, Fact<CheckResult>>;
-  mergeable: boolean;
+  mergeable: boolean | "unknown";
+  /** short has the forge count one more changed file than it lists. */
+  short?: boolean;
+  /** during runs as the changed files are read, such as a push that lands meanwhile. */
+  during?: () => void;
   /** down fails the checks reads with a failure worth retrying. */
   down: boolean;
   /**
