@@ -115,11 +115,14 @@ test("a reservation the transaction refuses rolls the grant back", async () => {
   expect(log.range(0, 100).some((event) => event.kind === "delegation_granted")).toBe(false);
 });
 
-test("a supersedes that is not a string is refused", () => {
+test("a supersedes that is not a delegation ID is refused", () => {
   const { grants, deps } = startWorld();
   const run = newRecord({ pilot: PILOT, task: TASK, model: MODEL, payer: "org" }, deps.adapter, 1);
-  const request = { run, models: [MODEL], supersedes: 5 } as unknown as Parameters<typeof startGrant>[1];
-  expect(() => startGrant(grants, request)).toThrow("supersedes is a string");
+  const id = `dlg_${crypto.randomUUID()}`;
+  for (const supersedes of [5, "", "dlg_1", `x${id}`, `${id}0`, `${id}\n`, "x".repeat(5000)]) {
+    const request = { run, models: [MODEL], supersedes } as unknown as Parameters<typeof startGrant>[1];
+    expect(() => startGrant(grants, request)).toThrow("supersedes is a delegation ID");
+  }
 });
 
 test("a non-org payer records the approval with its reason", () => {

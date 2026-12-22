@@ -21,7 +21,7 @@ interface Shown {
   payer?: string;
 }
 interface Cache {
-  load(task: string, choice: string, payer?: string): Promise<Shown>;
+  load(task: string, choice: string, payer?: string, supersedes?: string): Promise<Shown>;
 }
 const { termsLine, sameButTime, makeTermsCache } = new Function(
   `${source}; return { termsLine, sameButTime, makeTermsCache };`,
@@ -133,4 +133,17 @@ test("a named payer asks fresh", async () => {
   await cache.load("t", "cloud|m");
   expect((await cache.load("t", "cloud|m", "personal")).payer).toBe("personal");
   expect(asked).toEqual([undefined, "personal"]);
+});
+
+test("new terms name the delegation they replace", () => {
+  expect(termsLine({ ...shown(), supersedes: "dlg_1" } as Shown, 0)).toStartWith("Replaces dlg_1 · acme/api#12");
+  expect(termsLine(shown(), 0)).not.toContain("Replaces");
+});
+
+test("a refused look for new terms drops the kept entry, so the next look asks again", async () => {
+  const replies = [shown(), { fix: "that delegation ended" }, shown({ label: "you pay" })];
+  const cache = makeTermsCache(async () => replies.shift()!);
+  await cache.load("t", "cloud|m");
+  expect((await cache.load("t", "cloud|m", undefined, "dlg_1")).fix).toBe("that delegation ended");
+  expect((await cache.load("t", "cloud|m")).labels?.payer).toBe("you pay");
 });
