@@ -15,7 +15,6 @@ import { againKey, pullIn, reviewKey } from "@/backend/review-policy/pull.ts";
 import { placedAfter } from "@/backend/review-policy/placement.ts";
 import type { ReviewRecord } from "@/backend/review-policy/record.ts";
 import { doubtAfter, roundAfter } from "@/backend/review-policy/rounds.ts";
-import { reserveReview } from "@/backend/review-policy/reserve-review.ts";
 import { reviewGoalFor } from "@/backend/review-policy/verdict.ts";
 import { stateFromNative } from "@/core/lifecycle.ts";
 import type { RunRecord } from "@/core/run.ts";
@@ -115,8 +114,13 @@ export async function startReview(
   const allow = allowed ?? (read && "reason" in read ? read : undefined);
   if (allow?.retry)
     return void console.warn("wboard review:", writer.task, pullRequest, "will retry:", allow.reason.slice(0, 200));
-  const wanted = { ...newRecord(intent, adapter, deps.now()), ...(again && { retryOf: again.id }) };
-  const reservation = await reserveReview(internal, { ...wanted, budgetCents, intentKey, review }, writer, known);
+  const reservation = await internal.reserve({
+    ...newRecord(intent, adapter, deps.now()),
+    ...(again && { retryOf: again.id }),
+    budgetCents,
+    intentKey,
+    review,
+  });
   if (reservation.kind === "existing") return reservation.session;
   if (reservation.kind === "refused") return void console.warn("wboard review:", writer.task, reservation.reason);
   if (reservation.kind === "conflict") return void console.warn("wboard review:", writer.task, "has a live run");

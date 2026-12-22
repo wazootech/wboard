@@ -21,6 +21,14 @@ export function followedRepository(sql: SpendSql, { review, fixes }: RunRecord):
   return runRepository(sql, followed);
 }
 
+/** ofAnotherRepository is true only when both runs have a row and the rows differ (#250). */
+export function ofAnotherRepository(sql: SpendSql, run: string, other: string): boolean {
+  const table = "SELECT 1 FROM sqlite_master WHERE name = 'repository_runs'";
+  if (sql.exec(table).toArray().length === 0) return false;
+  const [mine, theirs] = [runRepository(sql, run)?.repo, runRepository(sql, other)?.repo];
+  return mine !== undefined && theirs !== undefined && mine !== theirs;
+}
+
 /** keepRunRepository writes a run's repository. The table refuses a second row for one run. */
 export function keepRunRepository(sql: SpendSql, runId: string, { repo, askedName, at }: RunRepository): void {
   const query = "INSERT INTO repository_runs (run_id, repo_id, asked_name, at) VALUES (?, ?, ?, ?)";

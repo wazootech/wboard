@@ -17,7 +17,11 @@ import { joinSensitive } from "@/worker/redact.ts";
 /** RunsRead is the part of the run registry an override is checked against. */
 export interface RunsRead {
   get(id: string): RunRecord | undefined;
-  forTask(task: string): RunRecord[];
+  /**
+   * surelyOfItem returns the runs surely of a review's work item. One only guessed to be of its repository blocks
+   * nothing: a person has no way to say it is not.
+   */
+  surelyOfItem(review: RunRecord): RunRecord[];
   /** verdictHeads lists the head of every verdict record a review run produced, carried ones included. */
   verdictHeads(run: RunRecord): string[];
   verdict(id: string): { headSha: string; patchIdentity: string | null } | undefined;
@@ -76,7 +80,7 @@ export function decisionOf(log: EventLog, runs: RunsRead, runId: string): Decisi
   const { action } = run.review;
   if (action && !objected(action)) throw new Error(nothingToOverride(action.reason));
   const { pullRequest } = run.review;
-  const newer = runs.forTask(run.task).some(
+  const newer = runs.surelyOfItem(run).some(
     (r) =>
       r.review &&
       r.startedAt > run.startedAt &&

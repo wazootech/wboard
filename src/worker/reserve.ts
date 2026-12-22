@@ -37,10 +37,11 @@ export function liveRefusal(task: string, holder: RunRecord, kind = "run", prove
  */
 export function reserveStart(
   store: RunStore,
-  wanted: RunRecord,
+  asked: RunRecord,
   delegations?: DelegationStore,
   repo?: RepoId,
 ): Reservation {
+  const wanted = ownKey(store, asked);
   const same = store.byIntent(wanted.intentKey);
   if (same) return { kind: "existing", session: same };
   if (!wanted.delegation) return { kind: "refused", reason: "a run needs a delegation" };
@@ -65,6 +66,17 @@ export function reserveStart(
   session = withPin(session, delegations);
   store.add(session, repo);
   return { kind: "new", session };
+}
+
+/**
+ * ownKey gives a review or fix a key of its own when a run of another repository that had this name holds the usual one
+ * (#250), the same on every try. Without a row on both sides it shares the key, as before repositories had IDs.
+ */
+function ownKey(store: RunStore, run: RunRecord): RunRecord {
+  const followed = run.fixes?.reviewer ?? run.review?.writer;
+  const holder = followed && store.byIntent(run.intentKey);
+  if (!followed || !holder || !store.ofAnotherRepository(followed, holder.id)) return run;
+  return { ...run, intentKey: `${run.intentKey}|${followed}` };
 }
 
 /** withPin copies the delegation's definition and envelope hashes onto the run; a null pin copies nothing (#304). */

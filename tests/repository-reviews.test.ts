@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { ReviewRecord } from "@/backend/review-policy/record.ts";
 import { roundAfter } from "@/backend/review-policy/rounds.ts";
 import { GITHUB } from "@/core/scm/github.ts";
 import { RepositoryRegistry } from "@/worker/repository-registry.ts";
@@ -31,6 +32,14 @@ async function renamed(pullRequest = WEB_PULL) {
   return w;
 }
 
+/** other adds a run of repository 2, which took the name `acme/app`, newer than the review under it. */
+function other(w: Awaited<ReturnType<typeof renamed>>, id: string, review: ReviewRecord | undefined) {
+  const over = { id, task: w.record.task, intentKey: id, startedAt: w.record.startedAt + 2, review };
+  saveRun(w.sql, session(over), true);
+  const sighting = { provider: GITHUB, id: "2", name: "acme/app", providerCreatedAt: 2, readAt: Date.now() + 1 };
+  new RepositoryRegistry(w.sql).record({ ...sighting, runId: id, askedName: "acme/app" });
+}
+
 describe("reviews of a renamed repository's pull request (#250)", () => {
   test("the work item's runs under an earlier name are its runs", async () => {
     const w = await renamed();
@@ -40,6 +49,28 @@ describe("reviews of a renamed repository's pull request (#250)", () => {
 
   test("a newer review under the new name replaces the decision", async () => {
     await refused(await renamed(), 409, "newer review");
+  });
+
+  test("once the old name is another repository's, the newer review under the new name still replaces it", async () => {
+    const w = await renamed();
+    other(w, "ws_3", undefined);
+    await refused(w, 409, "newer review");
+  });
+
+  test("a newer review of another repository that took the name blocks nothing", async () => {
+    const w = await renamed();
+    w.sql.exec("DELETE FROM sessions WHERE id = 'ws_2'");
+    other(w, "ws_3", { pullRequest: PULL, round: 2, writer: "ws_0" });
+    expect((await w.send("override-gate")).status).toBe(200);
+  });
+
+  test("a review only guessed to be newer blocks nothing", async () => {
+    const w = await renamed();
+    w.sql.exec("DELETE FROM repository_runs WHERE run_id != 'ws_2'");
+    // The old name is repository 1's again, so the run under the new name is a guess for a review with no row.
+    const sighting = { provider: GITHUB, id: "1", name: "acme/app", providerCreatedAt: 1, readAt: Date.now() + 1 };
+    new RepositoryRegistry(w.sql).record({ ...sighting, runId: "ws_seen", askedName: "acme/app" });
+    expect((await w.send("override-gate")).status).toBe(200);
   });
 
   test("its rounds count, so a rename does not start them again", async () => {
