@@ -11,6 +11,8 @@ import {
   REASON_MAX,
 } from "@/core/message.ts";
 import { newSalt } from "@/core/log/hash.ts";
+import type { RepoId } from "@/core/scm/types.ts";
+import { addressed, delivers, type InboxAddress } from "@/worker/message-reach.ts";
 import { buildMessage } from "@/worker/message-build.ts";
 import { type Acker, type MessageLog, quietMessageLog } from "@/worker/message-events.ts";
 import type { Cursor, Move, Sent } from "@/worker/message-store-types.ts";
@@ -104,13 +106,13 @@ export class MessageStore {
    * send queues a message stamped with its owners, or returns the one this sender already sent with the same
    * idempotency key, as first stamped. A message sent without owners shows its body to no one on the board.
    */
-  send(draft: MessageDraft, owners?: MessageOwners): Sent {
+  send(draft: MessageDraft, owners?: MessageOwners, toRepo?: RepoId): Sent {
     const same = this.sent(draft.from, draft.idempotencyKey);
     if (same) return { created: false, message: same };
     const now = this.now();
     const id = this.newId();
     const parent = draft.replyTo ? this.get(draft.replyTo) : undefined;
-    const message = buildMessage(draft, { id, now, parent, owners });
+    const message = buildMessage(draft, { id, now, parent, owners, toRepo });
     const salt = newSalt();
     this.log.atomically(() => {
       this.save(message);
@@ -121,11 +123,13 @@ export class MessageStore {
   }
 
   /** inbox returns the messages to any of these addresses, urgent first, then oldest first; open ones unless `all`. */
-  inbox(to: Address[], all = false): MessageRecord[] {
+  inbox(to: InboxAddress[], all = false): MessageRecord[] {
     if (to.length === 0) return [];
-    const marks = to.map(() => "?").join(", ");
     const states = all ? "" : ` AND state IN (${list(OPEN_STATES)})`;
-    return this.rows(`recipient IN (${marks})${states}`, ...to.map(addressKey)).sort(URGENT_FIRST);
+    const { where, bindings } = addressed(to);
+    return this.rows(`(${where})${states}`, ...bindings)
+      .filter((message) => to.some((address) => delivers(message, address)))
+      .sort(URGENT_FIRST);
   }
 
   /** page returns up to `size` of the org's messages, newest first, starting after `after` when it is given. */

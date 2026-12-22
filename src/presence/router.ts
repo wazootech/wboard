@@ -1,12 +1,13 @@
 import type { ProfileId } from "@/core/profile.ts";
+import type { RepoId } from "@/core/scm/types.ts";
 import { bearer, type Verify } from "@/presence/auth.ts";
 import { InputError, parseInput } from "@/presence/input.ts";
 import type { RunnerRegistry } from "@/presence/runners.ts";
 import type { PresenceStore } from "@/presence/store.ts";
 import { onWire, type PresenceEvent } from "@/presence/types.ts";
 
-/** Broadcast sends one presence change to every watcher. */
-export type Broadcast = (event: PresenceEvent) => void;
+/** Broadcast sends one presence change to every watcher. `run` is the only run a release may end, when it is known. */
+export type Broadcast = (event: PresenceEvent, run?: string) => void;
 
 /** RouterDeps is what the presence API needs from its host: a store, a verifier, and a way to reach watchers. */
 export interface RouterDeps {
@@ -16,6 +17,8 @@ export interface RouterDeps {
   broadcast: Broadcast;
   /** profileOf names the profile of the account behind a token the host verified, to stamp a lease with its holder. */
   profileOf?: (token: string | undefined) => Promise<ProfileId | undefined>;
+  /** repoOf names the repository of the run a session is, when it is a live run of this login on this task (#250). */
+  repoOf?: (session: string, task: string, login: string) => RepoId | undefined;
 }
 
 const TASK_PATH = /^\/v1\/presence\/([^/]+)\/([^/]+)\/([0-9]+)$/;
@@ -43,16 +46,17 @@ async function put(
     if (caught instanceof InputError) return error(400, caught.message);
     throw caught;
   }
-  const result = deps.store.put(login, input, profile);
+  const result = deps.store.put(login, input, profile, deps.repoOf?.(input.session, input.task, login));
   if (!result.ok) return Response.json({ error: "held", holder: onWire(result.holder) }, { status: 409 });
   deps.broadcast({ type: "put", record: result.record });
   return Response.json(onWire(result.record));
 }
 
 function release(login: string, profile: ProfileId | undefined, task: string, deps: RouterDeps): Response {
-  const result = deps.store.release(login, task, profile);
+  let run: string | undefined;
+  const result = deps.store.release(login, task, profile, (held) => (run = held.repo && held.session));
   if (result === "forbidden") return error(403, "only the holder's login may release this work item");
-  if (result === "released") deps.broadcast({ type: "release", task });
+  if (result === "released") deps.broadcast({ type: "release", task }, run);
   return new Response(null, { status: 204 });
 }
 

@@ -1,5 +1,6 @@
 import type { Activity } from "@/core/activity.ts";
 import type { ProfileId } from "@/core/profile.ts";
+import type { RepoId } from "@/core/scm/types.ts";
 
 /** LEASE_MS is how long a claim lasts without a heartbeat before anyone may take the task. */
 export const LEASE_MS = 10 * 60_000;
@@ -32,6 +33,8 @@ export interface PresenceRecord extends PresenceInput {
   login: string;
   /** The holder's profile, stamped when the lease is claimed. Absent on a lease claimed before profiles. */
   profile?: ProfileId;
+  /** The repository of the run that holds it (#250), from the run's registry row and never from the client. */
+  repo?: RepoId;
   claimedAt: number;
   seenAt: number;
   expiresAt: number;

@@ -3,8 +3,10 @@ import type {
   WebSocket as CfWebSocket,
   WebSocketRequestResponsePair,
 } from "@cloudflare/workers-types";
+import { isFinal } from "@/core/lifecycle.ts";
 import { PING_TEXT, PONG_TEXT } from "@/presence/run-wire.ts";
 import type { PresenceRecord } from "@/presence/types.ts";
+import { repoOfRun } from "@/worker/run-repo.ts";
 import { markConnected } from "@/worker/connected.ts";
 import type { HubHost, HubSocket, SocketTag } from "@/worker/hub.ts";
 import type { RunStore } from "@/worker/runs.ts";
@@ -57,5 +59,10 @@ export function stateHost(ctx: DurableObjectState, sessions: () => RunStore, pro
     ended: (task, by, run) => void sessions().endForTask(task, by, run),
     checkedIn: (login) => markConnected(ctx.storage.kv, login, Date.now()),
     profileOf,
+    repoOf(session, task, login) {
+      const run = sessions().get(session);
+      const same = run && run.task === task && run.pilot.toLowerCase() === login.toLowerCase();
+      return same && !isFinal(run.state) ? repoOfRun(ctx.storage.sql, run.id) : undefined;
+    },
   };
 }

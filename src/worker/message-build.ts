@@ -1,4 +1,5 @@
 import type { MessageDraft, MessageOwners, MessageRecord } from "@/core/message.ts";
+import type { RepoId } from "@/core/scm/types.ts";
 
 /** MESSAGE_TTL_MS is how long an undelivered message waits when its sender sets no expiry. */
 export const MESSAGE_TTL_MS = 7 * 86_400_000;
@@ -9,10 +10,10 @@ export const MESSAGE_TTL_MS = 7 * 86_400_000;
  */
 export function buildMessage(
   draft: MessageDraft,
-  at: { id: string; now: number; parent?: MessageRecord; owners?: MessageOwners },
+  at: { id: string; now: number; parent?: MessageRecord; owners?: MessageOwners; toRepo?: RepoId },
 ): MessageRecord {
-  const { id, now, parent, owners } = at;
-  const { owners: _claimed, ...fields } = draft as MessageDraft & { owners?: unknown };
+  const { id, now, parent, owners, toRepo } = at;
+  const { owners: _claimed, toRepo: _repo, ...fields } = draft as MessageDraft & { owners?: unknown; toRepo?: unknown };
   return {
     ...fields,
     id,
@@ -25,5 +26,6 @@ export function buildMessage(
     createdAt: now,
     updatedAt: now,
     ...(owners && { owners }),
+    ...(toRepo && { toRepo }),
   };
 }
