@@ -15,10 +15,16 @@ function disagrees({ repo, id }: ChangeRef, name: string): string | undefined {
   return namesItem(name, id) ? undefined : "the reference names another item than the record does";
 }
 
+function otherKind({ repo, kind }: WorkItemRef, name: string): string | undefined {
+  const { itemKind, label } = providerRules(repo.binding.provider);
+  if (!itemKind) return `wboard has no rule for the kind of a ${label} item`;
+  return itemKind(name) === kind ? undefined : `a record's ${label} work item is of kind ${itemKind(name)}`;
+}
+
 /** recordItemProblem refuses a work item reference that may not be written on a record naming `name`. */
 export function recordItemProblem(ref: unknown, name: string): string | undefined {
   const problem = workItemRefProblem(ref) ?? storableRepoRefProblem((ref as WorkItemRef).repo);
-  return problem ?? disagrees(ref as WorkItemRef, name);
+  return problem ?? disagrees(ref as WorkItemRef, name) ?? otherKind(ref as WorkItemRef, name);
 }
 
 /** recordChangeProblem refuses a change reference that may not be written on a record naming `name`. */
