@@ -234,13 +234,18 @@ describe("a new commit clears needs-you (#158)", () => {
   const review: CardReview = { pullRequest: "p", round: 1, status: "needs-you", pilot: "ada", head: HEAD_SHA };
 
   test("a needs-you review on an older head shows as updated", () => {
-    expect(current(review, HEAD_SHA)).toBe(review);
+    const pull = { number: 9, url: "p", state: "open" as const, draft: false, head: "e".repeat(40) };
+    expect(current(review, { ...pull, head: HEAD_SHA })).toBe(review);
     expect(current(review)).toBe(review);
-    expect(current(review, "e".repeat(40))).toMatchObject({ status: "updated" });
-    expect(current({ ...review, status: "merged" }, "e".repeat(40)).status).toBe("merged");
-    const pull = { number: 9, url: "u", state: "open" as const, draft: false, head: "e".repeat(40) };
+    expect(current(review, pull)).toMatchObject({ status: "updated" });
+    expect(current({ ...review, status: "merged" }, pull).status).toBe("merged");
     const task = { id: TASK, updatedAt: "", pull } as unknown as Task;
     const cards = buildBoard([task], new Map(), new Map(), new Map([[TASK, review]])).flatMap((c) => c.cards);
     expect(cards[0]?.review?.status).toBe("updated");
+  });
+
+  test("another pull request's head does not clear needs-you (#170)", () => {
+    const other = { url: "another", head: "e".repeat(40) };
+    expect(current(review, other)).toBe(review);
   });
 });

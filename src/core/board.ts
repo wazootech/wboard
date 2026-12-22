@@ -65,7 +65,7 @@ export function buildBoard(
   const cards = tasks.toSorted(byPriority).map((task): Card => {
     const holder = holders.get(task.id);
     const found = reviews.get(task.id);
-    const review = found && current(found, task.pull?.head);
+    const review = found && current(found, task.pull);
     const sealed = evidence.get(task.id);
     return {
       task,
