@@ -1,10 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { readFacts } from "@/backend/review-policy/facts.ts";
 import type { ReviewRecord } from "@/backend/review-policy/record.ts";
+import type { RunRecord } from "@/core/run.ts";
 import { syncHashOf } from "@/core/verdict/sync-hash.ts";
-import { fakeGitHub, type FakeGitHubOptions, HEAD_SHA } from "./fixtures/fake-github.ts";
+import { livePatch } from "@/hosted/waiver-live.ts";
+import { DIFF, fakeGitHub, type FakeGitHubOptions, HEAD_SHA } from "./fixtures/fake-github.ts";
 import { PR, TASK } from "./fixtures/review-world.ts";
-import { ready } from "./fixtures/verdict-gate-world.ts";
+import { AT_NEW_HEAD, ready } from "./fixtures/verdict-gate-world.ts";
 
 /** chmod is a file entry as GitHub really answers a mode-only change (ohmyzsh/ohmyzsh ad203cc9, git/git 12dc0879). */
 const chmod = (filename: string) => ({
@@ -48,6 +50,21 @@ describe("a file with no blob ID (#365)", () => {
       await r.tick();
       expect([r.action()?.outcome, r.merged()]).toEqual(["human", []]);
     }
+  });
+
+  test("hunks on a file with no blob ID give no identity: no merge, no carry, no waiver", async () => {
+    const options = () => ({ files: [chmod("src/x.ts")], diff: DIFF });
+    expect((await facts(options())).patchIdentity).toBeUndefined();
+    const verdict = await ready(options());
+    await verdict.tick();
+    expect([verdict.action()?.outcome, verdict.merged()]).toEqual(["human", []]);
+    // The same edit re-applied elsewhere in the file, at a rebased head.
+    const carried = await ready(options());
+    Object.assign(carried.gh.options, { pull: AT_NEW_HEAD, diff: DIFF.replace("@@ -0,0 +1 @@", "@@ -8,0 +9 @@") });
+    await carried.tick();
+    expect([carried.action()?.outcome, carried.merged(), carried.records().length]).toEqual(["human", [], 1]);
+    const run = { task: TASK, done: PR } as RunRecord;
+    await expect(livePatch(run, "t", fakeGitHub(options()).fetcher)).rejects.toThrow("its diff cannot be hashed");
   });
 
   test("a mode change with an edit needs its blob ID", async () => {
