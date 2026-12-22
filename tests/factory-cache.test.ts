@@ -3,7 +3,7 @@ import { cachedFactory, FACTORY_TTL_MS } from "@/hosted/factory-cache.ts";
 import type { FactoryRead } from "@/factory/types.ts";
 import type { Fetch } from "@/core/fetch.ts";
 import { readFactory } from "@/github/factory-read.ts";
-import { hostedStamp } from "@/hosted/hosted-stamp.ts";
+import { hostedRoles, hostedStamp, type StampDeps } from "@/hosted/hosted-stamp.ts";
 import { keyedCache } from "@/web/cache.ts";
 
 const fresh = (now: () => number = () => 0) => keyedCache<FactoryRead>(FACTORY_TTL_MS, now);
@@ -81,4 +81,29 @@ test("hostedStamp reuses a person's read, and another person's token reads again
   expect(probes).toEqual(["bearer token-a"]);
   await stampFor("token-b")("acme/app#1");
   expect(probes).toEqual(["bearer token-a", "bearer token-b"]);
+});
+
+const hosted = (token: string, factory: boolean | undefined, reads: string[]): StampDeps => ({
+  org: "cache-org",
+  session: { accessToken: token },
+  fetch: (async () => new Response("sources:\n  - project: 1\n")) as Fetch,
+  ...(factory !== undefined && { factory }),
+  readFactory: async (repo) => (reads.push(repo), { found: false }),
+});
+
+test("with the factory switch unset or off, no factory is read and no role lookup exists (#365)", async () => {
+  for (const factory of [undefined, false]) {
+    const reads: string[] = [];
+    await hostedStamp(hosted("token-off", factory, reads))("acme/app#1");
+    expect(hostedRoles(hosted("token-off", factory, reads))).toBeUndefined();
+    expect(reads).toEqual([]);
+  }
+});
+
+test("the role list reuses a person's factory read (#365)", async () => {
+  const reads: string[] = [];
+  const roles = hostedRoles(hosted("token-roles", true, reads))!;
+  await roles.roles("acme/app#1");
+  await roles.roles("acme/app#2");
+  expect(reads).toEqual(["acme/app"]);
 });

@@ -145,6 +145,31 @@ describe("the deploy check waits for every check on the merge commit (#170)", ()
     expect(r.action()?.deploy).toBe("passed");
   });
 
+  test("a deploy check whose read fails stays pending, and is read again", async () => {
+    const r = await merged({ deploySuites: QUEUED_SUITE });
+    const { reader } = r.deps.review!;
+    r.deps.review!.reader = async () => {
+      throw new Error("no token");
+    };
+    r.gh.options.deploySuites = undefined;
+    r.now.at += DEPLOY_SETTLE_MS;
+    await syncOrg(r.deps);
+    expect(r.action()?.deploy).toBe("pending");
+    r.deps.review!.reader = reader;
+    await syncOrg(r.deps);
+    expect(r.action()?.deploy).toBe("passed");
+  });
+
+  test("a deploy check whose read keeps failing is unavailable after the wait", async () => {
+    const r = await merged({ deploySuites: QUEUED_SUITE });
+    r.deps.review!.reader = async () => {
+      throw new Error("no token");
+    };
+    r.now.at += DEPLOY_WAIT_MS + 1;
+    await syncOrg(r.deps);
+    expect(r.action()?.deploy).toBe("unavailable");
+  });
+
   test("green checks pass only once the merge commit has settled, so a late App's check is not missed", async () => {
     const idle = [{ status: "queued", app: { id: 85455 }, latest_check_runs_count: 0 }];
     const r = await passedReview({ deploySuites: idle });

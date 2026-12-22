@@ -24,6 +24,10 @@ const REVIEWS: Record<Review, "approved" | "changes_requested" | "required"> = {
   required: "required",
 };
 
+/**
+ * changeOf is a task's pull request as a change summary. Its `messages` are empty: a Task keeps only the session links
+ * read from them, so whoever first lists through the provider must carry the messages, or those links are lost (#365).
+ */
 async function changeOf(task: Task, deps: ListDeps): Promise<ChangeSummary | null> {
   const pull = task.pull;
   if (!pull?.head) return null;
@@ -50,8 +54,8 @@ async function changeOf(task: Task, deps: ListDeps): Promise<ChangeSummary | nul
 
 async function viewOf(task: Task, repo: RepoRef, inScope: boolean, deps: ListDeps): Promise<WorkItemView> {
   const fields: Record<string, string> = {};
-  if (task.status) fields.Status = task.status;
-  if (task.priority) fields.Priority = task.priority;
+  if (task.status) fields[deps.config.fields.status] = task.status;
+  if (task.priority) fields[deps.config.fields.priority] = task.priority;
   return {
     ref: {
       ref: { repo, kind: task.kind === "pr" ? "change" : "issue", id: String(task.number) },

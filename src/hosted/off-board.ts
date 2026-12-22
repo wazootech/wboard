@@ -1,3 +1,4 @@
+import { githubUrl } from "@/core/scm/github.ts";
 import { parseTask } from "@/backend/managed-agents-map.ts";
 import type { CardReview } from "@/backend/review-policy/card.ts";
 import type { Column } from "@/core/board.ts";
@@ -38,7 +39,7 @@ export function offBoardOf(
     .flatMap(([task, { override, head }]) => {
       const ref = parseTask(task);
       if (!ref) return [];
-      const url = `https://github.com/${ref.owner}/${ref.repo}/issues/${ref.number}`;
+      const url = githubUrl(`${ref.owner}/${ref.repo}/issues/${ref.number}`);
       return [{ task, url, review: { override, head } }];
     });
 }

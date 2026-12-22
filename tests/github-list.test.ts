@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { parseConfig } from "@/config/parse.ts";
+import { CapabilityError } from "@/core/scm/capability.ts";
 import { GITHUB } from "@/core/scm/github.ts";
 import type { RepoDirectory } from "@/core/scm/directory.ts";
 import type { RepoRef } from "@/core/scm/types.ts";
@@ -199,6 +200,7 @@ describe("githubPollEvents", () => {
     const searching = parseConfig({ org: "acme", sources: [{ search: "is:open" }] });
     const run = githubPollEvents({ github: createGitHub("t", reply([])), config: searching, directory });
     await expect(run(null, 1)).rejects.toThrow("search source");
+    await expect(run(null, 1)).rejects.toBeInstanceOf(CapabilityError);
   });
   test("refuses a cursor that is not a time", async () => {
     await expect(poll()("soon", 1)).rejects.toThrow("not a number");

@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { CAPTURE_DEADLINE_MS } from "@/core/seal/rollup.ts";
 import { sealRun } from "@/worker/seal-run.ts";
+import { scopeFor } from "@/backend/review-policy/seal-scope.ts";
 import { NOW } from "./fixtures/event-draft.ts";
 import { down, gh, good, sealWorld } from "./fixtures/seal-world.ts";
 
@@ -81,4 +82,13 @@ test("a seal write failure throws to the caller, and the next try seals", async 
   fail.seal = false;
   expect(await sealRun(deps, run)).toBe("evidence_settled");
   expect(store.forRun("ws_1")).toHaveLength(1);
+});
+
+test("a repository the server can get no token for is missing, to be retried (#365)", async () => {
+  const { deps, put } = sealWorld();
+  deps.review!.reader = async () => {
+    throw new Error("the App could not mint a token");
+  };
+  const scope = await scopeFor(deps.review!, put("ws_1"), ENDED);
+  expect(scope).toMatchObject({ status: "missing", failure: "github_unavailable", endRef: null });
 });

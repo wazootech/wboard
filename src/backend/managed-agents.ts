@@ -1,3 +1,4 @@
+import { githubUrl } from "@/core/scm/github.ts";
 import Anthropic from "@anthropic-ai/sdk";
 import type {
   BackendAdapter,
@@ -18,7 +19,7 @@ export interface ManagedAgentsConfig {
   apiKey: string;
   /** A Managed Agents agent (`agent_…`), created once in the paying account. */
   agentId: string;
-  /** A cloud environment (`env_…`) that can reach github.com and api.github.com. */
+  /** A cloud environment (`env_…`) that can reach the GitHub web and API hosts. */
   environmentId: string;
   fetch?: Fetch;
 }
@@ -71,7 +72,7 @@ export class ManagedAgentsAdapter implements BackendAdapter {
           ? [
               {
                 type: "github_repository",
-                url: `https://github.com/${ref.owner}/${ref.repo}`,
+                url: githubUrl(`${ref.owner}/${ref.repo}`),
                 mount_path: MOUNT,
                 authorization_token: spec.github.token,
               },
