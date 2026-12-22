@@ -6,7 +6,9 @@ import type { RunRecord } from "@/core/run.ts";
 import { syncOrg } from "@/worker/cloud-sync.ts";
 import { openRuns } from "@/worker/delegation-guard.ts";
 import { reviewEvents } from "@/worker/review-events.ts";
+import { ACT_STALE_MS } from "@/worker/review-followup.ts";
 import { quietLog } from "@/worker/run-log.ts";
+import { RunStore } from "@/worker/runs.ts";
 import { ADA, signedDelegation } from "./fixtures/delegation-fixture.ts";
 import { reviewed } from "./fixtures/review-acting.ts";
 import { TASK } from "./fixtures/review-world.ts";
@@ -150,6 +152,57 @@ test("the registry the Durable Object opens checks merge claims against its dele
   retract(r);
   const act = { stage: "acting" as const, claim: "c", outcome: "merge" as const, reason: "ok", at: r.now.at };
   expect(store.update(reviewer.id, { act })?.review?.action).toMatchObject({ outcome: "human" });
+});
+
+describe("guards behind a refusal (#438)", () => {
+  const editWriter = (r: World, path: string, value: string) =>
+    r.sql.exec("UPDATE sessions SET detail = json_set(detail, ?, ?) WHERE id = ?", path, value, r.writer.id);
+  const atClaim: [string, string, (r: World) => unknown][] = [
+    ["whose writer's run is gone", "no_writer", (r) => r.sql.exec("DELETE FROM sessions WHERE id = ?", r.writer.id)],
+    ["whose writer ran another work item", "other_work_item", (r) => editWriter(r, "$.task", "acme/app#8")],
+  ];
+  for (const [name, code, change] of atClaim)
+    test(`a claim ${name} goes to a person`, async () => {
+      refusedAs(await synced((w) => beforeClaim(w, () => change(w))), code);
+    });
+
+  const act = (at: number) => ({ stage: "acting" as const, claim: "c", outcome: "merge" as const, reason: "ok", at });
+  const registries: [string, (r: World) => RunStore][] = [
+    ["not wired to delegations", (r) => new RunStore(r.sql)],
+    [
+      "whose check throws",
+      (r) =>
+        new RunStore(r.sql, undefined, undefined, undefined, () => {
+          throw new Error("storage");
+        }),
+    ],
+  ];
+  for (const [name, open] of registries)
+    test(`a registry ${name} refuses a merge claim`, async () => {
+      const r = await reviewed();
+      const stored = open(r).update(r.reviewers()[0]!.id, { act: act(r.now.at) })?.review?.action;
+      expect(stored).toMatchObject({ outcome: "human", mergeRefused: "unreadable" });
+    });
+
+  test("a sync that dies after a refused claim leaves the refusal's reason", async () => {
+    const r = await reviewed();
+    retract(r);
+    const update = r.deps.internal.update;
+    r.deps.internal.update = async (id, patch) => {
+      const stored = await update(id, patch);
+      if (patch.act?.stage === "acting") throw new Error("the sync died");
+      return stored;
+    };
+    r.say("fake_2", "merge");
+    await syncOrg(r.deps);
+    expect(r.action()?.stage).toBe("acting");
+    r.deps.internal.update = update;
+    r.now.at += ACT_STALE_MS + 1;
+    await syncOrg(r.deps);
+    const reason = "the writer's delegation was retracted";
+    expect(r.action()).toMatchObject({ stage: "done", outcome: "human", reason });
+    expect(r.merges()).toEqual([]);
+  });
 });
 
 /** supersede grants new terms in the place of the world's delegation. */
