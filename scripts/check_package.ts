@@ -85,7 +85,9 @@ function launcher(runtime: string, cli: string, spec: string): Launcher {
   }
   if (runtime === "bun") return { command: (args) => ["bun", "--preload", STUB, cli, ...args], env: {} };
   const env = { NODE_OPTIONS: `--import=${pathToFileURL(STUB).href}`, GITHUB_TOKEN: "stub-token" };
-  return { command: (args) => [process.platform === "win32" ? "node.exe" : "node", cli, ...args], env };
+  // Node's own path, not a version manager's shim, which needs the real home folder.
+  const node = succeed(process.cwd(), ["node", "-p", "process.execPath"]).stdout.trim();
+  return { command: (args) => [node, cli, ...args], env };
 }
 
 const [first, second] = process.argv.slice(2);

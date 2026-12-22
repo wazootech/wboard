@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { join } from "node:path";
+import { checkCommands } from "./package_commands.ts";
 
 /** Launcher builds the command line for one `wboard` run, and the environment it needs. */
 export interface Launcher {
@@ -23,7 +24,7 @@ async function freePort(): Promise<number> {
 }
 
 /** Output collects a child's output and lets a caller wait for a line of it. */
-function watchOutput(child: ChildProcess): {
+export function watchOutput(child: ChildProcess): {
   text: () => string;
   until: (pattern: RegExp) => Promise<RegExpExecArray>;
 } {
@@ -41,9 +42,20 @@ function watchOutput(child: ChildProcess): {
   return { text: () => text, until };
 }
 
-function start(launcher: Launcher, args: string[], cwd: string): ChildProcess {
+/**
+ * start runs one `wboard` command in `cwd`, with its own home folder there and none of this computer's wboard
+ * settings, so a check reads and writes nothing of the person who runs it.
+ */
+export function start(
+  launcher: Launcher,
+  args: string[],
+  cwd: string,
+  extra: Record<string, string> = {},
+): ChildProcess {
   const [program, ...rest] = launcher.command(args);
-  return spawn(program ?? "", rest, { cwd, env: { ...process.env, ...launcher.env }, stdio: "pipe", shell: false });
+  const own = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("WBOARD_")));
+  const env = { ...own, HOME: cwd, USERPROFILE: cwd, ...launcher.env, ...extra };
+  return spawn(program ?? "", rest, { cwd, env, stdio: "pipe", shell: false });
 }
 
 async function writeConfig(dir: string, port: number, marker: string): Promise<string> {
@@ -83,6 +95,7 @@ export async function checkHost(launcher: Launcher, dir: string): Promise<void> 
     const code = await new Promise((resolve) => ls.on("close", resolve)).finally(() => clearTimeout(timer));
     if (code !== 0 || !out.text().includes("app#1")) throw new Error(`wboard ls exited ${code}:\n${out.text()}`);
     console.log("ok: wboard ls against a stub");
+    await checkCommands({ launcher, dir, config, server: `http://127.0.0.1:${port}` });
     const host = start(launcher, ["host", "--config", config], dir);
     children.push(host);
     const [, id] = await watchOutput(host).until(/registered as (\S+):/);

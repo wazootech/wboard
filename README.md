@@ -79,21 +79,21 @@ Something wrong or missing? Press **Feedback** on the board or in Settings.
 Runs on [Node](https://nodejs.org) 22 or newer, Bun or Deno, and needs a GitHub token
 (`GITHUB_TOKEN`, `GH_TOKEN`, or a signed-in `gh`). The package ships built to `dist/`.
 
-| With | Install `wboard` and its short form `wb` | Or run it once                                                                          |
-| ---- | ---------------------------------------- | --------------------------------------------------------------------------------------- |
-| Node | `npm install -g @wazootech/wboard`       | `npx @wazootech/wboard ls`                                                              |
-| Bun  | `bun add -g @wazootech/wboard`           | `bunx --bun @wazootech/wboard ls`                                                       |
-| Deno | below                                    | `deno run --allow-env --allow-read --allow-net --allow-run=gh npm:@wazootech/wboard ls` |
+| With | Install `wboard` and its short form `wb` | Or run it once                                                                                                                         |
+| ---- | ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Node | `npm install -g @wazootech/wboard`       | `npx @wazootech/wboard ls`                                                                                                             |
+| Bun  | `bun add -g @wazootech/wboard`           | `bunx --bun @wazootech/wboard ls`                                                                                                      |
+| Deno | below                                    | `deno run --minimum-dependency-age=0 --allow-env --allow-read --allow-net --allow-sys=homedir --allow-run=gh npm:@wazootech/wboard ls` |
 
 On Deno, these permissions cover every command:
 
 ```sh
-deno install -g --name wboard --allow-env --allow-read --allow-write --allow-net --allow-run --allow-sys=hostname,homedir npm:@wazootech/wboard
+deno install -g --minimum-dependency-age=0 --name wboard --allow-env --allow-read --allow-write --allow-net --allow-run --allow-sys=hostname,homedir npm:@wazootech/wboard
 ```
 
 For `wb`, use `--name wb` and end with `npm:@wazootech/wboard/wb`. Reading the board needs only `--allow-env`,
-`--allow-read` and `--allow-net`, plus `--allow-run=gh` if `gh` supplies the token. Deno waits a day before it takes a new
-version; `--minimum-dependency-age=0` skips the wait.
+`--allow-read`, `--allow-net` and `--allow-sys=homedir`, plus `--allow-run=gh` if `gh` supplies the token. Keep
+`--minimum-dependency-age=0` for now: without it Deno waits a day for a new version and picks 0.1.1, which does not run.
 
 To work on it, clone it, then set up, check, and test with one command (`bun run build && bun link` puts your checkout on your
 `PATH` as `wboard`; rebuild after edits, or run `bun src/cli.ts`):

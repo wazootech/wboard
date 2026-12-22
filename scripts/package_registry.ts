@@ -20,6 +20,22 @@ function manifest(tar: Buffer): { name: string; version: string } {
   throw new Error("the packed file has no package.json");
 }
 
+const TRIES = 4;
+
+/** fromUpstream reads one path of the real registry whole, trying again after a lost connection. */
+async function fromUpstream(path: string): Promise<{ status: number; type: string; body: Buffer }> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const response = await fetch(`${UPSTREAM}${path}`, { headers: { accept: "application/json" } });
+      const body = Buffer.from(await response.arrayBuffer());
+      return { status: response.status, type: response.headers.get("content-type") ?? "application/json", body };
+    } catch (error) {
+      if (attempt === TRIES) throw error;
+      await new Promise((done) => setTimeout(done, attempt * 1000));
+    }
+  }
+}
+
 const file = await readFile(process.argv[2] ?? "");
 const packed = manifest(gunzipSync(file));
 const integrity = `sha512-${createHash("sha512").update(file).digest("base64")}`;
@@ -34,10 +50,13 @@ const server = createServer(async (request, response) => {
     const versions = { [packed.version]: version };
     return void response.end(JSON.stringify({ name: packed.name, "dist-tags": { latest: packed.version }, versions }));
   }
-  const upstream = await fetch(`${UPSTREAM}${request.url}`, { headers: { accept: "application/json" } });
+  const upstream = await fromUpstream(request.url ?? "/").catch((error: unknown) => {
+    console.error(`package_registry: ${UPSTREAM}${request.url} failed ${TRIES} times: ${String(error)}`);
+  });
+  if (!upstream) return void response.writeHead(502).end("the upstream registry could not be reached");
   response.statusCode = upstream.status;
-  response.setHeader("content-type", upstream.headers.get("content-type") ?? "application/json");
-  response.end(Buffer.from(await upstream.arrayBuffer()));
+  response.setHeader("content-type", upstream.type);
+  response.end(upstream.body);
 });
 server.listen(0, "127.0.0.1", () => {
   const address = server.address();

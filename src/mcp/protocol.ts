@@ -1,3 +1,5 @@
+import { readLines } from "@/mcp/lines.ts";
+
 /** Tool is one MCP tool: its listing, and the function that runs it and returns text. */
 export interface Tool {
   name: string;
@@ -81,7 +83,7 @@ export class McpHandler {
 
 /** serveStdio reads newline-delimited JSON-RPC from stdin and writes answers to stdout until stdin closes. */
 export async function serveStdio(handler: McpHandler): Promise<void> {
-  for await (const line of console) {
+  for await (const line of readLines(process.stdin)) {
     if (!line.trim()) continue;
     let message: RpcMessage;
     try {

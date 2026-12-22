@@ -5,6 +5,12 @@ import { join, resolve } from "node:path";
 
 const REGISTRY = resolve(import.meta.dirname, "package_registry.ts");
 
+/** READ is what reading the board needs: `ls` and `web`. The home folder is where the config is looked for. */
+export const READ = ["--allow-env", "--allow-read", "--allow-net", "--allow-sys=homedir"];
+
+/** README_LS is the README's one-off `ls`, whose token may come from `gh`. */
+export const README_LS = [...READ, "--allow-run=gh"];
+
 /** ALL is what the README tells a user to allow: it covers every command. */
 export const ALL = [
   "--allow-env",
@@ -18,8 +24,12 @@ export const ALL = [
 /** NEEDS is what each command the check runs cannot do without; `--help` and the rest need the environment only. */
 const NEEDS: Record<string, string[]> = {
   serve: ["--allow-env", "--allow-net=127.0.0.1"],
-  ls: ["--allow-env", "--allow-read", "--allow-net"],
+  ls: README_LS,
+  web: READ,
   host: ALL,
+  mcp: ALL,
+  hook: ALL,
+  claim: ALL,
 };
 
 /** permissions are the flags for one command line. --no-prompt makes a missing one fail instead of asking. */
