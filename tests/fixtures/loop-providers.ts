@@ -1,5 +1,5 @@
 import type { TestSettings } from "./review-settings.ts";
-import { presentOf, unknownOf } from "@/core/scm/fact.ts";
+import { absentOf, presentOf, unknownOf } from "@/core/scm/fact.ts";
 import { type Forge, newForge, push, tipOf } from "./fake-forge.ts";
 import { forgeDirectory, forgeRepoReader, forgeProvider } from "./fake-provider.ts";
 import { DIFF, fakeGitHub, FILES, HEAD_SHA, MERGE_SHA } from "./fake-github.ts";
@@ -10,7 +10,7 @@ import type { RepoDirectory } from "@/core/scm/directory.ts";
 import { PR } from "./review-world.ts";
 
 /** Checks is how a case leaves the head's checks: a result, a list the provider will not show, or an outage. */
-export type Checks = "failed" | "pending" | "unreadable" | "down";
+export type Checks = "absent" | "failed" | "pending" | "unreadable" | "down";
 
 /** LoopProvider is one provider under the core loop, with the changes a case makes to it. */
 export interface LoopProvider {
@@ -68,9 +68,11 @@ export function onForge(over: Parameters<typeof newForge>[0] = {}): LoopProvider
     },
     checks: (state) => {
       if (state === "down") forge.down = true;
-      else
+      else {
+        const fixed = { absent: absentOf<never>("no checks ran"), unreadable: unknownOf<never>("not shown") };
         forge.checks[tipOf(forge, "wboard-7")] =
-          state === "unreadable" ? unknownOf("forge.test would not show the checks") : presentOf(state);
+          state === "absent" || state === "unreadable" ? fixed[state] : presentOf(state);
+      }
     },
     unmergeable: () => void (forge.mergeable = false),
     unsure: () => void (forge.mergeable = "unknown"),
@@ -155,6 +157,7 @@ export function onGitHub(): LoopProvider {
     },
     checks: (state) => {
       const answers = {
+        absent: [],
         failed: run("completed", "failure"),
         pending: run("in_progress", null),
         unreadable: 404,

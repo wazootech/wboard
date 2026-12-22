@@ -14,6 +14,8 @@ export interface OverrideState {
   outcome: string;
   /** reason is the gate's line, as the card shows it. */
   reason: string;
+  /** question is what a gap leaves to decide (#251). */
+  question?: string;
   task: string;
   pullRequest: string;
   reviewedHeads: string[];
@@ -47,7 +49,7 @@ export async function handleOverrides(
     const runId = decodeURIComponent(url.pathname.slice(OVERRIDES_PATH.length));
     if (request.method === "GET") {
       const decided = decisionOf(log, runs, runId);
-      const { run, event, outcome, reviewedHeads, reason } = decided;
+      const { run, event, outcome, reviewedHeads, reason, question } = decided;
       const review = run.review!;
       const [mergeSha, headSha, patchIdentity] = ["mergeSha", "headSha", "patchIdentity"].map(
         (name) => url.searchParams.get(name) ?? "",
@@ -58,6 +60,7 @@ export async function handleOverrides(
         decisionSeq: event.seq,
         outcome,
         reason,
+        ...(question && { question }),
         task: run.task,
         pullRequest: review.pullRequest,
         reviewedHeads,

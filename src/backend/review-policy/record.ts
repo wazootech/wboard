@@ -42,6 +42,8 @@ export interface ReviewAction {
   mergeAttempted?: boolean;
   /** noObjection is true when the gate passed the review: a switch, or acting on it, left the merge to a person. */
   noObjection?: boolean;
+  /** ask is the named decision a capability or fact gap leaves to a person (#251); absent without a gap. */
+  ask?: { code: string; question: string };
   /** mergeSha is the merge commit, once wboard merged the pull request. */
   mergeSha?: string;
   /** deploy is how the merge commit's checks went, once merged. */
