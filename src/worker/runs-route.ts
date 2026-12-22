@@ -1,7 +1,7 @@
 import type { RunRecord } from "@/core/run.ts";
 import type { CardEvidence } from "@/core/seal/view.ts";
-import { type Cards, UNMOVED } from "@/worker/card-key.ts";
-import { evidenceOnCards, reviewsOnCards } from "@/worker/card-place.ts";
+import { evidenceParts, reviewParts } from "@/worker/card-parts.ts";
+import { type CardRepos, UNREGISTERED } from "@/worker/card-repos.ts";
 import { projected, type RecordFor, shownReviews } from "@/worker/card-shown.ts";
 import type { DelegationStore } from "@/worker/delegations.ts";
 import type { EventLog } from "@/worker/event-log.ts";
@@ -53,7 +53,7 @@ export async function handleRuns(
   delegations?: DelegationStore,
   evidenceFor?: (run: RunRecord) => CardEvidence | undefined,
   recordFor?: RecordFor,
-  cards: Cards = UNMOVED,
+  repos: CardRepos = UNREGISTERED,
 ): Promise<Response> {
   const url = new URL(request.url);
   const prefix = url.pathname.startsWith(OLD_RUNS_PATH) ? OLD_RUNS_PATH : RUNS_PATH;
@@ -73,12 +73,12 @@ export async function handleRuns(
     const acting = url.searchParams.get("unacted");
     if (acting) return json(200, store.unacted(acting));
     if (url.searchParams.has("reviews")) {
-      const placed = reviewsOnCards(store.reviewRuns(), cards);
+      const placed = reviewParts(store.reviewRuns(), repos);
       const shown = shownReviews(placed, (id) => store.get(id), log, recordFor);
       return json(200, projected(shown, log));
     }
     if (url.searchParams.has("evidence")) {
-      const placed = evidenceFor ? evidenceOnCards(store.writers(), cards, evidenceFor) : { data: {}, moved: [] };
+      const placed = evidenceFor ? evidenceParts(store.writers(), repos, evidenceFor) : { data: {}, at: {}, parts: [] };
       return json(200, projected(placed, log));
     }
     return url.searchParams.has("live")

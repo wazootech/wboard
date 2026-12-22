@@ -260,7 +260,7 @@
   allowed:
     - name: "stored and wire `task` fields, the `task:<id>` address, and the `{task}` prompt placeholder"
       removal: "#250"
-      pattern: 'task:(owner/repo#123|<|\$)|`task:`|\{task\}|\?task\b|[?&]task=|\btask = \?|\btask=|\btask TEXT|\btask, (user_id|repo)|\(task, state\)|substr\((t\.)?task, instr\((t\.)?task|\(session, task,|\btask must look like|send work item, key|names task, repo|\| task \|'
+      pattern: 'task:(owner/repo#123|<|\$)|`task:`|\{task\}|\?task\b|[?&]task=|\btask = \?|\btask=|\btask TEXT|\btask, (user_id|repo)|\(task, state\)|substr\((t\.)?task, instr\((t\.)?task|\(session, task,|\bs\.task AS|\btask must look like|send work item, key|names task, repo|\| task \|'
     - name: the `stamp(task)` call in the design
       removal: "#250"
       files: [docs/ARCHITECTURE.md]

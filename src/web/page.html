@@ -1405,12 +1405,11 @@
 
       // offBoardStart
       // What no card shows: the viewer's own decisions, such as one a merge closed (#439), and, with a note, records
-      // a card's name no longer shows after a rename (#250). The server picks them.
+      // a card does not show because a rename brought it another run's (#250). The server picks them.
       function movedRecords(item) {
         const { review, evidence } = item;
         return [
           el("div", { className: "meta" }, item.note),
-          spend(item),
           reviewLine(review, evidence && evidence.waiver),
           evidenceControl(evidence),
           signOut ? waiverControl(evidence) : undefined,

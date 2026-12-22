@@ -1,6 +1,6 @@
 import type { CardReview } from "@/backend/review-policy/card.ts";
 import type { Inputs, Projected } from "@/core/log/inputs.ts";
-import type { Moved } from "@/worker/placed.ts";
+import type { Part, Placed } from "@/worker/placed.ts";
 import type { CardEvidence } from "@/core/seal/view.ts";
 import type { TaskSpend } from "@/core/spend.ts";
 import { ORG_HEADER, type PresenceStub } from "@/worker/route.ts";
@@ -11,8 +11,9 @@ const SESSIONS = `https://presence.internal${SPEND_PATH}sessions`;
 
 /** CardRead is a per-task read as a map, with the log position and inputs the PresenceObject reported. */
 export type CardRead<T> = Projected<Map<string, T>> & {
-  /** moved is what a name's records say that the card of that name no longer shows (#250). */
-  moved?: Moved<T>[];
+  /** at and parts let records follow a renamed repository's card (#250). */
+  at?: Record<string, number>;
+  parts?: Part<T>[];
   /** failed names the read when it failed; absent on success. */
   failed?: string;
 };
@@ -39,8 +40,8 @@ async function read<T>(org: string, presence: PresenceStub, url: string, what: s
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const body: unknown = await response.json();
     if (!isProjected(body)) throw new Error("unexpected response shape");
-    const { cursor, inputs, moved } = body as typeof body & { moved?: Moved<T>[] };
-    return { cursor, inputs, moved, data: new Map(Object.entries(body.data) as [string, T][]) };
+    const { cursor, inputs, at, parts } = body as typeof body & Partial<Placed<T>>;
+    return { cursor, inputs, at, parts, data: new Map(Object.entries(body.data) as [string, T][]) };
   } catch (error) {
     console.warn(`wboard ${what}:`, error instanceof Error ? error.message : String(error));
     return { cursor: 0, inputs: {}, data: new Map(), failed: what };

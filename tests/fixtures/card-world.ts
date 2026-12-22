@@ -1,4 +1,13 @@
+import type { CardReview } from "@/backend/review-policy/card.ts";
 import type { RunRecord } from "@/core/run.ts";
+import type { CardEvidence } from "@/core/seal/view.ts";
+import type { Task } from "@/core/task.ts";
+import { cardRepos } from "@/worker/card-repos.ts";
+import type { RecordFor } from "@/worker/card-shown.ts";
+import { spendParts } from "@/worker/card-spend.ts";
+import type { Placed } from "@/worker/placed.ts";
+import { handleRuns } from "@/worker/runs-route.ts";
+import { RunStore } from "@/worker/runs.ts";
 import { GITHUB } from "@/core/scm/github.ts";
 import type { SessionSpend } from "@/core/spend.ts";
 import { RepositoryRegistry } from "@/worker/repository-registry.ts";
@@ -27,4 +36,38 @@ export function world() {
   const spend = (runId: string): SessionSpend =>
     ({ session: `sesn_${runId}`, task: APP, cents: 5, startedAt: Date.now() }) as SessionSpend;
   return { sql, one, run, see, renamed, reused, spend };
+}
+
+/** item is a task as the board reads it from GitHub, with its repository's ID there. */
+export const item = (id: string, repoId?: string, state: Task["state"] = "open"): Task => ({
+  id,
+  kind: "issue",
+  repo: id.split("#")[0]!,
+  number: Number(id.split("#")[1]),
+  title: "t",
+  url: "https://github.com/x/y/issues/7",
+  state,
+  assignees: [],
+  labels: [],
+  updatedAt: "2026-01-01",
+  ...(repoId && { repoId }),
+});
+
+export const evidenceOf = (run: RunRecord) => ({ runId: run.id }) as CardEvidence;
+
+/** reads are the three card reads as the Worker answers them. */
+export async function reads(w: ReturnType<typeof world>, sessions: SessionSpend[] = [], recordFor?: RecordFor) {
+  const store = new RunStore(w.sql);
+  const get = async <T>(query: string) => {
+    const request = new Request(`https://p/internal/runs/?${query}`);
+    const answer = await handleRuns(request, store, undefined, undefined, evidenceOf, recordFor, cardRepos(w.sql));
+    const body = (await answer.json()) as Placed<T>;
+    return { ...body, data: new Map(Object.entries(body.data)) };
+  };
+  const spend = spendParts(w.sql, sessions);
+  return {
+    spend: { ...spend, data: new Map(Object.entries(spend.data)) },
+    reviews: await get<CardReview>("reviews"),
+    evidence: await get<CardEvidence>("evidence"),
+  };
 }

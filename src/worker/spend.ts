@@ -1,7 +1,7 @@
 import type { Inputs, Projected } from "@/core/log/inputs.ts";
 import type { Placed } from "@/worker/placed.ts";
 import { parseSpend, type SessionSpend, type TaskSpend } from "@/core/spend.ts";
-import { spendOnCards } from "@/worker/card-spend.ts";
+import { spendParts } from "@/worker/card-spend.ts";
 import { cursorOf } from "@/worker/cursor.ts";
 import type { EventLog } from "@/worker/event-log.ts";
 import { quietLog, type RunLog } from "@/worker/run-log.ts";
@@ -33,9 +33,9 @@ export class SpendStore {
     sql.exec("CREATE INDEX IF NOT EXISTS spend_started ON spend (started_at)");
   }
 
-  /** onCards puts each session's spend under its run's card, which follows a renamed repository (#250). */
-  onCards(sessions: SessionSpend[]) {
-    return spendOnCards(this.sql, sessions);
+  /** parts sums spend by name, and apart by the repository that spent it, so it can follow a rename (#250). */
+  parts(sessions: SessionSpend[]) {
+    return spendParts(this.sql, sessions);
   }
 
   /**
@@ -80,7 +80,7 @@ export async function handleSpend(request: Request, store: SpendStore, log?: Eve
     const body: Projected<Record<string, TaskSpend>> & Placed<TaskSpend> = {
       cursor: cursorOf(log),
       inputs,
-      ...store.onCards(recent),
+      ...store.parts(recent),
     };
     return Response.json(body);
   }
