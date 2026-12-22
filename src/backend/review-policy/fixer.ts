@@ -1,5 +1,6 @@
 import type { GitHubAccess, RunRole, StartSpec } from "@/backend/contract.ts";
-import { branchFor, budgetLines, CONFLICT_LINES, dollars } from "@/backend/goal.ts";
+import { budgetLines, CONFLICT_LINES, dollars } from "@/backend/goal.ts";
+import { branchFor } from "@/core/task.ts";
 import { PAYER_LABEL } from "@/backend/payer.ts";
 import { newRecord } from "@/backend/records.ts";
 import { modelRefusal } from "@/backend/review-policy/allowlist.ts";

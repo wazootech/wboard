@@ -1,5 +1,5 @@
 import type { OrgPolicy } from "@/backend/payer.ts";
-import type { ReviewPolicy } from "@/backend/review-policy/policy.ts";
+import type { ReviewPolicy } from "@/core/definition/policy.ts";
 import {
   type DefinitionInput,
   type EnvelopeInput,

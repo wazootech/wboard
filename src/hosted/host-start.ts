@@ -1,5 +1,6 @@
 import type { BackendAdapter, StartSpec } from "@/backend/contract.ts";
-import { branchFor, goalFor } from "@/backend/goal.ts";
+import { goalFor } from "@/backend/goal.ts";
+import { branchFor } from "@/core/task.ts";
 import { type HostPlace, hostMeta } from "@/backend/host-adapter.ts";
 import { newRecord, openingSpend } from "@/backend/records.ts";
 import { stopIfEnded } from "@/backend/review-policy/retract.ts";

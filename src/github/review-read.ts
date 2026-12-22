@@ -57,7 +57,10 @@ export function githubReviewReader(deps: ReviewReadDeps): ReviewReader {
     throw transient ? new TransientError(message) : new GitHubError(message);
   };
   return {
-    readChange: async (change) => viewOf(change, deps, await json(get(change.repo, `/pulls/${change.id}`, JSON_TYPE))),
+    readChange: async (change) => {
+      const raw = await json(get(change.repo, `/pulls/${change.id}`, JSON_TYPE));
+      return changeViewOf(change, deps.directory.locatorOf(change.repo) ?? "", raw);
+    },
     readWorkItemText: async (item) => {
       const issue = (await json(get(item.repo, `/issues/${item.id}`, JSON_TYPE))) as {
         title?: unknown;
@@ -92,9 +95,13 @@ async function body<T>(response: Promise<Response>, read: (r: Response) => Promi
 }
 const json = (response: Promise<Response>): Promise<unknown> => body(response, (r) => r.json());
 
-function viewOf(change: ChangeRef, deps: ReviewReadDeps, raw: unknown): ChangeView {
+/**
+ * changeViewOf maps one pull request answer of the repository `locator` to a ChangeView, so the changed-file count and
+ * the head come from the same response. It throws when the pull request targets another repository or has no commits;
+ * whether it is the writer's own is core's ownChange.
+ */
+export function changeViewOf(change: ChangeRef, locator: string, raw: unknown): ChangeView {
   const pull = (raw ?? {}) as PullJson;
-  const locator = deps.directory.locatorOf(change.repo) ?? "";
   if (lower(pull.base?.repo?.full_name) !== locator)
     throw new Error("the pull request does not target the work item's repository");
   const [baseSha, headSha] = [pull.base?.sha, pull.head?.sha];

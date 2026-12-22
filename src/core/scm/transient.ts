@@ -6,6 +6,9 @@ export class TransientError extends Error {
   }
 }
 
+/** AllowlistUnavailable is a read of the model allowlist that failed for a reason that may pass: a retry may succeed. */
+export class AllowlistUnavailable extends Error {}
+
 /**
  * ProviderAnswerError is a provider answering with a failure. The adapter's subclass says whether it is worth retrying,
  * since only it knows what its statuses mean, so the answer is never judged by its message. A scope source

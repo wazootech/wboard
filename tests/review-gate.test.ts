@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { GATE_WORK_BUDGET, gate, MAX_PATHS, NO_REQUIRED_CHECKS, type PullFacts } from "@/backend/review-policy/gate.ts";
-import { BudgetSpent, compileGlob, splitPath } from "@/backend/review-policy/glob.ts";
+import { BudgetSpent, compileGlob, splitPath } from "@/core/definition/glob.ts";
 import { MAX_PATH_DEPTH, MAX_PATH_LENGTH } from "@/backend/review-policy/path.ts";
-import { DEFAULT_REVIEW_POLICY, MAX_ORG_GLOBS, type ReviewPolicy } from "@/backend/review-policy/policy.ts";
+import { DEFAULT_REVIEW_POLICY, MAX_ORG_GLOBS, type ReviewPolicy } from "@/core/definition/policy.ts";
 import type { Verdict } from "@/backend/review-policy/verdict.ts";
 
 const facts = (over: Partial<PullFacts> = {}): PullFacts => ({

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { diffFiles } from "@/backend/review-policy/modes.ts";
+import { diffFiles } from "@/core/verdict/modes.ts";
 import { parseDiff } from "@/core/verdict/diff-parse.ts";
 import { MODIFY, VECTORS } from "./fixtures/verdict-diffs.ts";
 

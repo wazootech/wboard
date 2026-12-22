@@ -1,10 +1,9 @@
+import { AllowlistUnavailable } from "@/core/scm/transient.ts";
+
 /**
  * Which models may review (#150). A reviewer runs only on a model the org allows, read from the same
  * `<org>/.github/wboard.yml` that cloud Start reads, so review never spends on a model Start would refuse.
  */
-
-/** AllowlistUnavailable is a read of the allowlist that failed for a reason that may pass: a retry may succeed. */
-export class AllowlistUnavailable extends Error {}
 
 /** AllowlistCheck is whether a model may run: it may, it may not (with why), or the allowlist could not be read yet. */
 export type AllowlistCheck = { kind: "allowed" } | { kind: "refused" | "retry"; reason: string };

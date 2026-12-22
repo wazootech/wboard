@@ -1,5 +1,6 @@
 import type { Fact } from "@/core/scm/fact.ts";
 import type { ChangeRef, ChangeState, Located, RevisionRef, WorkItemRef } from "@/core/scm/types.ts";
+import type { SyncFile } from "@/core/verdict/sync-hash.ts";
 
 /** Cursor is an opaque position a provider hands out. wboard stores it and never parses it. */
 export type Cursor = string;
@@ -89,6 +90,13 @@ export interface PatchRead {
   paths: string[];
   /** modes maps a path to the provider's own mode string; absent when the provider has no file modes. */
   modes: Fact<Record<string, string>>;
+}
+
+/** ChangedFiles is a change's files: every touched path (both sides of a rename), and each file's blob ID. */
+export interface ChangedFiles {
+  paths: string[];
+  /** files holds each file at its new path; `sha` is its blob ID, null when the provider gives none. */
+  files: SyncFile[];
 }
 
 /** SourceEvent says a work item changed or left scope. `source` is stable and unique within the provider instance. */

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { gate, type PullFacts } from "@/backend/review-policy/gate.ts";
-import { DEFAULT_REVIEW_POLICY } from "@/backend/review-policy/policy.ts";
+import { DEFAULT_REVIEW_POLICY } from "@/core/definition/policy.ts";
 import { type GateSettlement, settlementFor } from "@/core/seal/gate-input.ts";
 import { settlementOf } from "@/core/seal/rollup.ts";
 import { evidenceView } from "@/core/seal/view.ts";

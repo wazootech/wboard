@@ -1,5 +1,5 @@
 import { gate, type GateResult, type PullFacts } from "@/backend/review-policy/gate.ts";
-import type { ReviewPolicy } from "@/backend/review-policy/policy.ts";
+import type { ReviewPolicy } from "@/core/definition/policy.ts";
 import type { GateSettlement } from "@/core/seal/gate-input.ts";
 import type { FailureReason } from "@/core/log/enums.ts";
 import type { VerdictRecord } from "@/core/verdict/record.ts";
