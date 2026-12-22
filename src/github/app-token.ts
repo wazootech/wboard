@@ -1,5 +1,5 @@
 import type { GitHubAccess } from "@/backend/contract.ts";
-import { GITHUB_TIMEOUT_MS, GitHubError } from "@/backend/review-policy/pull.ts";
+import { GITHUB_TIMEOUT_MS, GitHubStatusError } from "@/github/rest.ts";
 import { importAppKey, signAppJwt } from "@/github/app-jwt.ts";
 import type { Fetch } from "@/core/fetch.ts";
 
@@ -45,7 +45,7 @@ export const newAppCache = (): AppCache => ({ keys: new Map(), installations: ne
 const SHARED = newAppCache();
 
 /** AppTokenError is a failed App call, with GitHub's status, so isTransient can tell a rate limit from a refusal. */
-export class AppTokenError extends GitHubError {
+export class AppTokenError extends GitHubStatusError {
   constructor(status: number, what: string) {
     super(status, what);
     this.message = `the GitHub App could not ${what}: GitHub returned HTTP ${status}`;

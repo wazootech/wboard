@@ -1,5 +1,5 @@
 import type { TaskRef } from "@/backend/managed-agents-map.ts";
-import { type GitHubRead, GitHubError, githubGet } from "@/backend/review-policy/pull.ts";
+import { type GitHubRead, GitHubStatusError, githubGet } from "@/github/rest.ts";
 import { isTransient, TransientError } from "@/core/scm/transient.ts";
 import type { ChangedFile, Comparison, PullEnd, ScopeSource } from "@/core/seal/source.ts";
 
@@ -7,7 +7,7 @@ const JSON_TYPE = "application/vnd.github+json";
 const DIFF_TYPE = "application/vnd.github.diff";
 
 /** statusOf is a GitHub answer's HTTP status, or undefined when the failure was not an answer. */
-const statusOf = (e: unknown): number | undefined => (e instanceof GitHubError ? e.status : undefined);
+const statusOf = (e: unknown): number | undefined => (e instanceof GitHubStatusError ? e.status : undefined);
 
 /**
  * get makes one GET and reads its body; a failure worth retrying, in the headers or in the body, is thrown as a

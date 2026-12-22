@@ -1,6 +1,6 @@
 import type { GitHubAccess } from "@/backend/contract.ts";
-import { orgAllowlist } from "@/backend/review-policy/allowlist.ts";
-import { appAllowlist, appFrom, REVIEW_PERMISSIONS } from "@/backend/review-policy/app-access.ts";
+import { orgAllowlist } from "@/github/allowlist.ts";
+import { appAllowlist, appFrom, REVIEW_PERMISSIONS } from "@/github/app-access.ts";
 import { orgReviewPolicy } from "@/backend/review-policy/policy.ts";
 import type { ReviewEnv, ReviewSettings } from "@/backend/review-policy/reviewer.ts";
 import type { GitHubApp } from "@/github/app-token.ts";

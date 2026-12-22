@@ -1,7 +1,6 @@
-import { AllowlistUnavailable, orgAllowlist } from "@/backend/review-policy/allowlist.ts";
-import type { GitHubRead } from "@/backend/review-policy/pull.ts";
+import { AllowlistUnavailable } from "@/backend/review-policy/allowlist.ts";
+import { orgAllowlist } from "@/github/allowlist.ts";
 import { isTransient } from "@/core/scm/transient.ts";
-import type { ReviewSettings } from "@/backend/review-policy/reviewer.ts";
 import { GitHubApp, type Permissions } from "@/github/app-token.ts";
 import type { Fetch } from "@/core/fetch.ts";
 
@@ -50,10 +49,3 @@ export async function appAllowlist(app: GitHubApp, org: string, fetcher: Fetch):
   }
   return orgAllowlist(org, { fetch: fetcher, token });
 }
-
-/**
- * readerFor is how a review reads one of the org's repositories: with an App token when the App is set, else with the
- * merge credential when `mergeOwner` is the org, else with the read-only token, else anonymously.
- */
-export const readerFor = (settings: ReviewSettings, repo: string, mergeOwner?: string): Promise<GitHubRead> =>
-  settings.reader(repo, mergeOwner);

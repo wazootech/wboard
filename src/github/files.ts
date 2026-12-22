@@ -1,5 +1,5 @@
 import type { TaskRef } from "@/backend/managed-agents-map.ts";
-import { type GitHubRead, githubGet } from "@/backend/review-policy/pull.ts";
+import { type GitHubRead, githubGet } from "@/github/rest.ts";
 import { modeless } from "@/backend/review-policy/modes.ts";
 import type { SyncFile } from "@/core/verdict/sync-hash.ts";
 
@@ -76,11 +76,4 @@ export async function headModes(
     return {};
   }
   return modes;
-}
-
-/** binaryShasOf maps each changed file's path to its blob sha, for the patch identity of a binary file. */
-export function binaryShasOf(files: SyncFile[]): Record<string, string> {
-  const shas: Record<string, string> = {};
-  for (const file of files) if (file.sha !== null) shas[file.path] = file.sha;
-  return shas;
 }

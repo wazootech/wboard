@@ -1,10 +1,10 @@
 import type { BackendAdapter, RunRole, StartSpec } from "@/backend/contract.ts";
 import { parseTask } from "@/backend/managed-agents-map.ts";
 import { newRecord } from "@/backend/records.ts";
-import type { AppEnv } from "@/backend/review-policy/app-access.ts";
+import type { AppEnv } from "@/github/app-access.ts";
 import { bindMaterial } from "@/backend/review-policy/bind.ts";
 import { materialText, readMaterial } from "@/backend/review-policy/material.ts";
-import type { GitHubRead } from "@/backend/review-policy/pull.ts";
+import type { GitHubRead } from "@/github/rest.ts";
 import { allowlistRefusal, reviewRead } from "@/backend/review-policy/retry.ts";
 import { delegationLeft } from "@/backend/review-policy/remaining.ts";
 import { reviewerFor } from "@/backend/review-policy/pairing.ts";

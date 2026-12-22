@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { cardReview } from "@/backend/review-policy/card.ts";
-import { binaryShasOf } from "@/backend/review-policy/files.ts";
+import { binaryShasOf } from "@/backend/review-policy/binary-shas.ts";
 import { signWaiver, type UnsignedWaiver, waiverKey } from "@/core/seal/waiver.ts";
 import { patchIdentityOf } from "@/core/verdict/diff-hash.ts";
 import { hostStart } from "@/hosted/host-start.ts";

@@ -3,7 +3,7 @@ import type { RunRecord } from "@/core/run.ts";
 import { DEFAULT_REVIEW_POLICY, type ReviewPolicy } from "@/backend/review-policy/policy.ts";
 import type { TestSettings } from "./review-settings.ts";
 import type { Verdict } from "@/backend/review-policy/verdict.ts";
-import { binaryShasOf } from "@/backend/review-policy/files.ts";
+import { binaryShasOf } from "@/backend/review-policy/binary-shas.ts";
 import { patchIdentityOf } from "@/core/verdict/diff-hash.ts";
 import { syncOrg } from "@/worker/cloud-sync.ts";
 import { DIFF, type FakeGitHubOptions, FILES, fakeGitHub, HEAD_SHA } from "./fake-github.ts";

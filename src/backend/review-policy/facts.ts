@@ -1,10 +1,12 @@
 import { parseTask } from "@/backend/managed-agents-map.ts";
 import type { CheckState } from "@/core/scm/check-state.ts";
 import { ciOf, factsFrom } from "@/backend/review-policy/facts-from.ts";
-import { binaryShasOf, headModes, readFiles } from "@/backend/review-policy/files.ts";
+import { binaryShasOf } from "@/backend/review-policy/binary-shas.ts";
+import { headModes, readFiles } from "@/github/files.ts";
 import { MAX_PATHS, type PullFacts } from "@/backend/review-policy/gate.ts";
 import { modeProblem } from "@/backend/review-policy/modes.ts";
-import { type GitHubRead, githubGet, pullIn } from "@/backend/review-policy/pull.ts";
+import { type GitHubRead, githubGet } from "@/github/rest.ts";
+import { pullIn } from "@/backend/review-policy/pull.ts";
 import type { ReviewRecord } from "@/backend/review-policy/record.ts";
 import { absentOf } from "@/core/scm/fact.ts";
 import { ownChange } from "@/core/scm/own-change.ts";

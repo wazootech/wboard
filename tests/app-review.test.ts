@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { AllowlistUnavailable } from "@/backend/review-policy/allowlist.ts";
-import { CONFIG_PERMISSIONS, REVIEW_PERMISSIONS } from "@/backend/review-policy/app-access.ts";
+import { CONFIG_PERMISSIONS, REVIEW_PERMISSIONS } from "@/github/app-access.ts";
 import type { ReviewSettings } from "@/backend/review-policy/reviewer.ts";
 import { FIX_PERMISSIONS } from "@/github/access.ts";
 import { reviewSettingsFor } from "@/github/review-settings.ts";

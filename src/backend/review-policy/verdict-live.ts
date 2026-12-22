@@ -1,8 +1,8 @@
 import { parseTask } from "@/backend/managed-agents-map.ts";
-import { readerFor } from "@/backend/review-policy/app-access.ts";
+import { readerFor } from "@/backend/review-policy/reader-for.ts";
 import type { ReviewFacts } from "@/backend/review-policy/facts.ts";
-import { JSON_TYPE } from "@/backend/review-policy/files.ts";
-import { githubGet } from "@/backend/review-policy/pull.ts";
+import { JSON_TYPE } from "@/github/files.ts";
+import { githubGet } from "@/github/rest.ts";
 import type { ReviewSettings } from "@/backend/review-policy/reviewer.ts";
 import type { VerdictRecord } from "@/core/verdict/record.ts";
 import type { LiveState } from "@/core/verdict/staleness.ts";

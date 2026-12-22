@@ -1,40 +1,6 @@
-import { branchFor } from "@/backend/goal.ts";
-import { parseTask, type TaskRef } from "@/backend/managed-agents-map.ts";
-import { ProviderAnswerError } from "@/core/scm/transient.ts";
-import type { Fetch } from "@/core/fetch.ts";
+import { parseTask } from "@/backend/managed-agents-map.ts";
 
-/**
- * Which pull request a review is bound to (#140). wboard reviews only the writer's own pull request: open, in the
- * task's repository, from the writer's branch there, never a fork, into the default branch (#150), and pinned to the
- * head commit it read.
- */
-
-/** GITHUB_TIMEOUT_MS bounds each GitHub request, so a slow GitHub cannot hold up the cron. */
-export const GITHUB_TIMEOUT_MS = 10_000;
-
-/** GitHubRead is how wboard reads GitHub for a review: GET only, with a read-only token or none. */
-export interface GitHubRead {
-  fetch: Fetch;
-  token?: string;
-}
-
-/** PullHead is the pull request a review is bound to: the base and head commits the diff runs between. */
-export interface PullHead {
-  baseSha: string;
-  /** baseRef is the branch the pull request merges into, whose rules say which checks it needs (#170). */
-  baseRef: string;
-  headSha: string;
-  /**
-   * mergeable is true only when GitHub says it can merge now: no conflicts, and no branch rule blocks it (#158). It is
-   * undefined while GitHub is still working it out.
-   */
-  mergeable?: boolean;
-  /** changedFiles is how many files GitHub says the pull request changes, when it says. */
-  changedFiles?: number;
-}
-
-/** MERGEABLE_STATES are GitHub's `mergeable_state` values under which wboard may merge. */
-const MERGEABLE_STATES: readonly unknown[] = ["clean", "has_hooks", "unstable"];
+/** How wboard names the pull request a review is bound to (#140), from its link and the work item's ID. */
 
 const PULL = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)$/;
 
@@ -61,70 +27,4 @@ export function reviewKey(task: string, pullRequest: string, round: number): str
 /** againKey is the intent key of the one restart of a review its host never took, so a second is never started (#374). */
 export function againKey(task: string, pullRequest: string, round: number): string {
   return `${reviewKey(task, pullRequest, round)}|again`;
-}
-
-/** GitHubError is an answer from GitHub other than 2xx, with its HTTP status and, for a 403, the start of its body. */
-export class GitHubError extends ProviderAnswerError {
-  constructor(
-    readonly status: number,
-    path: string,
-    readonly detail = "",
-  ) {
-    // A rate limit (403, 429) or a server error may pass.
-    super(`GitHub returned HTTP ${status} for ${path}`, status === 403 || status === 429 || status >= 500);
-  }
-}
-
-/** githubGet makes one GET request to a repository's API, and throws on any answer but 2xx. */
-export async function githubGet(read: GitHubRead, ref: TaskRef, path: string, accept: string): Promise<Response> {
-  const headers: Record<string, string> = { accept, "user-agent": "wboard" };
-  if (read.token) headers.authorization = `bearer ${read.token}`;
-  const url = `https://api.github.com/repos/${ref.owner}/${ref.repo}${path}`;
-  const response = await read.fetch(url, { method: "GET", headers, signal: AbortSignal.timeout(GITHUB_TIMEOUT_MS) });
-  if (!response.ok) {
-    // A 403 says why in its body: a rate limit, or a plan that lacks a feature (#170).
-    const detail = response.status === 403 ? (await response.text().catch(() => "")).slice(0, 300) : "";
-    throw new GitHubError(response.status, path, detail);
-  }
-  return response;
-}
-
-interface PullJson {
-  state?: unknown;
-  mergeable?: unknown;
-  mergeable_state?: unknown;
-  changed_files?: unknown;
-  base?: { sha?: unknown; ref?: unknown; repo?: { full_name?: unknown; default_branch?: unknown } | null };
-  head?: { sha?: unknown; ref?: unknown; repo?: { full_name?: unknown } | null };
-}
-
-const lower = (value: unknown) => (typeof value === "string" ? value.toLowerCase() : undefined);
-
-/**
- * readPull reads a pull request and checks it is the writer's own, still open, and aimed at the repository's default
- * branch, or throws why it is not.
- */
-export async function readPull(read: GitHubRead, ref: TaskRef, task: string, pull: number): Promise<PullHead> {
-  const json = (await (await githubGet(read, ref, `/pulls/${pull}`, "application/vnd.github+json")).json()) as PullJson;
-  const repo = `${ref.owner}/${ref.repo}`;
-  if (json.state !== "open") throw new Error("the pull request is not open");
-  if (lower(json.base?.repo?.full_name) !== repo)
-    throw new Error("the pull request does not target the work item's repository");
-  const defaultBranch = json.base?.repo?.default_branch;
-  if (typeof defaultBranch !== "string" || defaultBranch === "" || json.base?.ref !== defaultBranch)
-    throw new Error("the pull request does not target the default branch");
-  if (lower(json.head?.repo?.full_name) !== repo) throw new Error("the pull request comes from a fork");
-  if (json.head?.ref !== branchFor(task)) throw new Error(`the pull request is not from ${branchFor(task)}`);
-  const [baseSha, headSha] = [json.base?.sha, json.head?.sha];
-  if (typeof baseSha !== "string" || typeof headSha !== "string") throw new Error("the pull request has no commits");
-  const unknown = json.mergeable === null || json.mergeable === undefined || json.mergeable_state === "unknown";
-  const mergeable = json.mergeable === true && MERGEABLE_STATES.includes(json.mergeable_state);
-  const changedFiles = typeof json.changed_files === "number" ? json.changed_files : undefined;
-  return {
-    baseSha,
-    baseRef: defaultBranch,
-    headSha,
-    ...(!unknown && { mergeable }),
-    ...(changedFiles !== undefined && { changedFiles }),
-  };
 }

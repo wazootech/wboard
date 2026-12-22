@@ -1,5 +1,5 @@
 import type { TaskRef } from "@/backend/managed-agents-map.ts";
-import { type GitHubRead, githubGet } from "@/backend/review-policy/pull.ts";
+import { type GitHubRead, githubGet } from "@/github/rest.ts";
 import type { BaseChanges } from "@/core/verdict/staleness.ts";
 
 /** The most files GitHub lists for one comparison. */

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { GitHubError } from "@/backend/review-policy/pull.ts";
+import { GitHubStatusError } from "@/github/rest.ts";
 import { readWithRetry } from "@/host/read-retry.ts";
 import { stopRun } from "@/host/run.ts";
 import type { RunRecord } from "@/core/run.ts";
@@ -43,7 +43,7 @@ describe("reading a reviewer's material again (#374)", () => {
   test("a 404 fails at once", async () => {
     const h = harness();
     let calls = 0;
-    const read = readWithRetry(() => (calls++, Promise.reject(new GitHubError(404, "/pulls/1"))), h.deps);
+    const read = readWithRetry(() => (calls++, Promise.reject(new GitHubStatusError(404, "/pulls/1"))), h.deps);
     await expect(read).rejects.toThrow("404");
     expect(calls).toBe(1);
     expect(h.lines).toHaveLength(0);

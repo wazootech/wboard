@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { ACTIONS_APP_ID, type CheckInput, type CheckRunJson, checkState } from "@/backend/review-policy/ci.ts";
+import { ACTIONS_APP_ID, type CheckInput, type CheckRunJson, checkState } from "@/github/ci.ts";
 import { ChecksUnreadable } from "@/core/scm/check-state.ts";
-import { readRequired, type RequiredCheck } from "@/backend/review-policy/required-checks.ts";
+import { readRequired, type RequiredCheck } from "@/github/required-checks.ts";
 import { fakeGitHub } from "./fixtures/fake-github.ts";
 
 const APP = 4242;

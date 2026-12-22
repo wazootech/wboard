@@ -2,7 +2,7 @@ import type { Fetch } from "@/core/fetch.ts";
 import type { RepoDirectory } from "@/core/scm/directory.ts";
 import type { SourceWriter, WriteResult } from "@/core/scm/provider.ts";
 import type { RevisionRef } from "@/core/scm/types.ts";
-import { GITHUB_TIMEOUT_MS } from "@/backend/review-policy/pull.ts";
+import { GITHUB_TIMEOUT_MS } from "@/github/rest.ts";
 
 /**
  * Merging a pull request the gate passed (#158), with the Worker's merge credential, pinned to the head the gate checked. A

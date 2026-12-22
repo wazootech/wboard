@@ -1,5 +1,5 @@
 import type { TaskRef } from "@/backend/managed-agents-map.ts";
-import { GitHubError, type GitHubRead, githubGet } from "@/backend/review-policy/pull.ts";
+import { GitHubStatusError, type GitHubRead, githubGet } from "@/github/rest.ts";
 
 /**
  * The checks a branch requires (#170): read from the rules that apply to it, and from its legacy branch protection, so
@@ -47,7 +47,7 @@ function toCheck(json: unknown, appKey: "integration_id" | "app_id"): RequiredCh
  * so there are none. Any other 403 is a refusal or a rate limit, never "none".
  */
 const planLimit = (error: unknown) =>
-  error instanceof GitHubError && error.status === 403 && /upgrade to github pro/i.test(error.detail);
+  error instanceof GitHubStatusError && error.status === 403 && /upgrade to github pro/i.test(error.detail);
 
 /** rulesChecks reads the required checks every active ruleset puts on a branch. */
 async function rulesChecks(read: GitHubRead, ref: TaskRef, branch: string): Promise<RequiredCheck[]> {

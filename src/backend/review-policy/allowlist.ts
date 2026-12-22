@@ -1,8 +1,3 @@
-import { GITHUB_TIMEOUT_MS, GitHubError, type GitHubRead } from "@/backend/review-policy/pull.ts";
-import { isTransient } from "@/core/scm/transient.ts";
-import type { Fetch } from "@/core/fetch.ts";
-import { ConfigReadError, fetchBoardConfig } from "@/hosted/board-config.ts";
-
 /**
  * Which models may review (#150). A reviewer runs only on a model the org allows, read from the same
  * `<org>/.github/wboard.yml` that cloud Start reads, so review never spends on a model Start would refuse.
@@ -10,31 +5,6 @@ import { ConfigReadError, fetchBoardConfig } from "@/hosted/board-config.ts";
 
 /** AllowlistUnavailable is a read of the allowlist that failed for a reason that may pass: a retry may succeed. */
 export class AllowlistUnavailable extends Error {}
-
-/**
- * transientRead says whether a failed read of wboard.yml may pass. A 404 or another answer is final. A 403 is a rate
- * limit when GitHub says so, and always on an anonymous read, which shares an egress IP's limit.
- */
-function transientRead(error: unknown, anonymous: boolean): boolean {
-  if (!(error instanceof ConfigReadError)) return isTransient(error);
-  if (error.status === 403) return anonymous || error.rateLimited;
-  return isTransient(new GitHubError(error.status, "wboard.yml"));
-}
-
-/**
- * orgAllowlist reads an org's model allowlist. An empty list allows every model, as for Start; it throws when unread,
- * as AllowlistUnavailable when trying again may work.
- */
-export async function orgAllowlist(org: string, read: GitHubRead): Promise<readonly string[]> {
-  const timed: Fetch = (url, init) => read.fetch(url, { ...init, signal: AbortSignal.timeout(GITHUB_TIMEOUT_MS) });
-  try {
-    const config = await fetchBoardConfig(org, read.token, timed);
-    return config.models?.allow ?? [];
-  } catch (error) {
-    if (!transientRead(error, !read.token)) throw error;
-    throw new AllowlistUnavailable(error instanceof Error ? error.message : String(error), { cause: error });
-  }
-}
 
 /** AllowlistCheck is whether a model may run: it may, it may not (with why), or the allowlist could not be read yet. */
 export type AllowlistCheck = { kind: "allowed" } | { kind: "refused" | "retry"; reason: string };

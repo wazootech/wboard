@@ -1,8 +1,9 @@
 import { parseTask } from "@/backend/managed-agents-map.ts";
 import { coveredBy } from "@/backend/review-policy/covered.ts";
-import { binaryShasOf, headModes, JSON_TYPE, readFiles } from "@/backend/review-policy/files.ts";
+import { binaryShasOf } from "@/backend/review-policy/binary-shas.ts";
+import { headModes, JSON_TYPE, readFiles } from "@/github/files.ts";
 import { MAX_PATHS } from "@/backend/review-policy/gate.ts";
-import { type GitHubRead, githubGet } from "@/backend/review-policy/pull.ts";
+import { type GitHubRead, githubGet } from "@/github/rest.ts";
 import { ownChange } from "@/core/scm/own-change.ts";
 import type { ReviewSource } from "@/core/scm/review-source.ts";
 import { patchIdentityOf } from "@/core/verdict/diff-hash.ts";
