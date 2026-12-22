@@ -44,6 +44,9 @@
     - name: "`session_id`, and the `Claude-Session` commit trailer"
       removal: none
       pattern: '\bsession_id\b|Claude-Session|<session-id>|\$\{(\w+\.)*session\}'
+    - name: "`wboard_release`'s argument, named like the `--session` option"
+      removal: none
+      pattern: '\bsession argument\b'
     - name: session token and session cookie
       removal: none
       pattern: '\b(wboard )?session[- ](tokens?|cookie)\b'

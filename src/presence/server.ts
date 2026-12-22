@@ -20,6 +20,8 @@ export interface ServeOptions {
   store?: PresenceStore;
   /** Milliseconds between heartbeat rounds; a socket that sent nothing for a round is dropped. Default 30000. */
   heartbeatMs?: number;
+  /** expireMs is how often lapsed leases are dropped and told of, for tests. */
+  expireMs?: number;
 }
 
 /** SocketData is a watcher, or a host that has not yet sent its hello (no id) or has (id). */
@@ -43,13 +45,20 @@ export async function startPresenceServer(options: ServeOptions): Promise<{ url:
   const runners = new RunnerRegistry();
   const verify = options.verify ?? githubVerifier(options.org);
   const watchers = new Set<WebSocket>();
-  const broadcast = (event: PresenceEvent) => {
+  const send = (event: PresenceEvent) => {
     const text = JSON.stringify(eventOnWire(event));
     for (const socket of watchers) socket.send(text);
   };
+  // Watchers drop a name on a release, so a lease still held under it, such as a claim made after the last one lapsed
+  // and before the timer told of it, is sent again, as the hosted hub does.
+  const broadcast = (event: PresenceEvent) => {
+    send(event);
+    if (event.type !== "release") return;
+    for (const record of store.list()) if (record.task === event.task) send({ type: "put", record });
+  };
   const timer = setInterval(() => {
     for (const task of store.expire()) broadcast({ type: "release", task });
-  }, 15_000);
+  }, options.expireMs ?? 15_000);
   const alive = new WeakSet<WebSocket>();
   const heartbeat = setInterval(() => {
     for (const socket of wss.clients) {

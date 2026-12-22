@@ -42,6 +42,7 @@ export function identify(client: ClientInfo, names: Names = {}): { harness: stri
 
 const TASK = { type: "string", description: "The work item, as owner/repo#123" };
 const NOTE = { type: "string", description: "One line on what you are doing now" };
+const SESSION = { type: "string", description: "The run to release, if you hold the item more than once; else omit" };
 const text = (value: unknown) => (typeof value === "string" ? value : undefined);
 
 /**
@@ -98,9 +99,9 @@ export function createTools(deps: ToolDeps): Tool[] {
     {
       name: "wboard_release",
       description: "Release a work item when you stop working on it, finished or not.",
-      inputSchema: { type: "object", properties: { task: TASK }, required: ["task"] },
+      inputSchema: { type: "object", properties: { task: TASK, session: SESSION }, required: ["task"] },
       run: async (args) => (
-        await deps.presence().release(text(args.task) ?? "", deps.session),
+        await deps.presence().release(text(args.task) ?? "", text(args.session) ?? deps.session),
         `released ${text(args.task)}`
       ),
     },
