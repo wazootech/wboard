@@ -1,4 +1,5 @@
 import type { RepositoryLink } from "@/core/scm/link.ts";
+import { providerRules } from "@/core/scm/naming.ts";
 import { escapeHtml } from "@/web/html.ts";
 
 const time = (at: number) => new Date(at).toISOString().slice(0, 16).replace("T", " ");
@@ -7,7 +8,7 @@ const person = (login: string | null, id: number | null) => `${escapeHtml(login 
 function row(link: RepositoryLink): string {
   const state =
     link.withdrawnAt === null
-      ? `<div class="row"><button type="button" data-withdraw="${link.id}">Withdraw</button></div>`
+      ? `<div class="row"><button type="button" data-withdraw="${link.id}" data-provider="${escapeHtml(providerRules(link).label)}">Withdraw</button></div>`
       : `<p class="warn">Withdrawn by ${person(link.withdrawnLogin, link.withdrawnBy)} on ${time(link.withdrawnAt)}. It no longer applies.</p>`;
   return `<article><h2>${escapeHtml(link.name)}</h2><p class="muted">Linked to <strong>${escapeHtml(link.repoName)}</strong>,
 GitHub ID ${escapeHtml(link.providerId)}, for records from ${time(link.from)} to ${time(link.to)} (UTC). Approved by
@@ -47,6 +48,7 @@ document.addEventListener("click", async (event) => {
   if (dataset.withdraw && !dataset.sure) {
     dataset.sure = "1";
     event.target.textContent = "Confirm: withdraw every link for this name and repository";
+    $("result").textContent = "If " + dataset.provider + " no longer shows the repository, this link cannot be approved again.";
   } else if (dataset.withdraw) await send("api/backfill/withdraw", { id: Number(dataset.withdraw) });
   if (id === "tick") {
     for (const box of boxes())
