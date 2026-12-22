@@ -1,5 +1,5 @@
 import { parseTask } from "@/backend/managed-agents-map.ts";
-import { readerFor } from "@/backend/review-policy/app-access.ts";
+import { readerFor } from "@/backend/review-policy/reader-for.ts";
 import type { ReviewAction } from "@/backend/review-policy/record.ts";
 import type { RunRecord } from "@/core/run.ts";
 import { githubChecksReader } from "@/github/checks.ts";

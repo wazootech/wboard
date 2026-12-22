@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { GitHubError } from "@/backend/review-policy/pull.ts";
+import { GitHubStatusError } from "@/github/rest.ts";
 import { ChecksUnreadable } from "@/core/scm/check-state.ts";
 import { isTransient, TransientError } from "@/core/scm/transient.ts";
 import { AppTokenError } from "@/github/app-token.ts";
@@ -8,7 +8,7 @@ import { GitHubError as ClientError } from "@/github/client.ts";
 // What counts as transient decides whether a review waits or goes to a person (#365), so every kind is listed here.
 const answered = (status: number, path = "/pulls/1"): [string, unknown, boolean] => [
   `HTTP ${status} for ${path}`,
-  new GitHubError(status, path),
+  new GitHubStatusError(status, path),
   status === 403 || status === 429 || status >= 500,
 ];
 

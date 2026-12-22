@@ -1,7 +1,10 @@
 import { parseTask } from "@/backend/managed-agents-map.ts";
-import { binaryShasOf, headModes, readFiles } from "@/backend/review-policy/files.ts";
+import { binaryShasOf } from "@/backend/review-policy/binary-shas.ts";
+import { headModes, readFiles } from "@/github/files.ts";
 import { MAX_PATHS } from "@/backend/review-policy/gate.ts";
-import { githubGet, pullIn, readPull } from "@/backend/review-policy/pull.ts";
+import { githubGet } from "@/github/rest.ts";
+import { pullIn } from "@/backend/review-policy/pull.ts";
+import { readPull } from "@/github/pull.ts";
 import type { RunRecord } from "@/core/run.ts";
 import { patchIdentityOf } from "@/core/verdict/diff-hash.ts";
 import type { Fetch } from "@/core/fetch.ts";

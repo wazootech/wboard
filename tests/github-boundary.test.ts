@@ -13,14 +13,16 @@ const IMPORT_ALLOWED: Allowance[] = [
   "src/hosted/board.ts",
   // Temporary: moved behind the source-control contract by the later slices of #249.
   // `src/host/run-prep.ts` and `src/worker/review-*` need no entry yet; the slices that add one do so here.
-  "src/backend/review-policy/app-access.ts",
   "src/backend/review-policy/facts.ts",
   "src/backend/review-policy/material.ts",
+  "src/backend/review-policy/retry.ts",
+  "src/backend/review-policy/reviewer.ts",
   "src/backend/review-policy/seal-scope.ts",
   "src/backend/review-policy/verdict-live.ts",
   "src/hosted/factory-cache.ts",
   "src/hosted/factory-stamp.ts",
   "src/hosted/hosted-stamp.ts",
+  "src/hosted/waiver-live.ts",
   "src/worker/review-followup.ts",
 ];
 
@@ -32,7 +34,6 @@ const API_ALLOWED: Allowance[] = [
   "src/backend/managed-agents-vault.ts",
   // Temporary: these move behind the source-control contract in the later slices of #249.
   "src/backend/managed-agents.ts",
-  "src/backend/review-policy/",
 ];
 
 const IMPORT = /from\s*["']@\/github\/|import\s*\(\s*["']@\/github\/|import\s+["']@\/github\//;

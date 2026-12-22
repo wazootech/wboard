@@ -1,3 +1,7 @@
+import type { TaskRef } from "@/backend/managed-agents-map.ts";
+import type { Fetch } from "@/core/fetch.ts";
+import { ProviderAnswerError } from "@/core/scm/transient.ts";
+
 /** How wboard reads GitHub's REST API for a review: GET only, each request bounded in time. */
 
 /** GITHUB_TIMEOUT_MS bounds each GitHub request, so a slow GitHub cannot hold up the cron. */
@@ -9,8 +13,8 @@ export interface GitHubRead {
   token?: string;
 }
 
-/** GitHubError is an answer from GitHub other than 2xx, with its HTTP status and, for a 403, the start of its body. */
-export class GitHubError extends ProviderAnswerError {
+/** GitHubStatusError is an answer from GitHub other than 2xx, with its HTTP status and, for a 403, the start of its body. */
+export class GitHubStatusError extends ProviderAnswerError {
   constructor(
     readonly status: number,
     path: string,
@@ -30,7 +34,7 @@ export async function githubGet(read: GitHubRead, ref: TaskRef, path: string, ac
   if (!response.ok) {
     // A 403 says why in its body: a rate limit, or a plan that lacks a feature (#170).
     const detail = response.status === 403 ? (await response.text().catch(() => "")).slice(0, 300) : "";
-    throw new GitHubError(response.status, path, detail);
+    throw new GitHubStatusError(response.status, path, detail);
   }
   return response;
 }

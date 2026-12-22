@@ -1,8 +1,8 @@
 import type { TaskRef } from "@/backend/managed-agents-map.ts";
-import { readChecks } from "@/backend/review-policy/ci.ts";
+import { readChecks } from "@/github/ci.ts";
 import { ChecksUnreadable, type CheckState } from "@/core/scm/check-state.ts";
-import { type GitHubRead, githubGet } from "@/backend/review-policy/pull.ts";
-import { readRequired } from "@/backend/review-policy/required-checks.ts";
+import { type GitHubRead, githubGet } from "@/github/rest.ts";
+import { readRequired } from "@/github/required-checks.ts";
 import type { RepoDirectory } from "@/core/scm/directory.ts";
 import { absentOf, type Fact, presentOf, unknownOf } from "@/core/scm/fact.ts";
 import type { SourceReader } from "@/core/scm/provider.ts";

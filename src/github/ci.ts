@@ -1,6 +1,6 @@
 import type { TaskRef } from "@/backend/managed-agents-map.ts";
-import { type GitHubRead, githubGet } from "@/backend/review-policy/pull.ts";
-import { type RequiredCheck, readRequired } from "@/backend/review-policy/required-checks.ts";
+import { type GitHubRead, githubGet } from "@/github/rest.ts";
+import { type RequiredCheck, readRequired } from "@/github/required-checks.ts";
 import { type CheckState, ChecksUnreadable } from "@/core/scm/check-state.ts";
 
 /**

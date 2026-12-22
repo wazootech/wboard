@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ACTIONS_APP_ID } from "@/backend/review-policy/ci.ts";
+import { ACTIONS_APP_ID } from "@/github/ci.ts";
 import { syncOrg } from "@/worker/cloud-sync.ts";
 import { CI_WAIT_MS } from "@/worker/review-act.ts";
 import { NO_REQUIRED_CHECKS } from "@/backend/review-policy/gate.ts";

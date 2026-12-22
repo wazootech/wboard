@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { orgAllowlist } from "@/backend/review-policy/allowlist.ts";
+import { orgAllowlist } from "@/github/allowlist.ts";
 import { reviewSettingsFor } from "@/github/review-settings.ts";
 import type { Fetch } from "@/core/fetch.ts";
 import { syncOrg } from "@/worker/cloud-sync.ts";

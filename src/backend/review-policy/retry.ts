@@ -1,6 +1,6 @@
 import { checkAllowlist } from "@/backend/review-policy/allowlist.ts";
-import { readerFor } from "@/backend/review-policy/app-access.ts";
-import type { GitHubRead } from "@/backend/review-policy/pull.ts";
+import { readerFor } from "@/backend/review-policy/reader-for.ts";
+import type { GitHubRead } from "@/github/rest.ts";
 import { isTransient } from "@/core/scm/transient.ts";
 import type { ReviewSettings } from "@/backend/review-policy/reviewer.ts";
 import type { RunRecord } from "@/core/run.ts";

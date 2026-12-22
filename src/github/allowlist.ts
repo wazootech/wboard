@@ -1,7 +1,8 @@
-import { GITHUB_TIMEOUT_MS, GitHubError, type GitHubRead } from "@/backend/review-policy/pull.ts";
+import { GITHUB_TIMEOUT_MS, GitHubStatusError, type GitHubRead } from "@/github/rest.ts";
 import { isTransient } from "@/core/scm/transient.ts";
 import type { Fetch } from "@/core/fetch.ts";
 import { ConfigReadError, fetchBoardConfig } from "@/hosted/board-config.ts";
+import { AllowlistUnavailable } from "@/backend/review-policy/allowlist.ts";
 
 /** Reading an org's model allowlist from its `<org>/.github/wboard.yml` for a review (#150). */
 
@@ -12,7 +13,7 @@ import { ConfigReadError, fetchBoardConfig } from "@/hosted/board-config.ts";
 function transientRead(error: unknown, anonymous: boolean): boolean {
   if (!(error instanceof ConfigReadError)) return isTransient(error);
   if (error.status === 403) return anonymous || error.rateLimited;
-  return isTransient(new GitHubError(error.status, "wboard.yml"));
+  return isTransient(new GitHubStatusError(error.status, "wboard.yml"));
 }
 
 /**

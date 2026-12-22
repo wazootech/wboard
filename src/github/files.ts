@@ -1,5 +1,5 @@
 import type { TaskRef } from "@/backend/managed-agents-map.ts";
-import { type GitHubRead, githubGet } from "@/backend/review-policy/pull.ts";
+import { type GitHubRead, githubGet } from "@/github/rest.ts";
 import { modeless } from "@/backend/review-policy/modes.ts";
 import type { SyncFile } from "@/core/verdict/sync-hash.ts";
 
