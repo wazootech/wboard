@@ -1,3 +1,4 @@
+import type { OffBoard } from "@/hosted/off-board.ts";
 import { buildBoard, type Column } from "@/core/board.ts";
 import { serveFetch } from "@/core/http/node-server.ts";
 import type { Inputs } from "@/core/log/inputs.ts";
@@ -12,6 +13,8 @@ export type BoardSource = () => Promise<Column[]>;
 /** BoardView is one line of a streamed board: the columns so far, when their tasks were read, and whether it is done. */
 export interface BoardView {
   columns: Column[];
+  /** offBoard is the viewer's own overridable decisions no card shows; hosted only, on a whole view. */
+  offBoard?: OffBoard[];
   /** readAt is when the tasks were read from GitHub, in milliseconds since the epoch. */
   readAt: number;
   done: boolean;

@@ -11,6 +11,7 @@ import { viewerTeams } from "@/github/teams.ts";
 import { buildBoard } from "@/core/board.ts";
 import type { Fetch } from "@/core/fetch.ts";
 import { boardConfig } from "@/hosted/board-config.ts";
+import { cardReviews, offBoardOf } from "@/hosted/off-board.ts";
 import type { Session } from "@/hosted/session.ts";
 import { provenance, readTaskEvidence, readTaskReviews, readTaskSpend } from "@/hosted/spend.ts";
 import { readSnapshots, requestTasks } from "@/hosted/tasks.ts";
@@ -100,14 +101,19 @@ export function hostedBoard(deps: BoardDeps): WebDeps {
     const mirror = new PresenceMirror();
     mirror.apply({ type: "snapshot", records });
     const holders = mirror.holders();
-    await readSnapshots(response, ({ tasks, readAt, done }) =>
+    const onCards = cardReviews(reviews.data);
+    await readSnapshots(response, ({ tasks, readAt, done }) => {
+      const columns = buildBoard(tasks, holders, spend.data, onCards, evidence.data);
+      // Only a whole view says which work items have no card; a failed read leaves the page's list as it was.
+      const listed = done && !reviews.failed;
       emit({
-        columns: buildBoard(tasks, holders, spend.data, reviews.data, evidence.data),
+        columns,
         readAt,
         done,
+        ...(listed && { offBoard: offBoardOf(reviews.data, columns, session.userId) }),
         ...provenance([spend, reviews, evidence], { records: records.length, evaluatedAt }, readAt),
-      }),
-    );
+      });
+    });
   };
   const board = async () => {
     let last: BoardView | undefined;

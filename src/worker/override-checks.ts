@@ -25,6 +25,19 @@ export interface Decided {
 const mayHaveMerged = ({ mergeAttempted, reason }: Decided): boolean =>
   mergeAttempted ?? [UNCONFIRMED_MERGE, STOPPED_ACTING].some((text) => reason.includes(text));
 
+/** recordedAfterMerge lists the runs whose own pilot has recorded an override after the merge, in one query. */
+export const recordedAfterMerge = (log: EventLog): Set<string> =>
+  new Set(
+    log.sql
+      .exec(
+        `SELECT run_id FROM events WHERE kind = ? AND json_extract(envelope, '$.detail.after_merge') = 1
+         AND json_extract(envelope, '$.detail.own_run') = 1`,
+        "gate_overridden",
+      )
+      .toArray()
+      .map((row) => String(row.run_id)),
+  );
+
 /** wboardMerged is true when a run's log says wboard merged at this commit. */
 const wboardMerged = (log: EventLog, mergeSha: string): boolean =>
   log.sql
