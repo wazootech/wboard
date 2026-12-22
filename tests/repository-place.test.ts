@@ -104,6 +104,13 @@ describe("which run a card shows after a rename (#250)", () => {
     expect(value.pullRequest).toBe("https://github.com/acme/app/pull/9");
   });
 
+  test("a name whose own run replaced the one that left is compared by that run's start", () => {
+    const [left, own, arriving] = [review("left"), review("own"), review("arriving")];
+    const parts = [part(APP, "1", 9, left), part(APP, "2", 2, own), part("acme/new#7", "2", 5, arriving)];
+    const result = placed([[APP, left]], { [APP]: 9 }, parts);
+    expect(result.data.get(APP)?.runId).toBe("arriving");
+  });
+
   test("a name whose shown run did not leave is left as it is", () => {
     const [stays, left] = [review("stays"), review("left")];
     const result = placed([[APP, stays]], { [APP]: 9 }, [part(APP, "1", 2, left)]);
