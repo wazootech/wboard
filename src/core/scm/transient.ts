@@ -6,7 +6,28 @@ export class TransientError extends Error {
   }
 }
 
-/** isTransient is true for a TransientError, so retry logic need not import a provider's error classes. */
-export function isTransient(e: unknown): e is TransientError {
-  return e instanceof TransientError;
+/**
+ * ProviderAnswerError is a provider answering with a failure. The adapter's subclass says whether it is worth retrying,
+ * since only it knows what its statuses mean, so the answer is never judged by its message.
+ */
+export class ProviderAnswerError extends Error {
+  constructor(
+    message: string,
+    readonly transient: boolean,
+  ) {
+    super(message);
+  }
+}
+
+/**
+ * isTransient is true for a failure worth retrying: a TransientError, an answer its provider marks so, a timeout or a
+ * network error. Anything else is an answer, and retrying would only repeat it. Retry logic asks this, so it need not
+ * import a provider's error classes.
+ */
+export function isTransient(error: unknown): boolean {
+  if (error instanceof TransientError) return true;
+  if (error instanceof ProviderAnswerError) return error.transient;
+  const name = typeof error === "object" && error !== null ? (error as { name?: unknown }).name : undefined;
+  const timedOut = error instanceof Error && /timed out|timeout/i.test(error.message);
+  return error instanceof TypeError || name === "TimeoutError" || name === "AbortError" || timedOut;
 }

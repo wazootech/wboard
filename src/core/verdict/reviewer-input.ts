@@ -1,4 +1,4 @@
-import type { CheckState } from "@/backend/review-policy/ci.ts";
+import type { CheckState } from "@/core/scm/check-state.ts";
 import type { ReviewReport } from "@/backend/review-policy/verdict.ts";
 import type { ProfileId } from "@/core/profile.ts";
 import type { RunId } from "@/core/verdict/ids.ts";

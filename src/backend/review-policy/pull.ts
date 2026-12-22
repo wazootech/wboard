@@ -1,6 +1,6 @@
 import { branchFor } from "@/backend/goal.ts";
 import { parseTask, type TaskRef } from "@/backend/managed-agents-map.ts";
-import { TransientError } from "@/core/scm/transient.ts";
+import { ProviderAnswerError } from "@/core/scm/transient.ts";
 import type { Fetch } from "@/github/client.ts";
 
 /**
@@ -64,26 +64,15 @@ export function againKey(task: string, pullRequest: string, round: number): stri
 }
 
 /** GitHubError is an answer from GitHub other than 2xx, with its HTTP status and, for a 403, the start of its body. */
-export class GitHubError extends Error {
+export class GitHubError extends ProviderAnswerError {
   constructor(
     readonly status: number,
     path: string,
     readonly detail = "",
   ) {
-    super(`GitHub returned HTTP ${status} for ${path}`);
+    // A rate limit (403, 429) or a server error may pass.
+    super(`GitHub returned HTTP ${status} for ${path}`, status === 403 || status === 429 || status >= 500);
   }
-}
-
-/**
- * isTransient is true for a GitHub failure worth retrying: a rate limit (403, 429), a server error, a timeout, or a
- * network error. Anything else is an answer, and retrying would only repeat it.
- */
-export function isTransient(error: unknown): boolean {
-  if (error instanceof TransientError) return true;
-  if (error instanceof GitHubError) return error.status === 403 || error.status === 429 || error.status >= 500;
-  const name = typeof error === "object" && error !== null ? (error as { name?: unknown }).name : undefined;
-  const timedOut = error instanceof Error && /timed out|timeout/i.test(error.message);
-  return error instanceof TypeError || name === "TimeoutError" || name === "AbortError" || timedOut;
 }
 
 /** githubGet makes one GET request to a repository's API, and throws on any answer but 2xx. */

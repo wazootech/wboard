@@ -1,6 +1,6 @@
 import type { TaskRef } from "@/backend/managed-agents-map.ts";
-import { type GitHubRead, GitHubError, githubGet, isTransient } from "@/backend/review-policy/pull.ts";
-import { TransientError } from "@/core/scm/transient.ts";
+import { type GitHubRead, GitHubError, githubGet } from "@/backend/review-policy/pull.ts";
+import { isTransient, TransientError } from "@/core/scm/transient.ts";
 import type { ChangedFile, Comparison, PullEnd, ScopeSource } from "@/core/seal/source.ts";
 
 const JSON_TYPE = "application/vnd.github+json";

@@ -4,8 +4,8 @@ import {
   type CheckInput,
   type CheckRunJson,
   checkState,
-  ChecksUnreadable,
 } from "@/backend/review-policy/ci.ts";
+import { ChecksUnreadable } from "@/core/scm/check-state.ts";
 import { readRequired, type RequiredCheck } from "@/backend/review-policy/required-checks.ts";
 import { fakeGitHub } from "./fixtures/fake-github.ts";
 

@@ -1,4 +1,4 @@
-import { isTransient } from "@/backend/review-policy/pull.ts";
+import { isTransient } from "@/core/scm/transient.ts";
 
 /** READ_RETRIES is how many more times a reviewer's material is read after a transient failure (#374). */
 export const READ_RETRIES = 2;

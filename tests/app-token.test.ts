@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { isTransient } from "@/backend/review-policy/pull.ts";
+import { isTransient } from "@/core/scm/transient.ts";
 import { appClaims, importAppKey, pkcs8FromPem, signAppJwt } from "@/github/app-jwt.ts";
 import { GitHubApp, newAppCache, REFRESH_EARLY_MS } from "@/github/app-token.ts";
 import { fakeApp, INSTALLATION, testKeys } from "./fixtures/fake-app.ts";

@@ -1,5 +1,6 @@
 import { AllowlistUnavailable, orgAllowlist } from "@/backend/review-policy/allowlist.ts";
-import { type GitHubRead, isTransient } from "@/backend/review-policy/pull.ts";
+import type { GitHubRead } from "@/backend/review-policy/pull.ts";
+import { isTransient } from "@/core/scm/transient.ts";
 import type { ReviewSettings } from "@/backend/review-policy/reviewer.ts";
 import { GitHubApp, type Permissions } from "@/github/app-token.ts";
 import type { Fetch } from "@/github/client.ts";

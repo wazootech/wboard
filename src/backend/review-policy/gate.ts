@@ -1,4 +1,4 @@
-import type { CheckState } from "@/backend/review-policy/ci.ts";
+import type { CheckState } from "@/core/scm/check-state.ts";
 import { DEFAULT_ALWAYS_HUMAN } from "@/backend/review-policy/defaults.ts";
 import { FACTORY_ALWAYS_HUMAN } from "@/backend/review-policy/factory-paths.ts";
 import { BudgetSpent, compileGlob, splitPath, type WorkBudget } from "@/backend/review-policy/glob.ts";

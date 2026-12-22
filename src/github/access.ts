@@ -1,5 +1,5 @@
 import type { GitHubAccess } from "@/backend/contract.ts";
-import { isTransient } from "@/backend/review-policy/pull.ts";
+import { isTransient } from "@/core/scm/transient.ts";
 import type { Permissions } from "@/github/app-token.ts";
 import type { WriteCapability } from "@/core/scm/capability.ts";
 import type { RepoDirectory } from "@/core/scm/directory.ts";
