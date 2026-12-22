@@ -1,3 +1,4 @@
+import { expect } from "bun:test";
 import type { GateOutcome } from "@/backend/review-policy/gate.ts";
 import { dashboard } from "@/hosted/dashboard.ts";
 import { EventLog } from "@/worker/event-log.ts";
@@ -94,4 +95,16 @@ export async function overrideWorld(
     return { status: response.status, body: (await response.json()) as Shown };
   };
   return { ...w, internal, log, events, send, person, post };
+}
+
+type World = Awaited<ReturnType<typeof overrideWorld>>;
+
+/** refused checks that both routes answer `status` and that nothing was recorded. */
+export async function refused(w: World, status: number, says: string, run?: string) {
+  for (const verb of ["gate-override", "override-gate"] as const) {
+    const got = await w.send(verb, { run, body: verb === "override-gate" ? said({}) : undefined });
+    expect(got.status).toBe(status);
+    expect(got.body.error).toContain(says);
+  }
+  expect(w.events()).toEqual([]);
 }
