@@ -1,20 +1,22 @@
 import type { Fetch } from "@/core/fetch.ts";
 import { githubGet } from "@/presence/auth.ts";
+import { failedCheck, GitHubUnavailable } from "@/presence/unavailable.ts";
 import type { Internal } from "@/worker/internal.ts";
 
 /**
- * isOrgOwner asks GitHub whether the token's user is an active owner (`admin`) of `org`. Any error answers false, so
- * a failed check refuses rather than allows.
+ * isOrgOwner asks GitHub whether the token's user is an active owner (`admin`) of `org`. When GitHub gives no answer
+ * it throws GitHubUnavailable, so nobody is allowed and nobody is told they are not an owner.
  */
 export async function isOrgOwner(org: string, token: string, fetcher: Fetch): Promise<boolean> {
-  try {
-    const response = await githubGet(token, `/user/memberships/orgs/${encodeURIComponent(org)}`, fetcher);
-    if (!response.ok) return false;
-    const membership = (await response.json()) as { role?: unknown; state?: unknown };
-    return membership.role === "admin" && membership.state === "active";
-  } catch {
-    return false;
-  }
+  const unanswered = () => {
+    throw new GitHubUnavailable();
+  };
+  const path = `/user/memberships/orgs/${encodeURIComponent(org)}`;
+  const response = await githubGet(token, path, fetcher).catch(unanswered);
+  if (response.status === 401 || response.status === 404) return false;
+  if (!response.ok) throw await failedCheck(org, response);
+  const membership = (await response.json().catch(unanswered)) as { role?: unknown; state?: unknown };
+  return membership.role === "admin" && membership.state === "active";
 }
 
 /**

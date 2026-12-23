@@ -1,3 +1,4 @@
+import { GitHubUnavailable } from "@/presence/unavailable.ts";
 import { KEY_BINDING } from "@/backend/binding.ts";
 import type { Config } from "@/config/types.ts";
 import type { Fetch } from "@/core/fetch.ts";
@@ -140,6 +141,8 @@ export async function handleSettings(request: Request, path: string, deps: Setti
   try {
     return await route(request, path, deps);
   } catch (error) {
+    // The dashboard answers a check GitHub did not.
+    if (error instanceof GitHubUnavailable) throw error;
     // Log the cause only: the request body may hold a key.
     console.error("wboard settings:", error instanceof Error ? error.message : String(error));
     return json(503, { error: "stored keys are unavailable right now" });

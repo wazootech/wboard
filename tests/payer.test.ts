@@ -155,7 +155,7 @@ describe("org policy", () => {
   });
 });
 
-test("isOrgOwner is true only for an active admin membership, and false on any error", async () => {
+test("isOrgOwner is true only for an active admin membership, and throws with no answer", async () => {
   const answer =
     (body: unknown, status = 200) =>
     async () =>
@@ -163,6 +163,9 @@ test("isOrgOwner is true only for an active admin membership, and false on any e
   expect(await isOrgOwner("acme", "t", answer({ role: "admin", state: "active" }))).toBe(true);
   expect(await isOrgOwner("acme", "t", answer({ role: "member", state: "active" }))).toBe(false);
   expect(await isOrgOwner("acme", "t", answer({ role: "admin", state: "pending" }))).toBe(false);
-  expect(await isOrgOwner("acme", "t", answer({}, 403))).toBe(false);
-  expect(await isOrgOwner("acme", "t", () => Promise.reject(new Error("offline")))).toBe(false);
+  expect(await isOrgOwner("acme", "t", answer({}, 404))).toBe(false);
+  await expect(isOrgOwner("acme", "t", answer({}, 429))).rejects.toMatchObject({ status: 503 });
+  await expect(isOrgOwner("acme", "t", answer({}, 403))).rejects.toMatchObject({ status: 403 });
+  const offline = () => Promise.reject(new Error("offline"));
+  await expect(isOrgOwner("acme", "t", offline)).rejects.toMatchObject({ status: 503 });
 });

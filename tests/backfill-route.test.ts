@@ -94,7 +94,7 @@ describe("the backfill dry run route (#250)", () => {
     expect((await ask(w)).status).toBe(403);
     w.deps.verifier = verifier;
     w.deps.fetch = (async () => new Response("down", { status: 500 })) as unknown as typeof fetch;
-    expect((await ask(w)).status).toBe(403);
+    expect((await ask(w)).status).toBe(503);
     expect(w.reads).toHaveLength(1);
   });
 

@@ -13,8 +13,8 @@ const SOURCE = [
   cut(/\/\/ startPicksStart\n[\s\S]*?\/\/ startControlEnd/),
 ].join("\n");
 
-/** boardPage is the page's Start controls, with the first `onScreen` cards in view. */
-export function boardPage(get: (url: string) => Promise<Response>, onScreen: number) {
+/** boardPage is the page's Start controls, with the first `onScreen` cards in view and reads limited to `limit` ms. */
+export function boardPage(get: (url: string) => Promise<Response>, onScreen: number, limit = 15_000) {
   let observed = 0;
   class Observer {
     constructor(private readonly seen: (entries: { target: Node; isIntersecting: boolean }[]) => void) {}
@@ -31,13 +31,21 @@ export function boardPage(get: (url: string) => Promise<Response>, onScreen: num
   let running = 0;
   let most = 0;
   // A browser keeps about 100 requests in flight on one connection.
-  const fetcher = async (url: string) => {
+  const fetcher = async (url: string, init?: { signal?: AbortSignal }) => {
     asked.push(url.split("?")[0]!);
     if (flying >= 100) await new Promise<void>((go) => waiting.push(go));
     else flying += 1;
     most = Math.max(most, ++running);
     await Bun.sleep(1);
-    const response = await get(url);
+    const given = new Promise<never>((_, fail) =>
+      init?.signal?.addEventListener("abort", () => fail(new Error("late"))),
+    );
+    const response = await Promise.race([get(url), given]).catch((error: unknown) => {
+      running -= 1;
+      flying -= 1;
+      statuses.push(0);
+      throw error;
+    });
     running -= 1;
     statuses.push(response.status);
     const next = waiting.shift();
@@ -49,6 +57,7 @@ export function boardPage(get: (url: string) => Promise<Response>, onScreen: num
     document: { createElement: (tag: string) => new Node(tag) },
     fetch: fetcher,
     IntersectionObserver: Observer,
+    AbortSignal: { timeout: () => AbortSignal.timeout(limit) },
     startOptions: () => ({ options: [{ value: `cloud|${MODEL}`, text: "cloud" }] }),
     runners: [],
     plan: undefined,

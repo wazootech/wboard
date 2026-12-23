@@ -1,6 +1,7 @@
 import type { AuthDeps } from "@/hosted/auth-routes.ts";
 import { CODE_MS, type McpGrant, issueTokens, openToken } from "@/hosted/mcp-tokens.ts";
 import { sharedRefresh } from "@/hosted/session.ts";
+import { GitHubUnavailable, unavailable } from "@/presence/unavailable.ts";
 
 const REFRESH_EARLY_MS = 5 * 60_000;
 const NO_STORE = { "cache-control": "no-store" };
@@ -42,7 +43,7 @@ async function fromCode(form: URLSearchParams, origin: string, deps: AuthDeps): 
   return { grant: opened.grant, client: binding.client };
 }
 
-async function fromRefresh(form: URLSearchParams, deps: AuthDeps): Promise<Granted | string> {
+async function fromRefresh(form: URLSearchParams, deps: AuthDeps): Promise<Granted | GitHubUnavailable | string> {
   const now = deps.now();
   const opened = await openToken(deps.app.mcpKey, "refresh", form.get("refresh_token") ?? "", now);
   if (!opened) return "the refresh token is unknown or expired";
@@ -57,7 +58,15 @@ async function fromRefresh(form: URLSearchParams, deps: AuthDeps): Promise<Grant
     else if (grant.expiresAt <= now) return "GitHub did not renew the sign-in; sign in again";
   }
   // Membership is checked again on every refresh, so a refresh token outlives no one's place in the org.
-  const login = await deps.verifier(grant.org)(grant.accessToken);
+  let login: string | undefined;
+  try {
+    login = await deps.verifier(grant.org)(grant.accessToken);
+  } catch (error) {
+    if (!(error instanceof GitHubUnavailable)) throw error;
+    // Once GitHub's single-use refresh token is spent, the new grant is handed over or lost. Every use of the access
+    // token checks membership again, so this lets nobody in.
+    return grant === opened.grant ? error : { grant, client: opened.client };
+  }
   if (login?.toLowerCase() !== grant.login.toLowerCase()) return `only members of ${grant.org} can use this board`;
   return { grant, client: opened.client };
 }
@@ -71,5 +80,6 @@ export async function exchangeToken(request: Request, url: URL, deps: AuthDeps):
   }
   const got = type === "authorization_code" ? await fromCode(form, url.origin, deps) : await fromRefresh(form, deps);
   if (typeof got === "string") return refuse("invalid_grant", got);
+  if (got instanceof GitHubUnavailable) return unavailable(got);
   return Response.json(await issueTokens(deps.app.mcpKey, got.grant, got.client, deps.now()), { headers: NO_STORE });
 }

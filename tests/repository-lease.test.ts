@@ -49,7 +49,10 @@ function world(org: string) {
         org,
         session: { login: "ada", userId, csrf: "c", accessToken: "gh", expiresAt: Date.now() + 60_000 },
         presence: object,
-        fetch: async () => new Response("sources:\n  - project: 1\n"),
+        fetch: async (url: string | URL | Request) =>
+          String(url).includes("/user/memberships/")
+            ? Response.json({ role: "member", state: "active" })
+            : new Response("sources:\n  - project: 1\n"),
         readFactory: async () => ({ found: false }),
         readRepositoryId: async () => {
           github.reads++;

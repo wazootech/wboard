@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { dashboard } from "@/hosted/dashboard.ts";
 import { serveMcp } from "@/hosted/mcp.ts";
+import { SESSION_COOKIE, sessionCookie } from "@/hosted/session.ts";
 import { mintToken } from "@/hosted/mcp-tokens.ts";
 import { githubVerifier } from "@/presence/auth.ts";
 import { authenticate } from "@/presence/router.ts";
@@ -10,8 +11,10 @@ import { BOARD, loadWorld } from "./fixtures/board-load.ts";
 afterEach(() => mock.restore());
 
 const answers = (status: number) => () => new Response("no", { status });
+const limited = () => new Response("slow down", { status: 403, headers: { "retry-after": "60" } });
 const failures: [string, () => Response][] = [
-  ["403", answers(403)],
+  ["a rate-limit 403", limited],
+  ["a 403 that says rate limit", () => new Response("You have exceeded a secondary rate limit", { status: 403 })],
   ["429", answers(429)],
   ["500", answers(500)],
   [
@@ -63,7 +66,7 @@ test.each([
 
 test("the dashboard answers 503 and keeps the cookie, so the same sign-in works once GitHub answers", async () => {
   const w = await loadWorld("outage", undefined);
-  const gh = github("/user", answers(403));
+  const gh = github("/user", limited);
   const verifier = githubVerifier("outage", gh.fetch);
   const deps = { ...w.deps, verifier: () => verifier };
   const headers = { cookie: w.cookie };
@@ -102,4 +105,69 @@ test("MCP answers 503, not a sign-in challenge or a refusal", async () => {
   const request = new Request(`${BOARD}/outage-mcp/mcp`, { method: "POST", headers });
   const response = await serveMcp("outage-mcp", request, { ...w.deps, verifier: () => verifier });
   expect(response.status).toBe(503);
+});
+
+test.each([
+  ["SAML single sign-on", { "x-github-sso": "required; url=https://github.com/x" }, "SAML single sign-on for acme"],
+  ["a missing permission", {}, "Members permission"],
+] as const)("a 403 for %s lets nobody in and says what to do", async (_, headers, words) => {
+  const gh = github("/orgs/", () => new Response("Resource not accessible", { status: 403, headers }));
+  const verify = githubVerifier("acme", gh.fetch);
+  const refused = (await authenticate(presence(), verify)) as Response;
+  expect([refused.status, refused.headers.get("retry-after")]).toEqual([403, null]);
+  expect(((await refused.json()) as { error: string }).error).toContain(words);
+  gh.state.broken = false;
+  expect(await verify("t")).toBe("ada");
+});
+
+test.each([302, 401])("%i on the members read is a real answer: not a member", async (status) => {
+  const gh = github("/orgs/", answers(status));
+  expect(await githubVerifier("acme", gh.fetch)("t")).toBeUndefined();
+});
+
+test("a read GitHub never answers is given up after the time limit", async () => {
+  const real = AbortSignal.timeout.bind(AbortSignal);
+  const asked: number[] = [];
+  spyOn(AbortSignal, "timeout").mockImplementation((ms) => (asked.push(ms), real(5)));
+  const hung = ((_: unknown, init?: RequestInit) =>
+    new Promise((_done, fail) => {
+      init?.signal?.addEventListener("abort", () => fail(init.signal!.reason));
+    })) as typeof globalThis.fetch;
+  await expect(githubVerifier("acme", hung)("t")).rejects.toBeInstanceOf(GitHubUnavailable);
+  expect(asked).toEqual([10_000]);
+});
+
+test("a 503 still saves a refreshed cookie, since GitHub's refresh token works once", async () => {
+  const w = await loadWorld("refreshed", undefined);
+  const stale = {
+    login: "ada",
+    userId: 42,
+    accessToken: "old",
+    csrf: "c",
+    refreshToken: "r-outage",
+    expiresAt: Date.now(),
+  };
+  const cookie = (await sessionCookie(new Request(BOARD), w.deps, stale)).split(";")[0]!;
+  const fetch = (async () =>
+    Response.json({ access_token: "new", refresh_token: "r2", expires_in: 28800 })) as unknown as typeof w.deps.fetch;
+  const verifier = githubVerifier("refreshed", github("/user", limited).fetch);
+  const request = new Request(`${BOARD}/api/runners`, { headers: { cookie } });
+  const response = await dashboard("refreshed", request, "/api/runners", {
+    ...w.deps,
+    fetch,
+    verifier: () => verifier,
+  });
+  expect(response.status).toBe(503);
+  expect(response.headers.get("set-cookie")).toContain(`${SESSION_COOKIE}=`);
+  expect(response.headers.get("set-cookie")).not.toContain("Max-Age=0");
+});
+
+test('an owner check with no answer is 503 on the dashboard, not "only owners"', async () => {
+  const w = await loadWorld("owners", undefined);
+  const verifier = () => async () => "ada";
+  const fetch = (async () => new Response("", { status: 502 })) as unknown as typeof w.deps.fetch;
+  const request = new Request(`${BOARD}/settings`, { headers: { cookie: w.cookie } });
+  const response = await dashboard("owners", request, "/settings", { ...w.deps, fetch, verifier });
+  expect([response.status, response.headers.get("set-cookie")]).toEqual([503, null]);
+  expect(await response.text()).toContain("Try again");
 });

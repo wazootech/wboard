@@ -40,13 +40,22 @@ test("a failed read keeps the picked role, in view, and says why", async () => {
   }
 });
 
-test("a failed read is not remembered, so the next refresh reads again", async () => {
+test("a failed read is read again after a pause", async () => {
   const page = startPage(failed, listed("coder"));
   const first = await page.render();
   expect([first.role.hidden, first.message.textContent]).toEqual([true, "Could not read this factory's roles."]);
-  const second = await page.render();
-  expect([second.role.hidden, second.message.textContent]).toEqual([false, ""]);
-  expect(page.reads()).toBe(2);
+  // Within the pause after a failure nothing is asked.
+  await page.render();
+  expect(page.reads()).toBe(1);
+  const realNow = Date.now;
+  Date.now = () => realNow() + 31_000;
+  try {
+    const second = await page.render();
+    expect([second.role.hidden, second.message.textContent]).toEqual([false, ""]);
+    expect(page.reads()).toBe(2);
+  } finally {
+    Date.now = realNow;
+  }
 });
 
 test("a role the factory dropped is named and not sent", async () => {

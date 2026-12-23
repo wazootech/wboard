@@ -1,24 +1,16 @@
+import { cloudFor, settingsFor } from "@/hosted/dashboard-parts.ts";
 import { busy } from "@/hosted/busy.ts";
 import type { BackendAdapter } from "@/backend/contract.ts";
-import type { CloudBackend } from "@/hosted/board.ts";
 import { factoryFlagOn } from "@/hosted/factory-stamp.ts";
-import { cloudReady } from "@/hosted/start-plan.ts";
-import { allowedModels, modelsFor } from "@/hosted/models.ts";
-import type { Config } from "@/config/types.ts";
-import { sessionTokenIssuer } from "@/worker/session-token.ts";
 import type { Fetch } from "@/core/fetch.ts";
 import { handleBackfill } from "@/hosted/backfill.ts";
 import { hostedBoard, repositoryReader } from "@/hosted/board.ts";
-import { boardConfig } from "@/hosted/board-config.ts";
-import { bindingStore } from "@/hosted/bindings.ts";
 import { isOrgOwner } from "@/hosted/org-role.ts";
 import { clearCookie, withCookies } from "@/hosted/cookies.ts";
 import { notice, redirect } from "@/hosted/notice.ts";
 import type { OAuthApp } from "@/hosted/oauth.ts";
-import { currentSession, type Session, SESSION_COOKIE } from "@/hosted/session.ts";
-import { PersonBindings } from "@/hosted/person-bindings.ts";
-import { handleSettings, type SettingsDeps } from "@/hosted/settings.ts";
-import { personVault } from "@/hosted/vault.ts";
+import { type Current, currentSession, SESSION_COOKIE } from "@/hosted/session.ts";
+import { handleSettings } from "@/hosted/settings.ts";
 import type { Verify } from "@/presence/auth.ts";
 import { GitHubUnavailable } from "@/presence/unavailable.ts";
 import { handle } from "@/web/server.ts";
@@ -41,47 +33,6 @@ export interface DashboardDeps {
   cloudAdapter?: BackendAdapter;
   /** factory is `WBOARD_FACTORY`: `on` reads the repository factory at Start (#33). Anything else is off. */
   factory?: string;
-}
-
-/**
- * cloudFor is the cloud backend for the board, when the Worker has one and an org key to pay for it. Its sessions get
- * this org's MCP server on this host, with tokens sealed by the session key (#131).
- */
-function cloudFor(deps: DashboardDeps, org: string, origin: string, sessionKey: CryptoKey): CloudBackend | undefined {
-  const { cloudAdapter: adapter, anthropicKey: key } = deps;
-  if (!adapter || !key || !cloudReady(adapter, key)) return undefined;
-  const models = async (config: Config) => allowedModels(await modelsFor(key, deps.anthropic), config.models);
-  return { adapter, models, tools: { url: `${origin}/${org}/mcp`, issue: sessionTokenIssuer(sessionKey, org) } };
-}
-
-/** settingsFor is what the key and model routes need for one signed-in member. */
-function settingsFor(org: string, session: Session, deps: DashboardDeps, key: CryptoKey): SettingsDeps {
-  const { userId } = session;
-  const presence = deps.presence(org);
-  const vault = (id: number) => personVault({ org, userId: id, login: session.login, presence, key });
-  const bindings =
-    userId === undefined
-      ? undefined
-      : new PersonBindings({ org, userId, presence, vault: vault(userId), now: deps.now });
-  const config = () => boardConfig(org, session.accessToken, deps.fetch);
-  const { csrf, login } = session;
-  const policy = {
-    store: bindingStore(org, presence, "org"),
-    isOwner: () => isOrgOwner(org, session.accessToken, deps.fetch),
-    csrf,
-    now: deps.now,
-  };
-  return {
-    bindings,
-    policy,
-    checkIns: { org, presence },
-    orgKey: deps.anthropicKey,
-    cloud: cloudReady(deps.cloudAdapter, deps.anthropicKey),
-    config,
-    anthropic: deps.anthropic,
-    csrf,
-    login,
-  };
 }
 
 // A 401 leaves the cookie alone: a parallel request may just have set a refreshed one, and clearing it here could
@@ -123,11 +74,30 @@ export async function dashboard(org: string, request: Request, path: string, dep
   } catch (error) {
     // The cookie stays, and a refreshed one is still saved: a refresh token works once.
     if (!(error instanceof GitHubUnavailable)) throw error;
-    return withCookies(busy(path, org), [current.setCookie]);
+    return withCookies(busy(path, org, error), [current.setCookie]);
   }
   if (!login || login.toLowerCase() !== current.session.login.toLowerCase()) {
     return refuse(request, path, 403, `Only members of the ${org} GitHub org can open this board.`, org);
   }
+  try {
+    return await signedIn(org, login, current, inner, path, { ...deps, app: deps.app });
+  } catch (error) {
+    // An owner check with no answer.
+    if (!(error instanceof GitHubUnavailable)) throw error;
+    return withCookies(busy(path, org, error), [current.setCookie]);
+  }
+}
+
+/** signedIn answers a member's request to their org's board. */
+async function signedIn(
+  org: string,
+  login: string,
+  current: Current,
+  inner: Request,
+  path: string,
+  deps: DashboardDeps & { app: OAuthApp },
+): Promise<Response> {
+  const url = new URL(inner.url);
   const settings = settingsFor(org, current.session, deps, deps.app.vaultKey);
   const answer = await handleSettings(inner, path, settings);
   if (answer) return withCookies(answer, [current.setCookie]);
