@@ -74,7 +74,9 @@ export function readOutput(stdout: string): AgentResult {
   const reason = failureReason(stdout);
   const result = resultObject(stdout);
   const about = { ...(reason && { reason }), ...named(result) };
-  if (typeof result?.result !== "string") return { text: stdout, ...about };
+  // An error such as `error_max_turns` has no final message and is still a failed run.
+  const failed = (result?.is_error === true || reason !== undefined) && { failed: true };
+  if (typeof result?.result !== "string") return { text: stdout, ...about, ...failed };
   const u = (result.usage ?? {}) as Fields;
   const seconds = Number(result.duration_ms) / 1000;
   const usage: AgentUsage = {

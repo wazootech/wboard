@@ -3,6 +3,7 @@ import type { DelegationStore } from "@/worker/delegations.ts";
 import type { RunStore } from "@/worker/runs.ts";
 import { startGrant, type StartGrantDeps, type StartGrantRequest } from "@/worker/start-grant.ts";
 import type { VaultStorage } from "@/worker/vault.ts";
+import { INSIDE, ourWords } from "@/backend/our-words.ts";
 
 /** StartGrantStores is what the object lends one Start: its stores, its storage and the leases it holds. */
 export interface StartGrantStores {
@@ -27,6 +28,6 @@ export async function handleStartGrant(
     const status = { new: 201, existing: 200, terms: 200, conflict: 409, changed: 409, refused: 403 }[result.kind];
     return Response.json(result, { status });
   } catch (error) {
-    return Response.json({ error: error instanceof Error ? error.message : String(error) }, { status: 409 });
+    return Response.json({ error: ourWords(error, `could not start: ${INSIDE}`) }, { status: 409 });
   }
 }

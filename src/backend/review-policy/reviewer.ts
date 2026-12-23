@@ -23,6 +23,7 @@ import type { RepoDirectory } from "@/core/scm/directory.ts";
 import type { RepoReader } from "@/core/scm/repo-reader.ts";
 import type { SourceProvider } from "@/core/scm/provider.ts";
 import type { Internal } from "@/worker/internal.ts";
+import { INSIDE, ourWords } from "@/backend/our-words.ts";
 
 /** ReviewProvider is the part of a SourceProvider the review loop uses: its profile, and its merge and credential writes. */
 export type ReviewProvider = Pick<SourceProvider, "profile" | "write">;
@@ -54,8 +55,6 @@ export interface ReviewDeps {
 }
 
 export { MIN_REVIEW_CENTS };
-
-const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /**
  * startReview starts one reviewer session for a pull request a cloud session reported done, for the round after the
@@ -152,7 +151,7 @@ export async function startReview(
     await recordOpened(adapter, internal, record, updated, nativeId);
     return updated;
   } catch (error) {
-    const reason = `the review did not start: ${errorText(error)}`;
+    const reason = `the review did not start: ${ourWords(error, INSIDE)}`;
     if (!nativeId || !(await stopSession(adapter, nativeId))) return fail(reason);
     // The paid session may still run, so the record stays live with its ID: sync reads it, or stops it once stale.
     console.warn("wboard review:", record.id, reason, "and stopping it failed; sync will retry");

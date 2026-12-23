@@ -5,7 +5,7 @@ import type { Inputs } from "@/core/log/inputs.ts";
 import { handleAction, type Actions } from "@/web/actions.ts";
 import { FAVICON, PAGE, TOKENS } from "@/web/assets.ts";
 import { escapeHtml } from "@/web/html.ts";
-import { NDJSON, streamLines } from "@/web/ndjson.ts";
+import { NDJSON, ownWords, streamLines, type Words } from "@/web/ndjson.ts";
 
 /** BoardSource returns the current board. */
 export type BoardSource = () => Promise<Column[]>;
@@ -44,6 +44,8 @@ export interface WebDeps {
   login?: string;
   /** The teams the signed-in person belongs to, as "org/slug", for the title's count; [] when it cannot tell. */
   teams?: () => Promise<string[]>;
+  /** words is what the page says of a board that failed to load; the error itself without it. */
+  words?: Words;
 }
 
 /** events streams a `change` server-sent event each time the board changes, and a comment every 25s to stay open. */
@@ -93,13 +95,13 @@ export async function handle(request: Request, deps: WebDeps): Promise<Response>
   if (url.pathname === "/api/board" && request.headers.get("accept")?.includes(NDJSON)) {
     const stream: BoardStream =
       deps.stream ?? (async (emit) => emit({ columns: await deps.board(), readAt: Date.now(), done: true }));
-    return streamLines(stream);
+    return streamLines(stream, deps.words);
   }
   if (url.pathname === "/api/board") {
     try {
       return Response.json(await deps.board());
     } catch (error) {
-      return Response.json({ error: error instanceof Error ? error.message : String(error) }, { status: 502 });
+      return Response.json({ error: (deps.words ?? ownWords)(error) }, { status: 502 });
     }
   }
   return new Response("Not found", { status: 404 });

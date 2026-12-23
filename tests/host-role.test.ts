@@ -99,3 +99,13 @@ test("the run message carries role fields only when well formed", () => {
   expect(parseRun(JSON.stringify({ ...base, instructions: wanted }))?.instructions).toEqual(wanted);
   expect(parseRun(JSON.stringify({ ...base, instructions: { ...wanted, commit: "main" } }))).toBeUndefined();
 });
+
+test("a fixer's checkout and pull run with hooks off (#396)", async () => {
+  const ran: string[][] = [];
+  const fixer = message({ kind: "fixer", pullRequest: "acme/app#2", round: 1, reviewerRun: "x", summary: "s" });
+  const exec = (argv: string[]) => (ran.push(argv), { code: 0, stderr: "" });
+  await prepareRole(fixer, place, deps({ exec, exists: () => false }));
+  const changing = ran.filter((argv) => argv.includes("add") || argv.includes("pull"));
+  expect(changing).toHaveLength(2);
+  expect(changing.every((argv) => argv[2]?.startsWith("core.hooksPath="))).toBe(true);
+});

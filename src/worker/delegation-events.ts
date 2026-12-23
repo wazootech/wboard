@@ -6,6 +6,7 @@ import type { Actor, EventDraft } from "@/core/log/types.ts";
 import { itemFields } from "@/core/scm/event-ref.ts";
 import type { EventLog } from "@/worker/event-log.ts";
 import { itemRef, namesKept, repoRef } from "@/worker/record-refs.ts";
+import { Said } from "@/core/scm/transient.ts";
 
 /** SYSTEM is the actor of a change nobody made by hand, such as an expiry. */
 const SYSTEM: Actor = { kind: "system", profile_id: null, agent_profile_id: null };
@@ -18,9 +19,9 @@ const MAX_LOGGED = 200;
 /** checkLoggable refuses a delegation whose model allowlist cannot be logged whole, with a clear reason, before any write. */
 export function checkLoggable(model: ModelTerm): void {
   if (model.allow.some((name) => name === "" || name.includes(",")))
-    throw new Error("a model name is empty or holds a comma");
+    throw new Said("a model name is empty or holds a comma");
   if (model.allow.join(",").length > MAX_LOGGED || JSON.stringify(model).length > MAX_LOGGED)
-    throw new Error(`the model allowlist is over ${MAX_LOGGED} characters; grant fewer or shorter model names`);
+    throw new Said(`the model allowlist is over ${MAX_LOGGED} characters; grant fewer or shorter model names`);
 }
 
 /** termDetail is who delegates and the terms as granted: what a draft and a grant both log, so the log can rebuild them. */

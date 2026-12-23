@@ -1,8 +1,11 @@
+import { GIT_FAILED } from "@/core/scm/host-failures.ts";
+import { join } from "node:path";
 import { readMaterialFrom } from "@/backend/review-policy/material.ts";
 import { pullIn } from "@/backend/review-policy/pull.ts";
 import type { ReviewSource } from "@/core/scm/review-source.ts";
-import type { FindingsStore } from "@/host/findings.ts";
+import { type FindingsStore, RUN_ID } from "@/host/findings.ts";
 import type { Isolate } from "@/host/no-credentials.ts";
+import type { Checkout, ReviewCheckout } from "@/host/review-clone.ts";
 import { ensureWorktree, type Exec } from "@/host/launch.ts";
 import { type Place, PlanError } from "@/host/plan.ts";
 import { readWithRetry } from "@/host/read-retry.ts";
@@ -19,6 +22,8 @@ export interface PrepDeps {
   findings: FindingsStore;
   /** isolate withholds the person's GitHub credentials from a reviewer. */
   isolate: Isolate;
+  /** checkout makes a reviewer's own clone at the pull request's head. */
+  checkout: Checkout;
   /** show reads a file at a commit from a clone (`git show <sha>:<path>`); a role's instructions need it. */
   show?: (repoDir: string, sha: string, path: string) => string | undefined;
   /** assign assigns the task to the host's login when nobody has it, and returns a warning when it could not. */
@@ -35,23 +40,24 @@ export interface Prepared {
   cwd: string;
   prompt: string;
   env?: Record<string, string>;
+  /** clone is a reviewer's checkout, which the run checks for changes and then removes. */
+  clone?: ReviewCheckout;
 }
 
-/** checkoutHead checks the pull request's head out, detached, in a reviewer's own worktree beside the writer's. */
-function checkoutHead(place: Place, cwd: string, sha: string, pull: number, deps: PrepDeps): void {
+/** checkoutHead fetches the pull request's head and makes a reviewer's own clone of it beside the writer's worktree. */
+function checkoutHead(place: Place, cwd: string, sha: string, pull: number, deps: PrepDeps): ReviewCheckout {
   const fetched = deps.exec(["git", "-C", place.repoDir, "fetch", "origin", `pull/${pull}/head`]);
-  if (fetched.code !== 0) throw new PlanError(`could not fetch the pull request: ${fetched.stderr}`);
-  const argv = deps.exists(cwd)
-    ? ["git", "-C", cwd, "checkout", "--detach", sha]
-    : ["git", "-C", place.repoDir, "worktree", "add", "--detach", cwd, sha];
-  const result = deps.exec(argv);
-  if (result.code !== 0) throw new PlanError(`could not check out the pull request's head: ${result.stderr}`);
+  if (fetched.code !== 0) throw new PlanError(`could not fetch the pull request: ${fetched.stderr}`, GIT_FAILED);
+  const old = `${place.worktree}-review`;
+  if (deps.exists(old))
+    deps.log(`${old} is an old review worktree that wboard no longer uses; remove it with \`git worktree remove\``);
+  return deps.checkout(place.repoDir, cwd, sha, deps.log);
 }
 
 /**
  * prepareRole readies one role's run (#256). A writer works in the task's worktree. A reviewer reads the issue and
- * diff with the person's token at the head wboard bound it to, which it checks out in a `-review` worktree, and runs
- * without the person's GitHub credentials.
+ * diff with the person's token at the head wboard bound it to, which it gets in a clone of its own, and runs without
+ * the person's GitHub credentials.
  * A fixer works in the task's worktree with the findings its reviewer left on this machine, or, when they are gone,
  * the verdict's summary.
  */
@@ -69,9 +75,12 @@ export async function prepareRole(message: RunMessage, place: Place, deps: PrepD
   if (role.kind === "fixer") {
     const findings = deps.findings.load(place.repoDir, role.reviewerRun)?.trim() || role.summary?.trim();
     if (!findings) throw new PlanError("the reviewer's findings are not on this machine, and it left no summary");
-    ensureWorktree(place, deps.exec, deps.exists);
+    // No hooks: a relative `core.hooksPath` would run the branch's own on the host.
+    const off = `core.hooksPath=${join(place.repoDir, ".git", "wboard", "no-hooks")}`;
+    const exec: Exec = ([program = "git", ...args]) => deps.exec([program, "-c", off, ...args]);
+    ensureWorktree(place, exec, deps.exists);
     // Best effort: the branch may have moved since the writer ran here; the fixer pulls again if it must.
-    deps.exec(["git", "-C", worktree, "pull", "--ff-only", "origin", place.branch]);
+    exec(["git", "-C", worktree, "pull", "--ff-only", "origin", place.branch]);
     const ask = { task, pullRequest: role.pullRequest, round: role.round, budgetCents };
     return { cwd: worktree, prompt: fixerPrompt(ask, findings, worktree, text) };
   }
@@ -80,8 +89,9 @@ export async function prepareRole(message: RunMessage, place: Place, deps: PrepD
   const material = await readWithRetry(() => readMaterialFrom(task, pull, deps.source), deps);
   if (role.head && material.headSha !== role.head)
     throw new PlanError(`the pull request moved past ${role.head.slice(0, 12)} after the review was asked`);
-  const cwd = `${worktree}-review`;
-  checkoutHead(place, cwd, material.headSha, pull, deps);
+  if (!RUN_ID.test(message.id)) throw new PlanError(`not a run ID: ${message.id.slice(0, 40)}`);
+  const cwd = `${worktree}-review-${message.id}`;
+  const clone = checkoutHead(place, cwd, material.headSha, pull, deps);
   const ask = { task, pullRequest: role.pullRequest, round: role.round, maxRounds: role.maxRounds };
-  return { cwd, prompt: reviewerPrompt(ask, material, cwd), env: deps.isolate(place.repoDir) };
+  return { cwd, prompt: reviewerPrompt(ask, material, cwd), env: deps.isolate(place.repoDir), clone };
 }

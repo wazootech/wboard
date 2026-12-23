@@ -20,6 +20,7 @@ import type { DefinitionStamp } from "@/core/definition/types.ts";
 import type { Payer } from "@/core/spend.ts";
 import type { Internal } from "@/worker/internal.ts";
 import type { IssueSessionToken } from "@/worker/session-token.ts";
+import { ourWords } from "@/backend/our-words.ts";
 
 /** CLOUD_RUNNER is the host ID Start uses for a cloud session. Its harnesses are the models the org allows. */
 export const CLOUD_RUNNER = "cloud";
@@ -123,7 +124,7 @@ export async function cloudStart(
     await deps.presence.put(lease(record, started.url));
     await internal.recordSpend(openingSpend(record, started.nativeId));
   } catch (error) {
-    await fail(error instanceof Error ? error.message.slice(0, 200) : "the session did not start");
+    await fail(ourWords(error, "the session did not start; try Start again").slice(0, 200));
     throw error;
   }
 }

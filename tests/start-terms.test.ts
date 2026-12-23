@@ -7,6 +7,7 @@ import { type Actions, handleAction } from "@/web/actions.ts";
 import { startGrant } from "@/worker/start-grant.ts";
 import { handleStartGrant } from "@/worker/start-grant-route.ts";
 import { startWorld } from "./fixtures/start-world.ts";
+import { Said } from "@/core/scm/transient.ts";
 
 const TASK = "acme/app#7";
 const MODEL = "claude-sonnet-5-5";
@@ -109,7 +110,7 @@ test("a retry under unchanged terms reuses the delegation: one delegation, two r
 test("a reservation the transaction refuses rolls the grant back", async () => {
   const { deps, store, delegations, log } = startWorld();
   store.admit = () => {
-    throw new Error("guard says no");
+    throw new Said("guard says no");
   };
   await expect(cloudStart(deps, TASK, MODEL)).rejects.toThrow("guard says no");
   expect(delegations.forTask(TASK)).toEqual([]);

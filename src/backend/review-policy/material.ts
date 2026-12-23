@@ -10,6 +10,7 @@ import { githubUrl } from "@/core/scm/github.ts";
 import type { ReviewSource } from "@/core/scm/review-source.ts";
 import { patchIdentityOf } from "@/core/verdict/diff-hash.ts";
 import type { SyncFile } from "@/core/verdict/sync-hash.ts";
+import { Said } from "@/core/scm/transient.ts";
 
 /**
  * What a reviewer reads (#140): the issue and the pull request's diff at the head commit wboard checked. wboard
@@ -66,9 +67,9 @@ export async function readMaterialFrom(
   identify?: Identify,
 ): Promise<Material> {
   const ref = parseTask(task);
-  if (!ref) throw new Error(`not a work item: ${task}`);
+  if (!ref) throw new Said(`not a work item: ${task}`);
   const repo = await source.directory.resolve(`${ref.owner}/${ref.repo}`);
-  if (!repo) throw new Error(`the repository ${ref.owner}/${ref.repo} is not visible`);
+  if (!repo) throw new Said(`the repository ${ref.owner}/${ref.repo} is not visible`);
   const view = await source.reader.readChange({ repo, id: String(pull) });
   ownChange(view, task);
   const [issue, patch] = await Promise.all([

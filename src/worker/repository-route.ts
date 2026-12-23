@@ -6,6 +6,7 @@ import type { Sighting } from "@/worker/repository-shapes.ts";
 import type { SpendSql } from "@/worker/spend.ts";
 import type { ReportKv } from "@/worker/stored-records.ts";
 import type { VaultStorage } from "@/worker/vault.ts";
+import { INSIDE, ourWords } from "@/backend/our-words.ts";
 
 /** REPOSITORIES_PATH is where the Worker reaches an org's repositories in its PresenceObject. It is never routed from outside. */
 export const REPOSITORIES_PATH = "/internal/repositories";
@@ -33,6 +34,6 @@ export async function handleRepositories(
     const sighting = (await request.json()) as Sighting;
     return Response.json(new RepositoryRegistry(durableLogSql(storage)).record(sighting));
   } catch (error) {
-    return Response.json({ error: error instanceof Error ? error.message : String(error) }, { status: 400 });
+    return Response.json({ error: ourWords(error, INSIDE) }, { status: 400 });
   }
 }

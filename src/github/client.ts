@@ -1,3 +1,4 @@
+import { fromGitHub } from "@/core/scm/note.ts";
 import { Said } from "@/core/scm/transient.ts";
 import { spawnSync } from "node:child_process";
 import type { Fetch } from "@/core/fetch.ts";
@@ -46,11 +47,13 @@ export function createGitHub(token: string, fetcher: Fetch = fetch): GitHub {
       method: "POST",
       headers: { authorization: `bearer ${token}`, "content-type": "application/json", "user-agent": "wboard" },
       body: JSON.stringify({ query, variables }),
+    }).catch((cause: unknown) => {
+      throw fromGitHub(cause);
     });
     if (!response.ok) throw new GitHubError(`GitHub GraphQL returned HTTP ${response.status}`);
     const body: unknown = await response.json().catch((cause: unknown) => {
       if (cause instanceof SyntaxError) throw new GitHubError("GitHub GraphQL returned an unreadable reply");
-      throw cause;
+      throw fromGitHub(cause);
     });
     if (typeof body !== "object" || body === null) throw new GitHubError("GitHub GraphQL returned no JSON object");
     const { data, errors } = body as { data?: unknown; errors?: { message?: unknown; type?: unknown }[] };

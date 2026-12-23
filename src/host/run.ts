@@ -1,7 +1,10 @@
 import { agentFor } from "@/agent/registry.ts";
 import type { Config } from "@/config/types.ts";
+import { failureSaid } from "@/host/failures.ts";
 import { ARGV_MAX, HEARTBEAT_MS, type RunProcess, type Running } from "@/host/headless.ts";
 import { placeTask } from "@/host/plan.ts";
+import type { ReviewCheckout } from "@/host/review-clone.ts";
+import { discard, readying, unanswered } from "@/host/reviewer-run.ts";
 import { ended, finish } from "@/host/run-finish.ts";
 import { type PrepDeps, prepareRole } from "@/host/run-prep.ts";
 import { emptyFolders } from "@/host/scratch.ts";
@@ -31,31 +34,11 @@ export interface RunDeps extends PrepDeps {
   report: (status: HostStatus) => void;
 }
 
+export { UNCONFIRMED } from "@/host/reviewer-run.ts";
+
 /** LEFT_RUNNING is logged when a harness's output outlived it. */
 export const LEFT_RUNNING =
   "output stayed open after the harness exited, so a process it started may still be running and can still write or push; wboard did not stop it";
-
-/** UNCONFIRMED is why a reviewer is not launched when the server never answered for it. */
-export const UNCONFIRMED = "the server never answered that the review is still wanted";
-
-/** readying reports a run as running while it is prepared; a reviewer says it has not launched (#388). */
-function readying({ id, role }: RunMessage, deps: RunDeps): () => void {
-  const preparing = role.kind === "reviewer" && { preparing: true };
-  return () => deps.report({ type: "status", id, state: "running", ...preparing });
-}
-
-/**
- * unanswered holds a reviewer until the server answered for it, however long it is disconnected, so a review that ended
- * is not launched. It returns the run's end when the server never answered.
- */
-async function unanswered(message: RunMessage, deps: RunDeps): Promise<HostStatus | undefined> {
-  const { id, role } = message;
-  if (role.kind !== "reviewer" || !deps.confirm) return undefined;
-  if (await deps.confirm({ type: "status", id, state: "running", preparing: true })) return undefined;
-  deps.stopped?.delete(id);
-  deps.log(`${id}: ${UNCONFIRMED}; not launching it`);
-  return { ...ended(id, UNCONFIRMED, { failed: true }), preparing: true };
-}
 
 /**
  * handleRun runs one role headless and returns its final status. It refuses a run for another login, and a harness
@@ -70,6 +53,7 @@ export async function handleRun(message: RunMessage, deps: RunDeps): Promise<Hos
     const reason = `this host has no headless command for ${harness}; add host.runs.${harness} to wboard.yml`;
     return ended(id, reason, { failed: true });
   }
+  let clone: ReviewCheckout | undefined;
   try {
     const place = placeTask({ org: deps.config.org, host: section }, message.task, deps.exists);
     const alive = () => deps.report({ type: "status", id, state: "running" });
@@ -77,7 +61,9 @@ export async function handleRun(message: RunMessage, deps: RunDeps): Promise<Hos
     const reading = readying(message, deps);
     if (message.role.kind === "reviewer") reading();
     deps.stopped?.set(id, false);
-    const { cwd, prompt, env } = await prepareRole(message, place, { ...deps, alive: reading });
+    const prepared = await prepareRole(message, place, { ...deps, alive: reading });
+    const { cwd, prompt, env } = prepared;
+    clone = prepared.clone;
     const unconfirmed = await unanswered(message, deps);
     if (unconfirmed) return unconfirmed;
     const wasStopped = deps.stopped?.get(id) === true;
@@ -116,10 +102,14 @@ export async function handleRun(message: RunMessage, deps: RunDeps): Promise<Hos
     if (result.heldOpen) deps.log(`${id} on ${place.task}: ${LEFT_RUNNING}`);
     const stopped = deps.running.get(id) !== running;
     deps.running.delete(id);
-    return stopped ? ended(id, "stopped", { failed: true }) : finish(message, place, result, seconds, deps);
+    return stopped
+      ? ended(id, "stopped", { failed: true })
+      : finish(message, place, result, seconds, deps, clone?.changed(deps.log));
   } catch (error) {
     deps.stopped?.delete(id);
-    return ended(id, error instanceof Error ? error.message : String(error), { failed: true });
+    return ended(id, failureSaid(id, error, deps.log), { failed: true });
+  } finally {
+    discard(id, clone, deps.log);
   }
 }
 

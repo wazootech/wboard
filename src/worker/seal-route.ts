@@ -26,6 +26,7 @@ import { latestSeal } from "@/worker/seal-run.ts";
 import { SealEvents } from "@/worker/seal-events.ts";
 import { SealStore } from "@/worker/seal-store.ts";
 import type { SpendSql } from "@/worker/spend.ts";
+import { INSIDE, ourWords } from "@/backend/our-words.ts";
 
 /** SEALS_PATH is where the Worker reads and writes an org's checkpoint seals. It is never routed from outside. */
 export const SEALS_PATH = "/internal/seals/";
@@ -167,7 +168,7 @@ export async function handleSeals(
     return json(405, { error: "method not allowed" });
   } catch (error) {
     return json(409, {
-      error: error instanceof Error ? error.message : String(error),
+      error: ourWords(error, INSIDE),
     });
   }
 }

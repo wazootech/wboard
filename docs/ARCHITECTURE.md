@@ -366,6 +366,12 @@ can promise, and knows its own hooks and MCP client name. No code that runs a ho
 checks for an agent by name. Factory files still accept only `claude-code` (`src/factory/worker-file.ts`, #401),
 and cloud runs, which are Claude-only, are labelled `claude`.
 
+To add an adapter, implement `AgentAdapter` (`src/agent/contract.ts`), list it in `src/agent/registry.ts`, and add
+it to `tests/agent-conformance.test.ts` with samples of its program's real output, as `tests/fixtures/agent-claude.ts`
+does: command, finished runs with and without a price, failed, cut-off and forged runs, and its hooks. A program that
+prints events also gives `noEnd`, output without its last event; it is optional, and Claude Code's adapter does not
+notice it yet (#550). Then run `bun test tests/agent-conformance`. An adapter claims usage or cost only once it passes.
+
 A role runs where the writer ran unless the delegation names another runner (#256). Placement is a backend adapter,
 not a second loop: the same sync, reviewer start, gate, and fixer start drive cloud runs through the Managed Agents
 adapter and host runs through the host adapter, on the same cron. A host writer's done report gets a reviewer on the
@@ -377,7 +383,9 @@ counts; transcripts never leave the machine. A host announces
 not. The role is part of the Start's duplicate check, so another role is not a double click. A reviewer's findings stay on the host for the fixer that answers them,
 and the server holds only the verdict's summary, the findings' counts, paths and line numbers, and a hash of the output,
 never their text; the run's status sits in Durable Object storage until the run is forgotten. A host reviewer reads the issue and diff with the person's token and
-runs without their GitHub credentials. A host verdict comes from the author's own machine, so it is advisory: a host
+runs without their GitHub credentials. It reads a clone made for that run, with its own git config and hooks and no
+remote; a review that changed a tracked file, the commit, a branch, the staged files or git's settings there is
+refused, for every harness (#396). A host verdict comes from the author's own machine, so it is advisory: a host
 review holds no merge credential and never auto-merges, and a person merges. A host run bills the person's own subscription: it records token counts at zero
 cents, since no API money is spent, so the budget never parks it and the round cap bounds the loop. A host that is gone
 fails the role to a person, and a run whose host is disconnected and silent for 30 minutes ends failed (#256).

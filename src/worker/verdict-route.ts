@@ -5,6 +5,7 @@ import type { EventLog } from "@/worker/event-log.ts";
 import type { SpendSql } from "@/worker/spend.ts";
 import { VerdictEvents } from "@/worker/verdict-events.ts";
 import { VerdictStore } from "@/worker/verdict-store.ts";
+import { INSIDE, ourWords } from "@/backend/our-words.ts";
 
 /** VERDICTS_PATH is where the Worker reads and writes an org's verdicts. It is never routed from outside. */
 export const VERDICTS_PATH = "/internal/verdicts/";
@@ -71,6 +72,6 @@ export async function handleVerdicts(request: Request, store: VerdictStore, log:
     }
     return json(405, { error: "method not allowed" });
   } catch (error) {
-    return json(409, { error: error instanceof Error ? error.message : String(error) });
+    return json(409, { error: ourWords(error, INSIDE) });
   }
 }

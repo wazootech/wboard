@@ -24,6 +24,7 @@ import {
   saveWaiver,
   sealOfRun,
 } from "@/worker/waiver-rows.ts";
+import { Said } from "@/core/scm/transient.ts";
 
 /**
  * WaiverStore is the org's signed settlement waivers in its PresenceObject. The `seal_waivers` table is insert-only. A
@@ -83,11 +84,11 @@ export class WaiverStore {
 
   /** withdraw records that a person withdrew a run's waiver; the Worker has already checked that they may. */
   withdraw(runId: string, waiverId: string, person: string): WaiverRevocation {
-    if (!this.revoking) throw new Error("withdrawal refused: no signing key");
+    if (!this.revoking) throw new Said("withdrawal refused: no signing key");
     const waiver = this.signedForRun(runId).find((w) => w.id === waiverId);
-    if (!waiver) throw new Error("withdrawal refused: the run has no such waiver");
+    if (!waiver) throw new Said("withdrawal refused: the run has no such waiver");
     const run = readRuns(this.sql, "id = ?", [runId])[0];
-    if (!run) throw new Error(`withdrawal refused: no run ${runId}`);
+    if (!run) throw new Said(`withdrawal refused: no run ${runId}`);
     const deps = { sql: this.sql, events: this.events, key: this.revoking, now: this.now() };
     return withdrawWaiver(deps, waiver, person, run);
   }
@@ -99,7 +100,7 @@ export class WaiverStore {
    * `seen` is the withdrawn waivers the person's preview showed: a withdrawal since then refuses the signature.
    */
   sign(asked: Omit<UnsignedWaiver, "org" | "supersedes">, userId: number, seen: string[]): SettlementWaiver {
-    if (!this.key) throw new Error("waiver refused: no signing key");
+    if (!this.key) throw new Said("waiver refused: no signing key");
     const supersedes = lastSettlement(this.sql, asked.runId);
     const waiver = signWaiver(this.key, {
       ...asked,
@@ -123,31 +124,31 @@ export class WaiverStore {
     );
     if (!held) return this.record(waiver, userId, current);
     const changed = current();
-    if (changed) throw new Error(`waiver refused: ${changed}`);
+    if (changed) throw new Said(`waiver refused: ${changed}`);
     const why = recordedWhy(this.sql, held.runId, held.id);
     if (held.reasonCategory !== waiver.reasonCategory || why !== waiver.why) {
       const until = new Date(held.expiresAt).toISOString();
-      throw new Error(`waiver refused: the evidence is already waived until ${until}; nothing new was signed`);
+      throw new Said(`waiver refused: the evidence is already waived until ${until}; nothing new was signed`);
     }
     return held;
   }
 
   /** record verifies a waiver's signature, stores it and logs it in one transaction; a refusal throws. */
   record(waiver: SettlementWaiver, userId?: number, current?: () => string | undefined): SettlementWaiver {
-    if (!this.key) throw new Error("waiver refused: no signing key");
-    if (!verifiedWaiver(this.key, waiver)) throw new Error("waiver refused: its signature does not verify");
+    if (!this.key) throw new Said("waiver refused: no signing key");
+    if (!verifiedWaiver(this.key, waiver)) throw new Said("waiver refused: its signature does not verify");
     const problem = waiverProblem(waiver, this.now());
-    if (problem) throw new Error(`waiver refused: ${problem}`);
-    if (waiver.org !== this.events.org()) throw new Error("waiver refused: its org is not the log's");
+    if (problem) throw new Said(`waiver refused: ${problem}`);
+    if (waiver.org !== this.events.org()) throw new Said("waiver refused: its org is not the log's");
     const run = readRuns(this.sql, "id = ?", [waiver.runId])[0];
-    if (!run) throw new Error(`waiver refused: no run ${waiver.runId}`);
+    if (!run) throw new Said(`waiver refused: no run ${waiver.runId}`);
     if (waiver.supersedes > 0 && !isSettlementOf(this.sql, waiver.supersedes, waiver.runId))
-      throw new Error("waiver refused: it supersedes no settlement of this run");
+      throw new Said("waiver refused: it supersedes no settlement of this run");
     if (waiver.sealId !== null && !sealOfRun(this.sql, waiver.sealId, waiver.runId))
-      throw new Error("waiver refused: its seal is not this run's");
+      throw new Said("waiver refused: its seal is not this run's");
     return this.events.atomically(() => {
       const changed = current?.();
-      if (changed) throw new Error(`waiver refused: ${changed}`);
+      if (changed) throw new Said(`waiver refused: ${changed}`);
       const kept = ownRefs(this.sql, this.key!, waiver);
       saveWaiver(this.sql, kept);
       this.events.recorded(kept, run.task, run.delegation ?? null, userId !== undefined && startedRun(run, userId));

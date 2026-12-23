@@ -8,6 +8,7 @@ import { seeName } from "@/worker/repository-names.ts";
 import { keepRunRepository, runRepository } from "@/worker/repository-runs.ts";
 import type { RegisteredRepository, RunRepository, Sighting } from "@/worker/repository-shapes.ts";
 import { createRepositoryTables } from "@/worker/repository-tables.ts";
+import { Said } from "@/core/scm/transient.ts";
 
 type Row = Record<string, unknown>;
 
@@ -34,15 +35,15 @@ export class RepositoryRegistry {
     const binding: BindingRef = { provider: { kind: provider.kind, instance: provider.instance }, id };
     const problem =
       storableBindingProblem(binding, "repository sighting") ?? (runId === undefined ? undefined : idProblem(runId));
-    if (problem) throw new Error(problem);
+    if (problem) throw new Said(problem);
     const { isName, nameKey } = this.rules(binding.provider);
     if (!isName(name) || (runId !== undefined && !isName(askedName)))
-      throw new Error("repository sighting has no owner/repo name");
-    if (!Number.isSafeInteger(readAt)) throw new Error("repository sighting has no read time");
+      throw new Said("repository sighting has no owner/repo name");
+    if (!Number.isSafeInteger(readAt)) throw new Said("repository sighting has no read time");
     return this.sql.transactionSync(() => {
       const known = runId === undefined ? undefined : this.byRun(runId);
       if (known) {
-        if (known.repo !== this.bound(binding)) throw new Error("this run already has another repository");
+        if (known.repo !== this.bound(binding)) throw new Said("this run already has another repository");
         return { repo: known.repo, binding };
       }
       const at = this.now();
@@ -66,7 +67,7 @@ export class RepositoryRegistry {
    */
   identify(binding: BindingRef, providerCreatedAt: number | null): RepoId {
     const problem = storableBindingProblem(binding, "repository link");
-    if (problem) throw new Error(problem);
+    if (problem) throw new Said(problem);
     const known = this.bound(binding);
     if (known) return known;
     const repo = this.mint(binding, this.now());

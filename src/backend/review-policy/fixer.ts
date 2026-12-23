@@ -15,6 +15,7 @@ import { recordOpened } from "@/backend/review-policy/retract.ts";
 import { stopSession } from "@/backend/review-policy/stop.ts";
 import { stateFromNative } from "@/core/lifecycle.ts";
 import type { RunRecord } from "@/core/run.ts";
+import { INSIDE, ourWords } from "@/backend/our-words.ts";
 
 /**
  * The fixer session (#158): when a review asks for changes within the round cap, wboard starts a new writer session on
@@ -64,8 +65,6 @@ export function fixGoalFor(input: FixInput, boundary: string = crypto.randomUUID
     `END ${fence}`,
   ].join("\n");
 }
-
-const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** leftCents is what the delegation has left for a fixer (#268), or undefined while the reviewer's cost is unknown. */
 const leftCents = async (internal: Internal, reviewer: RunRecord): Promise<number | undefined> =>
@@ -155,7 +154,7 @@ export async function startFixer(
     await recordOpened(adapter, internal, record, updated, nativeId);
     return updated ?? record;
   } catch (error) {
-    const reason = `the fix did not start: ${errorText(error)}`.slice(0, 200);
+    const reason = `the fix did not start: ${ourWords(error, INSIDE)}`.slice(0, 200);
     // As with a reviewer: a paid session that could not be stopped stays live with its ID, so sync reads it.
     if (nativeId && (await stopSession(adapter, nativeId))) await internal.update(record.id, { nativeId });
     else await internal.update(record.id, { move: { state: "failed", endedBy: "adapter", reason } });

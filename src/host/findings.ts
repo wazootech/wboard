@@ -12,11 +12,11 @@ export interface FindingsStore {
   load(repoDir: string, run: string): string | undefined;
 }
 
-const RUN = /^[A-Za-z0-9_-]{1,100}$/;
+/** RUN_ID matches a run ID that may name a file; IDs come from the server, so each is checked first. */
+export const RUN_ID = /^[A-Za-z0-9_-]{1,100}$/;
 
 const fileFor = (repoDir: string, run: string): string => {
-  // The run ID comes from the server, so it is checked before it names a file.
-  if (!RUN.test(run)) throw new Error(`not a run ID: ${run.slice(0, 40)}`);
+  if (!RUN_ID.test(run)) throw new Error(`not a run ID: ${run.slice(0, 40)}`);
   return join(repoDir, ".git", "wboard", "findings", `${run}.txt`);
 };
 

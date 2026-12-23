@@ -8,7 +8,7 @@ import { Said } from "@/core/scm/transient.ts";
 import { GitHubError } from "@/github/client.ts";
 import { PresenceError } from "@/presence/client.ts";
 import { GitHubUnavailable } from "@/presence/unavailable.ts";
-import { ourWords } from "@/web/our-words.ts";
+import { ourWords } from "@/backend/our-words.ts";
 import { HostLinkError } from "@/worker/host-link.ts";
 
 // On Workers a request can't wait on another's promise, which Bun can't show: here the first call never settles, as one
@@ -110,6 +110,6 @@ test("a card may say what wboard wrote, and only that", () => {
   expect(ourWords(new TypeError("runtime text"), "short")).toBe("short");
   expect(logged).toHaveBeenCalledTimes(1);
   const refusal = Anthropic.APIError.generate(400, undefined, "credit balance is too low", new Headers());
-  expect(ourWords(refusal, "short")).toContain("credit balance is too low");
+  expect(ourWords(refusal, "short")).toContain("credit and the model");
   logged.mockRestore();
 });

@@ -10,7 +10,7 @@ import type { ReviewRecord } from "@/backend/review-policy/record.ts";
 import type { GapInput } from "@/core/scm/gap.ts";
 import { absentOf } from "@/core/scm/fact.ts";
 import { ownChange } from "@/core/scm/own-change.ts";
-import { isTransient, TransientError } from "@/core/scm/transient.ts";
+import { isTransient, TransientError, Said } from "@/core/scm/transient.ts";
 import { patchIdentityOf } from "@/core/verdict/diff-hash.ts";
 import { type SyncFile, syncHashOf } from "@/core/verdict/sync-hash.ts";
 
@@ -68,16 +68,16 @@ export const VERSION_FILES: readonly string[] = [
 export async function readFacts(read: RepoReader, task: string, review: ReviewRecord): Promise<ReviewFacts> {
   const ref = parseTask(task);
   const pull = pullIn(task, review.pullRequest);
-  if (!ref || pull === undefined) throw new Error("the pull request is not in the work item's repository");
+  if (!ref || pull === undefined) throw new Said("the pull request is not in the work item's repository");
   const change = { repo: await repoIn(read, `${ref.owner}/${ref.repo}`), id: String(pull) };
   const checker = read.reader;
   const view = await read.reader.readChange(change);
   ownChange(view, task);
   const head = view.pin.head;
-  if (!review.head) throw new Error("the reviewed head commit is unknown");
+  if (!review.head) throw new Said("the reviewed head commit is unknown");
   const count = view.changedCount.state === "present" ? view.changedCount.value : undefined;
-  if (count === undefined || !Number.isInteger(count) || count < 1) throw new Error("GitHub gave no count of files");
-  if (count > MAX_PATHS) throw new Error(`the pull request changes more than ${MAX_PATHS} files`);
+  if (count === undefined || !Number.isInteger(count) || count < 1) throw new Said("GitHub gave no count of files");
+  if (count > MAX_PATHS) throw new Said(`the pull request changes more than ${MAX_PATHS} files`);
   const [{ paths, files }, diff, checks] = await Promise.all([
     read.reader.readChangedFiles(view.pin, count).then(known),
     read.reader.readDiff(view.pin),

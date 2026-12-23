@@ -7,7 +7,7 @@ import type { ReviewAction } from "@/backend/review-policy/record.ts";
 import type { ReviewSettings } from "@/backend/review-policy/reviewer.ts";
 import type { Verdict } from "@/backend/review-policy/verdict.ts";
 import type { RunRecord } from "@/core/run.ts";
-import { isTransient } from "@/core/scm/transient.ts";
+import { isTransient, Said } from "@/core/scm/transient.ts";
 import { type Reading, readFor, withSeals } from "@/worker/review-seals.ts";
 import type { SyncDeps } from "@/worker/cloud-sync.ts";
 import { decide } from "@/worker/review-decide.ts";
@@ -17,6 +17,8 @@ import { named } from "@/worker/verdict-gate.ts";
 import { writeFinal } from "@/worker/review-write.ts";
 import { ungrantedMerge, withGaps } from "@/worker/review-gaps.ts";
 import { settleRecord } from "@/worker/verdict-retry.ts";
+import { INSIDE, ourWords } from "@/backend/our-words.ts";
+import { githubWords } from "@/core/scm/note.ts";
 
 /**
  * Acting on a reviewer's verdict (#158). wboard reads the pull request's facts fresh from GitHub, asks the gate, and
@@ -60,7 +62,7 @@ async function merge(
   if (result.ok) return { ...decision, mergeSha: result.value.id, deploy: "pending" };
   if (result.refusal === "not_granted") return refused();
   if (result.refusal === "refused") return unmerged(`acting on the review failed: ${result.detail}`);
-  throw new Error(result.detail);
+  throw new Said(result.detail);
 }
 
 /** repoOf is the task's repository as the provider names it, or undefined for a task that is no repository issue. */
@@ -71,7 +73,7 @@ function repoOf(settings: ReviewSettings, task: string) {
 
 /** iterate starts a fixer with the findings read again from the reviewer's last message, never from storage. */
 async function iterate(deps: SyncDeps, reviewer: RunRecord, decision: GateResult, fix: FixAccess): Promise<ActResult> {
-  if ("error" in fix) return human(`wboard could not get a fix credential: ${errorText(fix.error)}`);
+  if ("error" in fix) return human(`wboard could not get a fix credential: ${githubWords(fix.error)}`);
   const access = fix.access;
   if (!access) return human("the reviewer asked for changes, but wboard has no fix credential for this org");
   let kind = "no findings";
@@ -128,7 +130,7 @@ async function fixAccess(settings: ReviewSettings, task: string): Promise<FixAcc
       return {
         access: { token: result.value.token, ...(result.value.expiresAt && { expiresAt: result.value.expiresAt }) },
       };
-    return result.refusal === "unavailable" ? { error: new Error(result.detail) } : {};
+    return result.refusal === "unavailable" ? { error: new Said(result.detail) } : {};
   } catch (error) {
     return { error };
   }
@@ -175,7 +177,7 @@ export async function actOnReview(deps: SyncDeps, reviewer: RunRecord): Promise<
   const won = await claimReview(deps.internal, reviewer.id, action);
   if (!won) return;
   const result = await carryOut(deps, won.claimed, won.decision, fix, head).catch((error: unknown) =>
-    human(`acting on the review failed: ${errorText(error)}`),
+    human(`acting on the review failed: ${ourWords(error, INSIDE)}`),
   );
   // The waiver ID names the waiver a merge relied on: a refused merge ends as `human` and drops it.
   const { waiverId: used, ...rest } = won.held;
