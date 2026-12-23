@@ -220,9 +220,10 @@ describe("delivering a run's work (#399)", () => {
   });
 
   test.each([
-    ["main's own files", false],
-    ["a secret added in the merge itself", true],
-  ])("after a merge of main, %s", async (_, added) => {
+    ["main's own files", undefined],
+    ["one of main's files that the merge changed", ".npmrc"],
+    ["a secret added in the merge itself", ".env"],
+  ])("after a merge of main, %s", async (_, written) => {
     const seed = join(world.root, "seed");
     writeFileSync(join(seed, ".npmrc"), "registry=x\n");
     git(seed, "add", "-f", ".npmrc");
@@ -233,11 +234,11 @@ describe("delivering a run's work (#399)", () => {
     git(world.place.worktree, "add", "mine.txt");
     git(world.place.worktree, "commit", "--quiet", "-m", "mine");
     git(world.place.worktree, "merge", "--quiet", "--no-commit", "origin/main");
-    if (added) world.write(".env", "K=1\n");
-    if (added) git(world.place.worktree, "add", "-f", ".env");
+    if (written) world.write(written, "K=1\n");
+    if (written) git(world.place.worktree, "add", "-f", written);
     git(world.place.worktree, "commit", "--quiet", "-m", "merge");
     world.write("a.txt", "two\n");
-    if (added) await expect(world.run()).rejects.toEqual(refused(said.CREDENTIAL_FILE));
+    if (written === ".env") await expect(world.run()).rejects.toEqual(refused(said.CREDENTIAL_FILE));
     else expect(await world.run()).toBe(`${PULLS}/9`);
   });
 
