@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { claudeCode } from "@/agent/claude-code.ts";
@@ -7,7 +8,7 @@ import { LEFT_BEHIND, NOT_OWN_WORKTREE, NOT_STARTED, WRONG_PULL } from "@/core/s
 import type { ReviewSource } from "@/core/scm/review-source.ts";
 import type { RunResult } from "@/host/headless.ts";
 import { execSync } from "@/host/launch.ts";
-import { withoutCredentials } from "@/host/no-credentials.ts";
+import { withoutCredentials, WITHHELD } from "@/host/no-credentials.ts";
 import { handleRun, type RunDeps, stopRun } from "@/host/run.ts";
 import { fixerPrompt, TOOL_HINT, writerPrompt } from "@/host/prompts.ts";
 import type { HostStatus, RunMessage } from "@/presence/run-wire.ts";
@@ -110,11 +111,26 @@ describe("a run of an agent that only edits files (#399)", () => {
     mkdirSync(dirname(planted), { recursive: true });
     writeFileSync(planted, '[url "nowhere/"]\n\tinsteadOf = /\n');
     const { status, envs } = await run();
-    expect(envs[0]).toMatchObject({ GH_TOKEN: "", GITHUB_TOKEN: "", GIT_CONFIG_NOSYSTEM: "1" });
+    expect(envs[0]).toMatchObject({ GH_TOKEN: WITHHELD, GITHUB_TOKEN: WITHHELD, GIT_CONFIG_NOSYSTEM: "1" });
     expect(envs[0]?.GIT_CONFIG_GLOBAL).toBe(planted);
     expect(readFileSync(planted, "utf8")).toBe("");
     expect(status).toMatchObject({ report: { kind: "done" } });
     expect(git(world.origin, "log", "-1", "--format=%an", "wboard-7")).toBe("ada");
+  });
+
+  test("a fixer runs without them too, and the checkout's shared settings give it none", async () => {
+    // The worktree reads these from the main checkout's `.git/config`.
+    git(world.repoDir, "config", "credential.helper", "!f() { echo username=u; echo password=from-helper; }; f");
+    git(world.repoDir, "config", "http.https://wboard.invalid/.extraheader", "x-a: one");
+    world.links.push({ id: "9", url: `${PULLS}/9`, open: true, head: "x" });
+    const role = { kind: "fixer", pullRequest: `${PULLS}/9`, round: 1, reviewerRun: "hr_0" } as const;
+    const { envs } = await run({ role });
+    expect(envs[0]).toMatchObject({ GH_TOKEN: WITHHELD, GITHUB_TOKEN: WITHHELD });
+    const env = { ...process.env, ...envs[0] };
+    const ask = (args: string[], input = "") =>
+      spawnSync("git", ["-C", world.place.worktree, ...args], { env, input, encoding: "utf8" }).stdout;
+    expect(ask(["credential", "fill"], "url=https://wboard.invalid/a\n\n")).not.toContain("from-helper");
+    expect(ask(["config", "--get-urlmatch", "http.extraheader", "https://wboard.invalid/a"]).trim()).toBe("");
   });
 
   test("a fixer is delivered to its pull request", async () => {
