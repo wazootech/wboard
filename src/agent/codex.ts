@@ -13,8 +13,8 @@ function sentHook(payload: HookPayload): boolean {
 }
 
 /**
- * billing knows one thing until #399: `CODEX_API_KEY` overrides the ChatGPT sign-in. Without it, `codex login status`
- * would have to say.
+ * billing knows one thing until #399: `CODEX_API_KEY` overrides the ChatGPT sign-in. Without it, nothing
+ * here says who pays.
  */
 const billing: AgentAdapter["billing"] = ({ command, env }) =>
   startsProgram(command, "codex") && setNames(env).includes("CODEX_API_KEY") ? "api_key" : "unknown";

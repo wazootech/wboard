@@ -68,9 +68,8 @@ export const CLAUDE_SAMPLES: AgentSamples = {
   spoiled: [`${result()}\nstill serving`, `starting\n${result()}`, `${result()}\n${result()}`],
   clients: ["claude-code", "Claude-Code"],
   paid: [
-    { env: {}, signIn: "claude.ai", billing: "subscription" },
     // Built from parts, so that no secret scan takes it for a key.
-    { env: { ANTHROPIC_API_KEY: ["not", "a", "key"].join("-") }, signIn: "api_key", billing: "api_key" },
+    { env: { ANTHROPIC_API_KEY: ["not", "a", "key"].join("-") }, billing: "api_key" },
   ],
   linked: { CLAUDE_CODE_BRIDGE_SESSION_ID: "session_01TestAaaaaaaaaaaaaaaaaaa" },
 };

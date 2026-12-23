@@ -3,47 +3,45 @@ import { setNames, startsProgram } from "@/agent/run-env.ts";
 import type { Billing } from "@/core/spend.ts";
 
 /**
- * Who pays for a Claude Code run, by its documented order of precedence:
- * https://code.claude.com/docs/en/authentication#authentication-precedence. An unset key proves no subscription, so
- * that takes `claude auth status` saying so (https://code.claude.com/docs/en/cli-reference#cli-commands).
+ * Who pays for a Claude Code run, from what the run reports and what the host gives it. `apiKeySource` on the
+ * `system/init` event is documented at https://code.claude.com/docs/en/agent-sdk/typescript#apikeysource. None of its
+ * values proves a subscription, so nothing here says so.
  */
 
-// Each one outranks the subscription, and none says who is billed: a cloud provider, a bearer token, a gateway or
-// proxy, or a profile.
-const ELSEWHERE =
-  /^(CLAUDE_CODE_USE_(BEDROCK|VERTEX|FOUNDRY|ANTHROPIC_AWS|MANTLE)|ANTHROPIC_(AUTH_TOKEN|BASE_URL|PROFILE|FEDERATION_RULE_ID))$/;
+// The documented sources that are a key. `none` is a claude.ai login, a bearer token, or a cloud provider.
+const KEYS = ["ANTHROPIC_API_KEY", "apiKeyHelper", "/login managed key"];
+const PROVIDER = /^CLAUDE_CODE_USE_(BEDROCK|VERTEX|FOUNDRY|ANTHROPIC_AWS|MANTLE)$/;
 
-// Flags that change which settings a run reads, so what `claude auth status` said may not hold for it.
-const SETTINGS = /^--(settings|setting-sources|managed-settings)(=|$)/;
+type Event = { type?: unknown; subtype?: unknown; apiKeySource?: unknown } | null | undefined;
 
-const METHODS = ["none", "claude.ai", "oauth_token", "api_key", "api_key_helper", "third_party"];
-const PROGRAM = "claude";
-
-/** askClaudeSignIn is the read-only command that says how Claude Code is signed in, only for `claude` itself. */
-export const askClaudeSignIn = (command: string[]): string[] | undefined =>
-  startsProgram(command, PROGRAM) ? [command[0]!, "auth", "status"] : undefined;
-
-/** readClaudeSignIn keeps the method from `claude auth status` and nothing else: the rest names the account. */
-export function readClaudeSignIn(stdout: string): string | undefined {
+const parse = (text: string): unknown => {
   try {
-    const { authMethod } = JSON.parse(stdout) as { authMethod?: unknown };
-    return METHODS.find((method) => method === authMethod);
+    return JSON.parse(text);
   } catch {
     return undefined;
   }
+};
+
+/**
+ * initEvent finds the `system/init` event Claude Code printed itself. Only a command that asks for JSON is read, so a
+ * model's words are always inside a string there, and only a whole list, or JSON on every line, counts.
+ */
+function initEvent(command: string[], stdout: string): Event {
+  const format = /--output-format[= ](stream-json|json)(?= |$)/;
+  if (!format.test(command.join(" "))) return undefined;
+  const whole = parse(stdout.trim());
+  const events = (whole === undefined ? stdout.trim().split("\n").map(parse) : [whole].flat()) as Event[];
+  if (events.includes(undefined)) return undefined;
+  return events.find((event) => event?.type === "system" && event.subtype === "init");
 }
 
 /** claudeBilling says who pays for a run. Whatever it cannot tell apart is unknown. */
-export function claudeBilling({ command, env, signIn }: AgentRun): Billing {
+export function claudeBilling({ command, env, stdout = "" }: AgentRun): Billing {
+  if (!startsProgram(command, "claude")) return "unknown";
   const set = setNames(env);
-  if (!startsProgram(command, PROGRAM) || signIn === "third_party") return "unknown";
-  if (command.some((part) => SETTINGS.test(part)) || set.some((name) => ELSEWHERE.test(name))) return "unknown";
-  // With `-p`, a key in the environment is always used.
-  if (set.includes("ANTHROPIC_API_KEY")) return "api_key";
-  // `--bare` reads no sign-in.
-  if (command.includes("--bare")) return "unknown";
-  if (signIn === "api_key" || signIn === "api_key_helper") return "api_key";
-  // The docs tie `oauth_token` to a subscription only through this variable, which `claude setup-token` fills.
-  const token = signIn === "oauth_token" && set.includes("CLAUDE_CODE_OAUTH_TOKEN");
-  return signIn === "claude.ai" || token ? "subscription" : "unknown";
+  const provider = set.some((name) => PROVIDER.test(name) && !/^(0|false|no|off)$/i.test(env[name] ?? "1"));
+  const init = initEvent(command, stdout);
+  if (!init) return provider || set.includes("ANTHROPIC_API_KEY") ? "api_key" : "unknown";
+  if (KEYS.includes(init.apiKeySource as string)) return "api_key";
+  return init.apiKeySource === "none" && provider ? "api_key" : "unknown";
 }

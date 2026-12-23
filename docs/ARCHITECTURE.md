@@ -367,7 +367,7 @@ checks for an agent by name. Factory files still accept only `claude-code` (`src
 and cloud runs, which are Claude-only, are labelled `claude`.
 
 The adapter also says who pays for a run (#397): `subscription`, `api_key`, or `unknown`, from the run's command and
-environment and from a read-only question the host asks once, when it starts. An unset key proves no subscription.
+environment and output. The host starts no other process for it. An unset key proves no subscription.
 
 To add an adapter, implement `AgentAdapter` (`src/agent/contract.ts`), list it in `src/agent/registry.ts`, and add
 it to `tests/agent-conformance.test.ts` with samples of its program's real output, as `tests/fixtures/agent-claude.ts`

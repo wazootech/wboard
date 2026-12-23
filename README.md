@@ -653,14 +653,10 @@ bun, and nothing else, without `--dangerously-skip-permissions`. A command for a
 final message and exit.
 
 With a `runs:` entry, Start on that host sends it a run instead of opening the terminal. The run is billed to you, and
-the board records its token counts at $0, also when an API key pays. The round cap, not the budget, ends the loop.
-
-The host's log says who pays: your subscription, your API key, or that it can't tell. For that it reads the run's
-environment and, once when it starts, runs `claude auth status`, keeping only the sign-in method. It can't tell for a
-cloud provider, a bearer token, a gateway, or another command, such as a wrapper. Restart the host after you sign in
-another way.
-
-The host then:
+the board records its token counts at $0, also when an API key pays. The round cap, not the budget, ends the loop. The
+host's log says that your API key pays when the environment holds a key or a cloud provider, or when the output holds
+Claude Code's `system/init` event, which plain `--output-format json` does not; otherwise it says that it can't tell. The host
+then:
 
 - builds each prompt itself from the run's role; the server sends only the work item, the role, the model and the budget;
 - runs a writer and a fixer in `worktrees/<repo>/wboard-<number>`, and a reviewer in a `-review` worktree beside it,

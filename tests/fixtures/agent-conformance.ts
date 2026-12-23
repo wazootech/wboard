@@ -229,17 +229,17 @@ export const AGENT_CHECKS: Record<string, (subject: AgentSubject) => void> = {
   },
 
   "it claims no subscription without a sign of one": ({ adapter, command }) => {
-    expect(adapter.billing({ command, env: {} })).not.toBe("subscription");
+    expect(adapter.billing({ command, env: {}, stdout: "" })).not.toBe("subscription");
   },
 
-  "who pays follows the run's environment and sign-in": ({ adapter, command, paid = [] }) => {
+  "who pays follows the run's environment and output": ({ adapter, command, paid = [] }) => {
     for (const { billing, ...run } of paid) expect(adapter.billing({ command, ...run })).toBe(billing);
   },
 
   // A wrapper may sign in any way it likes, whatever the environment says.
   "another command's payer is unknown": ({ adapter, paid = [] }) => {
-    for (const { env, signIn } of paid)
-      expect(adapter.billing({ command: ["a-wrapper"], env, signIn })).toBe("unknown");
+    for (const { env, stdout } of paid)
+      expect(adapter.billing({ command: ["a-wrapper"], env, stdout })).toBe("unknown");
   },
 
   "it owns its client's name and no other": ({ adapter, clients = [] }) => {

@@ -11,9 +11,6 @@ import { ensureWorktree, execSync, spawnDetached, type Exec, type Spawn } from "
 import { planLaunch } from "@/host/plan.ts";
 import { fileFindings } from "@/host/findings.ts";
 import { withoutCredentials } from "@/host/no-credentials.ts";
-import { outputSync } from "@/core/proc/spawn.ts";
-import { childEnv } from "@/host/launch.ts";
-import { signIns } from "@/host/sign-in.ts";
 import { runProcess, type Running } from "@/host/headless.ts";
 import { keepingAwake } from "@/host/keep-awake.ts";
 import { handleRun, stopRun } from "@/host/run.ts";
@@ -110,8 +107,6 @@ export async function host(options: { config?: string; alias?: boolean }): Promi
   const harnesses = Object.keys(config.host.harnesses);
   const runs = Object.keys(config.host.runs ?? {});
   const running = new Map<string, Running>();
-  const asked = { cwd: config.host.root, env: childEnv(process.env, {}) };
-  const signedIn = signIns(config.host.runs ?? {}, (argv) => outputSync(argv, asked));
   const github: Fetch = (url, init) => fetch(url, init);
   const stopped = new Map<string, boolean>();
   const runDeps = {
@@ -119,7 +114,6 @@ export async function host(options: { config?: string; alias?: boolean }): Promi
     process: runProcess,
     running,
     stopped,
-    signIns: signedIn,
     source: githubSource({ fetch: github, token }),
     show: gitShow,
     findings: fileFindings,

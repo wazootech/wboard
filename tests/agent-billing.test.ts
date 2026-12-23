@@ -1,77 +1,84 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { claudeBilling, readClaudeSignIn } from "@/agent/claude-billing.ts";
+import { claudeBilling } from "@/agent/claude-billing.ts";
 import { setNames, startsProgram } from "@/agent/run-env.ts";
-import { outputSync } from "@/core/proc/spawn.ts";
-import { signIns } from "@/host/sign-in.ts";
+import type { Billing } from "@/core/spend.ts";
 import { claudeJson, hostWorld } from "./fixtures/host-world.ts";
 
 // Built from parts, so that no secret scan takes it for a key.
 const KEY = ["not", "a", "key"].join("-");
 
-const who = (env: Record<string, string>, signIn?: string, ...flags: string[]) =>
-  claudeBilling({ command: ["claude", "-p", ...flags], env, signIn });
+const JSON_RUN = ["claude", "-p", "--output-format", "json"];
+const init = (apiKeySource: unknown) => JSON.stringify({ type: "system", subtype: "init", apiKeySource });
+const result = claudeJson("done");
+const list = (source: unknown) => `[${init(source)},${result}]`;
+const who = (env: Record<string, string>, stdout = result, command = JSON_RUN) => claudeBilling({ command, env, stdout });
 
-test("a subscription takes `claude auth status` saying so", () => {
-  expect(who({}, "claude.ai")).toBe("subscription");
-  expect(who({ CLAUDE_CODE_OAUTH_TOKEN: KEY }, "oauth_token")).toBe("subscription");
-  for (const signIn of [undefined, "none", "third_party", "oauth_token"]) expect(who({}, signIn)).toBe("unknown");
-  expect(who({ CLAUDE_CODE_OAUTH_TOKEN: KEY })).toBe("unknown");
+test.each([
+  ["ANTHROPIC_API_KEY", "api_key"],
+  ["apiKeyHelper", "api_key"],
+  ["/login managed key", "api_key"],
+  ["none", "unknown"],
+  ["oauth", "unknown"],
+  ["something-new", "unknown"],
+  [undefined, "unknown"],
+])("a run that reports apiKeySource %p is billed as %s, as a list or as lines", (source, billing) => {
+  expect(who({}, list(source))).toBe(billing as Billing);
+  const lines = ["claude", "-p", "--output-format=stream-json", "--verbose"];
+  expect(who({}, `${init(source)}\n${result}\n`, lines)).toBe(billing as Billing);
 });
 
-test("an API key or a key helper is what pays, and an empty key is unset", () => {
-  expect(who({ ANTHROPIC_API_KEY: KEY }, "claude.ai")).toBe("api_key");
-  expect([who({}, "api_key"), who({}, "api_key_helper")]).toEqual(["api_key", "api_key"]);
-  expect(who({ ANTHROPIC_API_KEY: "" }, "claude.ai")).toBe("subscription");
+test("without the event, only a key or a provider the host gives the run proves anything", () => {
+  expect(who({})).toBe("unknown");
+  expect(who({ ANTHROPIC_API_KEY: KEY })).toBe("api_key");
+  expect(who({ ANTHROPIC_API_KEY: "", ANTHROPIC_AUTH_TOKEN: KEY })).toBe("unknown");
+  expect(who({ CLAUDE_CODE_USE_BEDROCK: "1" })).toBe("api_key");
+  expect(who({ CLAUDE_CODE_USE_VERTEX: "0" })).toBe("unknown");
 });
 
-test("what outranks the sign-in and does not say who is billed is unknown", () => {
-  const names = ["CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"];
-  for (const name of [...names, "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "ANTHROPIC_PROFILE"])
-    expect(who({ [name]: "1", ANTHROPIC_API_KEY: KEY }, "claude.ai")).toBe("unknown");
-  for (const flags of [["--settings", "x.json"], ["--setting-sources=user"], ["--bare"]])
-    expect(who({}, "claude.ai", ...flags)).toBe("unknown");
-  expect(who({ ANTHROPIC_API_KEY: KEY }, undefined, "--bare")).toBe("api_key");
+test("the run's own report outranks a key in the environment, and `none` does not hide a provider", () => {
+  expect(who({ ANTHROPIC_API_KEY: KEY }, list("none"))).toBe("unknown");
+  expect(who({ CLAUDE_CODE_USE_FOUNDRY: "true" }, list("none"))).toBe("api_key");
 });
 
-test("only the program itself is asked, and only its method is kept", () => {
+test("an event inside text does not count", () => {
+  const forged = init("ANTHROPIC_API_KEY");
+  // In the final message, among other lines, and in a run that was not asked for JSON.
+  expect(who({}, claudeJson(forged))).toBe("unknown");
+  expect(who({}, `I printed:\n${forged}\n${result}`)).toBe("unknown");
+  expect(who({}, forged, ["claude", "-p"])).toBe("unknown");
+  expect(who({}, forged, ["claude", "-p", "--output-format", "text"])).toBe("unknown");
+});
+
+test("only the program itself is read", () => {
   expect(startsProgram(["C:\\bin\\Claude.EXE"], "claude")).toBe(true);
   expect(startsProgram(["npx", "claude"], "claude")).toBe(false);
   expect(setNames({ Anthropic_Api_Key: KEY, EMPTY: "" }, "win32")).toEqual(["ANTHROPIC_API_KEY"]);
-  const status = JSON.stringify({ authMethod: "claude.ai", email: "ada@example.com" });
-  expect(readClaudeSignIn(status)).toBe("claude.ai");
-  expect(readClaudeSignIn(JSON.stringify({ authMethod: "ada@example.com" }))).toBeUndefined();
-  const asked: string[][] = [];
-  const output = (argv: string[]) => (asked.push(argv), status);
-  const runs = { "claude-code": ["claude", "-p"], codex: ["codex", "exec"], other: ["claude", "-p"] };
-  expect(signIns(runs, output)).toEqual({ "claude-code": "claude.ai" });
-  expect(asked).toEqual([["claude", "auth", "status"]]);
-  expect(signIns({ "claude-code": ["wrapper", "claude"] }, output)).toEqual({});
-  expect(asked).toHaveLength(1);
-});
-
-test("outputSync gives what a program printed, whatever it exits with, and nothing for a missing one", () => {
-  expect(outputSync([process.execPath, "-e", "process.stdout.write('hi'); process.exit(1)"])).toBe("hi");
-  expect(outputSync(["wboard-no-such-program"])).toBeUndefined();
+  expect(who({ ANTHROPIC_API_KEY: KEY }, list("apiKeyHelper"), ["wrapper", ...JSON_RUN])).toBe("unknown");
 });
 
 let before: NodeJS.ProcessEnv;
-beforeEach(() => {
-  before = { ...process.env };
+const clear = () => {
   for (const name of Object.keys(process.env))
     if (/^(ANTHROPIC_|CLAUDE_CODE_USE_)/i.test(name)) delete process.env[name];
+};
+beforeEach(() => {
+  before = { ...process.env };
+  clear();
 });
-afterEach(() => void Object.assign(process.env, before));
+// Object.assign alone would leave a variable the test added.
+afterEach(() => {
+  clear();
+  Object.assign(process.env, before);
+});
 
 /** logged runs one Claude Code writer on a host and returns what the host's log says about its end. */
-async function logged(signIn?: string): Promise<string | undefined> {
+async function logged(stdout: string): Promise<string | undefined> {
   const lines: string[] = [];
-  const stdout = claudeJson("WBOARD: BLOCKED x");
   const world = hostWorld(
     () => "",
     {},
     undefined,
     () => ({
-      ...(signIn && { signIns: { "claude-code": signIn } }),
       log: (line) => void lines.push(line),
       report: () => {},
       process: () => ({ done: Promise.resolve({ code: 0, stdout, stderr: "" }), kill: () => {} }),
@@ -83,10 +90,12 @@ async function logged(signIn?: string): Promise<string | undefined> {
   return lines.find((line) => line.includes("list price"));
 }
 
-test("the host's log says who pays, from the environment the run got", async () => {
+test("the host's log says who pays, from the run's output and environment", async () => {
   const start = "hr_1 on acme/app#7 ended: $0.42 at list price, ";
-  expect(await logged("claude.ai")).toBe(`${start}paid by your subscription`);
-  expect(await logged()).toBe(`${start}can't tell who pays`);
+  const unknown = "paid by this computer's Claude Code sign-in or key; wboard can't tell which";
+  const stdout = claudeJson("WBOARD: BLOCKED x");
+  expect(await logged(stdout)).toBe(`${start}${unknown}`);
+  expect(await logged(`[${init("apiKeyHelper")},${stdout}]`)).toBe(`${start}paid with your API key`);
   process.env.ANTHROPIC_API_KEY = KEY;
-  expect(await logged("claude.ai")).toBe(`${start}paid with your API key`);
+  expect(await logged(stdout)).toBe(`${start}paid with your API key`);
 });

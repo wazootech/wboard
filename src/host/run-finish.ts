@@ -18,7 +18,7 @@ type Extra = Pick<HostStatus, "failed" | "report" | "review" | "blockers" | "usa
 const PAID: Record<Billing, string> = {
   subscription: "paid by your subscription",
   api_key: "paid with your API key",
-  unknown: "can't tell who pays",
+  unknown: "paid by this computer's Claude Code sign-in or key; wboard can't tell which",
 };
 
 /** ended is the status of a run that ended for `reason`. */

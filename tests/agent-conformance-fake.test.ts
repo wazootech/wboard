@@ -55,10 +55,10 @@ const fake: AgentAdapter = {
   },
   startRun: templateStart,
   readResult,
-  billing: ({ command, env, signIn }) => {
+  billing: ({ command, env, stdout }) => {
     if (command[0] !== "fake") return "unknown";
     if (env.FAKE_KEY) return "api_key";
-    return signIn === "plan" ? "subscription" : "unknown";
+    return stdout === "plan" ? "subscription" : "unknown";
   },
 };
 
@@ -82,7 +82,7 @@ const SAMPLES: AgentSamples = {
   linked: { FAKE_SESSION: "session_01Fake" },
   paid: [
     { env: { FAKE_KEY: "set" }, billing: "api_key" },
-    { env: {}, signIn: "plan", billing: "subscription" },
+    { env: {}, stdout: "plan", billing: "subscription" },
   ],
 };
 
@@ -133,9 +133,9 @@ const BROKEN: Record<keyof typeof AGENT_CHECKS, Partial<AgentAdapter> | { sample
     },
   },
   "it claims no subscription without a sign of one": { billing: () => "subscription" },
-  "who pays follows the run's environment and sign-in": { billing: () => "unknown" },
+  "who pays follows the run's environment and output": { billing: () => "unknown" },
   "another command's payer is unknown": {
-    billing: ({ env, signIn }) => (env.FAKE_KEY ? "api_key" : signIn === "plan" ? "subscription" : "unknown"),
+    billing: ({ env, stdout }) => (env.FAKE_KEY ? "api_key" : stdout === "plan" ? "subscription" : "unknown"),
   },
   "it owns its client's name and no other": presence({ ownsClient: () => true }),
   "it knows its own hooks from another's": presence({ sentHook: () => true }),
