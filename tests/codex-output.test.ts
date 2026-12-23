@@ -60,3 +60,19 @@ test("two runs in one output are spoiled, and no output is not", () => {
   expect(readCodex(`${thread}${done}${done}`)).toEqual({ text: "", spoiled: true });
   expect(readCodex("")).toEqual({ text: "" });
 });
+
+test("a run's events begin with thread.started and end with the turn's end", () => {
+  for (const stdout of [`${turn}${thread}${done}`, `${turn}${done}`, `${thread}${done}${turn}`, `${thread}${turn}`])
+    expect(readCodex(stdout)).toEqual({ text: "", spoiled: true });
+});
+
+test("only a completed agent_message is the final message", () => {
+  const item = (type: string, kind: string, text: string) => line({ type, item: { type: kind, text } });
+  const said = item("item.completed", "agent_message", "final");
+  const later = [
+    item("item.completed", "reasoning", "thought"),
+    item("item.completed", "error", "warned"),
+    item("item.updated", "agent_message", "partial"),
+  ].join("");
+  expect(readCodex(`${thread}${said}${later}${done}`).text).toBe("final");
+});
