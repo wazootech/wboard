@@ -11,7 +11,7 @@ afterEach(() => setSystemTime());
 
 test("a command with {prompt} takes it as an argument, and any other takes it on stdin", () => {
   const ask = { role: "writer", prompt: "go", cwd: "/w", task: "acme/app#7", model: "m" } as const;
-  for (const harness of ["claude-code", "codex"]) {
+  for (const harness of ["claude-code", "other"]) {
     const { startRun } = agentFor(harness);
     expect(startRun({ ...ask, command: ["x", "--model={model}", "{prompt}"] })).toEqual({
       argv: ["x", "--model=m", "go"],

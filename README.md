@@ -675,7 +675,8 @@ host:
 that: a reviewer's prompt holds the issue and the diff, and Windows refuses a command line past 32,767 characters. The
 host refuses a run whose filled command line would pass 30,000. The allowlist lets a writer or fixer read and edit the worktree and run git, `gh` and
 bun, and nothing else, without `--dangerously-skip-permissions`. A command for another harness must print the run's
-final message and exit.
+final message and exit. A `codex`
+entry must run `codex exec`; wboard sets the model and the sandbox itself, and refuses flags it does not know.
 
 With a `runs:` entry, Start on that host sends it a run instead of opening the terminal. The run is billed to you, and
 the board records its token counts at $0, also when an API key pays. The round cap, not the budget, ends the loop. The

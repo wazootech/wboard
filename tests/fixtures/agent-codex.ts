@@ -3,7 +3,7 @@ import { type AgentSamples, EARLIER_REPORT } from "./agent-conformance.ts";
 /**
  * Codex CLI 0.162.1's `exec --json` output, after real runs on Windows (#399). These are edited, not captured as they
  * are: session IDs are replaced, texts are shortened, `item.started` events are left out, and the retried `error` and
- * the message before a failure are added by hand. #399's adapter has to pass the conformance tests with these. No event
+ * the message before a failure are added by hand. Codex's adapter passes the conformance tests with these. No event
  * names the model, a price, or a duration.
  */
 
@@ -84,7 +84,7 @@ export const CODEX_REFUSAL = line({
 
 /** CODEX_SAMPLES is Codex's side of the conformance tests; its hooks are in `tests/fixtures/codex/`. */
 export const CODEX_SAMPLES: AgentSamples = {
-  command: ["codex", "exec", "--json", "-m", "{model}", "-C", "{cwd}", "-c", "task={task}"],
+  command: ["codex", "exec", "--json", "-m", "{model}", "-C", "{cwd}", "--thread-source", "{task}"],
   good: { stdout: good, reads: reads("ok", 17_778, 11_392, 5) },
   warned: { stdout: warned, reads: reads("One ran, one was refused.", 90_143, 83_299, 192) },
   failed: [refused],

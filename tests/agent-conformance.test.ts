@@ -6,7 +6,7 @@ import { reasonLine } from "@/agent/reason.ts";
 import { agentFor } from "@/agent/registry.ts";
 import { CLAUDE_SAMPLES } from "./fixtures/agent-claude.ts";
 import { CODEX_REFUSAL, CODEX_SAMPLES } from "./fixtures/agent-codex.ts";
-import { AGENT_CHECKS, agentProblems, type AgentSubject } from "./fixtures/agent-conformance.ts";
+import { AGENT_CHECKS, type AgentSubject } from "./fixtures/agent-conformance.ts";
 
 const hook = (program: string, name: string) =>
   JSON.parse(readFileSync(join(import.meta.dir, "fixtures", program, `${name}.json`), "utf8")) as HookPayload;
@@ -27,8 +27,7 @@ const plain = {
 const SUBJECTS: AgentSubject[] = [
   { adapter: agentFor("claude-code"), ...CLAUDE_SAMPLES },
   { adapter: agentFor("other"), ...plain },
-  // Until #399, Codex has presence of its own and its runs are any other command's.
-  { adapter: agentFor("codex"), ...plain, clients: CODEX_SAMPLES.clients, hooks: CODEX_HOOKS },
+  { adapter: agentFor("codex"), ...CODEX_SAMPLES, hooks: CODEX_HOOKS },
 ];
 
 for (const subject of SUBJECTS) {
@@ -36,18 +35,6 @@ for (const subject of SUBJECTS) {
     for (const [name, check] of Object.entries(AGENT_CHECKS)) test(name, () => check(subject));
   });
 }
-
-test("Codex's real output is not read yet, so #399's adapter cannot claim usage with today's reading", () => {
-  const codex = agentFor("codex");
-  const claimed = { ...codex, capabilities: { reportsUsage: true, reportsCost: false, runsRoles: true } };
-  expect(agentProblems({ adapter: claimed, ...CODEX_SAMPLES, hooks: CODEX_HOOKS })).toEqual([
-    "a good run reads as its final message and what it reported",
-    "a warning on the way is not a failure",
-    "a failed run says so, in the program's words",
-    "output without its last event is spoiled",
-    "mixed or forged output is spoiled",
-  ]);
-});
 
 test("a known gap: an error without a final message loses the usage and price Claude Code reported", () => {
   const stdout = JSON.stringify({

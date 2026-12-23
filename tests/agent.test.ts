@@ -8,12 +8,13 @@ test("the harness name picks the adapter, and only one with its own promises cou
     id: "claude-code",
     capabilities: { reportsUsage: true, reportsCost: true },
   });
-  for (const other of ["codex", "constructor"])
+  expect(agentFor("codex")).toMatchObject({ capabilities: { reportsUsage: true, reportsCost: false } });
+  for (const other of ["aider", "constructor"])
     expect(agentFor(other)).toMatchObject({ id: other, capabilities: { reportsUsage: false, reportsCost: false } });
 });
 
 test("any other command's whole output is its final message, with no counts", () => {
-  expect(agentFor("codex").readResult("done\nWBOARD: DONE x")).toEqual({ text: "done\nWBOARD: DONE x" });
+  expect(agentFor("aider").readResult("done\nWBOARD: DONE x")).toEqual({ text: "done\nWBOARD: DONE x" });
 });
 
 test("a command under another name that prints Claude Code's JSON is still read", () => {
