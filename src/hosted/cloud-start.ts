@@ -8,7 +8,8 @@ import { stateFromNative } from "@/core/lifecycle.ts";
 import type { RunRecord } from "@/core/run.ts";
 import { CLOUD_HARNESS, newRecord, openingSpend } from "@/backend/records.ts";
 import type { ModelList } from "@/hosted/models.ts";
-import type { NoteRepository } from "@/hosted/note-repository.ts";
+import type { OwnRead } from "@/hosted/factory-stamp.ts";
+import { type NoteRepository, startReads } from "@/hosted/note-repository.ts";
 import { reserveRun, type ShownTerms, withStamp } from "@/hosted/start-reserve.ts";
 import type { Session } from "@/hosted/session.ts";
 import type { PresenceClient } from "@/presence/client.ts";
@@ -35,7 +36,7 @@ export interface CloudDeps {
   /** tools gives sessions the wboard MCP server at `url`, with a token issued for each session (#131). */
   tools?: { url: string; issue: IssueSessionToken };
   /** stamp reads the definition identity a new delegation is granted under (#303). */
-  stamp?: (task?: string) => Promise<DefinitionStamp | undefined>;
+  stamp?: (task?: string, commit?: string, own?: OwnRead) => Promise<DefinitionStamp | undefined>;
   /** note reads the work item's repository before the run is reserved (#250). */
   note?: NoteRepository;
 }
@@ -80,8 +81,9 @@ export async function cloudStart(
   const pilot = { userId: session.userId, login: session.login };
   const bare = newRecord({ pilot, task, model, payer }, adapter, deps.now());
   const allowed = models.map((choice) => choice.id);
-  const stamped = await withStamp(shown ?? {}, deps.stamp, delegation, task, internal);
-  const repo = await deps.note?.(task);
+  const reads = startReads(deps.note, task);
+  const stamped = await withStamp(shown ?? {}, deps.stamp, delegation, task, internal, undefined, reads.own);
+  const repo = await reads.repo();
   const reservation = await reserveRun(internal, bare, allowed, delegation, { ...stamped, repo });
   if (reservation.kind === "existing") return;
   if (reservation.kind === "refused") throw new Error(`not started: ${reservation.reason}`);

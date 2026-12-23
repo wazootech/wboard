@@ -1,6 +1,6 @@
 import { GITHUB } from "@/core/scm/github.ts";
 import type { RepositoryIdReader } from "@/core/scm/repository.ts";
-import type { RepoId, RepoRef } from "@/core/scm/types.ts";
+import type { BindingRef, RepoId, RepoRef } from "@/core/scm/types.ts";
 import { REPOSITORIES_PATH } from "@/worker/repository-route.ts";
 import type { Sighting } from "@/worker/repository-shapes.ts";
 import { ORG_HEADER, type PresenceStub } from "@/worker/route.ts";
@@ -10,9 +10,25 @@ const TIMEOUT_MS = 5_000;
 
 /**
  * NoteRepository reads the repository of a work item a Start is about to reserve, and gives its wboard ID, or
- * undefined when the read or the registry gave no answer. It never throws.
+ * undefined when the read or the registry gave no answer. `seen` hears GitHub's own ID of it as soon as it is read.
+ * It never throws.
  */
-export type NoteRepository = (task: string) => Promise<RepoId | undefined>;
+export type NoteRepository = (task: string, seen?: (at: BindingRef) => void) => Promise<RepoId | undefined>;
+
+/**
+ * startReads are one Start's own reads of its repository. `own` reads it again and gives GitHub's ID; `repo` is
+ * wboard's ID from the latest read, reading once when `own` never did.
+ */
+export function startReads(note: NoteRepository | undefined, task: string) {
+  let latest: Promise<RepoId | undefined> | undefined;
+  let at: BindingRef | undefined;
+  const read = () => {
+    at = undefined;
+    latest = note?.(task, (found) => (at = found)) ?? Promise.resolve(undefined);
+    return latest;
+  };
+  return { own: async () => (await read(), at), repo: () => latest ?? read() };
+}
 
 const skipped = (why: string) => console.warn(`repository not recorded: ${why}`);
 
@@ -59,7 +75,7 @@ export function repositoryNoter(
   presence: PresenceStub,
   limitMs = TIMEOUT_MS,
 ): NoteRepository {
-  return async (task) => {
+  return async (task, seen) => {
     let repo: RepoId | undefined;
     await within(
       limitMs,
@@ -70,6 +86,7 @@ export function repositoryNoter(
         if (over()) return;
         if (!found.ok) return skipped(`GitHub gave ${found.why}`);
         const { id, name, providerCreatedAt } = found;
+        seen?.({ provider: GITHUB, id });
         const ref = await send(org, presence, { provider: GITHUB, id, name, providerCreatedAt, readAt });
         if (over()) return;
         if (typeof ref === "string") return skipped(ref);

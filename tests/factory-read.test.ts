@@ -158,3 +158,37 @@ test("a failing repository read after a 200 probe throws", async () => {
 test("a factory.yaml missing from the pinned tree throws", async () => {
   await expect(read({ calls: [], tree: [] })).rejects.toThrow("not a file");
 });
+
+test("the answer that names the default branch also proves which repository was read, with no call more (#250)", async () => {
+  const world: World = { calls: [] };
+  const inner = fake(world);
+  const fetcher: Fetch = async (url, init) => {
+    const response = await inner(url, init);
+    return url.endsWith("/repos/acme/app") ? Response.json({ default_branch: "main", id: 101 }) : response;
+  };
+  const out = await readFactory("acme/app", "tok", fetcher);
+  expect(out.found && out.at).toEqual({ provider: { kind: "github", instance: "github.com" }, id: "101" });
+  expect(world.calls.filter((url) => url.endsWith("/repos/acme/app"))).toHaveLength(1);
+});
+
+test("an ID GitHub did not give as a safe integer is no proof, with a factory or without", async () => {
+  for (const id of ["101", 2 ** 53, undefined]) {
+    for (const contents404 of [false, true]) {
+      const inner = fake({ calls: [], contents404 });
+      const fetcher: Fetch = async (url, init) =>
+        url.endsWith("/repos/acme/app") ? Response.json({ default_branch: "main", id }) : inner(url, init);
+      expect(await readFactory("acme/app", "tok", fetcher)).not.toHaveProperty("at");
+    }
+  }
+});
+
+test("without a factory the repository's answer still says which was asked, with no call more", async () => {
+  const world: World = { calls: [], contents404: true };
+  const inner = fake(world);
+  const fetcher: Fetch = async (url, init) => {
+    const response = await inner(url, init);
+    return url.endsWith("/repos/acme/app") ? Response.json({ id: 101 }) : response;
+  };
+  expect(await readFactory("acme/app", "tok", fetcher)).toMatchObject({ found: false, at: { id: "101" } });
+  expect(world.calls).toHaveLength(2);
+});

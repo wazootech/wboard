@@ -746,8 +746,9 @@ hashed as input. Input is untrusted:
 - Limits: `factory.yaml` 32 KiB, each `worker.md` 64 KiB, 32 workers, 512 KiB in all, YAML nested at most 8 deep, no
   aliases, no duplicate keys, worker names `^[a-z0-9][a-z0-9_-]{0,63}$`, factory name at most 80 printable
   characters. CRLF becomes LF before any hash.
-- Version: exactly `0.2.0`. Anything else, `0.1` included, is refused naming the version found and the one
-  supported. An unknown key without the `x-` prefix is refused; `x-*` keys are ignored and only their names kept.
+- Version: exactly `0.2.0`, or `0.2.0+wboard.1`, which is that version with wboard's way of naming repositories. It is
+  compared as an exact string, never by SemVer order, which ignores what follows the `+`. Anything else, `0.1` and any
+  other suffix included, is refused naming the version found and the ones supported. An unknown key without the `x-` prefix is refused; `x-*` keys are ignored and only their names kept.
 - Every key the spec's schemas define sits in a table (`classify.ts`) as accepted, warned, refused, or refused unless
   empty. Refused: `blueprint`, `hooks`, `secrets`, `mcpServers`, `networkPolicy`, `runner`, `requiredRepos`,
   `extends`, `params`, `cloudProviders`, `integrations`, `scorerDefaults`, `reasoningLevel`, `auth`, a harness other
@@ -760,8 +761,31 @@ hashed as input. Input is untrusted:
   blueprint graph abridged, since every blueprint is refused) with `ajv`, a dev dependency.
 - The result lists each role with its effective model (worker, else `workerDefaults`), role kind, `spawnableBy`
   (recorded, not enforced) and a SHA-256 of its LF-normalised body. The foreman is the coordinator and is not
-  startable. The repository the work item belongs to must be listed on GitHub; other listed repositories are
-  recorded and govern nothing.
+  startable. The repository the work item belongs to must be listed; other listed repositories are recorded and
+  govern nothing.
+- In `0.2.0`, an entry is `owner` and `name`, with `codeForge` when it is not GitHub, and the work item's repository is
+  matched by name.
+- In `0.2.0+wboard.1` (#250), every entry also needs `id`, the provider's own repository ID as quoted text, with
+  `codeForge` and `instance` for anything but github.com. `owner` and `name` are labels only. Membership needs the ID the
+  provider gave when the factory was read, so a name that now leads to another repository is refused. An entry may
+  list `mirrors`, other copies that never govern; work on one is refused, naming the repository that does. A copy
+  listed twice anywhere is refused. The definition hash covers the IDs, not the labels.
+- `codeForges` still takes `["github"]` only, since v1 ships only the GitHub adapter; listing a repository of another
+  provider states membership and runs nothing there.
+- A Start holds the factory it read to its own read of the repository, made after it: the same ID before the files and
+  after them. A cached read or a name that moved is read once more, and a second mismatch refuses the Start with "try
+  again". Without either ID, `0.2.0+wboard.1` refuses and `0.2.0` goes on.
+
+  ```yaml
+  repositories:
+    - { owner: acme, name: app, id: "123456" }
+    - owner: acme
+      name: lib
+      codeForge: forge
+      instance: forge.test
+      id: R-one
+      mirrors: [{ id: "789" }]
+  ```
 
 ### Reading factory.yaml from GitHub (`src/github/factory-read.ts`, #33)
 

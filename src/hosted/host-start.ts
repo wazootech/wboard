@@ -10,9 +10,9 @@ import { stateFromNative } from "@/core/lifecycle.ts";
 import type { DefinitionStamp } from "@/core/definition/types.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { RolePick, RoleResolver } from "@/hosted/factory-role.ts";
-import type { NoteRepository } from "@/hosted/note-repository.ts";
+import { type NoteRepository, startReads } from "@/hosted/note-repository.ts";
 import type { Session } from "@/hosted/session.ts";
-import { FactoryRefused } from "@/hosted/factory-stamp.ts";
+import { FactoryRefused, type OwnRead } from "@/hosted/factory-stamp.ts";
 import { recordRefusal, reserveRun, TermsChanged, withStamp } from "@/hosted/start-reserve.ts";
 import type { PresenceClient } from "@/presence/client.ts";
 import type { PresenceInput } from "@/presence/types.ts";
@@ -32,7 +32,7 @@ export interface HostStartDeps {
   presence: PresenceClient;
   now: () => number;
   /** stamp reads the definition identity a new delegation is granted under (#303). */
-  stamp?: (task?: string, commit?: string) => Promise<DefinitionStamp | undefined>;
+  stamp?: (task?: string, commit?: string, own?: OwnRead) => Promise<DefinitionStamp | undefined>;
   /** role resolves a factory role of the task's repository; absent while `WBOARD_FACTORY` is off. */
   role?: RoleResolver;
   /** note reads the work item's repository before the run is reserved (#250). */
@@ -77,8 +77,9 @@ export async function hostStart(
   const placed = { ...bare, harness: place.harness, meta: hostMeta(place), ...(factoryRole && { factoryRole }) };
   const wanted = { ...placed, attempts: [firstAttempt(placed)] };
   const terms = supersedes ? { supersedes } : {};
-  const shown = await withStamp(terms, deps.stamp, delegation, task, internal, pick?.sha);
-  const repo = await deps.note?.(task);
+  const reads = startReads(deps.note, task);
+  const shown = await withStamp(terms, deps.stamp, delegation, task, internal, pick?.sha, reads.own);
+  const repo = await reads.repo();
   const reservation = await reserveRun(internal, wanted, [model], delegation, { ...shown, repo });
   if (reservation.kind === "existing") return;
   if (reservation.kind === "refused") throw new Error(`not started: ${reservation.reason}`);

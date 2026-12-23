@@ -64,6 +64,12 @@ export const REPOSITORY_TABLE: Table = {
   deferred: "accept",
 };
 
+/** MIRROR_TABLE classifies the keys of an entry's mirror, in a file of `REFS_VERSION`. */
+export const MIRROR_TABLE: Table = { codeForge: "accept", instance: "accept", id: "accept" };
+
+/** MEMBER_TABLE classifies the keys of a `repositories` entry in a file of `REFS_VERSION`. */
+export const MEMBER_TABLE: Table = { ...REPOSITORY_TABLE, ...MIRROR_TABLE, mirrors: "accept" };
+
 /** HARNESS_TABLE classifies the keys of a `harness` object. */
 export const HARNESS_TABLE: Table = {
   type: "accept",

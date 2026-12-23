@@ -19,5 +19,5 @@ export function cachedFactory(
   cache: KeyedCache<FactoryRead> = shared,
 ): FactoryReader {
   const who = sha256Hex(new TextEncoder().encode(token));
-  return (repo) => cache(`${who}\n${repo}`, () => read(repo));
+  return (repo, fresh) => cache(`${who}\n${repo}`, () => read(repo), fresh);
 }

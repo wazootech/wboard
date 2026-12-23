@@ -1,11 +1,39 @@
 import { factoryOf, factorySourceOf, factoryStampOf } from "@/core/definition/build.ts";
+import { bindingKey } from "@/core/scm/check.ts";
+import type { BindingRef } from "@/core/scm/types.ts";
 import type { FactoryInput, FactoryStamp } from "@/core/definition/types.ts";
 import type { FactoryRead } from "@/factory/types.ts";
 import { parseFactory } from "@/factory/factory-file.ts";
 import type { Refusal } from "@/factory/types.ts";
 
-/** FactoryReader reads one repository's factory as the starting person. */
-export type FactoryReader = (repo: string) => Promise<FactoryRead>;
+/** FactoryReader reads one repository's factory as the starting person; `fresh` passes a cached read by. */
+export type FactoryReader = (repo: string, fresh?: boolean) => Promise<FactoryRead>;
+
+/** OwnRead is a Start's own read of its repository, made when called: the provider's ID, or undefined. */
+export type OwnRead = () => Promise<BindingRef | undefined>;
+
+/** MOVED is why a Start is refused when its repository and its factory's are not one. */
+const MOVED = "this repository's name leads to another repository than its factory was read from: try again";
+
+const moved = (read?: BindingRef, started?: BindingRef) =>
+  !!read && !!started && bindingKey(read) !== bindingKey(started);
+
+/**
+ * readAsStarted reads the factory, and for a Start holds it to the Start's own read, made after it: the same ID before
+ * the files and after them proves whose files they are. A cached read, or a name that moved, is read once more. `at`
+ * proves membership, so it is left out when the Start could not read its repository.
+ */
+async function readAsStarted(read: FactoryReader, repo: string, own?: OwnRead) {
+  let found = await read(repo);
+  if (!own) return { found, at: found.at };
+  let started = await own();
+  if (moved(found.at, started)) {
+    found = await read(repo, true);
+    started = await own();
+  }
+  if (moved(found.at, started)) throw new Error(MOVED);
+  return { found, at: started && found.at };
+}
 
 /** FactoryPin is what a factory adds to a stamp: its definition input, stamp record and source entry. */
 export interface FactoryPin {
@@ -46,17 +74,18 @@ export const factoryFlagOn = (value: string | undefined): boolean => value?.trim
 /**
  * factoryPin reads the task's repository factory and returns what it adds to the stamp, or undefined when the
  * repository has none. It throws FactoryRefused when the factory is invalid, or names a model the org does not allow
- * (never clamped); a failed read throws too, and never reads as "no factory".
+ * (never clamped); a failed read throws too, and never reads as "no factory". `own` is given by a Start, not a preview.
  */
 export async function factoryPin(
   read: FactoryReader,
   task: string,
   modelsAllow: readonly string[],
+  own?: OwnRead,
 ): Promise<FactoryPin | undefined> {
   const repo = repoOf(task);
-  const found = await read(repo);
+  const { found, at } = await readAsStarted(read, repo, own);
   if (!found.found) return undefined;
-  const parsed = parseFactory(found.files, repo);
+  const parsed = parseFactory(found.files, repo, at);
   if (!parsed.ok) {
     const total = { refused: parsed.refusedTotal, ignored: parsed.ignoredTotal };
     throw new FactoryRefused(parsed.refusals, repo, found.sha, parsed.ignored, total);
