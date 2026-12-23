@@ -2,7 +2,7 @@ import type { DurableObjectState, WebSocket as CfWebSocket } from "@cloudflare/w
 import { githubIdentifier, type Identify } from "@/presence/auth.ts";
 import { orUnavailable } from "@/presence/unavailable.ts";
 import { type HubHost, PresenceHub } from "@/worker/hub.ts";
-import { answerPingsAsleep, hubSocket, stateHost } from "@/worker/presence-host.ts";
+import { answerPingsAsleep, hostSockets, hubSocket, stateHost } from "@/worker/presence-host.ts";
 import { CONNECTED_PATH, handleConnected } from "@/worker/connected.ts";
 import { CODES_PATH, CodeStore, handleCodes } from "@/worker/codes.ts";
 import { ORG_HEADER } from "@/worker/route.ts";
@@ -153,7 +153,7 @@ export class PresenceObject {
       return runsAt(request, this.sessions(), this.events(), this.delegations(), this.ctx.storage, waiverOf);
     }
     if (path.startsWith(HOST_RUNS_PATH))
-      return handleHostRuns(request, { sockets: () => this.ctx.getWebSockets().map(hubSocket), runs: this.hostRuns() });
+      return handleHostRuns(request, { sockets: () => hostSockets(this.ctx), runs: this.hostRuns() });
     const delegations = delegationsRead(this.delegations.bind(this), this.sessions.bind(this));
     const registry = () => registryOf(this.hub, this.sessions(), delegations, this.ctx.storage, this.events());
     if (path.startsWith(MESSAGES_PATH)) return handleMessages(request, this.messages(), registry);

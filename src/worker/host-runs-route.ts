@@ -1,5 +1,6 @@
 import { isPing, parseRun, parseStatus, PONG_TEXT, type StopMessage } from "@/presence/run-wire.ts";
 import type { HubSocket } from "@/worker/hub.ts";
+import { heardFrom } from "@/worker/host-quiet.ts";
 import { NOT_CONNECTED, type HostRuns } from "@/worker/host-runs.ts";
 import { hostSocket } from "@/worker/host-socket.ts";
 
@@ -67,9 +68,9 @@ export async function handleHostRuns(request: Request, deps: HostRunsDeps): Prom
   // A connected host that never reported on a run gets it once more (#259); the cron's read is the timer.
   const again = connected ? deps.runs.due(id) : undefined;
   if (again) socket?.send(JSON.stringify(again));
-  // A run failed for want of a status is stopped, in case it reaches the host after all.
+  // A run failed for want of a status is stopped, in case it reaches the host after all, or still lives there.
   const halt: StopMessage = { type: "stop", id };
-  if (deps.runs.giveUp(id)) socket?.send(JSON.stringify(halt));
+  if (deps.runs.giveUp(id) || deps.runs.quieted(id, socket && heardFrom(socket))) socket?.send(JSON.stringify(halt));
   const reading = deps.runs.read(id, connected);
   return reading ? json(200, reading) : json(404, { error: "no such run" });
 }
