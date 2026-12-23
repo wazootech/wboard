@@ -371,7 +371,8 @@ counts; transcripts never leave the machine. A host announces
 not. The role is part of the Start's duplicate check, so another role is not a double click. A reviewer's findings stay on the host for the fixer that answers them,
 and the server holds only the verdict's summary, the findings' counts, paths and line numbers, and a hash of the output,
 never their text; the run's status sits in Durable Object storage until the run is forgotten. A host reviewer reads the issue and diff with the person's token and
-runs without their GitHub credentials. A host verdict comes from the author's own machine, so it is advisory: a host
+runs without their GitHub credentials. It reads a clone made for that run, with its own git config and hooks and no
+remote, with git over SSH turned off; a review whose clone changed is refused, for every harness (#396). A host verdict comes from the author's own machine, so it is advisory: a host
 review holds no merge credential and never auto-merges, and a person merges. A host run bills the person's own subscription: it records token counts at zero
 cents, since no API money is spent, so the budget never parks it and the round cap bounds the loop. A host that is gone
 fails the role to a person, and a run whose host is disconnected and silent for 30 minutes ends failed (#256).

@@ -135,6 +135,7 @@ export function hostWorld(
     source: githubSource({ fetch: gh.fetcher }),
     findings,
     isolate: () => ({ GH_TOKEN: "" }),
+    checkout: () => ({ changed: () => undefined, remove: () => {} }),
     assign: async () => undefined,
     log: () => {},
     running: hostRunning,

@@ -85,7 +85,7 @@ describe("the review loop on a person's host (#256)", () => {
     expect(slash(writer?.input)).toContain("/w/worktrees/app/wboard-7");
     expect(writer?.input).not.toContain("/workspace/repo");
     expect(writer?.env).toEqual({ WBOARD_RUN: writer?.run.id ?? "", WBOARD_ROLE: "writer" });
-    expect(slash(reviewer?.cwd)).toBe("/w/worktrees/app/wboard-7-review");
+    expect(slash(reviewer?.cwd)).toBe("/w/worktrees/app/wboard-7-review-clone");
     expect(reviewer?.input).toContain("Review pull request");
     expect(reviewer?.env.GH_TOKEN).toBe("");
     expect(fixer?.input).toContain(HOST_FINDINGS);
