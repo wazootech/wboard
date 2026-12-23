@@ -84,7 +84,8 @@ export async function hostStart(
   const reservation = await reserveRun(internal, wanted, [model], delegation, { ...shown, repo });
   if (reservation.kind === "existing") return;
   if (reservation.kind === "refused") throw new Said(`not started: ${reservation.reason}`);
-  if (reservation.kind === "conflict") throw new Said(liveRefusal(task, reservation.holder, "run", repo !== undefined));
+  if (reservation.kind === "conflict")
+    throw new Said(liveRefusal(task, reservation.holder, "run", repo !== undefined, reservation.stopping));
   const record = reservation.session;
   try {
     await deps.presence.put(lease(record, place));

@@ -119,6 +119,68 @@ test("one run's failed retraction read does not stop sync from handling the othe
   expect(w.state().state).not.toBe("stopped");
 });
 
+test("giving up while usage reads fail keeps the amount already known", async () => {
+  const w = await world();
+  w.adapter.usage = async () => {
+    throw new Error("no usage");
+  };
+  const usage = {
+    inputTokens: 1,
+    outputTokens: 2,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+    activeSeconds: 3,
+    cents: 40,
+  };
+  await endRetracted(w.adapter, w.internal, { ...w.run, usage }, 2_000, 1_000);
+  expect(w.lines).toMatchObject([{ session: w.run.nativeId, cents: 40 }]);
+});
+
+test("a Start during the retries says wboard is still stopping the run", async () => {
+  const w = await world();
+  const start = () => {
+    w.now.at += 120_000;
+    return cloudStart(w.deps, TASK, MODEL);
+  };
+  await expect(start()).rejects.toThrow(`stop run ${w.run.id}, then start again`);
+  w.delegations.retract(w.run.delegation!, ADA, "wrong task");
+  await expect(start()).rejects.toThrow(`still trying to stop run ${w.run.id}`);
+});
+
+test("sync leaves a run whose stop failed alone, and one whose ending throws does not stop the rest", async () => {
+  const w = await world();
+  await cloudStart(w.deps, "acme/app#8", MODEL);
+  const second = w.store.forTask("acme/app#8")[0]!;
+  const read: string[] = [];
+  const status = w.adapter.status.bind(w.adapter);
+  w.adapter.status = async (id) => (read.push(id), status(id));
+  const internal: Internal = {
+    ...w.internal,
+    live: async () => [w.run, second],
+    retractedAt: async () => Date.now(),
+    lease: async (action, request) => {
+      if (request.session === w.run.id) throw new Error(`${action} down`);
+      return true;
+    },
+  };
+  w.failing();
+  await syncOrg({ adapter: w.adapter, internal, now: () => Date.now() });
+  expect(read).toEqual([]);
+  expect(w.state().state).not.toBe("stopped");
+});
+
+test("a Start whose late stop cannot be recorded leaves the run to sync", async () => {
+  const w = await world();
+  const internal: Internal = {
+    ...w.internal,
+    retractedAt: async () => Date.now(),
+    update: async () => {
+      throw new Error("registry down");
+    },
+  };
+  expect(await stopIfEnded(w.adapter, internal, w.state(), w.run.nativeId)).toBe(true);
+});
+
 test("startFixer starts nothing under a retracted delegation", async () => {
   const w = reviewWorld({ state: "completed" }, {}, { maxWriteRuns: 3 });
   const delegation = w.delegation as DelegationId;

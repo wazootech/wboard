@@ -35,9 +35,10 @@ export async function endRetracted(
     return false;
   }
   if (!nativeId) return false;
-  const usage: Usage | undefined = await Promise.resolve()
+  const read = await Promise.resolve()
     .then(() => adapter.usage?.(nativeId))
     .catch(() => undefined);
+  const usage: Usage | undefined = read ?? run.usage;
   const failure = await stopSession(adapter, nativeId);
   const stopped = !failure || isNotFound(failure.error);
   const lease = { task: run.task, session: run.id };

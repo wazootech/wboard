@@ -35,6 +35,8 @@ export interface HostRunEntry {
   /** again is true once the run was sent a second time for want of a status. */
   again?: boolean;
   status?: Omit<HostStatus, "type" | "id">;
+  /** dropped is true once the run was stopped before it ended, so a status that still comes is answered with a stop. */
+  dropped?: true;
 }
 
 /** HostRunReading is a host run's state and usage as the adapter reads them. */
@@ -45,6 +47,7 @@ export interface HostRunReading {
 
 const key = (id: string) => `hostrun:${id}`;
 const pendingKey = (login: string, machine: string) => `hostpending:${login}\n${machine}`;
+const stopsKey = (login: string, machine: string) => `hoststops:${login}\n${machine}`;
 
 /**
  * HostRuns keeps the latest status of each run sent to a person's host, in the org's Durable Object storage. Only the
@@ -75,7 +78,17 @@ export class HostRuns {
     const { run: _run, sentAt: _sentAt, again: _again, ...kept } = entry;
     this.storage.put<HostRunEntry>(key(status.id), { ...kept, status: rest, lastAt: this.now() });
     this.unpend(entry, status.id);
+    if (rest.state === "ended") this.confirmed(entry, status.id);
     return true;
+  }
+
+  /** stops lists the stopped runs `login`'s host `machine` has not yet confirmed, so a hello can send their stops. */
+  stops(login: string, machine: string): string[] {
+    return this.storage.get<string[]>(stopsKey(login, machine)) ?? [];
+  }
+
+  private confirmed(entry: HostRunEntry, id: string): void {
+    this.list(stopsKey(entry.login, entry.machine), this.stops(entry.login, entry.machine), id, false);
   }
 
   /** entry reads what is kept about a run, or undefined when there is no such run. */
@@ -103,6 +116,7 @@ export class HostRuns {
     const status = { state: "ended" as const, failed: true, reason: NEVER_TAKEN };
     this.storage.put<HostRunEntry>(key(id), { ...kept, status, lastAt: this.now() });
     this.unpend(entry, id);
+    this.confirmed(entry, id);
     return true;
   }
 
@@ -135,14 +149,15 @@ export class HostRuns {
     return { status, ...(usage && { usage }) };
   }
 
-  /** forget drops a run that has ended, once its session is stopped; a live run is kept but never sent again. */
+  /** forget drops a run that has ended, once its session is stopped; a live one keeps its stop until the host confirms. */
   forget(id: string): void {
     const entry = this.entry(id);
     if (!entry) return;
     this.unpend(entry, id);
     if (entry.status?.state === "ended") return void this.storage.delete(key(id));
     const { run: _run, ...kept } = entry;
-    if (entry.run) this.storage.put<HostRunEntry>(key(id), kept);
+    this.storage.put<HostRunEntry>(key(id), { ...kept, dropped: true });
+    this.list(stopsKey(entry.login, entry.machine), this.stops(entry.login, entry.machine), id, true);
   }
 
   private neverTaken(entry: HostRunEntry): boolean {
@@ -154,10 +169,13 @@ export class HostRuns {
   }
 
   private unpend(entry: HostRunEntry, id: string): void {
-    const pending = this.pending(entry.login, entry.machine);
-    const rest = pending.filter((other) => other !== id);
-    if (rest.length === pending.length) return;
-    if (rest.length > 0) this.storage.put(pendingKey(entry.login, entry.machine), rest);
-    else this.storage.delete(pendingKey(entry.login, entry.machine));
+    this.list(pendingKey(entry.login, entry.machine), this.pending(entry.login, entry.machine), id, false);
+  }
+
+  private list(name: string, ids: string[], id: string, holds: boolean): void {
+    if (ids.includes(id) === holds) return;
+    const rest = holds ? [...ids, id] : ids.filter((other) => other !== id);
+    if (rest.length > 0) this.storage.put(name, rest);
+    else this.storage.delete(name);
   }
 }

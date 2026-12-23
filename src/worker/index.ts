@@ -2,7 +2,9 @@ import { type ReviewEnv, reviewSettingsFor } from "@/github/review-settings.ts";
 import type { Fetch } from "@/core/fetch.ts";
 import { cloudAdapter, createHosted, type HostedEnv } from "@/hosted/index.ts";
 import { type SyncDeps, syncOrg } from "@/worker/cloud-sync.ts";
+import { HOST_ADAPTER } from "@/backend/host-adapter.ts";
 import { syncHosts } from "@/worker/host-sync.ts";
+import { sweepOrphans } from "@/worker/orphan-sweep.ts";
 import { internalFor } from "@/worker/internal.ts";
 import { messagesFor } from "@/worker/message-access.ts";
 import { parseOrgs, type PresenceStub, routeToOrg, freshStub } from "@/worker/route.ts";
@@ -47,9 +49,10 @@ const worker = {
       const internal = internalFor(org, presence);
       const review = reviewSettingsFor(env, github, org);
       const hosts = syncHosts(org, presence, internal, review);
-      if (!adapter) return [hosts];
+      const orphans = sweepOrphans(internal, [HOST_ADAPTER, ...(adapter ? [adapter.id] : [])], Date.now());
+      if (!adapter) return [hosts, orphans];
       const deps: SyncDeps = { adapter, internal, messages: messagesFor(org, presence), now: Date.now, review };
-      return [syncOrg(deps), hosts];
+      return [syncOrg(deps), hosts, orphans];
     };
     ctx.waitUntil(Promise.allSettled(orgs.flatMap(sync)));
   },

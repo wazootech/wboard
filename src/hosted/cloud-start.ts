@@ -89,7 +89,7 @@ export async function cloudStart(
   if (reservation.kind === "existing") return;
   if (reservation.kind === "refused") throw new Said(`not started: ${reservation.reason}`);
   if (reservation.kind === "conflict")
-    throw new Said(liveRefusal(task, reservation.holder, "cloud run", repo !== undefined));
+    throw new Said(liveRefusal(task, reservation.holder, "cloud run", repo !== undefined, reservation.stopping));
   const record = reservation.session;
   const fail = async (reason: string) => {
     await internal.update(record.id, { move: { state: "failed", endedBy: "adapter", reason } });

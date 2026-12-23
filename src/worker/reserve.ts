@@ -22,13 +22,16 @@ export type Reservation =
   | { kind: "refused"; reason: string }
   | { kind: "new"; session: RunRecord }
   | { kind: "existing"; session: RunRecord }
-  | { kind: "conflict"; holder: RunRecord };
+  | { kind: "conflict"; holder: RunRecord; stopping?: boolean };
 
 /** liveRefusal says why a Start meets a live run, and what to do about it. */
-export function liveRefusal(task: string, holder: RunRecord, kind = "run", proven = false): string {
+export function liveRefusal(task: string, holder: RunRecord, kind = "run", proven = false, stopping = false): string {
   const name = proven ? "an earlier name" : "which may be an earlier name";
   const as = renamed(holder.task, task) ? `, started as ${holder.task}, ${name} of this repository` : "";
-  return `${task} already has a ${kind} (${holder.state})${as}; stop run ${holder.id}, then start again`;
+  const next = stopping
+    ? `its delegation was retracted and wboard is still trying to stop run ${holder.id}; start again once it has ended`
+    : `stop run ${holder.id}, then start again`;
+  return `${task} already has a ${kind} (${holder.state})${as}; ${next}`;
 }
 
 /**
