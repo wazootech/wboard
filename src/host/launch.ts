@@ -1,4 +1,6 @@
 import { existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { SESSION_ENV } from "@/agent/registry.ts";
 import { PlanError, type Launch } from "@/host/plan.ts";
 import { runSync, start } from "@/core/proc/spawn.ts";
@@ -53,7 +55,10 @@ export function ensureWorktree(
 ): void {
   if (exists(launch.worktree)) return;
   const git = ["git", "-C", launch.repoDir];
-  const add = [...git, "worktree", "add"];
+  // No hooks run on the host while a branch is checked out: with a relative `core.hooksPath`, an existing branch would
+  // bring its own `post-checkout` (#547). The path is a folder that does not exist. Git LFS still checks files out,
+  // since its smudge filter is not a hook.
+  const add = [...git, "-c", `core.hooksPath=${join(tmpdir(), "wboard-no-hooks")}`, "worktree", "add"];
   const ref = (name: string) => exec([...git, "show-ref", "--verify", "--quiet", name]).code === 0;
   if (ref(`refs/heads/${launch.branch}`)) {
     // The branch exists from an earlier start; check it out instead.
