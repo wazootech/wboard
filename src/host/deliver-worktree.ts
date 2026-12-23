@@ -27,8 +27,11 @@ export function ownWorktree({ repoDir, worktree, branch }: Place): OwnWorktree {
     const root = dirname(dirname(repoDir));
     const commonDir = join(repoDir, ".git");
     const expected = fold(join(realpathSync.native(root), relative(root, worktree)));
-    // A `.git` that is a folder, or names nothing, fails here or at the next check.
-    const named = /^gitdir: (.+?)\r?\n?$/.exec(readFileSync(join(worktree, ".git"), "utf8"))?.[1] ?? "";
+    const dotGit = join(worktree, ".git");
+    // Read only a regular file: reading a pipe put there would never return.
+    if (!lstatSync(dotGit).isFile()) throw wrong("has no `.git` file of a worktree");
+    // A file that names nothing fails at the next check.
+    const named = /^gitdir: (.+?)\r?\n?$/.exec(readFileSync(dotGit, "utf8"))?.[1] ?? "";
     const adminDir = resolve(worktree, named);
     if (fold(dirname(realpathSync.native(adminDir))) !== real(join(commonDir, "worktrees")))
       throw wrong("points at another repository");
