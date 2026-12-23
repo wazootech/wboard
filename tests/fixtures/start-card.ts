@@ -118,7 +118,7 @@ export async function offerPage(server: (url: string, body?: Record<string, unkn
   const offers = { choices: ["m1|claude-code", "cloud|m"], selected: undefined as string | undefined };
   const globals = {
     document: { createElement: (tag: string) => new Node(tag) },
-    fetch: (url: string, init?: { body: string }) => server(url, init && JSON.parse(init.body)),
+    fetch: (url: string, init?: { body: string }) => server(url, init?.body ? JSON.parse(init.body) : undefined),
     token: "tok",
     startOptions: () => ({
       options: offers.choices.map((value) => ({ value, text: value })),

@@ -1,4 +1,4 @@
-import { GitHubUnavailable, TRY_AGAIN } from "@/presence/unavailable.ts";
+import { GitHubUnavailable } from "@/presence/unavailable.ts";
 import type { Fetch } from "@/core/fetch.ts";
 import type { SpendCode } from "@/hosted/codes.ts";
 import { clearCookie, readCookie, setCookie, withCookies } from "@/hosted/cookies.ts";
@@ -70,7 +70,8 @@ async function callback(request: Request, url: URL, deps: AuthDeps): Promise<Res
     member = await deps.verifier(saved.org)(grant.accessToken);
   } catch (error) {
     if (!(error instanceof GitHubUnavailable)) throw error;
-    return withCookies(notice(503, "GitHub did not answer", TRY_AGAIN, again(saved.org)), [clearState]);
+    const title = error.status === 403 ? "GitHub refused the check" : "GitHub did not answer";
+    return withCookies(notice(error.status, title, error.message, again(saved.org)), [clearState]);
   }
   if (!member) {
     const message = `Only members of the ${saved.org} GitHub org can open this board.`;

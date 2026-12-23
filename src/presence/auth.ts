@@ -1,5 +1,5 @@
 import type { Fetch } from "@/core/fetch.ts";
-import { GitHubUnavailable } from "@/presence/unavailable.ts";
+import { failedCheck, GitHubUnavailable } from "@/presence/unavailable.ts";
 import { keyedCache } from "@/web/cache.ts";
 
 /** Verify turns a bearer token into a GitHub login, or undefined when the token is not accepted. */
@@ -40,7 +40,7 @@ function githubMember(org: string, fetcher: Fetch, now: () => number): (token: s
     const user = await ask(token, "/user");
     // 401 is GitHub saying the token is no good.
     if (user.status === 401) return {};
-    if (!user.ok) throw new GitHubUnavailable();
+    if (!user.ok) throw await failedCheck(org, user);
     const body = (await user.json().catch(() => null)) as { login?: unknown; id?: unknown } | null;
     const { login: name, id } = body ?? {};
     if (typeof name !== "string") throw new GitHubUnavailable();
@@ -48,7 +48,7 @@ function githubMember(org: string, fetcher: Fetch, now: () => number): (token: s
     if (found.status === 204) return { login: name, ...(typeof id === "number" && { userId: id }) };
     // 404: not a member. 302: the token's own user is not one. 401: the token is no good.
     if ([302, 401, 404].includes(found.status)) return {};
-    throw new GitHubUnavailable();
+    throw await failedCheck(org, found);
   };
   return async (token) => {
     const key = await digest(token);

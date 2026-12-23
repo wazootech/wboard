@@ -470,9 +470,9 @@
           ...(payer && { payer }),
           ...(supersedes && { supersedes }),
         });
-        return fetch(`api/start-terms?${query}`)
+        return ask(`api/start-terms?${query}`)
           .then((r) => r.json())
-          .catch(() => ({}));
+          .catch(() => ({ error: "No answer. Click Start to try again." }));
       });
       // A click may send only what its card shows. `show` paints the line and the button and records both on the card.
       function show(card, painted) {
@@ -680,6 +680,8 @@
       }
 
       // startPicksStart
+      // A read a card waits on has a time limit, so a hung one does not hold its place in the queue.
+      const ask = (url) => fetch(url, { signal: AbortSignal.timeout(15_000) });
       // A board has hundreds of cards, and asking for them all at once runs into GitHub's limits. A card asks when it
       // is used, or on screen, at most four at a time.
       const lookups = [];
@@ -735,13 +737,13 @@
       }
       // startPicksEnd
       // The role list per repository for 60 seconds; the pending promise is shared, so many cards read once.
-      // A failed read is not remembered, so the next render tries again.
+      // A failed read is kept for 30 seconds only, so an outage is not asked about over and over.
       const roleLists = new Map();
       function rolesFor(task) {
         const repo = task.split("#")[0];
         const held = roleLists.get(repo);
         if (held && Date.now() - held.at < 60_000) return held.names;
-        const names = fetch(`api/roles?task=${encodeURIComponent(task)}`)
+        const names = ask(`api/roles?task=${encodeURIComponent(task)}`)
           .then((r) => r.json().then((body) => ({ ok: r.ok, body })))
           .then(({ ok, body }) => {
             if (!body || !Array.isArray(body.roles)) return undefined;
@@ -750,7 +752,7 @@
           .catch(() => undefined);
         roleLists.set(repo, { at: Date.now(), names });
         names.then((list) => {
-          if (!list || list.reason) roleLists.delete(repo);
+          if (!list || list.reason) roleLists.set(repo, { at: Date.now() - 30_000, names });
         });
         return names;
       }
@@ -922,7 +924,12 @@
             card.busy = card.done = false;
             paint();
           }
-          if (card.used && (pick.role || pick.gone || card.rolesFailed)) loadRoles();
+          if (!card.used || card.rolesQueued || !(pick.role || pick.gone || card.rolesFailed)) return;
+          card.rolesQueued = true;
+          lookUp(() => {
+            card.rolesQueued = false;
+            return loadRoles();
+          });
         };
         if (screen) {
           // What needs no read shows at once.

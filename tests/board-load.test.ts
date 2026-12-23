@@ -49,3 +49,40 @@ test("a card says to try again when GitHub gives no answer, and a click asks aga
   expect(line!.textContent).not.toBe("Try again in a minute.");
   expect(page.asked.filter((url) => url === "api/start-terms")).toHaveLength(2);
 });
+
+test("tabbing to a card asks for its terms, and a hung read frees the queue with try again", async () => {
+  const w = await loadWorld("hung", undefined);
+  const get = (url: string) => (url.includes("%231&") ? new Promise<Response>(() => {}) : w.get(url));
+  const page = boardPage(get, 5, 20);
+  const cards = page.draw(Array.from({ length: 10 }, (_, i) => `hung/r1#${i + 1}`));
+  await page.settle();
+  expect(counted(page.asked, "api/start-terms")).toBe(5);
+  expect(cards[0]!.options[1]!.textContent).toBe("No answer. Click Start to try again.");
+  cards[9]!.fire("focusin");
+  await page.settle();
+  expect(counted(page.asked, "api/start-terms")).toBe(6);
+});
+
+test("in an outage, refreshes read a repository's roles again only after a pause", async () => {
+  const w = await loadWorld("pause", undefined);
+  const get = async (url: string) =>
+    url.startsWith("api/roles") ? Response.json({ error: "down" }, { status: 503 }) : w.get(url);
+  const page = boardPage(get, 8);
+  const tasks = Array.from({ length: 8 }, (_, i) => `pause/r1#${i + 1}`);
+  page.draw(tasks);
+  await page.settle();
+  const realNow = Date.now;
+  const roles = () => counted(page.asked, "api/roles");
+  const first = roles();
+  try {
+    page.draw(tasks);
+    await page.settle();
+    expect(roles()).toBe(first);
+    Date.now = () => realNow() + 31_000;
+    page.draw(tasks);
+    await page.settle();
+    expect(roles()).toBe(first + 1);
+  } finally {
+    Date.now = realNow;
+  }
+});
