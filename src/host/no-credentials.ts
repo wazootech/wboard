@@ -1,6 +1,8 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { GIT_FAILED } from "@/core/scm/host-failures.ts";
 import { hostGit } from "@/host/host-git.ts";
+import { PlanError } from "@/host/plan.ts";
 
 /** Isolate returns the environment that withholds the person's GitHub credentials from a run in `repoDir`. */
 export type Isolate = (repoDir: string) => Record<string, string>;
@@ -19,7 +21,8 @@ export const WITHHELD = "withheld-by-wboard";
 function resets(repoDir: string, env: Record<string, string>): Record<string, string> {
   const listed = hostGit(["-C", repoDir, "config", "--list", "--name-only", "-z"], { env });
   // Without the list, a helper for one URL would still answer.
-  if (listed.code !== 0) throw new Error(`could not read the checkout's git settings: ${listed.stderr.trim()}`);
+  if (listed.code !== 0)
+    throw new PlanError(`could not read the checkout's git settings: ${listed.stderr.trim()}`, GIT_FAILED);
   const named = listed.stdout
     .split("\0")
     .filter((key) => /^(credential\.(.*\.)?helper|http\.(.*\.)?extraheader)$/i.test(key));
@@ -39,8 +42,9 @@ function resets(repoDir: string, env: Record<string, string>): Record<string, st
  * wins over `GIT_SSH` and every `core.sshCommand`.
  *
  * This stops mistakes. The run is a program of the person's, so it can unset a variable, ask the keyring itself or run
- * `ssh`. It can also read what is written in the checkout's settings: a token inside a remote's URL or a `url.*` rewrite
- * still works, as do a cookie file or client certificate named there, and settings that only a worktree includes.
+ * `ssh`. `gh auth token --user <login>` still prints that account's token, and `~/.netrc` still signs git in. A token
+ * inside a remote's URL or a `url.*` rewrite in the checkout's settings still works, as do a cookie file or client
+ * certificate named there, and a helper or header for one URL that only a worktree sets.
  */
 export const withoutCredentials: Isolate = (repoDir) => {
   const dir = join(repoDir, ".git", "wboard", "no-credentials");

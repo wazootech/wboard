@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { GIT_FAILED } from "@/core/scm/host-failures.ts";
 import { withoutCredentials, WITHHELD } from "@/host/no-credentials.ts";
-import { git } from "./fixtures/reviewer-repo.ts";
+import { git, reviewerRepo } from "./fixtures/reviewer-repo.ts";
 
 // Real git is slow to start on Windows.
 setDefaultTimeout(60_000);
@@ -101,4 +102,55 @@ test("the host's own settings from the environment stay, and its helper is empti
   });
   expect(name.stdout.trim()).toBe("kept");
   expect(asked(env)).not.toContain("from-helper");
+});
+
+test.each(["GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"])("%s is withheld", (name) => {
+  expect(withoutCredentials(dir)[name]).toBe(WITHHELD);
+});
+
+test("gh reads a config folder of the run's own, which is empty", () => {
+  const config = withoutCredentials(dir).GH_CONFIG_DIR as string;
+  expect(config.startsWith(dir)).toBe(true);
+  expect(readdirSync(config)).toEqual([]);
+});
+
+test("the system's git settings are not read", () => {
+  process.env.GIT_CONFIG_SYSTEM = join(dir, "system");
+  writeFileSync(process.env.GIT_CONFIG_SYSTEM, "[wboard]\n\tseen = yes\n");
+  const env = { ...process.env, ...withoutCredentials(dir) };
+  expect(spawnSync("git", ["-C", dir, "config", "wboard.seen"], { env, encoding: "utf8" }).stdout).toBe("");
+});
+
+// The checkout's list does not show a worktree's own settings, so only the general resets reach them.
+test("a helper and a header that only a worktree sets are emptied", () => {
+  git(dir, "commit", "--quiet", "--allow-empty", "-m", "x");
+  git(dir, "config", "extensions.worktreeConfig", "true");
+  git(dir, "worktree", "add", "--quiet", "tree");
+  const tree = join(dir, "tree");
+  git(tree, "config", "--worktree", "credential.helper", HELPER);
+  git(tree, "config", "--worktree", "http.extraheader", "x-a: one");
+  const env = { ...process.env, ...withoutCredentials(dir) };
+  const run = (args: string[], input = "") => spawnSync("git", ["-C", tree, ...args], { env, input, encoding: "utf8" });
+  expect(run(["credential", "fill"], `url=${URL}\n\n`).stdout).not.toContain("from-helper");
+  expect(run(["config", "--get-urlmatch", "http.extraheader", URL]).stdout.trim()).toBe("");
+});
+
+test("settings that cannot be read stop the run", () => {
+  appendFileSync(join(dir, ".git", "config"), "[broken\n");
+  expect(() => withoutCredentials(dir)).toThrow(expect.objectContaining({ said: GIT_FAILED }));
+});
+
+test("a review that cannot be held back says so in wboard's words and leaves no clone", async () => {
+  const repo = reviewerRepo({
+    isolate: (checkout) => {
+      appendFileSync(join(checkout, ".git", "config"), "[broken\n");
+      return withoutCredentials(checkout);
+    },
+  });
+  try {
+    expect(await repo.review("")).toMatchObject({ failed: true, reason: GIT_FAILED });
+    expect(existsSync(repo.cloneOf("hr_1"))).toBe(false);
+  } finally {
+    repo.remove();
+  }
 });
