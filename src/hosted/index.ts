@@ -43,7 +43,8 @@ const fetcher: Fetch = (input, init) => fetch(input, init);
 // A key is kept once it is made, never while it is being made: a request can't wait on another's promise.
 const keys = new Map<string, CryptoKey | undefined>();
 
-async function keyFor(use: string, secret: string, make: () => Promise<CryptoKey | undefined>) {
+/** keyFor keeps the key made for one use of one secret. */
+export async function keyFor(use: string, secret: string, make: () => Promise<CryptoKey | undefined>) {
   const name = `${use}\n${secret}`;
   if (!keys.has(name)) keys.set(name, await make());
   return keys.get(name);
@@ -84,6 +85,7 @@ export async function createHosted(
   orgs: Set<string>,
   presence: (org: string) => PresenceStub,
   boards: (org: string, login: string) => PresenceStub,
+  waitUntil?: (work: Promise<unknown>) => void,
 ): Promise<Hosted> {
   const app = await oauthApp(env);
   const now = Date.now;
@@ -92,7 +94,7 @@ export async function createHosted(
     root: () => root(orgs, typeof app !== "string"),
     auth: (request) => {
       if (typeof app === "string") return notice(503, "Not set up", `Sign-in is not configured: ${app}`);
-      const deps = { app, orgs, verifier, fetch: fetcher, now, spendCode };
+      const deps = { app, orgs, verifier, fetch: fetcher, now, spendCode, waitUntil };
       return new URL(request.url).pathname.startsWith("/auth/mcp/")
         ? handleMcpAuth(request, deps)
         : handleAuth(request, deps);
@@ -105,6 +107,7 @@ export async function createHosted(
         boards,
         fetch: fetcher,
         now,
+        waitUntil,
         anthropicKey: env.ANTHROPIC_API_KEY,
         cloudAdapter: cloudAdapter(env),
         factory: env.WBOARD_FACTORY,
