@@ -371,8 +371,9 @@ The adapter also says who pays for a run (#397): `api_key` when the run's own ou
 To add an adapter, implement `AgentAdapter` (`src/agent/contract.ts`), list it in `src/agent/registry.ts`, and add
 it to `tests/agent-conformance.test.ts` with samples of its program's real output, as `tests/fixtures/agent-claude.ts`
 does: command, finished runs with and without a price, failed, cut-off and forged runs, and its hooks. A program that
-prints events also gives `noEnd`, output without its last event; it is optional, and Claude Code's adapter does not
-notice it yet (#550). Then run `bun test tests/agent-conformance`. An adapter claims usage or cost only once it passes.
+prints events also gives `noEnd`, output without its last event; it is optional. Claude Code's events (a whole list,
+or JSON on every line, with a `system/init` event) are spoiled without a result. Then run
+`bun test tests/agent-conformance`. An adapter claims usage or cost only once it passes.
 
 A role runs where the writer ran unless the delegation names another runner (#256). Placement is a backend adapter,
 not a second loop: the same sync, reviewer start, gate, and fixer start drive cloud runs through the Managed Agents
