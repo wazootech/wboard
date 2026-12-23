@@ -1,9 +1,9 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { agentFor, clientAgent, hookAgent, SESSION_ENV } from "@/agent/registry.ts";
-import { attach, attachedHarness, attachNames, harnessesPath } from "@/commands/attach.ts";
+import { attach, attachNames, harnessesPath, readSessions, writeSession } from "@/commands/attach.ts";
 import { type HookPayload, runHook } from "@/commands/hook.ts";
 import { planLaunch } from "@/host/plan.ts";
 import { hostStart } from "@/hosted/host-start.ts";
@@ -27,8 +27,15 @@ afterEach(() => {
 async function hooked(payload: HookPayload, dir?: string): Promise<PresenceInput | undefined> {
   const puts: PresenceInput[] = [];
   const client = { put: async (input: PresenceInput) => (puts.push(input), input) } as unknown as PresenceClient;
-  const named = dir ? (id: string) => attachedHarness(id, harnessesPath(dir)) : () => undefined;
-  await runHook(payload, { presence: () => client, now: () => 0, attached: () => "acme/app#9", named });
+  // No folder given: a file that is not there, never the real one of whoever runs the tests.
+  const harnesses = harnessesPath(dir ?? join(tmpdir(), "wboard-no-names"));
+  const release = async () => {};
+  await runHook(payload, {
+    presence: () => ({ ...client, release }),
+    now: () => 0,
+    attached: () => "acme/app#9",
+    harnesses,
+  });
   return puts[0];
 }
 
@@ -95,4 +102,24 @@ test("a session the host opens is told the agent of its harness", () => {
   const config = { org: "acme", machine: "box", host: { root: "/w", harnesses } };
   for (const harness of ["codex", "wrapper"])
     expect(planLaunch(config, { task: "acme/app#1", harness }, () => true, 0).env.WBOARD_AGENT).toBe(harness);
+});
+
+test("a damaged or missing harness file never fails a hook, and leaves the sender's name", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "wboard-names-"));
+  const start = { hook_event_name: "SessionStart", session_id: "s1" };
+  for (const text of [undefined, "", "{", "null", "[1]", '{"s1":7}']) {
+    if (text !== undefined) writeFileSync(harnessesPath(dir), text);
+    expect(await hooked(start, dir)).toMatchObject({ harness: "claude-code", agent: "claude" });
+    expect(await hooked({ ...start, hook_event_name: "SessionEnd" }, dir)).toBeUndefined();
+    if (text !== undefined) expect(readFileSync(harnessesPath(dir), "utf8")).toBe(text);
+  }
+});
+
+test("a session's end and a detach take its harness out of the file", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "wboard-names-"));
+  const file = harnessesPath(dir);
+  for (const id of ["s1", "s2", "s3"]) writeSession(id, "wrapper", file);
+  await hooked({ hook_event_name: "SessionEnd", session_id: "s1" }, dir);
+  await attach(undefined, { session: "s2", assign: false, clear: true }, { dir });
+  expect(readSessions(file)).toEqual({ s3: "wrapper" });
 });

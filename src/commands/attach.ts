@@ -55,6 +55,19 @@ export function writeSession(id: string, task: string | undefined, file = sessio
   writeFileSync(file, `${JSON.stringify(sessions, null, 2)}\n`);
 }
 
+/**
+ * forgetHarness drops a session's named harness, so the file does not grow for ever. It never throws: a file that
+ * cannot be written must not fail a hook or a detach.
+ */
+export function forgetHarness(id: string, file = harnessesPath()): void {
+  if (attachedHarness(id, file) === undefined) return;
+  try {
+    writeSession(id, undefined, file);
+  } catch {
+    // The entry stays; the next end or detach of this session tries again.
+  }
+}
+
 /** attachNames is the harness and agent an attached session is claimed as: the flags, then the environment. */
 export function attachNames(options: HoldOptions, env: Record<string, string | undefined> = process.env) {
   const harness = options.harness ?? env.WBOARD_HARNESS ?? DEFAULT_AGENT.id;
@@ -74,7 +87,7 @@ export async function attach(task: string | undefined, options: AttachOptions, d
   const [sessions, harnesses] = [sessionsPath(deps.dir), harnessesPath(deps.dir)];
   if (options.clear) {
     writeSession(id, undefined, sessions);
-    writeSession(id, undefined, harnesses);
+    forgetHarness(id, harnesses);
     process.stdout.write(`detached ${id}\n`);
     return;
   }

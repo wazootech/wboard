@@ -573,7 +573,8 @@ wboard attach --clear --session <session-id>          # forget it
 
 This claims the work item and records the session in `~/.config/wboard/sessions.json`, which stays on the machine. When
 `WBOARD_TASK` is unset, `wboard hook` looks up the hook's `session_id` there, so the attached session sends heartbeats
-like one the host started. The record outlives the session, so a resumed session claims the work item again.
+like one the host started. The record outlives the session, so a resumed session claims the work item again. A harness
+named with `--harness` or `WBOARD_HARNESS` is kept in `harnesses.json` beside it, until it ends or is detached.
 
 ### Start
 

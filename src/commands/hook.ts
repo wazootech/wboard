@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { text as readAll } from "node:stream/consumers";
 import type { HookPayload } from "@/agent/contract.ts";
 import { agentFor, hookAgent } from "@/agent/registry.ts";
-import { attachedHarness, attachedTask, hookSession } from "@/commands/attach.ts";
+import { attachedHarness, attachedTask, forgetHarness, harnessesPath, hookSession } from "@/commands/attach.ts";
 import { holdInput, presenceFor } from "@/commands/claim.ts";
 import { inboxOutput } from "@/commands/hook-inbox.ts";
 import type { PresenceClient } from "@/presence/client.ts";
@@ -59,8 +59,8 @@ export interface HookDeps {
   now: () => number;
   /** attached returns the task `wboard attach` tied a session id to (default: the per-user sessions file). */
   attached?: (id: string) => string | undefined;
-  /** named returns the harness `wboard attach` was given for a session id (default: the per-user file). */
-  named?: (id: string) => string | undefined;
+  /** harnesses is the file of the harnesses `wboard attach` was given (default: the per-user one). */
+  harnesses?: string;
 }
 
 /** HookTarget is the task a hook event acts on, and the presence session that holds it. */
@@ -84,12 +84,17 @@ export async function runHook(payload: HookPayload, deps: HookDeps): Promise<Hoo
   const target = action === "none" ? undefined : hookTarget(payload, deps);
   if (!target) return "none";
   const { task, session } = target;
-  if (action === "end") return (await deps.presence().release(task, session), action);
+  const names = deps.harnesses ?? harnessesPath();
+  if (action === "end") {
+    // Before the release, so a server that cannot be reached leaves no entry behind.
+    forgetHarness(hookSessionId(payload), names);
+    return (await deps.presence().release(task, session), action);
+  }
   if (action === "beat" && throttled(session, deps.now())) return "none";
   const note = action === "start" ? "session started" : undefined;
   const from = hookAgent(payload);
   // A harness that was named, in the environment or to `attach`, is who acts; only without one is it the sender.
-  const named = process.env.WBOARD_HARNESS ?? (deps.named ?? attachedHarness)(hookSessionId(payload));
+  const named = process.env.WBOARD_HARNESS ?? attachedHarness(hookSessionId(payload), names);
   const harness = named ?? from.id;
   const agent = process.env.WBOARD_AGENT ?? (named ? agentFor(named).agent : from.agent);
   const url = from.presence.sessionUrl?.(process.env);
