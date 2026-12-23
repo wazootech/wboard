@@ -10,8 +10,23 @@ export interface ScanOptions {
 
 // A string with no space and no capital is a key, an ID, or a path, not text a person reads.
 const NAME_ONLY = /^[a-z0-9_.:/?&=#*|@$-]*$/;
-const VISIBLE_ATTRIBUTE = /\b(?:alt|title|placeholder|aria-label|content|label)\s*=\s*("[^"]*"|'[^']*')/g;
+const VISIBLE_ATTRIBUTE = /\b(?:alt|title|placeholder|aria-label|content|label|value)\s*=\s*("[^"]*"|'[^']*')/g;
 const REGEX_MAY_FOLLOW = /(?:^|[(,=:[!&|?{};+*%<>~^-]|\b(?:return|typeof|case))\s*$/;
+// A string after one of these keys is shown to a person even when it is a single lowercase word.
+const TEXT_KEY = /\b(?:label|title|text|placeholder|description|message|heading|caption)["']?\s*[:=]\s*$/;
+const CSS_CONTENT = /\bcontent\s*:\s*("[^"\n]*"|'[^'\n]*')/g;
+
+/** closesStatementHead says whether the text before a `/` ends with the `)` of an if, while, for or with. */
+function closesStatementHead(before: string): boolean {
+  const trimmed = before.trimEnd();
+  if (!trimmed.endsWith(")")) return false;
+  let depth = 0;
+  for (let i = trimmed.length - 1; i >= 0; i--) {
+    if (trimmed[i] === ")") depth++;
+    else if (trimmed[i] === "(" && --depth === 0) return /\b(?:if|while|for|with)\s*$/.test(trimmed.slice(0, i));
+  }
+  return false;
+}
 
 /** codeMask keeps the string and template text of TypeScript or JavaScript, and its comments when asked. */
 export function codeMask(source: string, options: ScanOptions): string {
@@ -26,7 +41,8 @@ export function codeMask(source: string, options: ScanOptions): string {
   const quoted = (quote: string): void => {
     const from = at;
     while (at < source.length && source[at] !== quote && source[at] !== "\n") at += source[at] === "\\" ? 2 : 1;
-    if (!NAME_ONLY.test(source.slice(from, at))) keep(from, at);
+    if (!NAME_ONLY.test(source.slice(from, at)) || TEXT_KEY.test(source.slice(Math.max(0, from - 24), from - 1)))
+      keep(from, at);
     at++;
   };
   const template = (): void => {
@@ -61,7 +77,11 @@ export function codeMask(source: string, options: ScanOptions): string {
     const char = source[at] ?? "";
     if (source.startsWith("//", at)) comment("\n");
     else if (source.startsWith("/*", at)) comment("*/");
-    else if (char === "/" && REGEX_MAY_FOLLOW.test(source.slice(Math.max(0, at - 12), at))) regex();
+    else if (
+      char === "/" &&
+      (REGEX_MAY_FOLLOW.test(source.slice(Math.max(0, at - 12), at)) || closesStatementHead(source.slice(0, at)))
+    )
+      regex();
     else {
       at++;
       if (char === '"' || char === "'") quoted(char);
@@ -88,8 +108,11 @@ export function htmlMask(source: string, options: ScanOptions): string {
   for (const match of source.matchAll(parts)) {
     const [whole, element, body] = match;
     if (element === "script") put(match.index + whole.indexOf(">") + 1, codeMask(body ?? "", options));
-    else if (element === "style") continue;
-    else if (whole.startsWith("<!--")) {
+    else if (element === "style") {
+      const start = match.index + whole.indexOf(">") + 1;
+      for (const css of (body ?? "").matchAll(CSS_CONTENT))
+        put(start + css.index + css[0].indexOf(css[1]!) + 1, css[1]!.slice(1, -1));
+    } else if (whole.startsWith("<!--")) {
       if (options.comments) put(match.index + 4, whole.slice(4, -3));
     } else if (whole.startsWith("<")) {
       for (const attribute of whole.matchAll(VISIBLE_ATTRIBUTE))
