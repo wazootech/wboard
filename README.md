@@ -18,52 +18,61 @@ Chrome or Edge; set `CHROME` to its path if it is somewhere else).
 
 ## Get started
 
-wboard runs per GitHub org. Join a board your org already runs, or run your own. Either way you need
-[Node](https://nodejs.org) 22 or newer and a signed-in [`gh`](https://cli.github.com).
+wboard runs per GitHub org. Join a board your org already runs, or run your own.
 
 ### Join a board
 
 Ask your org for its board's address, `https://<host>/<org>`. You need to be a member of the org; there is nothing
-else to be added to.
+else to be added to. Each step below is useful without the next.
 
-1. Install wboard:
+1. **In the browser, nothing to install:** open `https://<host>/<org>/` and sign in with GitHub to see who holds what.
+   Press **Start** on an unheld todo card to send a [cloud run](#cloud-runs-who-pays-and-which-model) to work on it,
+   if your board has cloud runs turned on.
 
-   ```sh
-   npm install -g @wazootech/wboard
-   ```
+2. **Claude Code, one command:** add your board's [hosted connector](#hosted-connector), so Claude Code can claim
+   work items with nothing installed.
 
-2. Save this as `~/.config/wboard/wboard.yml`, with your org, its board's address, and the project board it tracks
-   (see [`wboard.example.yml`](wboard.example.yml) for other sources):
+3. **The CLI:** for this you need [Node](https://nodejs.org) 22 or newer and a signed-in
+   [`gh`](https://cli.github.com).
 
-   ```yaml
-   org: <org>
-   server: https://<host>/<org>
-   sources:
-     - project: <number>
-       status: [Todo, In Progress]
-   ```
+   1. Install wboard:
 
-3. Open `https://<host>/<org>/` and sign in with GitHub.
-4. Pick a work item and hold it. Your card shows you within seconds:
+      ```sh
+      npm install -g @wazootech/wboard
+      ```
 
-   ```sh
-   wboard next --limit 3
-   wboard claim <org>/<repo>#<number> --note "trying wboard"
-   wboard release <org>/<repo>#<number>
-   ```
+   2. Save this as `~/.config/wboard/wboard.yml`, with your org, its board's address, and the project board it tracks
+      (see [`wboard.example.yml`](wboard.example.yml) for other sources):
 
-5. Connect Claude Code, so your sessions hold their work items themselves:
+      ```yaml
+      org: <org>
+      server: https://<host>/<org>
+      sources:
+        - project: <number>
+          status: [Todo, In Progress]
+      ```
 
-   ```sh
-   claude mcp add --scope user wboard -- wboard mcp
-   ```
+   3. Pick a work item and hold it. Your card shows you within seconds:
 
-   For heartbeats that do not depend on the model, add the hooks in [Agents](#agents).
+      ```sh
+      wboard next --limit 3
+      wboard claim <org>/<repo>#<number> --note "trying wboard"
+      wboard release <org>/<repo>#<number>
+      ```
+
+   4. Connect Claude Code through the CLI, in place of step 2's connector, so your sessions hold their work items
+      themselves:
+
+      ```sh
+      claude mcp add --scope user wboard -- wboard mcp
+      ```
+
+      For heartbeats that do not depend on the model, add the hooks in [Agents](#agents).
 
 ### Run your own board
 
-To try it alone, `wboard serve --port 4900` runs the presence server on your machine, with no Cloudflare account, and
-`server: http://127.0.0.1:4900` points the CLI at it. See [Presence](#presence).
+To try it alone, [install wboard](#install); then `wboard serve --port 4900` runs the presence server on your machine,
+with no Cloudflare account, and `server: http://127.0.0.1:4900` points the CLI at it. See [Presence](#presence).
 
 For a board your whole org shares, an org owner:
 
@@ -659,10 +668,15 @@ Claude Code's `system/init` event, which plain `--output-format json` does not; 
 then:
 
 - builds each prompt itself from the run's role; the server sends only the work item, the role, the model and the budget;
-- runs a writer and a fixer in `worktrees/<repo>/wboard-<number>`, and a reviewer in a `-review` worktree beside it,
-  with the pull request's head checked out, reading the issue and diff with your own token. The reviewer runs without
-  your `gh` login and git credential helpers, and with git over SSH turned off. These stop mistakes, not an agent that
-  works around them, so its goal still says to change nothing;
+- runs a writer and a fixer in `worktrees/<repo>/wboard-<number>`, and a reviewer in a new clone beside it
+  (`wboard-<number>-review-<run>`), with the pull request's head checked out, reading the issue and diff with your own
+  token. The clone has its own git config and hooks and no remote, borrows the checkout's git objects, and leaves LFS
+  files as pointers. It is deleted after the review;
+- runs the reviewer without your `gh` login and git credential helpers, and with git over SSH turned off. These stop
+  mistakes, not an agent that works around them, so its goal still says to change nothing;
+- discards a review that changed a tracked file, the commit, a branch, the staged files or git's settings in its clone,
+  and the card says why. New files are only logged. An old `-review` worktree is left in place: remove it with
+  `git worktree remove`;
 - keeps a reviewer's findings in the checkout's `.git/wboard/` folder for the fixer, and sends the board the last
   line's reading, token counts, each finding's severity, path and line number, and a hash of the output. Transcripts
   and finding text never leave the machine.

@@ -11,7 +11,8 @@ const JSON_RUN = ["claude", "-p", "--output-format", "json"];
 const init = (apiKeySource: unknown) => JSON.stringify({ type: "system", subtype: "init", apiKeySource });
 const result = claudeJson("done");
 const list = (source: unknown) => `[${init(source)},${result}]`;
-const who = (env: Record<string, string>, stdout = result, command = JSON_RUN) => claudeBilling({ command, env, stdout });
+const who = (env: Record<string, string>, stdout = result, command = JSON_RUN) =>
+  claudeBilling({ command, env, stdout });
 
 test.each([
   ["ANTHROPIC_API_KEY", "api_key"],

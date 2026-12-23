@@ -37,6 +37,7 @@ export function finish(
   { code, stdout, stderr, signal }: RunResult,
   { seconds, billing }: { seconds: number; billing: Billing },
   deps: RunDeps,
+  changed?: string,
 ): HostStatus {
   const { id, harness, role } = message;
   const out = agentFor(harness).readResult(stdout);
@@ -44,6 +45,11 @@ export function finish(
   if (price || billing !== "unknown") deps.log(`${id} on ${place.task} ended: ${price}${PAID[billing]}`);
   // Every host run still costs wboard nothing: counting API key spend is a later part of #397.
   const usage = out.usage ? { usage: { activeSeconds: seconds, ...out.usage, cents: 0 } } : {};
+  // A reviewer that changed its clone is not read at all: no verdict, and no findings for a fixer (#396).
+  if (changed) {
+    deps.log(`${id} on ${place.task}: ${changed}`);
+    return ended(id, changed, usage);
+  }
   const { text, spoiled } = out;
   if (role.kind === "reviewer") {
     const review = readReview(text);
