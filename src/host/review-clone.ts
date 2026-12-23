@@ -5,10 +5,11 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 import { REFUSED } from "@/backend/review-policy/verdict.ts";
 import { changesSince, cloneState } from "@/host/clone-state.ts";
 import { hostGit } from "@/host/host-git.ts";
@@ -23,7 +24,7 @@ export interface ReviewCheckout {
 }
 
 /** Checkout makes a reviewer's clone of `repoDir` at `sha` in the folder `cwd`, which is one run's own. */
-export type Checkout = (repoDir: string, cwd: string, sha: string) => ReviewCheckout;
+export type Checkout = (repoDir: string, cwd: string, sha: string, log: (line: string) => void) => ReviewCheckout;
 
 /** live holds the folders of the reviews in progress, which a cleanup leaves alone. */
 const live = new Set<string>();
@@ -32,43 +33,65 @@ const live = new Set<string>();
 const MARKER = "wboard-review-clone";
 
 // A record is a file named as its clone's folder, holding the process ID of the host that made the folder.
-function drop(cwd: string, record: string): void {
+/**
+ * check throws unless `folder` is a real folder that no link leads to from the host's `root`: a reviewer could swap a
+ * clone, or a folder above it, for a link to anything the person has.
+ */
+function check(root: string, folder: string): void {
+  const fold = (path: string) => (process.platform === "win32" ? path.toLowerCase() : path);
+  const expected = join(realpathSync.native(root), relative(root, folder));
+  if (!lstatSync(folder).isDirectory() || fold(realpathSync.native(folder)) !== fold(expected))
+    throw new Error(`${folder} is a link, or is reached through one, so it is left alone`);
+}
+
+/** drop deletes a clone, then its record. It stops, keeping both, at the first path that is not clearly the clone's. */
+function drop(root: string, cwd: string, record: string): void {
+  // rmSync removes a link it meets and never follows it, so only the folders named to it here need checking.
   const gone = { recursive: true, force: true };
-  // `.git` and then its marker go last, so a clone that is only partly removed is still recognized later. A link in
-  // either place is never followed.
-  const order = [
-    [cwd, ".git"],
-    [join(cwd, ".git"), MARKER],
-  ] as const;
-  for (const [folder, last] of order) {
-    if (!lstatSync(folder, { throwIfNoEntry: false })?.isDirectory()) continue;
-    for (const name of readdirSync(folder)) if (name !== last) rmSync(join(folder, name), gone);
+  const empty = (folder: string, last: string) => {
+    for (const name of readdirSync(folder)) {
+      if (name === last) continue;
+      check(root, folder);
+      rmSync(join(folder, name), gone);
+    }
+  };
+  if (lstatSync(cwd, { throwIfNoEntry: false })) {
+    // `.git` and then its marker go last, so a clone that is only partly removed is still recognized later.
+    check(root, cwd);
+    empty(cwd, ".git");
+    const dotGit = join(cwd, ".git");
+    if (lstatSync(dotGit, { throwIfNoEntry: false })?.isDirectory()) empty(dotGit, MARKER);
+    check(root, cwd);
+    rmSync(cwd, gone);
   }
-  rmSync(cwd, gone);
   rmSync(record, { force: true });
 }
 
 /**
- * ended says whether a record is for a clone of a run that has ended, and the folder is one wboard may delete: a
- * review clone's name, and its marker or nothing in it, since a record can be planted. When in doubt, such as a
- * process ID that runs again as something else, it says no.
+ * ended says whether a record is for a run that has ended; when in doubt, such as a process ID that runs again as
+ * something else, it says no. It throws for a folder that is not a clone wboard made: a record can be planted, so the
+ * folder needs a review clone's name, and its marker or nothing in it.
  */
 function ended(cwd: string, record: string): boolean {
   const owner = Number(readFileSync(record, "utf8"));
-  if (!/-review-[\w-]+$/.test(cwd) || !(owner > 0)) return false;
-  if (owner === process.pid ? live.has(cwd) : alive(owner)) return false;
-  return !existsSync(cwd) || existsSync(join(cwd, ".git", MARKER)) || readdirSync(cwd).length === 0;
+  if (!(owner > 0) || (owner === process.pid ? live.has(cwd) : alive(owner))) return false;
+  if (!lstatSync(cwd, { throwIfNoEntry: false })) return true;
+  const ours = existsSync(join(cwd, ".git", MARKER)) || readdirSync(cwd).length === 0;
+  if (!/-review-[\w-]+$/.test(cwd) || !ours)
+    throw new Error("it is not a review clone wboard made, so it is left alone");
+  return true;
 }
 
 /** removeEnded deletes, best effort, the clones in `folder` that wboard made for runs that have ended. */
-function removeEnded(records: string, folder: string): void {
+function removeEnded(root: string, records: string, folder: string, log: (line: string) => void): void {
   for (const name of existsSync(records) ? readdirSync(records) : []) {
     const cwd = join(folder, name);
     const record = join(records, name);
     try {
-      if (ended(cwd, record)) drop(cwd, record);
-    } catch {
-      // A locked file keeps the folder and its record for a later review; this one goes on.
+      if (ended(cwd, record)) drop(root, cwd, record);
+    } catch (error) {
+      // The folder and its record stay for a later review; this one goes on.
+      log(`could not remove ${cwd}: ${(error as Error).message}`);
     }
   }
 }
@@ -108,10 +131,12 @@ function clone(commonDir: string, cwd: string, sha: string): void {
  * state is read before the reviewer starts and held in the host's memory, out of the reviewer's reach. It records each
  * folder in the checkout's `.git/wboard/reviews/`, so a later review can delete what an ended run left.
  */
-export const reviewClone: Checkout = (repoDir, cwd, sha) => {
+export const reviewClone: Checkout = (repoDir, cwd, sha, log) => {
+  // The host's root holds `repos/<repo>` and `worktrees/<repo>`.
+  const root = dirname(dirname(repoDir));
   const commonDir = join(repoDir, ".git");
   const records = join(commonDir, "wboard", "reviews");
-  removeEnded(records, dirname(cwd));
+  removeEnded(root, records, dirname(cwd), log);
   if (existsSync(cwd)) throw new PlanError(`${cwd} exists and was not made for this run, so it is left alone`);
   const record = join(records, basename(cwd));
   mkdirSync(records, { recursive: true });
@@ -128,7 +153,7 @@ export const reviewClone: Checkout = (repoDir, cwd, sha) => {
     },
     remove() {
       live.delete(cwd);
-      drop(cwd, record);
+      drop(root, cwd, record);
     },
   };
 };

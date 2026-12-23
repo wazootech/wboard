@@ -50,7 +50,7 @@ function checkoutHead(place: Place, cwd: string, sha: string, pull: number, deps
   const old = `${place.worktree}-review`;
   if (deps.exists(old))
     deps.log(`${old} is an old review worktree that wboard no longer uses; remove it with \`git worktree remove\``);
-  return deps.checkout(place.repoDir, cwd, sha);
+  return deps.checkout(place.repoDir, cwd, sha, deps.log);
 }
 
 /**

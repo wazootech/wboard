@@ -1,6 +1,16 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { reviewClone } from "@/host/review-clone.ts";
@@ -121,7 +131,10 @@ test("a link a reviewer left is removed, never followed", async () => {
   const outside = join(repo.root, "outside");
   mkdirSync(outside);
   writeFileSync(join(outside, "keep"), "x");
-  await repo.review(`fs.symlinkSync(${JSON.stringify(outside)}, "link", "junction");`);
+  const target = JSON.stringify(outside);
+  await repo.review(`
+    fs.mkdirSync("node_modules");
+    for (const link of ["link", "node_modules/link"]) fs.symlinkSync(${target}, link, "junction");`);
   expect(existsSync(repo.cloneOf("hr_1"))).toBe(false);
   expect(existsSync(join(outside, "keep"))).toBe(true);
 });
@@ -135,7 +148,7 @@ test("a reviewer that deletes its .git loses its review, and the next one runs",
 
 test("a second clone leaves one in use alone, and removes what an ended run left", async () => {
   git(repo.repoDir, "fetch", "--quiet", "origin", "pull/2/head");
-  const running = reviewClone(repo.repoDir, repo.cloneOf("hr_a"), repo.head);
+  const running = reviewClone(repo.repoDir, repo.cloneOf("hr_a"), repo.head, () => {});
   leftover(repo.cloneOf("hr_old"), gone());
   expect((await repo.review("", "hr_b")).review?.verdict).toBe("merge");
   expect(existsSync(repo.cloneOf("hr_a"))).toBe(true);
@@ -170,7 +183,7 @@ test("a relative hooks path never runs the pull request's own hook on the host",
 test("a partly removed clone keeps its marker, and a later review removes it", async () => {
   git(repo.repoDir, "fetch", "--quiet", "origin", "pull/2/head");
   const cwd = repo.cloneOf("hr_a");
-  const clone = reviewClone(repo.repoDir, cwd, repo.head);
+  const clone = reviewClone(repo.repoDir, cwd, repo.head, () => {});
   const held = join(cwd, "node_modules", "held");
   mkdirSync(held, { recursive: true });
   writeFileSync(join(held, "file"), "x");
@@ -183,6 +196,52 @@ test("a partly removed clone keeps its marker, and a later review removes it", a
   }
   await repo.review("", "hr_b");
   expect(existsSync(cwd)).toBe(false);
+});
+
+test("the marker goes after the rest of .git", async () => {
+  git(repo.repoDir, "fetch", "--quiet", "origin", "pull/2/head");
+  const cwd = repo.cloneOf("hr_a");
+  const clone = reviewClone(repo.repoDir, cwd, repo.head, () => {});
+  // Sorted after the marker, so a removal in name order would take the marker first.
+  const held = join(cwd, ".git", "zz-held");
+  mkdirSync(held);
+  writeFileSync(join(held, "file"), "x");
+  const release = await hold(held);
+  try {
+    expect(() => clone.remove()).toThrow();
+    expect(existsSync(join(cwd, ".git", "wboard-review-clone"))).toBe(true);
+  } finally {
+    await release();
+  }
+});
+
+test("a clone swapped for a link to the person's checkout is left alone, and so is the checkout", async () => {
+  git(repo.repoDir, "fetch", "--quiet", "origin", "pull/2/head");
+  const cwd = repo.cloneOf("hr_a");
+  const clone = reviewClone(repo.repoDir, cwd, repo.head, () => {});
+  rmSync(cwd, { recursive: true });
+  symlinkSync(repo.repoDir, cwd, "junction");
+  const files = () => readdirSync(repo.repoDir, { recursive: true }).length;
+  const before = files();
+  expect(() => clone.remove()).toThrow("left alone");
+  expect(files()).toBe(before);
+  // A later review's cleanup meets the same link, and only adds its own record and objects.
+  expect((await repo.review("", "hr_b")).review?.verdict).toBe("merge");
+  expect(repo.logs.join("\n")).toContain("left alone");
+  expect(existsSync(join(repo.repoDir, "a.txt"))).toBe(true);
+  git(repo.repoDir, "fsck");
+  git(repo.repoDir, "status");
+});
+
+test("a clone reached through a linked parent folder is left alone", () => {
+  git(repo.repoDir, "fetch", "--quiet", "origin", "pull/2/head");
+  const cwd = repo.cloneOf("hr_a");
+  const clone = reviewClone(repo.repoDir, cwd, repo.head, () => {});
+  const moved = join(repo.root, "moved");
+  renameSync(join(repo.worktree, ".."), moved);
+  symlinkSync(moved, join(repo.worktree, ".."), "junction");
+  expect(() => clone.remove()).toThrow("left alone");
+  expect(existsSync(join(cwd, "a.txt"))).toBe(true);
 });
 
 test("an emptied folder that could not be removed is removed later", async () => {
