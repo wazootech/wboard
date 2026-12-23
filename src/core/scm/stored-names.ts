@@ -1,3 +1,4 @@
+import { repoRefProblem } from "@/core/scm/check.ts";
 import { referenceName, repositoryName } from "@/core/scm/github.ts";
 import type { RepoId } from "@/core/scm/types.ts";
 
@@ -88,6 +89,8 @@ export function collectNames(value: unknown, found: Found, key = ""): void {
   } else if (Array.isArray(value)) {
     for (const item of value) collectNames(item, found, key);
   } else if (typeof value === "object" && value !== null) {
+    // A whole repository reference names no `owner/repo`: its `repo` is wboard's own ID, which no rename changes.
+    if (repoRefProblem(value) === undefined) return;
     for (const [field, item] of Object.entries(value)) if (!FREE_TEXT.has(field)) collectNames(item, found, field);
   }
 }

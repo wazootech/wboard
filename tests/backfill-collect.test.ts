@@ -68,6 +68,28 @@ describe("collecting stored names (#250)", () => {
     ]);
   });
 
+  test("a repository reference beside the name is not an unreadable name, and a broken one is", async () => {
+    const ref = { repo: "repo_0b0e8f5e-1111-4222-8333-444455556666", binding: { provider: GITHUB, id: "7" } };
+    const read = async (repo: unknown) => {
+      const w = world();
+      const item = { repo, kind: "issue", id: "1" };
+      w.insert("sessions", { task: "acme/one#1", started_at: 50, detail: w.json({ workItemRef: item }) });
+      w.insert("verdicts", {
+        work_item: "acme/one#1",
+        recorded_at: 60,
+        pull_request: "",
+        detail: w.json({ changeRef: item }),
+      });
+      w.insert("seals", { captured_at: 70, detail: w.json({ scopes: ["acme/one"], scopeRefs: [repo] }) });
+      const { names, unreadable } = await storedNames(w.sql, w.store);
+      return { names: names.map((n) => n.name), unreadable };
+    };
+    expect(await read(ref)).toEqual({ names: ["acme/one"], unreadable: {} });
+    const all = { runs: 1, verdicts: 1, seals: 1 };
+    for (const broken of [{ ...ref, repo: "repo_1" }, { repo: ref.repo }, { ...ref, name: "acme/one" }])
+      expect(await read(broken)).toEqual({ names: ["acme/one"], unreadable: all });
+  });
+
   test("a record that cannot be read or has no date is said, never dropped quietly", async () => {
     const w = world();
     w.insert("sessions", { task: "acme", started_at: 50, detail: "{" });
