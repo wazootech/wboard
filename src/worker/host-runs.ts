@@ -1,7 +1,10 @@
-import type { NativeStatus, Usage } from "@/backend/contract.ts";
-import type { HostStatus, RunMessage } from "@/presence/run-wire.ts";
+import { CHECK_AGENT, type HostStatus, type RunMessage } from "@/presence/run-wire.ts";
+import type { HostRunEntry, HostRunReading } from "@/worker/host-entry.ts";
 import { keepListed, listed } from "@/worker/host-lists.ts";
+import { QUIET_GRACE_MS, watch } from "@/worker/host-quiet.ts";
 import type { VaultStorage } from "@/worker/vault.ts";
+
+export type { HostRunEntry, HostRunReading };
 
 /** HOST_SILENT_MS is how long a run may go unheard while its host is disconnected before it ends failed (#256). */
 export const HOST_SILENT_MS = 30 * 60_000;
@@ -24,35 +27,15 @@ export const PREPARE_SILENT_MS = 10 * 60_000;
 /** STALLED is why a reviewer that went quiet while preparing fails: it is a no-show, so it is started again (#388). */
 export const STALLED = `the host went silent while preparing the review: ${NEVER_TAKEN}`;
 
+/** WENT_QUIET is why a run fails when its host is awake and connected but the run stopped reporting (#536). */
+export const WENT_QUIET = `the run reported nothing for ${HOST_SILENT_MS / 60_000} minutes while its host was connected; ${CHECK_AGENT}`;
+
 /** UNSENT is wboard's own refusal of a send to a host that is away, alone or as a review's failure reason. */
 const UNSENT = new RegExp(`^(the review did not start: )?the host \\S+ ${NOT_CONNECTED}$`);
 
 /** isNoShow says whether a failure reason means the host never reported on the run (#374): never taken, or no host. */
 export function isNoShow(reason: string | undefined): boolean {
   return !!reason && (reason.endsWith(NEVER_TAKEN) || UNSENT.test(reason));
-}
-
-/** HostRunEntry is what the org keeps about one host run: where it was sent, and the latest status from there. */
-export interface HostRunEntry {
-  login: string;
-  machine: string;
-  /** lastAt is when the run was sent or last reported, in ms since the epoch. */
-  lastAt: number;
-  /** run is the message sent, kept until the host first reports so it can be sent again. Never prompt text. */
-  run?: RunMessage;
-  /** sentAt is when the run was last sent, in ms since the epoch. */
-  sentAt?: number;
-  /** again is true once the run was sent a second time for want of a status. */
-  again?: boolean;
-  status?: Omit<HostStatus, "type" | "id">;
-  /** dropped is true once the run was stopped before it ended, so a status that still comes is answered with a stop. */
-  dropped?: true;
-}
-
-/** HostRunReading is a host run's state and usage as the adapter reads them. */
-export interface HostRunReading {
-  status: NativeStatus;
-  usage?: Usage;
 }
 
 const key = (id: string) => `hostrun:${id}`;
@@ -84,7 +67,7 @@ export class HostRuns {
     const { type: _type, id: _id, ...rest } = status;
     // A reviewer that ended without ever launching was never taken (#388).
     if (rest.state === "ended" && rest.preparing) rest.reason = `${rest.reason}: ${NEVER_TAKEN}`;
-    const { run: _run, sentAt: _sentAt, again: _again, ...kept } = entry;
+    const { run: _run, sentAt: _sentAt, again: _again, quiet: _quiet, ...kept } = entry;
     this.storage.put<HostRunEntry>(key(status.id), { ...kept, status: rest, lastAt: this.now() });
     keepListed(this.storage, "hostpending", entry, status.id, false);
     if (rest.state === "ended") keepListed(this.storage, "hoststops", entry, status.id, false);
@@ -118,12 +101,24 @@ export class HostRuns {
     const entry = this.entry(id);
     const reason = entry && this.lost(entry);
     if (!entry || !reason) return false;
-    const { run: _run, ...kept } = entry;
-    const status = { state: "ended" as const, failed: true, reason };
-    this.storage.put<HostRunEntry>(key(id), { ...kept, status, lastAt: this.now() });
-    keepListed(this.storage, "hostpending", entry, id, false);
-    keepListed(this.storage, "hoststops", entry, id, false);
+    this.fail(id, entry, reason);
     return true;
+  }
+
+  /**
+   * quieted ends failed a run silent for HOST_SILENT_MS whose host, last heard at `heard`, has been seen awake for
+   * QUIET_GRACE_MS since, and says whether it did just now. A status, or a host not seen awake, starts the watch over.
+   */
+  quieted(id: string, heard: number | undefined): boolean {
+    const entry = this.entry(id);
+    if (!entry?.status || entry.status.state === "ended" || this.now() - entry.lastAt <= HOST_SILENT_MS) return false;
+    const quiet = watch(entry.quiet, heard, this.now());
+    if (quiet && quiet.at - quiet.since >= QUIET_GRACE_MS) {
+      this.fail(id, entry, WENT_QUIET);
+      return true;
+    }
+    this.storage.put<HostRunEntry>(key(id), { ...entry, quiet });
+    return false;
   }
 
   /** due returns a run to send once more when its connected host has said nothing for HOST_NO_SHOW_MS, and marks it. */
@@ -172,6 +167,16 @@ export class HostRuns {
     if (this.neverTaken(entry)) return NEVER_TAKEN;
     const stalled = entry.status?.preparing && entry.status.state !== "ended";
     return stalled && this.now() - entry.lastAt > PREPARE_SILENT_MS ? STALLED : undefined;
+  }
+
+  /** fail ends a run for `reason`, keeping the usage it reported. */
+  private fail(id: string, entry: HostRunEntry, reason: string): void {
+    const { run: _run, quiet: _quiet, status: last, ...kept } = entry;
+    const usage = last?.usage && { usage: last.usage };
+    const status = { state: "ended" as const, failed: true, reason, ...usage };
+    this.storage.put<HostRunEntry>(key(id), { ...kept, status, lastAt: this.now() });
+    keepListed(this.storage, "hostpending", entry, id, false);
+    keepListed(this.storage, "hoststops", entry, id, false);
   }
 
   private neverTaken(entry: HostRunEntry): boolean {
