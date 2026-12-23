@@ -18,7 +18,8 @@ export type AgentCapabilities = Pick<Capabilities, "reportsUsage" | "reportsCost
 
 /**
  * AgentUsage is a run's counts as its adapter reads them. `inputTokens` never includes cache reads or writes, so an
- * adapter whose program counts them in subtracts them. What a run costs is not a count: who paid decides that.
+ * adapter whose program counts them in subtracts them. `outputTokens` includes reasoning tokens, which have no count of
+ * their own. What a run costs is not a count: who paid decides that.
  */
 export type AgentUsage = Omit<Usage, "activeSeconds" | "cents"> & {
   /** activeSeconds is set only when the program reports a duration; otherwise the host measures the run. */
@@ -33,7 +34,10 @@ export interface AgentResult {
   failed?: boolean;
   /** reason is one line of the program's own error, safe to log. It is absent when the output reports none. */
   reason?: string;
-  /** spoiled is true for structured output that is cut off or mixed, so nothing in it can be trusted. */
+  /**
+   * spoiled is true for structured output that is cut off, mixed, or missing the event that ends it, even when every
+   * line parses, so nothing in it can be trusted.
+   */
   spoiled?: boolean;
   usage?: AgentUsage;
   /** listCents is what the run would cost at API list price. */

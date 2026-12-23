@@ -1,4 +1,4 @@
-import { SPOILED } from "@/agent/reason.ts";
+import { hostReason, SPOILED } from "@/agent/reason.ts";
 import { agentFor } from "@/agent/registry.ts";
 import { dollars, readReport } from "@/backend/goal.ts";
 import { readReview } from "@/backend/review-policy/read-review.ts";
@@ -73,7 +73,7 @@ function finish(
   if (code === 0 && !out.failed && !spoiled) return ended(id, refused ?? "end_turn", usage);
   const exit = signal ? `exit code ${code}, signal ${signal}` : `exit code ${code}`;
   // An agent may print its errors on stdout, so stderr alone may say nothing.
-  const reason = spoiled ? SPOILED : out.reason;
+  const reason = spoiled ? SPOILED : out.reason && hostReason(out.reason);
   const said = loggable(stderr.trim());
   const why = [reason && `reason: ${reason}`, said && `stderr: ${said}`].filter(Boolean).join("; ");
   deps.log(`${id} on ${place.task} failed (${exit}); ${why || "stderr: none"}`);

@@ -10,15 +10,29 @@ export const SPOILED = "the harness's output looks like JSON but is cut off or m
 const SECRET =
   /\b(?:sk-|gh[pousr]_|github_pat_|xox[a-z]-)[\w-]+|\bA[KS]IA[0-9A-Z]{16}\b|\bBearer\s+\S+|(?<=\/\/)[^\s/@]+:[^\s/@]+(?=@)|(?<=[Pp]assword=)[^\s&;]+|[\w+=-]{32,}/g;
 
-/**
- * reasonLine makes one loggable line of an agent's error: its kind, then the first line of what it said, with secrets
- * hidden. Every adapter words its reason through it.
- */
-export function reasonLine(kind: string, said: string): string | undefined {
-  const line = said
+/** KIND_CHARS is the most characters of an error's kind, such as `error_max_turns`, the host log keeps. */
+const KIND_CHARS = 60;
+
+// A code of lower-case words, such as `error_max_structured_output_retries`, is long but is no secret.
+const CODE = /^[a-z]+(?:_[a-z]+)+$/;
+
+/** safeLine is the first line of `text`, with secrets hidden, cut to `most` characters. */
+const safeLine = (text: string, most: number): string =>
+  text
     .trim()
     .split(/[\r\n\u2028\u2029]/)[0]!
-    .replace(SECRET, "[redacted]")
-    .slice(0, REASON_CHARS);
-  return loggable([kind, line].filter(Boolean).join(": ")) || undefined;
+    .replace(SECRET, (found) => (CODE.test(found) ? found : "[redacted]"))
+    .slice(0, most);
+
+/** reasonLine makes one loggable line of an agent's error: its kind, then the first line of what it said. */
+export function reasonLine(kind: string, said: string): string | undefined {
+  const parts = [safeLine(kind, KIND_CHARS), safeLine(said, REASON_CHARS)];
+  return loggable(parts.filter(Boolean).join(": ")) || undefined;
 }
+
+/**
+ * hostReason is what the host log keeps of a reason an adapter gave. The host applies it to every adapter's reason, so
+ * no adapter can log a secret or a long text by leaving this out.
+ */
+export const hostReason = (reason: string): string =>
+  loggable(safeLine(reason, KIND_CHARS + ": ".length + REASON_CHARS));
