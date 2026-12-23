@@ -16,7 +16,7 @@ const note = (deps: SyncDeps, reviewer: RunRecord, recording: RecordingChange) =
 /** attempt records from a first read and notes how that ended; a failure worth retrying leaves it due. */
 async function attempt(deps: SyncDeps, reviewer: RunRecord, read: FirstRead): Promise<void> {
   try {
-    await recordVerdict(deps, reviewer, read, true);
+    await recordVerdict(deps, reviewer, read);
   } catch (error) {
     if (error instanceof NoRecord) await note(deps, reviewer, { state: "never", why: error.message });
     throw error;

@@ -6,6 +6,7 @@ import type { RunRecord } from "@/core/run.ts";
 import { verdictPull } from "@/core/verdict/card-record.ts";
 import { carryOf } from "@/core/verdict/carry.ts";
 import { gateVerdict } from "@/core/verdict/gate.ts";
+import { forWait } from "@/core/verdict/reviewer-status.ts";
 import { verdictContentHash } from "@/core/verdict/hash.ts";
 import { statusOutcome } from "@/core/verdict/status-outcome.ts";
 import type { VerdictId } from "@/core/verdict/ids.ts";
@@ -90,7 +91,7 @@ export async function judgeVerdict(
   settings: ReviewSettings,
   reviewer: RunRecord,
   facts: ReviewFacts,
-  stored: { due: boolean; unsaved?: boolean; refusal?: string },
+  stored: { due: boolean; refusal?: string },
 ): Promise<Judged | undefined> {
   const review = reviewer.review!;
   // Today's gate comes first, with the evidence left to the record and the org's permissions to the end: the record can
@@ -104,8 +105,9 @@ export async function judgeVerdict(
   }
   const pullRequest = verdictPull(reviewer.task, review.pullRequest);
   const all = (await deps.internal.verdicts?.(reviewer.task)) ?? [];
-  // A record saved for a wait (#140) is not this review's record until the review says it is saved.
-  const found = stored.unsaved ? "missing" : standing(all, pullRequest, reviewer.id);
+  const current = standing(all, pullRequest, reviewer.id);
+  // A record saved for a wait (#140) is never judged: until it is made again, the review has none.
+  const found = typeof current !== "string" && forWait(current) ? "missing" : current;
   if (found === "missing") {
     if (stored.due) return undefined;
     // The reviewer's findings are about this very commit, so the fixer needs no record to judge them against.

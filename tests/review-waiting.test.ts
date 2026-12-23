@@ -83,7 +83,8 @@ describe("a passed review whose checks are cancelled waits, and says so (#140)",
       detail: { outcome: "human", checks: "unavailable" },
       failure_reason: "checks_unavailable",
     });
-    expect(w.saved()).toHaveLength(1);
+    // The record made for the wait is made again without its mark, once.
+    expect(w.saved()).toHaveLength(2);
     expect(last!.subject).toMatchObject({ verdict_id: standing(w).id, supersedes_seq: w.gates()[0]!.seq });
     expect(w.merges()).toEqual([]);
   });
