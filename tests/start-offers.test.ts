@@ -128,7 +128,7 @@ test.each([
   let looks = 0;
   const page = await offerPage(async (url, body) => {
     if (body) return answered();
-    if (url.startsWith("api/start-terms")) looks++;
+    if (url.includes("runner=cloud")) looks++;
     return from.fetch(url, body);
   });
   await page.pick(page.host, CLOUD);
@@ -155,7 +155,7 @@ test("a click while terms load, or with none to show, sends nothing", async () =
   // The look fails: the card says so, and a click on it asks again.
   let looks = 0;
   const failing = await offerPage(async (url, body) => {
-    if (url.startsWith("api/start-terms")) looks++;
+    if (url.includes("runner=cloud")) looks++;
     return body ? from.fetch(url, body) : Response.json({ roles: [] });
   });
   await failing.pick(failing.host, CLOUD);
@@ -231,4 +231,17 @@ test("a host refusal that offers no replacement does not send one", async () => 
   expect(page.button.textContent).toBe("Start with these terms");
   await page.click();
   expect(posts[1]?.supersedes).toBeUndefined();
+});
+
+test("a host card reads its terms for the picked role and posts their hash", async () => {
+  const from = server("start", false);
+  const asked: string[] = [];
+  const page = await offerPage(async (url, body) => {
+    if (url.startsWith("api/start-terms")) asked.push(url);
+    return from.fetch(url, body);
+  });
+  await page.pick(page.role, "coder");
+  expect(asked.at(-1)).toContain("role=coder");
+  await page.click();
+  expect(from.posts.map((post) => [post.role, post.termsHash])).toEqual([["coder", "h-mine-new"]]);
 });

@@ -4,13 +4,14 @@ import { boardConfig } from "@/hosted/board-config.ts";
 import { CLOUD_RUNNER, type CloudDeps, cloudRunner } from "@/hosted/cloud-start.ts";
 import { cloudStartWithTerms, cloudTerms } from "@/hosted/cloud-terms.ts";
 import { type HostStartDeps, startOnHost } from "@/hosted/host-start.ts";
+import { hostTerms } from "@/hosted/host-terms.ts";
 import { hostedRoles, hostedStamp, type StampDeps } from "@/hosted/hosted-stamp.ts";
 import type { RepositoryIdReader } from "@/core/scm/repository.ts";
 import { repositoryNoter } from "@/hosted/note-repository.ts";
 import { previewNoter } from "@/hosted/preview-reads.ts";
 import { askingOwner, isOrgOwner } from "@/hosted/org-role.ts";
 import type { PresenceClient } from "@/presence/client.ts";
-import type { Actions, StartRequest } from "@/web/actions.ts";
+import type { Actions, StartRequest, TermsRequest } from "@/web/actions.ts";
 import { hostLinkFor } from "@/worker/host-link.ts";
 import { internalFor } from "@/worker/internal.ts";
 
@@ -19,7 +20,7 @@ import { internalFor } from "@/worker/internal.ts";
  * paidStart has settled who pays (#93). It also lists a repository's factory roles, which only a host Start takes (#382).
  */
 export function cloudActions(
-  deps: BoardDeps & Pick<StampDeps, "readFactory"> & { readRepositoryId: RepositoryIdReader },
+  deps: BoardDeps & Pick<StampDeps, "readFactory"> & { readRepositoryId: RepositoryIdReader; held?: boolean },
   presence: PresenceClient,
 ): Pick<Actions, "runners" | "start" | "terms" | "roles"> {
   const { cloud, session, org } = deps;
@@ -29,6 +30,8 @@ export function cloudActions(
   // A Start on a host that can run headless enters the review loop (#256); otherwise it opens the harness as before.
   const stamp = hostedStamp(deps);
   const found = hostedRoles(deps);
+  // Looks at terms and role lists reuse a failed factory read for a moment; a Start reads for itself.
+  const looks = { stamp: hostedStamp(deps, true), role: hostedRoles(deps, true) };
   const note = repositoryNoter(org, deps.readRepositoryId, deps.presence);
   const hosts: HostStartDeps = {
     session,
@@ -39,11 +42,16 @@ export function cloudActions(
     stamp,
     role: found?.role,
     note,
+    held: deps.held,
   };
+  // Previews share a read; the click makes its own.
+  const previewed = () => previewNoter(note, JSON.stringify([org, session.userId]));
   const local = {
     runners: () => presence.runners(),
     start: (request: StartRequest) => startOnHost(hosts, request, plain),
-    ...(found && { roles: found.roles }),
+    terms: (request: TermsRequest) =>
+      hostTerms({ ...hosts, stamp: looks.stamp, role: looks.role?.role, note: previewed() }, request),
+    ...(looks.role && { roles: looks.role.roles }),
   };
   if (!cloud) return local;
   const models = async () => cloud.models(await boardConfig(org, session.accessToken, deps.fetch));
@@ -57,10 +65,9 @@ export function cloudActions(
     },
     start: async (request) =>
       request.runner !== CLOUD_RUNNER ? local.start(request) : cloudStartWithTerms(cloudDeps, deps.bindings, request),
-    terms: (request) => {
-      // Previews share a read; the click above makes its own.
-      const shared = previewNoter(note, JSON.stringify([org, session.userId]));
-      return cloudTerms({ ...cloudDeps, note: shared }, deps.bindings, request);
-    },
+    terms: (request) =>
+      request.runner !== CLOUD_RUNNER
+        ? local.terms(request)
+        : cloudTerms({ ...cloudDeps, stamp: looks.stamp, note: previewed() }, deps.bindings, request),
   };
 }

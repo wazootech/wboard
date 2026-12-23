@@ -19,11 +19,11 @@ export interface StampDeps {
 }
 
 /** hostedStamp is the stamp source of one person's board: the org's config read as them, and their factory read. */
-export const hostedStamp = (deps: StampDeps) =>
+export const hostedStamp = (deps: StampDeps, preview = false) =>
   boardStamp(
     () => boardConfigRead(deps.org, deps.session.accessToken, deps.fetch),
     deps.bindings,
-    deps.factory ? cachedFactory(deps.session.accessToken, deps.readFactory) : undefined,
+    deps.factory ? cachedFactory(deps.session.accessToken, deps.readFactory, undefined, preview) : undefined,
   );
 
 /** HostedRoles are the factory role lookups of one person's board. */
@@ -33,10 +33,10 @@ export interface HostedRoles {
 }
 
 /** hostedRoles reads roles from the starting repository's factory as the person; undefined while the switch is off. */
-export function hostedRoles(deps: StampDeps): HostedRoles | undefined {
+export function hostedRoles(deps: StampDeps, preview = false): HostedRoles | undefined {
   if (!deps.factory) return undefined;
   const { accessToken } = deps.session;
-  const read = cachedFactory(accessToken, deps.readFactory);
+  const read = cachedFactory(accessToken, deps.readFactory, undefined, preview);
   const allow = async () => (await boardConfigRead(deps.org, accessToken, deps.fetch)).config.models?.allow ?? [];
   return { role: roleResolver(read, allow), roles: roleLister(read) };
 }

@@ -69,7 +69,8 @@ export function world(writer: Partial<RunRecord> = {}, settings: TestSettings = 
     verdicts: async (task) => verdicts.forWorkItem(task),
     appendVerdict: async (record, context) => verdicts.append(record, context),
     start: async ({ run }) => reserveStart(store, { ...run, delegation: under }, checked),
-    reserve: async (record) => reserveStart(store, { delegation: under, ...pin, ...record }, checked),
+    // No delegation is filled in: a reviewer or fixer has one only when the code gives it the writer's (#140).
+    reserve: async (record) => reserveStart(store, { ...pin, ...record }, checked),
     delegationSpend: async (id) => store.spendFor(id as DelegationId, ceiling.cents),
     update: async (id, change) => store.update(id, change),
     live: async () => store.live(),

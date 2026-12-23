@@ -11,6 +11,7 @@ import { stateFromNative } from "@/core/lifecycle.ts";
 import type { DefinitionStamp } from "@/core/definition/types.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { RolePick, RoleResolver } from "@/hosted/factory-role.ts";
+import { forRole, grantHash } from "@/hosted/role-terms.ts";
 import { type NoteRepository, startReads } from "@/hosted/note-repository.ts";
 import type { Session } from "@/hosted/session.ts";
 import { FactoryRefused, type OwnRead } from "@/hosted/factory-stamp.ts";
@@ -38,6 +39,10 @@ export interface HostStartDeps {
   role?: RoleResolver;
   /** note reads the work item's repository before the run is reserved (#250). */
   note?: NoteRepository;
+  /** held makes a headless Start grant only the terms its card showed: without their hash it starts nothing. */
+  held?: boolean;
+  /** look takes the place and role a Start would use instead of starting, for the terms before the click. */
+  look?: (place: HostPlace, pick?: RolePick) => Promise<void>;
 }
 
 const lease = (record: RunRecord, place: HostPlace): PresenceInput => ({
@@ -64,6 +69,7 @@ export async function hostStart(
   delegation?: string,
   supersedes?: string,
   pick?: RolePick,
+  termsHash?: string,
 ): Promise<void> {
   const { session, adapter, internal } = deps;
   if (session.userId === undefined) throw new Said("sign out and in again to start runs on your hosts");
@@ -77,7 +83,7 @@ export async function hostStart(
   const factoryRole = pick && { name: pick.name, sha: pick.sha, promptHash: pick.promptHash };
   const placed = { ...bare, harness: place.harness, meta: hostMeta(place), ...(factoryRole && { factoryRole }) };
   const wanted = { ...placed, attempts: [firstAttempt(placed)] };
-  const terms = supersedes ? { supersedes } : {};
+  const terms = { ...(supersedes && { supersedes }), ...(termsHash !== undefined && { termsHash }) };
   const reads = startReads(deps.note, task);
   const shown = await withStamp(terms, deps.stamp, delegation, task, internal, pick?.sha, reads.own);
   const repo = await reads.repo();
@@ -151,12 +157,17 @@ export async function startOnHost(
     const pick = request.role
       ? await resolveRole(deps, request.task, request.role).catch(refused(deps, request.task))
       : undefined;
-    await hostStart(deps, place, request.task, undefined, request.supersedes, pick);
+    if (deps.look) return void (await deps.look(place, pick));
+    if (deps.held && !request.termsHash) throw new Said("read the terms first: reload the page");
+    const shown = request.termsHash === undefined ? undefined : grantHash(request.termsHash, request.role);
+    await hostStart(deps, place, request.task, undefined, request.supersedes, pick, shown);
     return undefined;
   } catch (error) {
     // The open delegation refused this host run: name the term, so the page can offer to start with new terms.
-    if (error instanceof TermsChanged)
-      return { ...error.view, changed: error.changed ?? ["terms"], reason: error.reason };
+    if (error instanceof TermsChanged) {
+      const termsHash = forRole(error.view.termsHash, request.role);
+      return { ...error.view, termsHash, changed: error.changed ?? ["terms"], reason: error.reason };
+    }
     throw error;
   }
 }
