@@ -5,6 +5,7 @@ import { InputError, parseInput } from "@/presence/input.ts";
 import type { RunnerRegistry } from "@/presence/runners.ts";
 import type { PresenceStore } from "@/presence/store.ts";
 import { onWire, type PresenceEvent } from "@/presence/types.ts";
+import { orUnavailable } from "@/presence/unavailable.ts";
 
 /** Broadcast sends one presence change to every watcher. `run` is the only run a release may end, when it is known. */
 export type Broadcast = (event: PresenceEvent, run?: string) => void;
@@ -27,11 +28,15 @@ const TASK_PATH = /^\/v1\/presence\/([^/]+)\/([^/]+)\/([0-9]+)$/;
 
 const error = (status: number, message: string) => Response.json({ error: message }, { status });
 
-/** authenticate returns the verified login for a request, or a 401 response. */
+/** authenticate returns the verified login for a request, a 401 response, or a 503 when GitHub gave no answer. */
 export async function authenticate(request: Request, verify: Verify): Promise<string | Response> {
   const token = bearer(request);
-  const login = token ? await verify(token) : undefined;
-  return login ?? error(401, "send a GitHub token of an org member as Authorization: Bearer");
+  try {
+    const login = token ? await verify(token) : undefined;
+    return login ?? error(401, "send a GitHub token of an org member as Authorization: Bearer");
+  } catch (caught) {
+    return orUnavailable(caught);
+  }
 }
 
 async function put(

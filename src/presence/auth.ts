@@ -1,9 +1,12 @@
 import type { Fetch } from "@/core/fetch.ts";
+import { GitHubUnavailable } from "@/presence/unavailable.ts";
+import { keyedCache } from "@/web/cache.ts";
 
 /** Verify turns a bearer token into a GitHub login, or undefined when the token is not accepted. */
 export type Verify = (token: string) => Promise<string | undefined>;
 
 const CACHE_MS = 5 * 60_000;
+const TIMEOUT_MS = 10_000;
 
 /** digest is the hex SHA-256 of a secret, for cache keys that must never hold the secret itself. */
 export async function digest(token: string): Promise<string> {
@@ -24,30 +27,40 @@ export type Identify = (token: string) => Promise<Identity | undefined>;
 type Member = Partial<Identity>;
 
 function githubMember(org: string, fetcher: Fetch, now: () => number): (token: string) => Promise<Member> {
-  const cache = new Map<string, { member: Member; until: number }>();
-  const get = (token: string, path: string) => githubGet(token, path, fetcher);
+  // Only real answers are kept: a failed check throws, so it is asked again.
+  const cache = keyedCache<Member>(CACHE_MS, now);
+  const ask = async (token: string, path: string) => {
+    try {
+      return await githubGet(token, path, fetcher);
+    } catch {
+      throw new GitHubUnavailable();
+    }
+  };
+  const check = async (token: string): Promise<Member> => {
+    const user = await ask(token, "/user");
+    // 401 is GitHub saying the token is no good.
+    if (user.status === 401) return {};
+    if (!user.ok) throw new GitHubUnavailable();
+    const body = (await user.json().catch(() => null)) as { login?: unknown; id?: unknown } | null;
+    const { login: name, id } = body ?? {};
+    if (typeof name !== "string") throw new GitHubUnavailable();
+    const found = await ask(token, `/orgs/${encodeURIComponent(org)}/members/${encodeURIComponent(name)}`);
+    if (found.status === 204) return { login: name, ...(typeof id === "number" && { userId: id }) };
+    // 404: not a member. 302: the token's own user is not one. 401: the token is no good.
+    if ([302, 401, 404].includes(found.status)) return {};
+    throw new GitHubUnavailable();
+  };
   return async (token) => {
     const key = await digest(token);
-    const hit = cache.get(key);
-    if (hit && hit.until > now()) return hit.member;
-    let member: Member = {};
-    const user = await get(token, "/user");
-    if (user.ok) {
-      const { login: name, id } = (await user.json()) as { login?: unknown; id?: unknown };
-      if (typeof name === "string") {
-        const found = await get(token, `/orgs/${encodeURIComponent(org)}/members/${encodeURIComponent(name)}`);
-        if (found.status === 204) member = { login: name, ...(typeof id === "number" && { userId: id }) };
-      }
-    }
-    cache.set(key, { member, until: now() + CACHE_MS });
-    return member;
+    return cache(key, () => check(token));
   };
 }
 
 /**
  * githubIdentifier accepts a GitHub token whose user belongs to `org`, and returns its login and account ID. It asks
  * GitHub who the token is, then whether that login is a member of the org, and remembers the answer for five minutes
- * under a hash of the token, never the token.
+ * under a hash of the token, never the token. When GitHub gives no answer it throws GitHubUnavailable and remembers
+ * nothing.
  */
 export function githubIdentifier(org: string, fetcher: Fetch = fetch, now: () => number = Date.now): Identify {
   const member = githubMember(org, fetcher, now);
@@ -73,6 +86,7 @@ export function bearer(request: Request): string | undefined {
 /** githubGet reads a GitHub REST path as the token's owner. */
 export function githubGet(token: string, path: string, fetcher: Fetch): Promise<Response> {
   return fetcher(`https://api.github.com${path}`, {
+    signal: AbortSignal.timeout(TIMEOUT_MS),
     headers: { authorization: `bearer ${token}`, accept: "application/vnd.github+json", "user-agent": "wboard" },
   });
 }

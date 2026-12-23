@@ -680,6 +680,46 @@
       }
 
       // startPicksStart
+      // A board has hundreds of cards, and asking for them all at once runs into GitHub's limits. A card asks when it
+      // is used, or on screen, at most four at a time.
+      const lookups = [];
+      let looking = 0;
+      function lookUp(job) {
+        lookups.push(job);
+        nextLookUps();
+      }
+      function nextLookUps() {
+        while (looking < 4 && lookups.length > 0) {
+          looking++;
+          const done = () => {
+            looking--;
+            nextLookUps();
+          };
+          Promise.resolve(lookups.shift()()).then(done, done);
+        }
+      }
+      // The cards not yet asked for, by their element.
+      const unasked = new Map();
+      const screen =
+        typeof IntersectionObserver === "function" &&
+        new IntersectionObserver((entries) => {
+          for (const { target, isIntersecting } of entries) {
+            const card = unasked.get(target);
+            if (!card) continue;
+            card.onScreen = isIntersecting;
+            if (!isIntersecting || card.queued) continue;
+            card.queued = true;
+            // One scrolled past while it waited is left for when it shows again.
+            lookUp(() => {
+              card.queued = false;
+              return card.onScreen ? card.use() : undefined;
+            });
+          }
+        });
+      function forget(node) {
+        unasked.delete(node);
+        if (screen) screen.unobserve(node);
+      }
       // What the person picked at Start for each task (host choice and role), kept across renders like `drafts`.
       const startPicks = new Map();
       function pickFor(picks, task) {
@@ -721,7 +761,11 @@
       function dropStarts(columns) {
         const cards = columns.flatMap((column) => column.cards);
         const open = new Set(cards.filter((c) => c.column === "todo" && !c.holder).map((c) => c.task.id));
-        for (const task of startBlocks.keys()) if (!open.has(task)) startBlocks.delete(task);
+        for (const [task, block] of startBlocks) {
+          if (open.has(task)) continue;
+          forget(block.node);
+          startBlocks.delete(task);
+        }
       }
       // What a block offers: each choice, its label, and whether that host runs it headless.
       const offered = (options) =>
@@ -745,6 +789,7 @@
           kept.refresh();
           return kept.node;
         }
+        if (kept) forget(kept.node);
         const title = plan ? `Host and harness (cloud: ${plan.backend})` : "Host and harness";
         const select = el(
           "select",
@@ -774,6 +819,8 @@
             return show(card, { choice, role, entry: {}, label: "Start", text });
           }
           if (!card.busy) button.textContent = "Start";
+          // Nothing is shown, so nothing can be started, until the card is used or on screen.
+          if (!card.used && !shownTerms.peek(`${task.id}|${choice}`)) return;
           if (!shownTerms.peek(`${task.id}|${choice}`)) {
             line.textContent = "Loading terms…";
             line.title = "";
@@ -785,7 +832,8 @@
         select.addEventListener("change", () => {
           pick.choice = select.value;
           showRole();
-          paint();
+          if (card.used) paint();
+          else card.use();
         });
         // A factory role to start as, offered only when the task's repository has one; its model wins.
         const role = el(
@@ -822,9 +870,9 @@
           return { choice, role: choice.startsWith("cloud|") || role.hidden ? "" : role.value };
         };
         card.paint = paint;
-        paint();
         const loadRoles = () =>
           rolesFor(task.id).then((list) => {
+            card.rolesFailed = !list || Boolean(list.reason);
             // A failed read says nothing about the roles: keep the pick and its option, since Start checks it.
             if (!list || list.reason) {
               if (list) goneLine.textContent = list.reason;
@@ -849,7 +897,6 @@
             // A dropped role is no longer what the card was painted for.
             if (card.shown && card.shown.role !== card.pick().role) paint();
           });
-        loadRoles();
         button.addEventListener("click", () => start(card));
         const node = el(
           "div",
@@ -858,16 +905,31 @@
           line,
           goneLine,
         );
-        // A refresh leaves a Start in flight and an offer as they are; plain terms are read again.
+        card.use = () => {
+          card.used = true;
+          forget(node);
+          return Promise.all([paint(), loadRoles()]);
+        };
+        // Pointing at or tabbing to a card uses it; a role list older than a minute is then read again.
+        const used = () => (card.used ? loadRoles() : card.use());
+        node.addEventListener("pointerenter", used);
+        node.addEventListener("focusin", used);
+        // A refresh reads no terms again, unless a Start on this card was answered. Roles are read again only where
+        // that matters: one is picked, or the last read failed.
         const refresh = () => {
           if (card.busy && !card.done) return;
-          const plain = card.shown && card.shown.label === "Start";
-          if (card.done || plain) {
+          if (card.done) {
             card.busy = card.done = false;
             paint();
           }
-          loadRoles();
+          if (card.used && (pick.role || pick.gone || card.rolesFailed)) loadRoles();
         };
+        if (screen) {
+          // What needs no read shows at once.
+          paint();
+          unasked.set(node, card);
+          screen.observe(node);
+        } else card.use();
         startBlocks.set(task.id, { node, offers, selected, refresh });
         return node;
       }
@@ -1520,9 +1582,10 @@
                 .then((r) => (r.ok ? r.json() : undefined))
                 .catch(() => undefined)
             : undefined;
+          // A failed read keeps the last list.
           runners = await fetch("api/runners")
-            .then((r) => r.json())
-            .catch(() => []);
+            .then((r) => (r.ok ? r.json() : runners))
+            .catch(() => runners);
           // A failed fetch keeps the last good plan, so the labels and the preselection stay.
           plan = (await planned) ?? plan;
           const note = document.getElementById("start-note");

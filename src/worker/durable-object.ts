@@ -1,5 +1,6 @@
 import type { DurableObjectState, WebSocket as CfWebSocket } from "@cloudflare/workers-types";
 import { githubIdentifier, type Identify } from "@/presence/auth.ts";
+import { orUnavailable } from "@/presence/unavailable.ts";
 import { type HubHost, PresenceHub } from "@/worker/hub.ts";
 import { answerPingsAsleep, hubSocket, stateHost } from "@/worker/presence-host.ts";
 import { CONNECTED_PATH, handleConnected } from "@/worker/connected.ts";
@@ -169,9 +170,9 @@ export class PresenceObject {
     }
     if (isExportApi(path)) {
       const host = { org: this.orgName, log: () => this.events(), ...this.env, identify: this.identify };
-      return handleEventsApi(request, { ...host, storage: this.ctx.storage });
+      return handleEventsApi(request, { ...host, storage: this.ctx.storage }).catch(orUnavailable);
     }
-    if (isMessagesApi(path)) return handleMessagesApi(request, api(this.identify));
+    if (isMessagesApi(path)) return handleMessagesApi(request, api(this.identify)).catch(orUnavailable);
     if (path.startsWith(LEASES_PATH)) return handleLeases(request, this.hub);
     if (path.startsWith(SPEND_PATH)) return handleSpend(request, this.spend(), this.events());
     return this.hub.fetch(request);

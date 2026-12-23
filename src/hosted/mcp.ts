@@ -1,3 +1,4 @@
+import { orUnavailable } from "@/presence/unavailable.ts";
 import type { OAuthApp } from "@/hosted/oauth.ts";
 import { sessionTools } from "@/hosted/mcp-session.ts";
 import { type HttpSession, hostedTools, newSessionId, readSession, type ToolHost } from "@/hosted/mcp-tools.ts";
@@ -61,7 +62,13 @@ export async function serveMcp(org: string, request: Request, deps: McpDeps): Pr
   }
   const opened = token ? await openToken(deps.app.mcpKey, "access", token, deps.now()) : undefined;
   if (!opened || opened.grant.org !== org) return challenge(origin, org, token !== undefined);
-  const login = await deps.verifier(org)(opened.grant.accessToken);
+  let login: string | undefined;
+  try {
+    login = await deps.verifier(org)(opened.grant.accessToken);
+  } catch (error) {
+    // Not a 401: that would make the client drop a token that may be good.
+    return orUnavailable(error);
+  }
   if (!login || login.toLowerCase() !== opened.grant.login.toLowerCase()) {
     return Response.json({ error: `only members of the ${org} GitHub org can use this board` }, { status: 403 });
   }
