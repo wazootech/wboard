@@ -1,3 +1,4 @@
+import { knownModel } from "@/core/spend-models.ts";
 import type { LinkedIdentityRef } from "@/core/scm/types.ts";
 
 /** Payer is whose Anthropic key paid for a session: the org's, or the person's own. */
@@ -6,11 +7,33 @@ export type Payer = "org" | "personal";
 /** Billing is what a host run proves about its payer (#397). `unknown` is its own answer, never read as another. */
 export type Billing = "api_key" | "unknown";
 
+/** RunFacts is what a run proved about itself. An absent field means unknown, as for older records and hosts. */
+export interface RunFacts {
+  billing?: Exclude<Billing, "unknown">;
+  /** The model the agent says did the work, which may differ from the one asked for. */
+  ranModel?: string;
+}
+
+/** runFacts reads the facts out of anything a host or a record gives, keeping only well-formed ones. */
+export function runFacts(value: object): RunFacts {
+  const { billing, ranModel } = value as Record<string, unknown>;
+  return {
+    ...(billing === "api_key" && { billing }),
+    ...(typeof ranModel === "string" && knownModel(ranModel) && { ranModel }),
+  };
+}
+
+/** provedDetail is the facts as the log names them: a key only for what a run proved, so others log as before. */
+export const provedDetail = ({ billing, ranModel }: RunFacts) => ({
+  ...(billing && { billing }),
+  ...(ranModel && { ran_model: ranModel }),
+});
+
 /**
  * SessionSpend is what one coding session cost. It holds counts and a model name only, never transcript text.
  * Costs are at list price, not the billed amount.
  */
-export interface SessionSpend {
+export interface SessionSpend extends RunFacts {
   /** The session's ID at its harness, such as a Managed Agents `sesn_…` ID. */
   session: string;
   /** Lower-case `owner/repo#123`. */
@@ -107,6 +130,7 @@ export function parseSpend(value: unknown): SessionSpend | undefined {
     ...(unknown !== undefined && { unknown }),
     ...(delegation !== undefined && { delegation }),
     ...(legacy === true && { legacy }),
+    ...runFacts(record),
     ...counts,
   } as SessionSpend;
 }

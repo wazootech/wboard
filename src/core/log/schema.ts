@@ -55,7 +55,7 @@ export const DETAIL_KEYS: Partial<Record<EventKind, readonly string[]>> = {
   run_segment_started: ["from_seq", "to_seq"],
   budget_reserved: ["cents", "payer"],
   budget_settled: ["cents", "payer"],
-  spend_recorded: ["cents", "payer", "model", "input_tokens", "output_tokens"],
+  spend_recorded: ["cents", "payer", "model", "input_tokens", "output_tokens", "billing", "ran_model"],
   run_started: ["state"],
   run_waiting_recorded: ["state"],
   run_activity_changed: ["state"],

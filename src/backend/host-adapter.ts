@@ -1,3 +1,4 @@
+import { runFacts } from "@/core/spend.ts";
 import type {
   AdapterMeta,
   BackendAdapter,
@@ -71,7 +72,8 @@ export function hostPlace(meta: AdapterMeta | undefined): HostPlace | undefined 
  */
 function nativeOf(status: NativeStatus): NativeStatus {
   if (status.state !== "ended" || status.report?.kind !== "blocked") return status;
-  return { state: "ended", failed: true, reason: `blocked: ${status.report.detail}`.slice(0, 200) };
+  const reason = `blocked: ${status.report.detail}`.slice(0, 200);
+  return { state: "ended", failed: true, reason, ...runFacts(status) };
 }
 
 /** hostAdapter is the backend for runs on people's hosts, reached through `link`. */

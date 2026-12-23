@@ -1,3 +1,4 @@
+import { provedDetail } from "@/core/spend.ts";
 import { parseAttemptReason } from "@/core/attempt.ts";
 import { isFinal } from "@/core/lifecycle.ts";
 import type { EventKind } from "@/core/log/enums.ts";
@@ -144,7 +145,7 @@ export class RunEvents implements RunLog {
     const [input_tokens, output_tokens] = unknown === "usage" ? [null, null] : [spend.inputTokens, spend.outputTokens];
     this.draft("spend_recorded", run, task, at, {
       definition_hash,
-      detail: { cents, payer, model: spend.model, input_tokens, output_tokens },
+      detail: { cents, payer, model: spend.model, input_tokens, output_tokens, ...provedDetail(spend) },
     });
   }
 }
