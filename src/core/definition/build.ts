@@ -6,6 +6,7 @@ import {
   type FactoryInput,
   type FactoryStamp,
   SCHEMA,
+  SPAWN_CHARS,
 } from "@/core/definition/types.ts";
 import { SHIPPED_DEFAULTS } from "@/core/delegation/resolve.ts";
 import { type Canonical, canonicalize } from "@/core/log/canonical.ts";
@@ -97,7 +98,10 @@ export function factoryStampOf(parsed: ParsedFactory): FactoryStamp {
     specVersion,
     ignored: [...parsed.ignored],
     ...(coordinator && { foreman: coordinator }),
-    ...(spawnableBy.length > 0 && { spawnableBy }),
+    ...(spawnableBy.length > 0 &&
+      (JSON.stringify(spawnableBy).length > SPAWN_CHARS
+        ? { spawnableByOmitted: spawnableBy.length }
+        : { spawnableBy })),
   };
 }
 

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { definitionOf, envelopeOf, factoryOf, factoryStampOf } from "@/core/definition/build.ts";
+import { SPAWN_CHARS } from "@/core/definition/types.ts";
 import { stampOf } from "@/core/definition/hash.ts";
 import { startTerms } from "@/core/delegation/start-terms.ts";
 import { viewOf, viewText } from "@/core/delegation/view.ts";
@@ -93,4 +94,39 @@ test("a malformed receipt fact is refused", async () => {
   expect(checkStamp({ ...bare, factory: { ...factory, foreman: "No Such" } })).toContain("foreman");
   const spawnableBy = [{ worker: "a", names: ["x y"] }];
   expect(checkStamp({ ...bare, factory: { ...factory, spawnableBy } })).toContain("spawnableBy");
+});
+
+test("noFactory is only ever true, and the lists are bounded", async () => {
+  const stamp = await currentStamp(sources(none), "acme/app#1");
+  expect(checkStamp({ ...stamp, noFactory: "yes" as never })).toContain("noFactory");
+  const { noFactory: _none, ...bare } = stamp;
+  const check = (extra: object) =>
+    checkStamp({ ...bare, factory: { name: "A", specVersion: "0.2.0", ignored: [], ...extra } });
+  const entry = { worker: "a", names: ["b"] };
+  const many = <T>(item: T, count: number): T[] => Array.from({ length: count }, () => item);
+  expect(check({ spawnableBy: many(entry, 32) })).toBeUndefined();
+  expect(check({ spawnableBy: many(entry, 33) })).toContain("spawnableBy");
+  expect(check({ spawnableBy: [{ worker: "a", names: many("b", 33) }] })).toContain("spawnableBy");
+  expect(check({ spawnableBy: [{ worker: "No Such", names: [] }] })).toContain("spawnableBy");
+  expect(check({ spawnableBy: [null] })).toContain("spawnableBy");
+  const long = many({ worker: "a".repeat(64), names: many("b".repeat(64), 4) }, 16);
+  expect(check({ spawnableBy: long })).toContain("spawnableBy");
+  expect(check({ spawnableByOmitted: 32 })).toBeUndefined();
+  expect(check({ spawnableByOmitted: 33 })).toContain("omitted");
+  expect(check({ spawnableByOmitted: 1, spawnableBy: [entry] })).toContain("omitted");
+});
+
+test("an oversized spawnableBy is left out whole and counted, with the same definition input", () => {
+  const names = Array.from({ length: 32 }, (_, i) => `worker-${i}`);
+  const role = (name: string) => ({ name, kind: "custom", model: "m1", promptHash: "a", spawnableBy: names });
+  const parsed = { specVersion: "0.2.0", name: "A", repositories: [], coordinator: "", ignored: ["x-note"] };
+  const big = { ...parsed, roles: names.map(role) };
+  const kept = factoryStampOf(big);
+  expect(kept.spawnableByOmitted).toBe(32);
+  expect("spawnableBy" in kept).toBe(false);
+  expect(JSON.stringify(kept).length).toBeLessThan(SPAWN_CHARS);
+  expect(factoryOf(big).roles.every((r) => r.spawnableBy?.length === 32)).toBe(true);
+  const text = shown({ definitionHash: "a", envelopeHash: "b", sourceHashes: [], factory: kept });
+  expect(text).toContain("spawnableBy: 32 entries, too long to record");
+  expect(text).toContain("ignored factory fields: x-note");
 });

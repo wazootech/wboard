@@ -59,12 +59,13 @@ export function underLine(id: string, status: string, spent: number, ceiling: nu
 function factoryLines({ factory, noFactory }: Delegation["effective"]): string[] {
   if (noFactory) return ["no repository factory governed: the work item's repository had no factory.yaml at grant"];
   if (!factory) return [];
-  const { name, specVersion, foreman, spawnableBy, ignored } = factory;
+  const { name, specVersion, foreman, spawnableBy, spawnableByOmitted: omitted, ignored } = factory;
   const declared = spawnableBy?.map((d) => `${d.worker} [${d.names.join(", ")}]`).join("; ");
   return [
     `factory ${name} (spec ${specVersion})`,
     ...(foreman ? [`foreman ${foreman}: mapped to the coordinator preset, which routes nothing`] : []),
     ...(declared ? [`spawnableBy, recorded and not enforced by wboard: ${declared}`] : []),
+    ...(omitted ? [`spawnableBy: ${omitted} entries, too long to record; wboard does not enforce them`] : []),
     ...(ignored.length > 0 ? [`ignored factory fields: ${ignored.join(", ")}`] : []),
   ];
 }

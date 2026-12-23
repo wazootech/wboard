@@ -1,3 +1,4 @@
+import { SPAWN_CHARS } from "@/core/definition/types.ts";
 import { LIMITS, WORKER_NAME } from "@/factory/limits.ts";
 import type { DefinitionStamp } from "@/core/definition/types.ts";
 import type { StartGrantRequest } from "@/worker/start-grant.ts";
@@ -46,7 +47,7 @@ export function checkStamp(stamp: DefinitionStamp | undefined): string | undefin
   return checkFactory(stamp.factory);
 }
 
-const FACTORY_KEYS = ["name", "specVersion", "ignored", "foreman", "spawnableBy"];
+const FACTORY_KEYS = ["name", "specVersion", "ignored", "foreman", "spawnableBy", "spawnableByOmitted"];
 
 const isWorker = (value: unknown): boolean => typeof value === "string" && WORKER_NAME.test(value);
 
@@ -56,7 +57,11 @@ const isWorkers = (value: unknown): boolean =>
 const isDeclarations = (value: unknown): boolean =>
   Array.isArray(value) &&
   value.length <= LIMITS.workers &&
+  JSON.stringify(value).length <= SPAWN_CHARS &&
   value.every((d: Record<string, unknown> | null) => isWorker(d?.worker) && isWorkers(d?.names));
+
+const isOmitted = (count: unknown, kept: unknown): boolean =>
+  kept === undefined && Number.isInteger(count) && (count as number) > 0 && (count as number) <= LIMITS.workers;
 
 /** checkFactory says why a sent factory stamp is malformed, or undefined when it is absent or sound. */
 function checkFactory(factory: unknown): string | undefined {
@@ -64,7 +69,9 @@ function checkFactory(factory: unknown): string | undefined {
   if (typeof factory !== "object" || factory === null || Array.isArray(factory)) return "a factory stamp is an object";
   if (Object.keys(factory).some((k) => !FACTORY_KEYS.includes(k)))
     return "a factory stamp holds only its name, spec version, ignored names, foreman and spawnableBy";
-  const { name, specVersion, ignored, foreman, spawnableBy } = factory as Record<string, unknown>;
+  const { name, specVersion, ignored, foreman, spawnableBy, spawnableByOmitted } = factory as Record<string, unknown>;
+  if (spawnableByOmitted !== undefined && !isOmitted(spawnableByOmitted, spawnableBy))
+    return "a factory stamp counts omitted spawnableBy entries only when it holds none";
   if (foreman !== undefined && !isWorker(foreman)) return "a factory stamp's foreman is a worker name";
   if (spawnableBy !== undefined && !isDeclarations(spawnableBy))
     return "a factory stamp's spawnableBy lists workers and the workers each names";

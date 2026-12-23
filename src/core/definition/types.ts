@@ -70,7 +70,12 @@ export interface FactoryStamp {
   foreman?: string;
   /** spawnableBy holds each worker's declaration as written. wboard records it and does not enforce it. */
   spawnableBy?: SpawnDeclaration[];
+  /** spawnableByOmitted counts the declarations left out whole because they were over SPAWN_CHARS. */
+  spawnableByOmitted?: number;
 }
+
+/** SPAWN_CHARS is the most characters of `spawnableBy` JSON a grant and its runs keep. */
+export const SPAWN_CHARS = 4096;
 
 /** SpawnDeclaration is one worker's `spawnableBy` list. */
 export interface SpawnDeclaration {
@@ -109,6 +114,9 @@ export interface DefinitionStamp {
   sourceHashes: string[];
   /** factory is set only when a repository factory governed; absent otherwise. */
   factory?: FactoryStamp;
-  /** noFactory says the work item's repository was read and has no factory. With neither key, nothing was read. */
+  /**
+   * noFactory says the work item's repository was read and has no factory. That read is cached, so it can be up to 60
+   * seconds old. With neither key, nothing was read.
+   */
   noFactory?: true;
 }
