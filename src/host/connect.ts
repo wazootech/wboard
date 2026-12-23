@@ -3,11 +3,13 @@ import {
   type HostStatus,
   isPong,
   parseRun,
+  parseStatus,
   parseStop,
   type RunMessage,
   type StopMessage,
 } from "@/presence/run-wire.ts";
 import { Heartbeat } from "@/host/heartbeat.ts";
+import { LOST, type OpenRuns } from "@/host/open-runs.ts";
 import { SeenRuns } from "@/host/seen.ts";
 import type { StartMessage } from "@/presence/runners.ts";
 
@@ -69,6 +71,8 @@ export interface HostOptions {
   confirmMs?: number;
   /** seen remembers the runs this host took; by default in memory only. */
   seen?: SeenRuns;
+  /** open keeps the runs not yet ended, so a restarted host says they are lost (#536). */
+  open?: OpenRuns;
 }
 
 /**
@@ -83,7 +87,7 @@ export function connectHost(
   token: string,
   hello: HostHello,
   events: HostEvents,
-  { pingMs = PING_MS, confirmMs, seen = new SeenRuns() }: HostOptions = {},
+  { pingMs = PING_MS, confirmMs, seen = new SeenRuns(), open: kept }: HostOptions = {},
 ): () => void {
   let stopped = false;
   let socket: WebSocket | undefined;
@@ -96,6 +100,7 @@ export function connectHost(
       if (!registered || socket?.readyState !== WebSocket.OPEN) return;
       socket.send(text);
       unsent.delete(id);
+      if (parseStatus(text)?.state === "ended") kept?.drop(id);
     }
   };
   const report = (status: HostStatus) => {
@@ -104,12 +109,14 @@ export function connectHost(
     unsent.set(status.id, text);
     flush();
   };
+  for (const id of kept?.lost() ?? []) report({ type: "status", id, state: "ended", failed: true, reason: LOST });
   const take = (run: RunMessage) => {
     if (!seen.take(run.id)) {
       const last = seen.last(run.id);
       if (last) unsent.set(run.id, last);
       return flush();
     }
+    kept?.add(run.id);
     report({ type: "status", id: run.id, state: "starting" });
     events.onRun?.(run, report, (status) => beat.confirm(status.id, JSON.stringify(status)));
   };
