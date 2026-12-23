@@ -1,28 +1,41 @@
 import { expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { AgentStart } from "@/agent/contract.ts";
 import { agentFor } from "@/agent/registry.ts";
+import { hostGit } from "@/host/host-git.ts";
+import { withoutCredentials } from "@/host/no-credentials.ts";
 import { TOKEN_NAMES, WITHHELD } from "@/host/withheld.ts";
 
 type Env = Record<string, string>;
 
 const PLACEHOLDERS = Object.fromEntries(TOKEN_NAMES.map((name) => [name, WITHHELD]));
-const POLICY = [
-  'inherit="all"',
-  "ignore_default_excludes=false",
-  "exclude=[]",
-  "include_only=[]",
-  "experimental_use_profile=false",
-].map((setting) => `shell_environment_policy.${setting}`);
+const POLICY = ["ignore_default_excludes=false", "include_only=[]", "experimental_use_profile=false"].map(
+  (setting) => `shell_environment_policy.${setting}`,
+);
 
 const setting = (argv: string[], name: string) =>
   argv.find((part) => part.startsWith(`${name}=`))?.slice(name.length + 1);
 
+/** System is what a system config narrows: the names `inherit` passes on, and `exclude`. */
+interface System {
+  inherit?: string[];
+  exclude?: string[];
+}
+
 /**
  * commandEnv is what one of Codex's commands gets, by the order `populate_env` of Codex 0.162.1 applies the policy:
- * everything inherited, the default excludes, then `set`. `exclude` and `include_only` are empty.
+ * what it inherits, the default excludes, `exclude`, then `set`. A `-c` value replaces the system config's, and
+ * `include_only` is empty.
  */
-function commandEnv(argv: string[], inherited: Env): Env {
-  const kept = Object.entries(inherited).filter(([name]) => !/KEY|SECRET|TOKEN/i.test(name));
+function commandEnv(argv: string[], inherited: Env, system: System = {}): Env {
+  const given = (name: string) => setting(argv, `shell_environment_policy.${name}`);
+  const inherit = given("inherit") === '"all"' ? undefined : system.inherit;
+  const exclude = given("exclude") === "[]" ? [] : (system.exclude ?? []);
+  const kept = Object.entries(inherited).filter(
+    ([name]) => (inherit?.includes(name) ?? true) && !/KEY|SECRET|TOKEN/i.test(name) && !exclude.includes(name),
+  );
   const table = setting(argv, "shell_environment_policy.set") ?? "{}";
   const set = [...table.matchAll(/(\w+)=("(?:[^"\\]|\\.)*")/g)].map(([, name, value]) => [name!, JSON.parse(value!)]);
   return Object.fromEntries([...kept, ...set]) as Env;
@@ -69,6 +82,22 @@ test("a command gets placeholders, a whole set of git settings, and no other key
   // Set again even where nothing is inherited.
   expect(commandEnv(argv, {})).toEqual({ ...PLACEHOLDERS, ...GIT });
   expect(argv.join(" ")).not.toContain("Zq7");
+});
+
+test("a narrower system config stays narrow, and everything the host adds still arrives", () => {
+  const repo = mkdtempSync(join(tmpdir(), "codex-env-"));
+  try {
+    expect(hostGit(["init", "-q", repo]).code).toBe(0);
+    const host = withoutCredentials(repo);
+    const argv = start(host);
+    const inherited = { PATH: "/bin", DATABASE_URL: "postgres://db", ...host };
+    for (const system of [{ inherit: ["PATH"] }, { exclude: ["DATABASE_URL", ...Object.keys(host)] }]) {
+      const got = commandEnv(argv, inherited, system);
+      expect(got).toEqual({ PATH: "/bin", ...host });
+    }
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
 });
 
 test("of the person's own git settings only the names go on the command line", () => {

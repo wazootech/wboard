@@ -699,8 +699,9 @@ Codex's sandbox refuses a commit, so for a `codex` writer or fixer the host deli
 prompt, and Codex only edits files and ends with `WBOARD: DELIVER`, a title and a description. The host then commits to
 `wboard-<number>` as you, pushes it with your own git sign-in and, for a writer, opens the pull request with your
 GitHub token. It delivers nothing from a run that failed, and refuses links, very large files and new files named like
-secrets; the card says why, and the work stays in the worktree. Codex gets the placeholders and empty git settings that
-a reviewer gets, so it cannot push with your sign-in by mistake.
+secrets; the card says why, and the work stays in the worktree. If a push fails and a new Start then finds nothing new,
+push `wboard-<number>` by hand. Codex gets the placeholders and empty git settings that a reviewer gets, so it cannot
+push with your sign-in by mistake.
 
 A Codex run is limited only as far as Codex limits it:
 
@@ -712,8 +713,11 @@ A Codex run is limited only as far as Codex limits it:
   off, so your profile is not loaded. This is partial: secrets under other names still reach them, and a shell may read
   other startup files, such as `.zshenv`, that export them again.
 - In a Codex command, `GH_TOKEN` and the other GitHub token variables hold a placeholder, so `gh` does not use your
-  saved sign-in. wboard sets them, and the run's git settings, again after Codex's filter. This stops mistakes, not a
-  program that asks your system keyring itself.
+  saved sign-in. wboard sets them, and the rest of what it adds for the run, again after Codex's filter. This stops mistakes, not
+  a program that asks your system keyring itself.
+- A system Codex config that narrows `inherit` or lists an `exclude` keeps that choice. Its `include_only` is replaced,
+  because Codex applies it last and it would drop what wboard sets. So are its `filters`, the newer way to write both
+  lists, excludes included, as Codex cannot mix the two forms.
 - Without a login shell, tools whose `PATH` comes only from a shell profile, such as nvm or Homebrew, may be missing.
 - A run that shows no work for 10 minutes is ended, even if Codex is still retrying its connection.
 - Codex's system and managed config still load, their MCP servers too. Managed config also overrides wboard's own flags.
