@@ -3,15 +3,16 @@ import type { Fetch } from "@/core/fetch.ts";
 import { githubChangeOpener, githubPushUrl } from "@/github/open-change.ts";
 import { offlineDirectory } from "@/github/review-source.ts";
 
-const pull = (number: number, state = "open", from = "acme/app") => ({
+const pull = (number: number, state = "open", from = "acme/app", base = "trunk", ref = "wboard-7") => ({
   number,
   html_url: `https://github.com/acme/app/pull/${number}`,
   state,
-  head: { sha: `sha${number}`, repo: { full_name: from } },
+  base: { ref: base },
+  head: { ref, sha: `sha${number}`, repo: { full_name: from } },
 });
 
 /** world is an opener over a fake GitHub that answers each listing with the next of `lists` and a POST with `post`. */
-async function world(lists: unknown[][], post: () => Response = () => Response.json(pull(9))) {
+async function world(lists: unknown[], post: () => Response = () => Response.json(pull(9))) {
   const asked: { method: string; url: string; body?: unknown; auth: unknown }[] = [];
   const fetch: Fetch = async (url, init) => {
     const headers = init?.headers as Record<string, string>;
@@ -24,7 +25,7 @@ async function world(lists: unknown[][], post: () => Response = () => Response.j
       auth: headers.authorization,
     });
     if (method === "POST") return post();
-    if (String(url).includes("/pulls?")) return Response.json(lists.shift() ?? []);
+    if (String(url).includes("/pulls?")) return Response.json(lists.length ? lists.shift() : []);
     return Response.json({ default_branch: "trunk" });
   };
   const directory = offlineDirectory();
@@ -69,6 +70,7 @@ test("a branch's pull requests are its own repository's, open or not", async () 
   ]);
   expect(asked).toMatchObject([
     { method: "GET", url: "acme/app/pulls?head=acme%3Awboard-7&state=all&per_page=100", auth: "bearer t" },
+    { method: "GET", url: "acme/app" },
   ]);
 });
 
@@ -98,4 +100,26 @@ test("a refused or lost request answers the pull request that is open, and throw
   expect(await lost.opener.openFrom(lost.repo, text)).toMatchObject({ id: "6" });
   const none = await world([[pull(4, "closed")]], refused);
   await expect(none.opener.openFrom(none.repo, text)).rejects.toThrow("HTTP 422");
+});
+
+test("one into another base, or from another branch, is not the branch's", async () => {
+  const other = [pull(3, "open", "acme/app", "release"), pull(4, "open", "acme/app", "trunk", "wboard-70")];
+  const { opener, repo } = await world([other]);
+  expect(await opener.findFrom(repo, "wboard-7")).toEqual([]);
+});
+
+test("an answer that cannot be read throws, and never counts as no pull request", async () => {
+  const none = await world([{ message: "nope" }]);
+  await expect(none.opener.findFrom(none.repo, "wboard-7")).rejects.toThrow("cannot read");
+  for (const broken of [{ number: "4" }, { html_url: 4 }, { head: { ...pull(4).head, sha: undefined } }]) {
+    const { opener, repo } = await world([[{ ...pull(4), ...broken }]]);
+    await expect(opener.findFrom(repo, "wboard-7")).rejects.toThrow("cannot read");
+  }
+  const made = await world([], () => Response.json(null));
+  await expect(made.opener.openFrom(made.repo, text)).rejects.toThrow("cannot read");
+  const directory = offlineDirectory();
+  const fetch: Fetch = async (url) => Response.json(String(url).includes("/pulls?") ? [] : {});
+  const unnamed = githubChangeOpener({ token: "t", fetch, directory });
+  const repo = (await directory.resolve("acme/app"))!;
+  await expect(unnamed.findFrom(repo, "wboard-7")).rejects.toThrow("which branch is the default");
 });
