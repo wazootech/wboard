@@ -17,9 +17,18 @@ export const NEVER_TAKEN = "the host never took the run";
 /** NOT_CONNECTED is what a refused send says of a host that is not connected. */
 export const NOT_CONNECTED = "is not connected";
 
+/** PREPARE_SILENT_MS is how long a reviewer that has not launched may say nothing before it counts as never taken. */
+export const PREPARE_SILENT_MS = 10 * 60_000;
+
+/** STALLED is why a reviewer that went quiet while preparing fails: it is a no-show, so it is started again (#388). */
+export const STALLED = `the host went silent while preparing the review: ${NEVER_TAKEN}`;
+
+/** UNSENT is wboard's own refusal of a send to a host that is away, alone or as a review's failure reason. */
+const UNSENT = new RegExp(`^(the review did not start: )?the host \\S+ ${NOT_CONNECTED}$`);
+
 /** isNoShow says whether a failure reason means the host never reported on the run (#374): never taken, or no host. */
 export function isNoShow(reason: string | undefined): boolean {
-  return !!reason && (reason.endsWith(NEVER_TAKEN) || reason.includes(NOT_CONNECTED));
+  return !!reason && (reason.endsWith(NEVER_TAKEN) || UNSENT.test(reason));
 }
 
 /** HostRunEntry is what the org keeps about one host run: where it was sent, and the latest status from there. */
@@ -35,6 +44,8 @@ export interface HostRunEntry {
   /** again is true once the run was sent a second time for want of a status. */
   again?: boolean;
   status?: Omit<HostStatus, "type" | "id">;
+  /** dropped is true once the run was stopped before it ended, so a status that still comes is answered with a stop. */
+  dropped?: true;
 }
 
 /** HostRunReading is a host run's state and usage as the adapter reads them. */
@@ -70,8 +81,10 @@ export class HostRuns {
     const entry = this.storage.get<HostRunEntry>(key(status.id));
     if (!entry || entry.login !== login || entry.machine !== machine) return false;
     // A run that ended stays ended; a host repeating its last status after a reconnect changes nothing.
-    if (entry.status?.state === "ended" || this.neverTaken(entry)) return true;
+    if (entry.status?.state === "ended" || this.lost(entry)) return true;
     const { type: _type, id: _id, ...rest } = status;
+    // A reviewer that ended without ever launching was never taken (#388).
+    if (rest.state === "ended" && rest.preparing) rest.reason = `${rest.reason}: ${NEVER_TAKEN}`;
     const { run: _run, sentAt: _sentAt, again: _again, ...kept } = entry;
     this.storage.put<HostRunEntry>(key(status.id), { ...kept, status: rest, lastAt: this.now() });
     this.unpend(entry, status.id);
@@ -98,9 +111,10 @@ export class HostRuns {
    */
   giveUp(id: string): boolean {
     const entry = this.entry(id);
-    if (!entry || !this.neverTaken(entry)) return false;
+    const reason = entry && this.lost(entry);
+    if (!entry || !reason) return false;
     const { run: _run, ...kept } = entry;
-    const status = { state: "ended" as const, failed: true, reason: NEVER_TAKEN };
+    const status = { state: "ended" as const, failed: true, reason };
     this.storage.put<HostRunEntry>(key(id), { ...kept, status, lastAt: this.now() });
     this.unpend(entry, id);
     return true;
@@ -123,14 +137,15 @@ export class HostRuns {
   read(id: string, connected: boolean): HostRunReading | undefined {
     const entry = this.entry(id);
     if (!entry) return undefined;
-    if (this.neverTaken(entry)) return { status: { state: "ended", failed: true, reason: NEVER_TAKEN } };
-    const { usage, ...status } = entry.status ?? { state: "starting" as const };
+    const reason = this.lost(entry);
+    if (reason) return { status: { state: "ended", failed: true, reason } };
+    const { usage, preparing: _preparing, ...status } = entry.status ?? { state: "starting" as const };
     const silent = !connected && this.now() - entry.lastAt > HOST_SILENT_MS;
     if (status.state !== "ended" && silent) {
       const gone = `the host ${entry.machine} was gone for ${HOST_SILENT_MS / 60_000} minutes without a word`;
       // A run the host never reported on is a no-show all the same (#374).
-      const reason = entry.status ? gone : `${gone}: ${NEVER_TAKEN}`;
-      return { status: { state: "ended", failed: true, reason }, ...(usage && { usage }) };
+      const why = entry.status ? gone : `${gone}: ${NEVER_TAKEN}`;
+      return { status: { state: "ended", failed: true, reason: why }, ...(usage && { usage }) };
     }
     return { status, ...(usage && { usage }) };
   }
@@ -142,7 +157,14 @@ export class HostRuns {
     this.unpend(entry, id);
     if (entry.status?.state === "ended") return void this.storage.delete(key(id));
     const { run: _run, ...kept } = entry;
-    if (entry.run) this.storage.put<HostRunEntry>(key(id), kept);
+    this.storage.put<HostRunEntry>(key(id), { ...kept, dropped: true });
+  }
+
+  /** lost is why a run not ended counts as never taken, or undefined while it may still be. */
+  private lost(entry: HostRunEntry): string | undefined {
+    if (this.neverTaken(entry)) return NEVER_TAKEN;
+    const stalled = entry.status?.preparing && entry.status.state !== "ended";
+    return stalled && this.now() - entry.lastAt > PREPARE_SILENT_MS ? STALLED : undefined;
   }
 
   private neverTaken(entry: HostRunEntry): boolean {

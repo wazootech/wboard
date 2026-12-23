@@ -139,7 +139,7 @@ export function hostWorld(
     log: () => {},
     running: hostRunning,
     stopped,
-    confirmMs: 1,
+    confirm: async (status) => (report(status), true),
     sleep: async () => {},
     report,
     process: (argv, cwd, env, input) => {
