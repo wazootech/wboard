@@ -384,7 +384,10 @@ again (an open socket is no proof, as a sleeping computer's stays half-open), un
 Until it launches, a reviewer's status says `preparing`; one quiet for 10 minutes in that state, or that the host gave up
 on because the server never answered, counts as never taken (#388). Before it launches, the host sends its status and then a ping that the runtime
 cannot answer on its own, and waits for the pong, across reconnects, for up to 10 minutes: a stop for an ended run
-arrives first. The server stops any live status for a run it has ended, stopped or forgotten (#374). A stop for a host that is offline is refused, so the run is not recorded as stopped, and it is sent at the host's next hello or status until the host reports the run ended (#285). Hosts up to 0.1.2
+arrives first. A run not ended that reports nothing for 30 minutes ends failed even while its host is connected, once
+the host has also been seen awake, by its pings, for 10 minutes of that silence, so a computer that slept gets time to
+report (#536). On Windows, where a run's agent dies with its host, a restarted host reports at once the runs it lost
+(`~/.config/wboard/open-runs.json`). The server stops any live status for a run it has ended, stopped or forgotten (#374). A stop for a host that is offline is refused, so the run is not recorded as stopped, and it is sent at the host's next hello or status until the host reports the run ended (#285). Hosts up to 0.1.2
 send no `preparing` and do not wait; every server since #259 answers the ping.
 
 Patch identity is the diff hash over the canonical diff: changed paths, change types, file modes,
