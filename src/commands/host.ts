@@ -12,6 +12,7 @@ import { planLaunch } from "@/host/plan.ts";
 import { fileFindings } from "@/host/findings.ts";
 import { withoutCredentials } from "@/host/no-credentials.ts";
 import { runProcess, type Running } from "@/host/headless.ts";
+import { keepingAwake } from "@/host/keep-awake.ts";
 import { handleRun, stopRun } from "@/host/run.ts";
 import { gitShow } from "@/host/role-instructions.ts";
 import { runLine } from "@/host/run-line.ts";
@@ -117,6 +118,7 @@ export async function host(options: { config?: string; alias?: boolean }): Promi
     findings: fileFindings,
     isolate: withoutCredentials,
   };
+  const awakeRun = keepingAwake(handleRun, log);
   connectHost(
     config.server,
     token,
@@ -126,7 +128,7 @@ export async function host(options: { config?: string; alias?: boolean }): Promi
       onStart: (message) => void handleStart(message, deps).then(log),
       onRun: (message, report, confirm) => {
         log(`running the ${message.role.kind} for ${message.task} (${message.id})`);
-        void handleRun(message, { ...runDeps, report, confirm }).then((status) => {
+        void awakeRun(message, { ...runDeps, report, confirm }).then((status) => {
           log(runLine(message.id, status));
           report(status);
         });
