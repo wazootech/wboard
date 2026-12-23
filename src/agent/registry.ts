@@ -13,12 +13,6 @@ export const agentFor = (harness: string): AgentAdapter => ADAPTERS.get(harness)
 /** DEFAULT_AGENT is the program meant when nothing names one. */
 export const DEFAULT_AGENT: AgentAdapter = claudeCode;
 
-/**
- * attachedAgent is who a session attached as `harness` acts as: its adapter's name, or else the default's, as its hooks
- * would say.
- */
-export const attachedAgent = (harness: string): string => (ADAPTERS.get(harness) ?? DEFAULT_AGENT).agent;
-
 /** clientAgent picks the adapter an MCP client's name belongs to, if any. */
 export const clientAgent = (name: string): AgentAdapter | undefined =>
   LIST.find((adapter) => adapter.presence.ownsClient?.(name.toLowerCase()));
