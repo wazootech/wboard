@@ -52,6 +52,13 @@ export interface DeliveryGit {
   remove(): void;
 }
 
+/** pushRemote is where the main checkout pushes to; it reads settings and runs nothing from them. */
+export async function pushRemote({ commonDir }: OwnWorktree): Promise<string> {
+  const ran = await git(["remote", "get-url", "--push", "origin"], commonDir, { GIT_DIR: commonDir });
+  if (ran.code !== 0) throw new Error(`could not read origin: ${ran.stderr.trim()}`);
+  return ran.stdout.trim();
+}
+
 /** copy keeps a file's times: git tells an unread change by comparing them with the index's own. */
 function copy(from: string, to: string): void {
   if (!existsSync(from)) return;

@@ -1,0 +1,55 @@
+/**
+ * The words a delivery takes from a model (#399): a title and a description, used only as data. On GitHub an @mention
+ * notifies people and "Closes #n" closes an issue, so neither is left able to, in a pull request or a commit.
+ */
+
+/** TITLE_MAX caps the title of a commit and a pull request, in characters. */
+export const TITLE_MAX = 120;
+
+/** BODY_MAX caps the description of a pull request, in characters. */
+export const BODY_MAX = 8000;
+
+const MARKER = /^WBOARD:\s*(DELIVER|BLOCKED)\b.*$/gm;
+
+/** Delivery is what a run asked to have delivered. */
+export interface Asked {
+  title: string;
+  description: string;
+}
+
+/** readDelivery finds the delivery a run ends with; a later BLOCKED line takes it back. */
+export function readDelivery(text: string): Asked | undefined {
+  const last = [...text.matchAll(MARKER)].at(-1);
+  if (last?.[1] !== "DELIVER") return undefined;
+  const rest = text.slice(last.index + last[0].length).trim();
+  const [first = "", ...lines] = rest.split(/\r?\n/);
+  return { title: first.replace(/^TITLE:/i, "").trim(), description: lines.join("\n").trim() };
+}
+
+/** inert breaks, with a zero-width space, what GitHub reads as a mention, an issue number or a link to one. */
+export const inert = (text: string): string =>
+  text
+    // Control and direction characters hide text from a reader.
+    .replace(/(?![\n\t])[\p{Cc}\u202a-\u202e\u2066-\u2069]/gu, "")
+    .replace(/@(?=[\w-])/g, "@\u200b")
+    .replace(/#(?=\d)/g, "#\u200b")
+    .replace(/\b(GH-)(?=\d)/gi, "$1\u200b")
+    .replace(/(github)(?=\.com)/gi, "$1\u200b");
+
+/** changeTitle is the model's title as one short inert line, or `fallback` when it gave none. */
+export const changeTitle = (title: string, fallback: string): string =>
+  inert(title.replace(/\s+/g, " ").trim().slice(0, TITLE_MAX)).trim() || fallback;
+
+/** commitMessage is the title with a trailer that names the agent and the run. */
+export const commitMessage = (title: string, agent: string, run: string): string =>
+  `${title}\n\nWboard-Agent: ${agent}\nWboard-Run: ${run}\n`;
+
+/** delivered says whether a commit's message carries wboard's trailer. */
+export const delivered = (commit: string): boolean => /^Wboard-Run: \S+$/m.test(commit);
+
+/** changeBody is the model's description, without HTML, then wboard's own lines, which close the task's issue. */
+export function changeBody(description: string, issue: number, agent: string, run: string): string {
+  const text = description.slice(0, BODY_MAX).replaceAll("&", "&amp;").replaceAll("<", "&lt;");
+  const ours = `Closes #${issue}\n\nOpened by wboard for ${agent} (run ${run}).`;
+  return [inert(text), ours].filter(Boolean).join("\n\n");
+}

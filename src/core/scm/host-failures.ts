@@ -32,6 +32,9 @@ export const NEVER_BEGAN =
 export const NOT_OWN_WORKTREE =
   "the work folder is not as wboard made it, so nothing was delivered; see the host's log";
 
+/** NO_CHANGES is said when the agent ended as done and there is nothing new to deliver. */
+export const NO_CHANGES = "the agent said it was done but there is nothing new to deliver";
+
 /** LINK_IN_WORK is said when a changed file is a link, or is reached through one. */
 export const LINK_IN_WORK = "the work holds a link, so nothing was delivered; the host's log names it";
 
@@ -44,5 +47,23 @@ export const CREDENTIAL_FILE = "the work adds a file that may hold a secret; the
 /** UNSUPPORTED_FILE is said for a nested repository or a file git would filter, such as one stored in Git LFS. */
 export const UNSUPPORTED_FILE = "the work holds a nested repository or a filtered file, such as Git LFS; see the log";
 
+/** NOT_OUR_REMOTE is said when the checkout's origin is not the task's repository, so nothing is pushed. */
+export const NOT_OUR_REMOTE = "this checkout's origin is not the task's repository; nothing was pushed";
+
 /** COMMIT_FAILED is said when git could not commit; the work stays in the worktree. */
 export const COMMIT_FAILED = "git could not commit the work, which stays in the worktree; see the host's log";
+
+/** PUSH_REJECTED is said when the branch could not be pushed. */
+export const PUSH_REJECTED = "the push was rejected or failed; the work stays in the worktree; see the host's log";
+
+/** PULL_FAILED is said when the branch is pushed and the pull request could not be opened. */
+export const PULL_FAILED = "the branch is pushed but no pull request could be opened; start again to open it";
+
+/** PULL_UNREAD is said when the pull requests of the branch could not be read, so nothing is delivered. */
+export const PULL_UNREAD = "the pull request could not be read; the work stays in the worktree; see the log";
+
+/** WRONG_PULL is said when the pull request a fixer answers is not open from the task's branch. */
+export const WRONG_PULL = "the pull request is not open from wboard's branch; the work stays in the worktree";
+
+/** LEFT_BEHIND is said when a process the agent started may still be changing the work. */
+export const LEFT_BEHIND = "a process the agent started may still be running, so nothing was delivered";
