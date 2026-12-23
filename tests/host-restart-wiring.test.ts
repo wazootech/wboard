@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DurableObjectState } from "@cloudflare/workers-types";
-import { LOST } from "@/host/open-runs.ts";
+import { LOST } from "@/presence/run-wire.ts";
 import { PresenceObject } from "@/worker/durable-object.ts";
 import { WENT_QUIET } from "@/worker/host-runs.ts";
 import { HOST_RUNS_PATH } from "@/worker/host-runs-route.ts";

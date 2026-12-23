@@ -3,6 +3,7 @@ import type { CardEvidence } from "@/core/seal/view.ts";
 import { evidenceParts, reviewParts } from "@/worker/card-parts.ts";
 import { type CardRepos, UNREGISTERED } from "@/worker/card-repos.ts";
 import { projected, type RecordFor, shownReviews } from "@/worker/card-shown.ts";
+import { failureLines } from "@/worker/run-failure.ts";
 import type { DelegationStore } from "@/worker/delegations.ts";
 import type { EventLog } from "@/worker/event-log.ts";
 import { reservationResponse, reserveStart } from "@/worker/reserve.ts";
@@ -39,7 +40,8 @@ const isRecord = (value: unknown): value is RunRecord => {
  * - `GET ?task=<task>` lists a task's runs, `GET ?live` the runs that have not ended, and
  *   `GET ?unreviewed=<adapter>` that adapter's recent writers whose review never started (#150),
  *   `GET ?unacted=<adapter>` its reviewers wboard has yet to act on, and `GET ?reviews` each task's review (#158), as
- *   `Projected<Record<string, CardReview>>`; `GET ?evidence` each task's latest writer's evidence (#313), likewise.
+ *   `Projected<Record<string, CardReview>>`; `GET ?evidence` each task's latest writer's evidence (#313), likewise; `GET ?failures` why each
+ *   task's latest writer failed (#536).
  * - `GET <id>` reads one run.
  * - `GET ?spend=<delegation>` returns that delegation's `DelegationSpend` (#268).
  * - `POST reserve` registers a run only if its intent and task are free (#91) and its delegation is granted (#265).
@@ -80,6 +82,10 @@ export async function handleRuns(
     if (url.searchParams.has("evidence")) {
       const placed = evidenceFor ? evidenceParts(store.writers(), repos, evidenceFor) : { data: {}, at: {}, parts: [] };
       return json(200, projected(placed, log));
+    }
+    if (url.searchParams.has("failures")) {
+      const recent = [...store.writers(), ...store.reviewRuns()].sort((a, b) => a.startedAt - b.startedAt);
+      return json(200, projected({ data: failureLines(recent), at: {}, parts: [] }, log));
     }
     return url.searchParams.has("live")
       ? json(200, store.live())

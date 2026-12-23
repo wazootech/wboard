@@ -1,0 +1,69 @@
+import { SPOILED } from "@/agent/reason.ts";
+import { isFinal } from "@/core/lifecycle.ts";
+import type { RunRecord } from "@/core/run.ts";
+import { LOST } from "@/presence/run-wire.ts";
+import { NEVER_TAKEN, WENT_QUIET } from "@/worker/host-runs.ts";
+
+/**
+ * Why a card's last writer run failed (#536). A stored reason can hold an error's or an agent's own text, so only
+ * wboard's own sentences show as they are, a few known failures are put in wboard's words, and the rest is not shown.
+ */
+
+/** NOT_SHOWN stands for a reason that may not be wboard's own. */
+export const NOT_SHOWN = "it ended in an error that is not shown here";
+
+const EXACT = new Set([
+  LOST,
+  WENT_QUIET,
+  NEVER_TAKEN,
+  SPOILED,
+  "the session never started",
+  "its lease lapsed without a heartbeat",
+]);
+
+// wboard's sentences that name a host, a harness or a count. Each name is one word, so no other text gets through.
+const SHAPES = [
+  /^the host [\w.-]+ was gone for \d+ minutes without a word(: the host never took the run)?$/,
+  /^the host [\w.-]+ is not connected$/,
+  /^[\w.-]+ ended in an error \(exit code \d+\)$/,
+  /^this host has no headless command for ([\w.-]+); add host\.runs\.\1 to wboard\.yml$/,
+  /^this host runs only [\w-]+'s runs$/,
+  /^the (run|session) did not start(; try Start again)?$/,
+];
+
+// Failures whose text quotes a path or a program's output, and a backend's codes.
+const PLAIN: [RegExp, string][] = [
+  [/^no checkout of /, "the host has no checkout of the repository"],
+  [/^could not fetch origin/, "the host could not fetch from GitHub"],
+  [/^could not create the worktree/, "the host could not create the worktree"],
+  [/: (command not found|cannot be started without a shell)$/, "the host could not start the agent's program"],
+  [/^blocked: /, "the agent stopped as blocked"],
+  [/^retries_exhausted$/, "the model provider kept failing, and the run gave up"],
+  [/^budget_reached$/, "it ran out of budget"],
+  [/^refusal$/, "the model refused the work"],
+];
+
+/** shownReason is what a card may say of a run's stored reason. */
+export function shownReason(reason = ""): string {
+  if (EXACT.has(reason) || SHAPES.some((shape) => shape.test(reason))) return reason;
+  return PLAIN.find(([shape]) => shape.test(reason))?.[1] ?? NOT_SHOWN;
+}
+
+// A person's Stop has its own answer on the card, also when the stop itself gave up.
+const stopped = (run: RunRecord) => run.reason === "stopped" || !!run.reason?.startsWith("retraction");
+
+/**
+ * failureLines is, for each work item whose latest writer run failed, why. `runs` are oldest first. A run started since
+ * that is live or completed takes the line away.
+ */
+export function failureLines(runs: readonly RunRecord[]): Record<string, string> {
+  const lines: Record<string, string> = {};
+  for (const run of runs) {
+    const writer = !run.review && !run.fixes;
+    if (!isFinal(run.state) || run.state === "completed") delete lines[run.task];
+    else if (!writer) continue;
+    else if (run.state === "stopped" || stopped(run)) delete lines[run.task];
+    else lines[run.task] = shownReason(run.reason);
+  }
+  return lines;
+}

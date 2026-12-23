@@ -80,6 +80,11 @@ export function readTaskEvidence(org: string, presence: PresenceStub): Promise<C
   return read(org, presence, `https://presence.internal${RUNS_PATH}?evidence`, "evidence");
 }
 
+/** readTaskFailures reads why each task's latest writer run failed (#536). A failed read shows no line. */
+export function readTaskFailures(org: string, presence: PresenceStub): Promise<CardRead<string>> {
+  return read(org, presence, `https://presence.internal${RUNS_PATH}?failures`, "failures");
+}
+
 /**
  * readTaskReviews reads each task's latest review or fix from the org's PresenceObject (#158). Like spend, a failure
  * shows no reviews rather than no board.

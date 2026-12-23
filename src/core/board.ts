@@ -50,6 +50,8 @@ export interface Card {
   evidence?: CardEvidence & { line?: string };
   /** What the viewer may stop here; only on a hosted board, for whoever started the run and org owners. */
   stop?: Stop;
+  /** failed is why the latest writer run failed, in words anyone who sees the card may read (#536). */
+  failed?: string;
 }
 
 /** Column is the cards in one board column. */
@@ -66,6 +68,17 @@ const rank = (priority?: string) => {
 /** byPriority sorts P0 first, then the most recently updated. */
 export function byPriority(a: Task, b: Task): number {
   return rank(a.priority) - rank(b.priority) || b.updatedAt.localeCompare(a.updatedAt);
+}
+
+/** withFailures puts each work item's failure line on its card, unless the work already has a pull request. */
+export function withFailures(columns: Column[], failed: ReadonlyMap<string, string>): Column[] {
+  return columns.map(({ name, cards }) => ({
+    name,
+    cards: cards.map((card) => {
+      const why = card.task.pull ? undefined : failed.get(card.task.id.toLowerCase());
+      return why ? { ...card, failed: why } : card;
+    }),
+  }));
 }
 
 /** recordsOnCard is a review and evidence as they show for a task, against its live pull request. */

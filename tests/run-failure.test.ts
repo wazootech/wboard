@@ -1,0 +1,90 @@
+import { expect, test } from "bun:test";
+import { withFailures } from "@/core/board.ts";
+import type { RunRecord } from "@/core/run.ts";
+import { hostedBoard } from "@/hosted/board.ts";
+import { readTaskFailures } from "@/hosted/spend.ts";
+import { LOST } from "@/presence/run-wire.ts";
+import type { BoardView } from "@/web/server.ts";
+import type { PresenceStub } from "@/worker/route.ts";
+import { failureLines, NOT_SHOWN, shownReason } from "@/worker/run-failure.ts";
+import { handleRuns } from "@/worker/runs-route.ts";
+import { item } from "./fixtures/card-world.ts";
+import { session, world } from "./fixtures/run-world.ts";
+import { waiverPage } from "./fixtures/waiver-card.ts";
+
+const TASK = "acme/app#7";
+const run = (id: string, over: Partial<RunRecord>) => session({ id, task: TASK, ...over });
+const failed = run("ws_1", { state: "failed", reason: LOST });
+
+test("only wboard's own sentences show as stored, and other text never reaches a card (#536)", () => {
+  for (const ours of [
+    LOST,
+    "the host never took the run",
+    "the host desk.local was gone for 30 minutes without a word: the host never took the run",
+    "claude-code ended in an error (exit code 1)",
+    "this host has no headless command for codex; add host.runs.codex to wboard.yml",
+    "the session never started",
+  ])
+    expect(shownReason(ours)).toBe(ours);
+  expect(shownReason("no checkout of app at C:\\Users\\ada\\repos\\app")).toBe(
+    "the host has no checkout of the repository",
+  );
+  expect(shownReason("could not create the worktree: fatal: secret")).toBe("the host could not create the worktree");
+  expect(shownReason("retries_exhausted")).toBe("the model provider kept failing, and the run gave up");
+  for (const raw of ["org_123 is rate limited", "the host a b is not connected", "error", undefined])
+    expect(shownReason(raw)).toBe(NOT_SHOWN);
+});
+
+test("the latest writer's failure shows until a run starts or succeeds, and never for a person's Stop (#536)", () => {
+  const after = (over: Partial<RunRecord>) => failureLines([failed, run("ws_2", over)])[TASK];
+  expect(failureLines([failed])).toEqual({ [TASK]: LOST });
+  expect(after({ state: "starting" })).toBeUndefined();
+  expect(after({ state: "completed" })).toBeUndefined();
+  expect(after({ state: "stopped", reason: "retraction" })).toBeUndefined();
+  expect(after({ state: "failed", reason: "retraction: stopping it failed for 60 minutes" })).toBeUndefined();
+  expect(after({ state: "lost", reason: "its lease lapsed without a heartbeat" })).toBe(
+    "its lease lapsed without a heartbeat",
+  );
+  // A failed review says so on its own line, and leaves the writer's.
+  expect(after({ state: "failed", reason: "x", review: {} as RunRecord["review"] })).toBe(LOST);
+});
+
+test("the board reads the lines from the org's run registry, and a pull request takes one away (#536)", async () => {
+  const runs = world().sessions;
+  runs.add(failed);
+  const presence = { fetch: (request: Request) => handleRuns(request, runs) } as unknown as PresenceStub;
+  const { data } = await readTaskFailures("acme", presence);
+  expect(data).toEqual(new Map([[TASK, LOST]]));
+  const card = (pull?: object) => ({ task: { id: "Acme/App#7", pull }, column: "todo" }) as never;
+  const shown = (pull?: object) => withFailures([{ name: "todo", cards: [card(pull)] }], data)[0]!.cards[0]!.failed;
+  expect(shown()).toBe(LOST);
+  expect(shown({ head: "a" })).toBeUndefined();
+});
+
+test("the card says why, as text, and nothing without a failure (#536)", () => {
+  const page = waiverPage(() => Response.json({}));
+  const task = { id: TASK, url: "https://github.com/acme/app/issues/7", title: "t", assignees: [] };
+  const why = "<b>not markup</b>";
+  expect(page.card({ task, column: "todo", failed: why }).textContent).toContain(`The last run failed: ${why}.`);
+  expect(page.card({ task, column: "todo" }).textContent).not.toContain("The last run failed");
+});
+
+test("the hosted board sends a card its failure line, the same for any viewer (#536)", async () => {
+  const presence = {
+    fetch: async (request: Request) => {
+      const url = new URL(request.url);
+      if (!url.pathname.startsWith("/internal/")) return Response.json([]);
+      const data = url.search === "?failures" ? { [TASK]: LOST } : {};
+      return Response.json({ cursor: 0, inputs: {}, data });
+    },
+  };
+  const lines = `${JSON.stringify({ tasks: [item(TASK, "1")], readAt: 1, done: true })}\n`;
+  const github = (async () => new Response(Bun.file("wboard.example.yml").stream())) as unknown as typeof fetch;
+  for (const userId of [42, 43]) {
+    const session = { login: `u${userId}`, userId, accessToken: `gh-${userId}`, csrf: "c" };
+    const deps = { org: "failures", session, presence, board: { fetch: async () => new Response(lines) } };
+    const views: BoardView[] = [];
+    await hostedBoard({ ...deps, fetch: github } as Parameters<typeof hostedBoard>[0]).stream!((v) => views.push(v));
+    expect(views[0]!.columns.flatMap((c) => c.cards)[0]!.failed).toBe(LOST);
+  }
+});

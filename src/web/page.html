@@ -1622,6 +1622,7 @@
           holding,
           sessions(task),
           spend(rest),
+          rest.failed ? el("div", { className: "meta" }, `The last run failed: ${rest.failed}.`) : undefined,
           reviewLine(rest.review, rest.evidence && rest.evidence.waiver, task.id),
           evidenceControl(rest.evidence),
           signOut ? waiverControl(rest.evidence, task.pull && task.pull.head) : undefined,
