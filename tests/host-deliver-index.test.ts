@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { rmSync, writeFileSync } from "node:fs";
+import { rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { COMMIT_FAILED } from "@/core/scm/host-failures.ts";
+import { COMMIT_FAILED, UNSUPPORTED_FILE } from "@/core/scm/host-failures.ts";
 import { ensureWorktree, execSync } from "@/host/launch.ts";
 import { deliveryWorld } from "./fixtures/delivery-world.ts";
 import { git } from "./fixtures/reviewer-repo.ts";
@@ -14,6 +14,7 @@ let world: ReturnType<typeof deliveryWorld>;
 beforeEach(() => void (world = deliveryWorld()));
 afterEach(() => world.remove());
 
+const at = (path: string) => join(world.place.worktree, path);
 const wt = (...args: string[]) => git(world.place.worktree, ...args);
 
 /** sparse makes the worktree again, as wboard does, from a main checkout that leaves `big/` out. */
@@ -53,6 +54,21 @@ describe("files the worktree is told to leave alone", () => {
     rmSync(index);
     await expect(stage(world)).rejects.toEqual(refused(COMMIT_FAILED));
   });
+});
+
+test("a filtered file checked out in the same moment as the index was written is left alone", async () => {
+  // The branch holds the file sealed and the worktree holds it open, as with git-crypt or Git LFS.
+  for (const which of ["clean", "smudge"]) git(world.repoDir, "config", `filter.crypt.${which}`, "tr a-z n-za-m");
+  world.write(".gitattributes", "s.enc filter=crypt\n");
+  world.write("s.enc", "plain\n");
+  tracked(world, {});
+  // Git then cannot trust the file's time, and compares what is in it.
+  const { atime, mtime } = statSync(at("s.enc"));
+  utimesSync(join(world.repoDir, ".git", "worktrees", "wboard-7", "index"), atime, mtime);
+  world.write("new.md", "x\n");
+  expect(await stage(world)).toEqual(["A\tnew.md"]);
+  world.write("s.enc", "other\n");
+  await expect(stage(world)).rejects.toEqual(refused(UNSUPPORTED_FILE));
 });
 
 test("a file nobody wrote is not rewritten by a new rule about its line endings", async () => {
