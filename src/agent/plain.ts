@@ -9,7 +9,9 @@ import { templateStart } from "@/agent/start.ts";
 export function plainAgent(id: string): AgentAdapter {
   return {
     id,
+    agent: id,
     capabilities: { reportsUsage: false, reportsCost: false, runsRoles: false },
+    presence: {},
     startRun: templateStart,
     readResult: readOutput,
   };

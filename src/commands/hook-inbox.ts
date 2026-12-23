@@ -1,7 +1,8 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { hookSessionId, hookSource, type HookPayload } from "@/commands/hook.ts";
+import { hookAgent } from "@/agent/registry.ts";
+import { hookSessionId, type HookPayload } from "@/commands/hook.ts";
 import type { Waiting } from "@/presence/messages.ts";
 
 /** INBOX_CHECK_MS is the least time between two inbox checks by one session's hooks. */
@@ -84,7 +85,11 @@ function decide(event: string, cache: InboxCache, payload: HookPayload): HookOut
 export async function inboxOutput(payload: HookPayload, deps: InboxDeps): Promise<HookOutput | undefined> {
   const event = String(payload.hook_event_name ?? "");
   const id = hookSessionId(payload);
-  if ((event !== "PostToolUse" && event !== "Stop") || hookSource(payload) !== "claude" || id === "unknown") {
+  if (
+    (event !== "PostToolUse" && event !== "Stop") ||
+    !hookAgent(payload).presence.takesHookOutput ||
+    id === "unknown"
+  ) {
     return undefined;
   }
   const dir = deps.dir ?? join(tmpdir(), "wboard-inbox");
