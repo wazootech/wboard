@@ -11,6 +11,8 @@ export interface HubSocket {
   tag(): SocketTag | undefined;
   /** retag replaces what the socket remembers. */
   retag(tag: SocketTag): void;
+  /** pingedAt is when the runtime last answered this socket's ping, in ms, where the runtime answers pings. */
+  pingedAt?(): number | undefined;
 }
 
 /** Accepted is a socket the runtime just accepted and the response that completes the upgrade. */

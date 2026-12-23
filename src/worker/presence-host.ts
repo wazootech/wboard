@@ -42,6 +42,14 @@ export function hubSocket(ws: CfWebSocket): HubSocket {
   };
 }
 
+/** hostSockets is the open sockets, each able to say when the runtime last answered its ping for it (#536). */
+export function hostSockets(ctx: DurableObjectState): HubSocket[] {
+  return ctx.getWebSockets().map((ws) => ({
+    ...hubSocket(ws),
+    pingedAt: () => ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime(),
+  }));
+}
+
 export function stateHost(ctx: DurableObjectState, sessions: () => RunStore, profileOf: HubHost["profileOf"]): HubHost {
   return {
     sockets: () => ctx.getWebSockets().map(hubSocket),

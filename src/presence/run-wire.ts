@@ -53,6 +53,9 @@ export interface HostStatus {
   preparing?: boolean;
 }
 
+/** CHECK_AGENT ends the reason of a run whose agent nobody saw stop, so a person looks before starting again (#536). */
+export const CHECK_AGENT = "before you start again, check that no agent still runs in its folder";
+
 /** REASON_MAX caps a status reason, so it stays a line. */
 export const REASON_MAX = 200;
 
