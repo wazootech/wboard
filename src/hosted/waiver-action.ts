@@ -1,4 +1,4 @@
-import { personOf, samePerson } from "@/core/scm/person.ts";
+import { startedRun } from "@/core/scm/person.ts";
 import { sealAt, settlementFor } from "@/core/seal/gate-input.ts";
 import { evidenceView } from "@/core/seal/view.ts";
 import type { CaptureFailure, SettlementView } from "@/core/seal/types.ts";
@@ -56,7 +56,7 @@ async function prepare(deps: WaiverActionDeps, runId: string) {
       }))
     : [{ repository: run.task.split("#")[0] as string, failure: "no_seal" }];
   if (unsettled.length === 0) throw new Refused(409, "nothing to waive: every repository is settled");
-  const ownRun = samePerson(personOf(run), personOf({ userId }));
+  const ownRun = startedRun(run, userId);
   // Last, so the settings and the permission are the ones that hold when the waiver is signed.
   await boardMayWaive(
     deps,

@@ -1,10 +1,10 @@
-import type { ProfileId } from "@/core/profile.ts";
-import { githubIdentity } from "@/core/scm/github.ts";
 import type { PermissionBits } from "@/core/delegation/types.ts";
 import { readRun } from "@/core/run-read.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { RepoId } from "@/core/scm/types.ts";
 import { followedRepository, keepRunRepository } from "@/worker/repository-runs.ts";
+import { identityOfAccount } from "@/worker/profile.ts";
+import type { VaultStorage } from "@/worker/vault.ts";
 import { createDelegationTables } from "@/worker/delegation-rows.ts";
 import type { SpendSql } from "@/worker/spend.ts";
 
@@ -17,15 +17,19 @@ export function readRuns(sql: SpendSql, where: string, bindings: (string | numbe
   });
 }
 
+/** stamped is a new run with its pilot's identity, found by account, when they have a profile here (#250). */
+export function stamped(record: RunRecord, accounts: VaultStorage | undefined): RunRecord {
+  const identity = accounts && identityOfAccount(accounts, record.userId);
+  return identity ? { ...record, identity } : record;
+}
+
 /**
  * saveRun inserts a run or updates it. An update is an UPDATE, never a REPLACE: a REPLACE fires the insert
  * trigger and would block ending a run under a retracted delegation.
  */
 export function saveRun(sql: SpendSql, record: RunRecord, insert: boolean, repo?: RepoId): void {
   const { id, task, userId, state, intentKey, startedAt } = record;
-  // A new run names its pilot by identity too. An update keeps what the run was stored with (#250).
-  const named = insert && record.profile ? githubIdentity(record.profile as ProfileId, userId) : undefined;
-  const detail = JSON.stringify(named ? { ...record, identity: named } : record);
+  const detail = JSON.stringify(record);
   if (insert) {
     const extra = [record.delegation ?? null, 0, record.profile ?? null];
     const columns = "id, task, user_id, state, intent_key, started_at, detail, delegation, legacy, profile";

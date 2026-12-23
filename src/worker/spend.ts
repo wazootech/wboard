@@ -73,6 +73,10 @@ export class SpendStore {
   }
 }
 
+/** openSpend opens the org's spend store on its Durable Object storage, which stamps each new row. */
+export const openSpend = ({ sql, kv }: { sql: SpendSql; kv: VaultStorage }, log: RunLog): SpendStore =>
+  new SpendStore(sql, Date.now, log, kv);
+
 /**
  * handleSpend answers `/internal/spend/sessions`: PUT records one session's spend, and GET returns the recent spend
  * per task, as `Projected<Record<string, TaskSpend>>`.

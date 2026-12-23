@@ -21,3 +21,10 @@ export function samePerson(a: PersonAccount, b: PersonAccount): boolean {
   const { kind, instance } = a.provider;
   return kind === b.provider.kind && instance === b.provider.instance && a.account === b.account;
 }
+
+/**
+ * startedRun says whether a signed-in GitHub account started a run: the one rule for a waiver and an override, so that a
+ * preview and what is then signed or recorded never disagree (#250).
+ */
+export const startedRun = (run: { userId: number; identity?: LinkedIdentityRef }, userId: number): boolean =>
+  samePerson(personOf(run), personOf({ userId }));

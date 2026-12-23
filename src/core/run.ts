@@ -45,7 +45,10 @@ export interface RunRecord {
   nativeId: string;
   /** A link to watch it, when the backend has one. */
   url?: string;
-  /** Who GitHub shows as acting for it: the pilot by default (#100). */
+  /**
+   * Who GitHub shows as acting for it: the pilot by default (#100). A login shown to people, never a key: nothing
+   * matches a person or authorizes by it. A login can be renamed and taken by another account.
+   */
   githubActor: string;
   state: RunState;
   endedBy?: EndedBy;

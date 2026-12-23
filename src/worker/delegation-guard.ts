@@ -1,3 +1,4 @@
+import type { VaultStorage } from "@/worker/vault.ts";
 import type { DelegationId } from "@/core/delegation/types.ts";
 import { createSealTables } from "@/worker/seal-rows.ts";
 import { mergeCheckFor } from "@/worker/merge-grant.ts";
@@ -8,10 +9,14 @@ import type { DelegationStore } from "@/worker/delegations.ts";
 import type { DelegationGuard } from "@/worker/run-tables.ts";
 
 /** openRuns opens the org's run registry with the guard that checks each new run's delegation (#265). */
-export function openRuns(sql: SpendSql, log: RunLog, delegations: () => DelegationStore): RunStore {
+export function openRuns(
+  { sql, kv }: { sql: SpendSql; kv?: VaultStorage },
+  log: RunLog,
+  delegations: () => DelegationStore,
+): RunStore {
   // The seals cutoff is when runs could first end under it, so set it here, not at the first seal call.
   createSealTables(sql, Date.now());
-  return new RunStore(sql, Date.now, log, guardFor(delegations), mergeCheckFor(delegations));
+  return new RunStore(sql, Date.now, log, guardFor(delegations), mergeCheckFor(delegations), kv);
 }
 
 /**
