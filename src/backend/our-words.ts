@@ -18,7 +18,8 @@ const ANTHROPIC: Record<number, string> = {
   429: "Anthropic's rate limit was reached; try again in a few minutes",
 };
 
-function anthropicWords({ status, message }: InstanceType<typeof Anthropic.APIError>): string {
+/** anthropicWords is wboard's sentence for a failure of Anthropic's API, by its status and, for a usage limit, message. */
+export function anthropicWords({ status, message }: { status?: number; message: string }): string {
   // A failed connection has no status.
   if (status === undefined) return "Anthropic could not be reached; try again in a few minutes";
   if (/usage limits?/i.test(message)) {

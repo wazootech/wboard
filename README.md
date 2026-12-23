@@ -626,7 +626,9 @@ shows a Start control on each unheld todo card. Pressing it asks your host to:
 
 1. check the work item is in the config's org and has a checkout under `root/repos/`;
 2. claim it and assign it on GitHub if nobody is assigned;
-3. create the worktree and branch `wboard-<number>`, or reuse them;
+3. create the worktree and branch `wboard-<number>`, or reuse them. Checkout hooks (such as `post-checkout`, including
+   the Git LFS one) do not run while it is created; LFS files are still downloaded. Any setup done in `post-checkout`,
+   like installing dependencies, must be run by hand or by the agent. Later git commands in the worktree use hooks as usual;
 4. launch the harness there with `WBOARD_TASK` and `WBOARD_SESSION` set, so its MCP calls and hooks renew the same
    claim.
 

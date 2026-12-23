@@ -1,7 +1,6 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { type SeenFile, seenFile } from "@/host/seen.ts";
-import { CHECK_AGENT } from "@/presence/run-wire.ts";
 
 /**
  * The runs a host took and has not reported the end of, kept on disk, so a restarted host can say they are lost (#536).
@@ -9,9 +8,6 @@ import { CHECK_AGENT } from "@/presence/run-wire.ts";
  * outlived a killed host, so the reason asks a person to look. Elsewhere the host claims nothing, and the server's
  * silence rule ends the run.
  */
-
-/** LOST is why a run ends when the host that ran it is gone. */
-export const LOST = `the host restarted during the run, so its result is lost; ${CHECK_AGENT}`;
 
 /** openRunsPath is where a host keeps the runs it has not reported the end of. */
 export const openRunsPath = (): string => join(homedir(), ".config", "wboard", "open-runs.json");
