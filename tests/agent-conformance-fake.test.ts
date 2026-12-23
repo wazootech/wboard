@@ -43,7 +43,15 @@ function readResult(stdout: string): AgentResult {
   return { text: last.text!, usage, sessionId: all[0]!.id!, ...(listCents !== undefined && { listCents }) };
 }
 
+function progress(stdout: string): "started" | "finished" | undefined {
+  const all = events(stdout);
+  const last = all?.at(-1)?.type;
+  if (last === "end" || last === "fail") return "finished";
+  return all && all.length > 1 ? "started" : undefined;
+}
+
 const fake: AgentAdapter = {
+  progress,
   id: "fake",
   agent: "fake",
   capabilities: { reportsUsage: true, reportsCost: true, runsRoles: true },
@@ -72,6 +80,7 @@ const SAMPLES: AgentSamples = {
   failed: [(said) => stream(start, { type: "say", text: EARLIER_REPORT }, { type: "fail", text: said })],
   cutOff: good.slice(0, -5),
   noEnd: stream(start),
+  launched: stream(start),
   spoiled: [`${good}\nstill serving`],
   clients: ["fake-mcp"],
   hooks: { own: [{ fake: true }], other: [{ hook_event_name: "Stop" }] },
@@ -124,6 +133,13 @@ const BROKEN: Record<keyof typeof AGENT_CHECKS, Partial<AgentAdapter> | { sample
       if (stdout === "null") throw new TypeError("null has no fields");
       return readResult(stdout);
     },
+  },
+  "its progress calls a run that ended, well or not, finished": { progress: () => undefined },
+  "its progress does not take a launch for work": {
+    progress: (out) => (out.includes("start") ? "started" : progress(out)),
+  },
+  "its progress takes nothing cut short, or printed past the end, for finished": {
+    progress: (out) => (out.includes('"end"') ? "finished" : progress(out)),
   },
   "a run that printed nothing has an unknown payer": { billing: () => "api_key" },
   "who pays follows the run's output": { billing: () => "unknown" },
