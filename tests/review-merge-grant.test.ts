@@ -147,7 +147,7 @@ describe("a fixer's push is judged by the delegation its run carries (#438)", ()
 
 test("the registry the Durable Object opens checks merge claims against its delegations (#438)", async () => {
   const r = await reviewed();
-  const store = openRuns(r.sql, quietLog, () => r.delegations);
+  const store = openRuns({ sql: r.sql }, quietLog, () => r.delegations);
   const reviewer = r.reviewers()[0] as RunRecord;
   retract(r);
   const act = { stage: "acting" as const, claim: "c", outcome: "merge" as const, reason: "ok", at: r.now.at };

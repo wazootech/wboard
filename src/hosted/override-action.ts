@@ -1,3 +1,4 @@
+import { startedRun } from "@/core/scm/person.ts";
 import { MAX_WHY } from "@/core/seal/waiver.ts";
 import {
   OVERRIDE_CATEGORIES,
@@ -47,7 +48,7 @@ async function prepare(deps: WaiverActionDeps, runId: string) {
   if (!run) throw new Refused(409, "nothing to override: no such review");
   const repository = run.task.split("#")[0] as string;
   await mayRecord(deps, repository, userId);
-  const { startedBy, overrides, task, ...decision } = await call<OverrideState>(deps, runId);
+  const { overrides, task, ...decision } = await call<OverrideState>(deps, runId);
   const own = { task, done: decision.pullRequest };
   const { merged, ...live } = await livePatch(own, deps.read, true);
   if (merged) {
@@ -55,7 +56,7 @@ async function prepare(deps: WaiverActionDeps, runId: string) {
     await call(deps, runId, undefined, `?${new URLSearchParams({ mergeSha: merged.sha, headSha, patchIdentity })}`);
   }
   const shown = overrides.map((o) => ({ ...o, applies: overrideApplies(o, live), yours: o.by === profile }));
-  const marks = { ownRun: startedBy === userId, unreviewedHead: unreviewedOf(live.headSha, decision.reviewedHeads) };
+  const marks = { ownRun: startedRun(run, userId), unreviewedHead: unreviewedOf(live.headSha, decision.reviewedHeads) };
   const merge = merged ? mergeMarkOf(merged, userId) : null;
   const terms = { runId, ...decision, ...live, ...marks, merge, overrides: shown };
   return { userId, repository, merged, terms };

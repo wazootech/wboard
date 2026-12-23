@@ -34,7 +34,10 @@ export function world(writer: Partial<RunRecord> = {}, settings: TestSettings = 
   const now = { at: 1_000_000 };
   const sql = memorySql();
   const merging = mergeCheckFor(() => delegations);
-  const store = new RunStore(sql, () => now.at, undefined, undefined, merging);
+  // ada has a profile here, so a new run is stamped with its identity.
+  const kv = new Map<string, unknown>([["github-profile:42", "prof_ada"]]);
+  const accounts = { get: <T>(k: string) => kv.get(k) as T, put() {}, delete: () => false };
+  const store = new RunStore(sql, () => now.at, undefined, undefined, merging, accounts);
   // With limits, runs sit under a real granted delegation, so reserving checks the write-run maximum (#299).
   const log = new EventLog(
     sql,

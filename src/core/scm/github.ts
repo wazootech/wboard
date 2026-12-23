@@ -1,10 +1,21 @@
 import { workItemRefProblem } from "@/core/scm/check.ts";
 import type { ProviderRules } from "@/core/scm/naming.ts";
-import type { ProviderRef, RepoRef, WorkItemKind, WorkItemRef } from "@/core/scm/types.ts";
+import type { ProfileId } from "@/core/profile.ts";
+import type { LinkedIdentityRef, ProviderRef, RepoRef, WorkItemKind, WorkItemRef } from "@/core/scm/types.ts";
 import { parseTaskId } from "@/core/task.ts";
 
 /** GITHUB is the provider every v1 record uses. */
 export const GITHUB: ProviderRef = { kind: "github", instance: "github.com" };
+
+/**
+ * githubIdentity is a GitHub account as a linked identity. The numeric account ID becomes the provider-scoped `account`;
+ * the login is never part of it.
+ */
+export const githubIdentity = (profile: ProfileId, userId: number): LinkedIdentityRef => ({
+  profile,
+  provider: GITHUB,
+  account: String(userId),
+});
 
 /** githubUrl is the web address of `path` on GitHub, such as `owner/repo`. */
 export const githubUrl = (path: string): string => `https://${GITHUB.instance}/${path}`;

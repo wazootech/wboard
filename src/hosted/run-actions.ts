@@ -1,5 +1,6 @@
 import type { Fetch } from "@/core/fetch.ts";
 import type { RepoReader } from "@/core/scm/repo-reader.ts";
+import { startedRun } from "@/core/scm/person.ts";
 import { overrideActions } from "@/hosted/override-action.ts";
 import { isOrgOwner } from "@/hosted/org-role.ts";
 import { waiverActions } from "@/hosted/waiver-action.ts";
@@ -26,12 +27,12 @@ export function runActions(deps: RunActionDeps): RunActions {
     waivers: waiverActions(deps),
     overrides: overrideActions(deps),
     async recapture(runId) {
-      const { userId, login } = deps.session;
+      const { userId } = deps.session;
       if (userId === undefined) throw new Refused(403, "sign out and in again to recapture evidence");
       const run = await internal.get(runId);
       if (!run) throw new Refused(404, "no such run");
-      const pilot = run.pilot.toLowerCase() === login.toLowerCase();
-      if (!pilot && !(await isOrgOwner(deps.org, deps.session.accessToken, deps.fetch)))
+      // By account, never by login: a login can be renamed, and then taken by someone else (#250).
+      if (!startedRun(run, userId) && !(await isOrgOwner(deps.org, deps.session.accessToken, deps.fetch)))
         throw new Refused(403, "only the run's pilot or an org owner may recapture its evidence");
       const request = new Request(`https://presence.internal${PROFILE_PATH}${userId}`);
       request.headers.set(ORG_HEADER, deps.org);

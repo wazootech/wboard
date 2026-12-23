@@ -1,3 +1,4 @@
+import { startedRun } from "@/core/scm/person.ts";
 import { revocationKey, verifiedRevocation, type WaiverRevocation } from "@/core/seal/revocation.ts";
 import {
   type SettlementWaiver,
@@ -149,7 +150,7 @@ export class WaiverStore {
       if (changed) throw new Error(`waiver refused: ${changed}`);
       const kept = ownRefs(this.sql, this.key!, waiver);
       saveWaiver(this.sql, kept);
-      this.events.recorded(kept, run.task, run.delegation ?? null, run.userId === userId);
+      this.events.recorded(kept, run.task, run.delegation ?? null, userId !== undefined && startedRun(run, userId));
       return kept;
     });
   }

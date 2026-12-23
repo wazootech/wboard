@@ -21,7 +21,7 @@ import { AS_SESSION_PATH, handleSessionAccess } from "@/worker/session-access.ts
 import { RunEvents } from "@/worker/run-events.ts";
 import { RunStore } from "@/worker/runs.ts";
 import { isRunsPath } from "@/worker/runs-route.ts";
-import { handleSpend, SPEND_PATH, SpendStore } from "@/worker/spend.ts";
+import { handleSpend, openSpend, SPEND_PATH, type SpendStore } from "@/worker/spend.ts";
 import { durableLogSql, EventLog } from "@/worker/event-log.ts";
 import { EVENTS_PATH, routeEvents } from "@/worker/events-route.ts";
 import { handleVault, VAULT_PATH } from "@/worker/vault.ts";
@@ -90,7 +90,7 @@ export class PresenceObject {
   }
 
   private sessions(): RunStore {
-    return (this.sessionStore ??= openRuns(this.ctx.storage.sql, this.runLog(), () => this.delegations()));
+    return (this.sessionStore ??= openRuns(this.ctx.storage, this.runLog(), () => this.delegations()));
   }
 
   // The run events of #195, which name people by profile and look a backend session up in the registry.
@@ -108,7 +108,7 @@ export class PresenceObject {
     (this.delegationStore ??= openDelegations(this.ctx.storage.sql, this.events(), this.env.SESSION_SECRET));
 
   private spend(): SpendStore {
-    return (this.spendStore ??= new SpendStore(this.ctx.storage.sql, Date.now, this.runLog()));
+    return (this.spendStore ??= openSpend(this.ctx.storage, this.runLog()));
   }
 
   private messages(): MessageStore {
