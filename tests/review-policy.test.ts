@@ -68,6 +68,7 @@ describe("DEFAULT_ALWAYS_HUMAN", () => {
     ["**/cloud-start.*", "lib/cloud-start.ts"],
     ["**/factory.yaml", "factory.yaml"],
     ["**/factory.yml", "apps/web/factory.yml"],
+    ["src/agent/**", "src/agent/registry.ts"],
     ["src/backend/**", "src/backend/check.ts"],
     ["src/factory/**", "src/factory/limits.ts"],
     ["src/github/**", "src/github/diff-paths.ts"],
