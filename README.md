@@ -676,7 +676,15 @@ that: a reviewer's prompt holds the issue and the diff, and Windows refuses a co
 host refuses a run whose filled command line would pass 30,000. The allowlist lets a writer or fixer read and edit the worktree and run git, `gh` and
 bun, and nothing else, without `--dangerously-skip-permissions`. A command for another harness must print the run's
 final message and exit. A `codex`
-entry must run `codex exec`; wboard sets the model and the sandbox itself, and refuses flags it does not know.
+entry must run `codex exec`; wboard sets the model and the sandbox itself, and refuses flags it does not know. The
+program before `exec` may be a wrapper of any name: you vouch for what it does.
+
+A Codex run is limited only as far as Codex limits it:
+
+- Its commands get no network on macOS and Linux. On Windows the sandbox only sets proxy variables and command stubs,
+  which a program can ignore, so treat the network as open there.
+- Variables named `*KEY*`, `*SECRET*` or `*TOKEN*` are kept from its commands. Secrets under other names still reach them.
+- Your own `config.toml` is not read, but Codex's system and managed config still load, their MCP servers too.
 
 With a `runs:` entry, Start on that host sends it a run instead of opening the terminal. The run is billed to you, and
 the board records its token counts at $0, also when an API key pays. The round cap, not the budget, ends the loop. The

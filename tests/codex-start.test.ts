@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
-import { resolve } from "node:path";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { agentFor } from "@/agent/registry.ts";
 import type { AgentStart } from "@/agent/contract.ts";
 import { failureSaid } from "@/host/failures.ts";
@@ -12,6 +14,19 @@ const ASK = { prompt: "go", cwd: "/w/app", task: "acme/app#7", model: "model-a" 
 const start = (command: string[], role: AgentStart["role"] = "writer") =>
   agentFor("codex").startRun({ ...ASK, command, role });
 
+const OFF = ["hooks", "apps", "plugins", "remote_plugin", "browser_use", "browser_use_external", "computer_use"];
+
+const SETTINGS = [
+  'windows.sandbox="unelevated"',
+  "sandbox_workspace_write.network_access=false",
+  "sandbox_workspace_write.writable_roots=[]",
+  "sandbox_workspace_write.exclude_slash_tmp=true",
+  'web_search="disabled"',
+  "notify=[]",
+  "shell_environment_policy.ignore_default_excludes=false",
+  ...[...OFF, "in_app_browser", "image_generation", "skill_mcp_dependency_install"].map((f) => `features.${f}=false`),
+];
+
 /** settings are the `-c` values of a command line. */
 const settings = (argv: string[]) => argv.filter((_, i) => argv[i - 1] === "-c");
 
@@ -23,15 +38,7 @@ test("the README's entry starts a sandboxed run with the prompt on stdin and its
   expect(input).toEndWith("\n\ngo");
   expect(input).toContain("AGENTS.md");
   expect(emptyFolders).toEqual(["TEMP", "TMP", "TMPDIR"]);
-  expect(settings(argv)).toEqual(
-    expect.arrayContaining([
-      'windows.sandbox="unelevated"',
-      "sandbox_workspace_write.network_access=false",
-      "features.hooks=false",
-      "features.apps=false",
-      'web_search="disabled"',
-    ]),
-  );
+  expect(settings(argv).filter((setting) => !setting.startsWith("projects="))).toEqual(SETTINGS);
 });
 
 test("the role sets the sandbox, whatever the entry says", () => {
@@ -50,6 +57,19 @@ test("the role sets the sandbox, whatever the entry says", () => {
 test("the run's folder is marked untrusted, so Codex saves no trust and loads no config from it", () => {
   const entry = `${JSON.stringify(resolve("/w/app"))}={trust_level="untrusted"}`;
   expect(settings(start(README).argv)).toContain(`projects={${entry}}`);
+});
+
+test("a folder reached through a link is marked untrusted under both its paths", () => {
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "codex-trust-")));
+  const target = join(root, "target");
+  const link = join(root, "link");
+  mkdirSync(target);
+  // A junction needs no rights on Windows; elsewhere the type is ignored.
+  symlinkSync(target, link, "junction");
+  const { argv } = agentFor("codex").startRun({ ...ASK, cwd: link, command: README, role: "writer" });
+  const entries = [link, target].map((path) => `${JSON.stringify(path)}={trust_level="untrusted"}`);
+  expect(settings(argv)).toContain(`projects={${entries.join(",")}}`);
+  rmSync(root, { recursive: true, force: true });
 });
 
 test("the model is wboard's, and words around {prompt} stay", () => {

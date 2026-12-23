@@ -5,7 +5,8 @@ import type { AgentCommand, AgentStart } from "@/agent/contract.ts";
 
 /**
  * How wboard starts a headless Codex run (#399). Flags and keys are those of Codex CLI 0.162.1. The person's own config
- * is not read, the sandbox follows the role, the network is off, and the prompt goes on stdin.
+ * is not read, the sandbox follows the role, and the prompt goes on stdin. No flag stops the system or managed config,
+ * or its MCP servers, from loading.
  */
 
 // Each of these runs something outside the sandbox or reaches the network: hooks, connectors, plugins, a browser.
@@ -25,15 +26,20 @@ const OFF = [
 const SETTINGS = [
   // Without it, Windows has no sandbox and `workspace-write` falls back to read-only; never the elevated one.
   'windows.sandbox="unelevated"',
+  // macOS and Linux sandboxes then block the network. The unelevated Windows one only sets proxy variables and command
+  // stubs, which a program can ignore, so it protects nothing there.
   "sandbox_workspace_write.network_access=false",
   "sandbox_workspace_write.writable_roots=[]",
   "sandbox_workspace_write.exclude_slash_tmp=true",
   'web_search="disabled"',
   "notify=[]",
+  // Keeps variables named *KEY*, *SECRET* or *TOKEN* from Codex's commands. Partial: other names still reach them.
+  "shell_environment_policy.ignore_default_excludes=false",
   ...OFF.map((feature) => `features.${feature}=false`),
 ];
 
-// Codex does not read the AGENTS.md of a folder it does not trust, so a run that writes is told to.
+// Codex does not read the AGENTS.md of a folder it does not trust, so a run that writes is told to. A reviewer is not:
+// the branch it reviews must not steer its own review.
 const AGENTS = "If this repository has an AGENTS.md, read it first and follow it.\n\n";
 
 const real = (path: string): string => {
