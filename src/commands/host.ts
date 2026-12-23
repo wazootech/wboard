@@ -113,7 +113,6 @@ export async function host(options: { config?: string; alias?: boolean }): Promi
     process: runProcess,
     running,
     stopped,
-    confirmMs: 1_500,
     source: githubSource({ fetch: github, token }),
     show: gitShow,
     findings: fileFindings,
@@ -127,9 +126,9 @@ export async function host(options: { config?: string; alias?: boolean }): Promi
     {
       onRegistered: (id) => log(`registered as ${id}: ${machine} (${harnesses.join(", ")}) for ${login}`),
       onStart: (message) => void handleStart(message, deps).then(log),
-      onRun: (message, report) => {
+      onRun: (message, report, confirm) => {
         log(`running the ${message.role.kind} for ${message.task} (${message.id})`);
-        void awakeRun(message, { ...runDeps, report }).then((status) => {
+        void awakeRun(message, { ...runDeps, report, confirm }).then((status) => {
           log(runLine(message.id, status));
           report(status);
         });

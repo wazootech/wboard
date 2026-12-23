@@ -46,6 +46,11 @@ export interface HostStatus {
   /** blockers is the reviewer's own BLOCKERS count, read on the host for its log line; the server does not read it. */
   blockers?: number;
   usage?: Usage;
+  /**
+   * preparing is true on a reviewer's statuses before its harness launches (#388). Hosts up to 0.1.2 never send it,
+   * and a server that does not know it drops it.
+   */
+  preparing?: boolean;
 }
 
 /** REASON_MAX caps a status reason, so it stays a line. */
@@ -160,5 +165,6 @@ export function parseStatus(text: string): HostStatus | undefined {
     ...(report && { report }),
     ...(review && { review }),
     ...(counted && { usage: counted }),
+    ...(v.preparing === true && { preparing: true }),
   };
 }
