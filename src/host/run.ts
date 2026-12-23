@@ -84,6 +84,7 @@ export async function handleRun(message: RunMessage, deps: RunDeps): Promise<Hos
       cwd,
       task: place.task,
       model: message.model,
+      ...(env && { env }),
     });
     const { argv, input } = start;
     const length = argv.reduce((sum, part) => sum + part.length + 1, 0);

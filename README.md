@@ -691,6 +691,8 @@ A Codex run is limited only as far as Codex limits it:
 - Variables named `*KEY*`, `*SECRET*` or `*TOKEN*` are filtered out of its commands' environment, and login shells are
   off, so your profile is not loaded. This is partial: secrets under other names still reach them, and a shell may read
   other startup files, such as `.zshenv`, that export them again.
+- In a Codex command, `GH_TOKEN` and the other GitHub token variables hold a placeholder, so `gh` does not use your
+  saved sign-in. This stops mistakes, not a program that asks your system keyring itself.
 - Without a login shell, tools whose `PATH` comes only from a shell profile, such as nvm or Homebrew, may be missing.
 - A run that shows no work for 10 minutes is ended, even if Codex is still retrying its connection.
 - Codex's system and managed config still load, their MCP servers too. Managed config also overrides wboard's own flags.

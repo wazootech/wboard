@@ -41,7 +41,9 @@ test("the README's entry starts a sandboxed run with the prompt on stdin and its
   expect(input).toEndWith("\n\ngo");
   expect(input).toContain("AGENTS.md");
   expect(emptyFolders).toEqual(["TEMP", "TMP", "TMPDIR"]);
-  expect(settings(argv).filter((setting) => !setting.startsWith("projects="))).toEqual(SETTINGS);
+  expect(settings(argv).filter((setting) => !/^(projects|shell_environment_policy\.set)=/.test(setting))).toEqual(
+    SETTINGS,
+  );
 });
 
 test("the role sets the sandbox, whatever the entry says", () => {

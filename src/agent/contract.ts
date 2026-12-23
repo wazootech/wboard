@@ -54,6 +54,11 @@ export interface AgentStart {
   task: string;
   /** model is always given: an adapter whose program's own default may be refused passes it even unasked. */
   model: string;
+  /**
+   * env is what the host adds to the program's environment for this run, so an adapter whose program filters what its
+   * own commands get can keep it whole.
+   */
+  env?: Readonly<Record<string, string>>;
 }
 
 /** AgentCommand is the program to run for one AgentStart. */
