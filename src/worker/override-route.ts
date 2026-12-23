@@ -1,3 +1,4 @@
+import { startedRun } from "@/core/scm/person.ts";
 import { type GateOverride, type MergedPull, mergeMarkOf } from "@/core/log/override.ts";
 import type { EventLog } from "@/worker/event-log.ts";
 import { mergeRefusal } from "@/worker/override-checks.ts";
@@ -19,8 +20,6 @@ export interface OverrideState {
   task: string;
   pullRequest: string;
   reviewedHeads: string[];
-  /** startedBy is the GitHub account that started the run. */
-  startedBy: number | null;
   /** overrides are those recorded, each with the login its profile last linked, when one is stored. */
   overrides: (GateOverride & { byLogin?: string })[];
 }
@@ -64,7 +63,6 @@ export async function handleOverrides(
         task: run.task,
         pullRequest: review.pullRequest,
         reviewedHeads,
-        startedBy: run.userId ?? null,
         overrides: overridesOf(log, run.id).map((o) => ({ ...o, byLogin: profileName(kv, o.by) })),
       };
       return Response.json(state);
@@ -77,7 +75,7 @@ export async function handleOverrides(
     const person = profileOfAccount(kv, userId);
     if (!person || !profileHas(kv, person)) throw new Error("override refused: no person profile records it");
     const decision = decisionOf(log, runs, runId);
-    const ownRun = decision.run.userId === userId;
+    const ownRun = startedRun(decision.run, userId);
     const merge = merged && mergeMarkOf(merged, userId);
     const signing = { person, decisionSeq, headSha, patchIdentity, reasonCategory, why, ownRun, merge };
     return Response.json(recordOverride(log, decision, signing));

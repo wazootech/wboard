@@ -3,6 +3,8 @@ import { readRun } from "@/core/run-read.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { RepoId } from "@/core/scm/types.ts";
 import { followedRepository, keepRunRepository } from "@/worker/repository-runs.ts";
+import { identityToSave } from "@/worker/profile.ts";
+import type { VaultStorage } from "@/worker/vault.ts";
 import { createDelegationTables } from "@/worker/delegation-rows.ts";
 import type { SpendSql } from "@/worker/spend.ts";
 
@@ -13,6 +15,12 @@ export function readRuns(sql: SpendSql, where: string, bindings: (string | numbe
     const record = readRun(JSON.parse(String(row.detail)));
     return row.legacy === 1 ? { ...record, legacy: true } : record;
   });
+}
+
+/** stamped is a new run with its pilot's identity, found by account, when they have a profile here (#250). */
+export function stamped(record: RunRecord, accounts: VaultStorage | undefined): RunRecord {
+  const identity = identityToSave(accounts, record.userId);
+  return identity ? { ...record, identity } : record;
 }
 
 /**

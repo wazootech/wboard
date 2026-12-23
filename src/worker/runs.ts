@@ -15,7 +15,8 @@ import { missedReview } from "@/worker/missed-review.ts";
 import type { RunUpdate } from "@/worker/run-update.ts";
 import { LIVE, REVIEW_CARD_MS, REVIEW_SWEEP_MAX, REVIEW_SWEEP_MS, holdsLease } from "@/worker/run-windows.ts";
 import { quietLog, type RunLog } from "@/worker/run-log.ts";
-import { createRunTables, type DelegationGuard, readRuns, saveRun } from "@/worker/run-tables.ts";
+import type { VaultStorage } from "@/worker/vault.ts";
+import { createRunTables, type DelegationGuard, readRuns, saveRun, stamped } from "@/worker/run-tables.ts";
 import type { SpendSql } from "@/worker/spend.ts";
 
 /**
@@ -30,6 +31,8 @@ export class RunStore {
     private readonly guard: DelegationGuard = () => undefined,
     /** mergeCheck refuses every merge claim unless the delegation store is wired in (#438). */
     private readonly mergeCheck: MergeCheck = () => "unreadable",
+    /** accounts is the org's KV, which holds the profile of each account. Without it no run is stamped. */
+    private readonly accounts?: VaultStorage,
   ) {
     createRunTables(sql);
   }
@@ -45,7 +48,7 @@ export class RunStore {
   }
 
   private save(record: RunRecord, insert: boolean, repo?: RepoId): void {
-    saveRun(this.sql, record, insert, repo);
+    saveRun(this.sql, insert ? stamped(record, this.accounts) : record, insert, repo);
   }
 
   /** spendFor sums the runs under a delegation against its ceiling, as one query (#268). */

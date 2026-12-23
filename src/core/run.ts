@@ -1,3 +1,4 @@
+import type { LinkedIdentityRef } from "@/core/scm/types.ts";
 import type { AdapterMeta, Capabilities, Usage } from "@/backend/contract.ts";
 import type { FixRecord, ReviewRecord } from "@/backend/review-policy/record.ts";
 import type { AttemptRecord } from "@/core/attempt.ts";
@@ -44,7 +45,10 @@ export interface RunRecord {
   nativeId: string;
   /** A link to watch it, when the backend has one. */
   url?: string;
-  /** Who GitHub shows as acting for it: the pilot by default (#100). */
+  /**
+   * Who GitHub shows as acting for it: the pilot by default (#100). A login shown to people, never a key: nothing
+   * matches a person or authorizes by it. A login can be renamed and taken by another account.
+   */
   githubActor: string;
   state: RunState;
   endedBy?: EndedBy;
@@ -64,6 +68,8 @@ export interface RunRecord {
   legacy?: boolean;
   /** The pilot's profile ID, stored beside the account ID in `userId` (#192). */
   profile?: string;
+  /** The pilot as a provider-scoped account and its profile (#250). Stamped on new runs only: read it with `personOf`. */
+  identity?: LinkedIdentityRef;
   /** The hard cap, in cents. */
   budgetCents: number;
   /** Repeating a start with this key returns this run instead of paying for another (#91). */
