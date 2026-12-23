@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { codexProgress, readCodex } from "@/agent/codex-output.ts";
+import { agentFor } from "@/agent/registry.ts";
 import { CODEX_SAMPLES } from "./fixtures/agent-codex.ts";
 
 const line = (event: unknown) => `${JSON.stringify(event)}\n`;
@@ -9,6 +10,11 @@ const warning = line({ type: "item.completed", item: { id: "item_0", type: "erro
 const call = line({ type: "item.started", item: { id: "item_1", type: "command_execution" } });
 const done = line({ type: "turn.completed", usage: { input_tokens: 100, cached_input_tokens: 60 } });
 const failed = (message: string) => line({ type: "turn.failed", error: { message } });
+
+// Without it the host would never end a Codex run that stalls or outlives its end.
+test("the Codex adapter tells the host how far a run has come", () => {
+  expect(agentFor("codex").progress).toBe(codexProgress);
+});
 
 test("a run has started only once an item shows Codex at work", () => {
   // A recorded run stalled after these, and Codex warns before it does anything.

@@ -691,6 +691,8 @@ A Codex run is limited only as far as Codex limits it:
 - Variables named `*KEY*`, `*SECRET*` or `*TOKEN*` are filtered out of its commands' environment, and login shells are
   off, so your profile is not loaded. This is partial: secrets under other names still reach them, and a shell may read
   other startup files, such as `.zshenv`, that export them again.
+- Without a login shell, tools whose `PATH` comes only from a shell profile, such as nvm or Homebrew, may be missing.
+- A run that shows no work for 10 minutes is ended, even if Codex is still retrying its connection.
 - Codex's system and managed config still load, their MCP servers too. Managed config also overrides wboard's own flags.
 
 With a `runs:` entry, Start on that host sends it a run instead of opening the terminal. The run is billed to you, and
