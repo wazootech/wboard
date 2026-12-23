@@ -3,8 +3,10 @@ import type { RunRecord } from "@/core/run.ts";
 import type { PresenceRecord } from "@/presence/types.ts";
 
 /** howToStop is what a person can do today. Releasing the claim would leave the run working, so it is not offered. */
-function howToStop({ kind, url }: RunRecord): string {
+function howToStop({ kind, url, delegation }: RunRecord): string {
   const link = url ? ` (${url})` : "";
+  // Stop retracts the run's delegation, so only a legacy run is without it.
+  if (delegation) return `the person who started it or an org admin can use Stop on its card${link}`;
   if (kind === "local") return `stop its process on its host${link}`;
   return `stop it in the Claude Console${link}`;
 }

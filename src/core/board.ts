@@ -25,6 +25,18 @@ export interface Holder {
   stale: boolean;
 }
 
+/** Stop is what a card offers the person who may stop its live runs (#537). Only they are sent one. */
+export interface Stop {
+  /** delegation is the approval a Stop withdraws, which ends every run under it. */
+  delegation: string;
+  /** runs is how many runs under it are live. */
+  runs: number;
+  /** host is the machine a host run is on; absent for a cloud run. */
+  host?: string;
+  /** stopping is true once the approval is withdrawn while a run has not ended. */
+  stopping?: boolean;
+}
+
 /** Card is one task with its column and holder. */
 export interface Card {
   task: Task;
@@ -36,6 +48,8 @@ export interface Card {
   review?: CardReview;
   /** The task's latest writer's evidence (#313), with its line worded against the pull request's live head. */
   evidence?: CardEvidence & { line?: string };
+  /** What the viewer may stop here; only on a hosted board, for whoever started the run and org owners. */
+  stop?: Stop;
 }
 
 /** Column is the cards in one board column. */

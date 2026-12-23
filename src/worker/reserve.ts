@@ -30,7 +30,7 @@ export function liveRefusal(task: string, holder: RunRecord, kind = "run", prove
   const as = renamed(holder.task, task) ? `, started as ${holder.task}, ${name} of this repository` : "";
   const next = stopping
     ? `its delegation was retracted and wboard is still trying to stop run ${holder.id}; start again once it has ended`
-    : `stop run ${holder.id}, then start again`;
+    : `the person who started run ${holder.id} or an org admin can use Stop on its card, then start again`;
   return `${task} already has a ${kind} (${holder.state})${as}; ${next}`;
 }
 

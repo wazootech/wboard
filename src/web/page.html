@@ -1398,6 +1398,103 @@
         return { node, draft, status };
       }
       // overrideEnd
+      // stopStart
+      // Stop (#537) withdraws a run's approval. The server sends `stop` only to who may, and checks again on the click.
+      const stopPanels = Object.assign(new Map(), { name: "stop" });
+      // What a Stop just did, by work item: an ended run is gone from the next board, and the answer must not be.
+      const stopped = new Map();
+      function stopControl(task, stop) {
+        const said = stopped.get(task);
+        // A new approval's run is another question, so an old answer goes.
+        if (stop && said && said.delegation !== stop.delegation) stopped.delete(task);
+        if (stop && !stop.stopping)
+          return keptPanel(stopPanels, task, JSON.stringify(stop), "", (draft) => stopPanel(task, stop, draft));
+        stopPanels.delete(task);
+        // "Not stopped yet" is dropped once the run leaves the board, so it never outlives what it says.
+        if (!stop && stopped.get(task)?.pending) stopped.delete(task);
+        const answer = stopped.get(task);
+        if (answer) return stopLine(task, answer.text, true);
+        if (!stop) return undefined;
+        const offline = stop.host ? ` If ${stop.host} is offline, it is told to stop when it reconnects.` : "";
+        return stopLine(task, `Told to stop, but not ended yet.${offline}`);
+      }
+      function stopLine(task, text, dismissable) {
+        const line = el("div", {}, text);
+        line.setAttribute("role", "status");
+        const node = el("div", { className: "meta panel stop" }, line);
+        node.dataset.panel = `${stopPanels.name}:${task}`;
+        if (!dismissable) return node;
+        const dismiss = button("Dismiss", () => {
+          stopped.delete(task);
+          node.closest(".card")?.querySelector("a")?.focus();
+          node.replaceChildren();
+        });
+        node.append(dismiss);
+        return node;
+      }
+      // What was done, never more: a host is only told to stop, and a run still live says why.
+      function stopAnswer(stop, unstopped) {
+        if (unstopped.length) return `Approval withdrawn. Not stopped yet: ${unstopped.join("; ")}.`;
+        if (stop.host)
+          return `Approval withdrawn and the run ended here; ${stop.host} was told to stop it. Pushed work stays.`;
+        return "Stopped, and the approval is withdrawn. Pushed work stays.";
+      }
+      async function retractCall(delegation) {
+        const response = await fetch(`api/delegations/${encodeURIComponent(delegation)}/retract`, {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-wboard-token": token },
+          body: JSON.stringify({ reason: "stopped from the board" }),
+        }).catch(() => undefined);
+        if (!response) return undefined;
+        const got = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(got.error || `HTTP ${response.status}`);
+        return got;
+      }
+      function stopPanel(task, stop, draft) {
+        const node = el("div", { className: "meta panel stop" });
+        const { status, body, here, show, ask, cancel } = panelShell(stopPanels, task, node, () => rest());
+        node.append(body, status);
+        // A question asked about another approval's run is not carried over to this one.
+        if (draft.delegation !== stop.delegation) Object.assign(draft, { delegation: stop.delegation, open: false });
+        const many = stop.runs > 1;
+        const rest = () => {
+          draft.open = false;
+          const offer = button(many ? `Stop ${stop.runs} runs` : "Stop", () => confirm());
+          show(offer);
+          return offer;
+        };
+        const confirm = () => {
+          const keep = button(many ? "Keep them running" : "Keep it running", cancel);
+          const yes = button(many ? "Stop the runs" : "Stop the run", () =>
+            ask("Stopping…", async () => {
+              yes.disabled = true;
+              const got = await retractCall(stop.delegation);
+              if (!got) {
+                rest();
+                status.textContent = "No answer from wboard: the run may or may not be stopping. Reload to check.";
+                return;
+              }
+              const unstopped = got.unstopped || [];
+              const text = stopAnswer(stop, unstopped);
+              stopped.set(task, { delegation: stop.delegation, text, pending: unstopped.length > 0 });
+              draft.open = false;
+              status.textContent = text;
+              show();
+              soon();
+            }),
+          );
+          const what = many ? `All ${stop.runs} runs end` : "The run ends";
+          const question = `Stop? ${what}, the approval is withdrawn, and pushed work stays.`;
+          // Keep comes first: a panel rebuilt under the keyboard hands focus to its first button.
+          show(el("div", {}, question), keep, yes);
+          draft.open = true;
+          if (here()) keep.focus();
+        };
+        if (draft.open) confirm();
+        else rest();
+        return { node, draft, status };
+      }
+      // stopEnd
       // A review the page cannot read costs its own line, never the board.
       function reviewLine(review, waiver, card) {
         try {
@@ -1518,6 +1615,7 @@
           evidenceControl(rest.evidence),
           signOut ? waiverControl(rest.evidence, task.pull && task.pull.head) : undefined,
           signOut ? overrideControl(rest.review, task.pull && task.pull.head) : undefined,
+          signOut ? stopControl(task.id, rest.stop) : undefined,
           legacyLine(rest),
           column === "todo" && !holder ? startControl(task) : undefined,
           holder && !holder.stale ? messageControl(task) : undefined,

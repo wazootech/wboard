@@ -53,6 +53,8 @@ test("the web refuses a widening, a foreign page, another person, an unknown ID 
   expect(await post(...narrow("dlg_web", 100), { userId: 7, role: "member" })).toBe(403);
   expect(await post(...narrow("dlg_none", 100))).toBe(404);
   expect(await post("/api/delegations/dlg_web/retract", { reason: "  " })).toBe(400);
+  // Stop from a card (#537) is this retraction: another member may not.
+  expect(await post("/api/delegations/dlg_web/retract", { reason: "stop" }, { userId: 7, role: "member" })).toBe(403);
   expect(await post(...narrow("dlg_web", 100))).toBe(200);
 });
 

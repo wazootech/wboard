@@ -28,6 +28,8 @@ export async function endRetracted(
   run: RunRecord,
   now: number,
   retractedAt: number,
+  /** failed is told why the backend's stop failed. */
+  failed?: (error: unknown) => void,
 ): Promise<boolean> {
   const { nativeId } = run;
   if (!adapter) {
@@ -41,6 +43,7 @@ export async function endRetracted(
   const usage: Usage | undefined = read ?? run.usage;
   const failure = await stopSession(adapter, nativeId);
   const stopped = !failure || isNotFound(failure.error);
+  if (!stopped) failed?.(failure.error);
   const lease = { task: run.task, session: run.id };
   if (!stopped && now - retractedAt <= RETRACT_HARD_MS) {
     console.warn("wboard retract: could not stop; retrying", run.id);

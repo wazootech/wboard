@@ -33,8 +33,11 @@ export interface DelegationActions {
   one(id: string): Promise<DelegationDetail | undefined>;
   /** narrow reduces one effective term in place; a widening is refused with 409. */
   narrow(id: string, term: string, to: unknown): Promise<DelegationView>;
-  /** retract ends the delegation and stops its live runs. Only its delegator or an org owner may. */
-  retract(id: string, reason: string): Promise<DelegationView>;
+  /**
+   * retract ends the delegation and stops its live runs. Only its delegator or an org owner may. `unstopped` says why
+   * each run still live is.
+   */
+  retract(id: string, reason: string): Promise<DelegationView & { unstopped?: string[] }>;
 }
 
 const json = (status: number, body: unknown) => Response.json(body, { status });
