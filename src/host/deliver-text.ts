@@ -49,8 +49,11 @@ export const changeTitle = (title: string, fallback: string): string =>
 export const commitMessage = (title: string, agent: string, run: string): string =>
   `${title}\n\nWboard-Agent: ${agent}\nWboard-Run: ${run}\n`;
 
-/** delivered says whether a commit's message carries the trailer of this run. */
-export const delivered = (commit: string, run: string): boolean => commit.split("\n").includes(`Wboard-Run: ${run}`);
+/** delivered says whether a commit's message carries the trailer of `run`, or without one, of any run. */
+export const delivered = (commit: string, run?: string): boolean =>
+  commit
+    .split("\n")
+    .some((line) => (run === undefined ? /^Wboard-Run: \S+$/.test(line) : line === `Wboard-Run: ${run}`));
 
 /**
  * changeBody is wboard's own lines, which close the task's issue, then the model's description without HTML. Ours come

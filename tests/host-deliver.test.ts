@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { appendFileSync, chmodSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import * as said from "@/core/scm/host-failures.ts";
 import { deliveryWorld, PULLS } from "./fixtures/delivery-world.ts";
@@ -167,6 +167,95 @@ describe("delivering a run's work (#399)", () => {
     appendFileSync(world.settings, "[push]\n\tgpgSign = true\n");
     world.write("a.txt", "two\n");
     expect(await world.run()).toBe(`${PULLS}/9`);
+  });
+
+  test("after the pull request failed to open, a new run that changes nothing opens it", async () => {
+    world.write("a.txt", "two\n");
+    world.state.fail = true;
+    await expect(world.run()).rejects.toEqual(refused(said.PULL_FAILED));
+    world.state.fail = false;
+    expect(await world.run({ run: "hr_2" })).toBe(`${PULLS}/9`);
+    expect(world.opened).toHaveLength(1);
+  });
+
+  test("a new run that changes nothing opens nothing after a merged or closed one, or for another's commit", async () => {
+    world.write("a.txt", "two\n");
+    await world.run();
+    world.links.splice(0, 1, { id: "9", url: `${PULLS}/9`, open: false, head: local() });
+    await expect(world.run({ run: "hr_2" })).rejects.toEqual(refused(said.NO_CHANGES));
+    world.links.length = 0;
+    git(world.place.worktree, "commit", "--quiet", "--allow-empty", "-m", "theirs");
+    git(world.place.worktree, "push", "--quiet", "origin", "HEAD:wboard-7");
+    await expect(world.run({ run: "hr_3" })).rejects.toEqual(refused(said.NO_CHANGES));
+    expect(world.opened).toHaveLength(1);
+  });
+
+  test("a push setting of the person's cannot leave the branch unsent", async () => {
+    appendFileSync(world.settings, "[push]\n\trecurseSubmodules = only\n");
+    world.write("a.txt", "two\n");
+    expect(await world.run()).toBe(`${PULLS}/9`);
+    expect(world.pushed()).toBe(local());
+  });
+
+  test("a branch that is not at the commit after the push is not said to be delivered", async () => {
+    const hook = join(world.origin, "hooks", "post-receive");
+    writeFileSync(hook, "#!/bin/sh\ngit update-ref refs/heads/wboard-7 refs/heads/main\n");
+    chmodSync(hook, 0o755);
+    world.write("a.txt", "two\n");
+    await expect(world.run()).rejects.toEqual(refused(said.PUSH_REJECTED));
+    expect(world.opened).toEqual([]);
+  });
+
+  test("a commit that only another remote holds is checked like a new one", async () => {
+    const other = join(world.root, "private.git");
+    git(world.root, "init", "--quiet", "--bare", other);
+    git(world.repoDir, "remote", "add", "private", other);
+    world.write(".env", "K=1\n");
+    git(world.place.worktree, "add", "-f", ".env");
+    git(world.place.worktree, "commit", "--quiet", "-m", "secret");
+    git(world.place.worktree, "push", "--quiet", "private", "HEAD:wboard-7");
+    world.write("a.txt", "two\n");
+    await expect(world.run()).rejects.toEqual(refused(said.CREDENTIAL_FILE));
+    expect(world.pushed()).toBe("");
+  });
+
+  test.each([
+    ["main's own files", undefined],
+    ["one of main's files that the merge changed", ".npmrc"],
+    ["a secret added in the merge itself", ".env"],
+  ])("after a merge of main, %s", async (_, written) => {
+    const seed = join(world.root, "seed");
+    writeFileSync(join(seed, ".npmrc"), "registry=x\n");
+    git(seed, "add", "-f", ".npmrc");
+    git(seed, "commit", "--quiet", "-m", "main work");
+    git(seed, "push", "--quiet", world.origin, "main");
+    git(world.repoDir, "fetch", "--quiet", "origin");
+    world.write("mine.txt", "1\n");
+    git(world.place.worktree, "add", "mine.txt");
+    git(world.place.worktree, "commit", "--quiet", "-m", "mine");
+    git(world.place.worktree, "merge", "--quiet", "--no-commit", "origin/main");
+    if (written) world.write(written, "K=1\n");
+    if (written) git(world.place.worktree, "add", "-f", written);
+    git(world.place.worktree, "commit", "--quiet", "-m", "merge");
+    world.write("a.txt", "two\n");
+    if (written === ".env") await expect(world.run()).rejects.toEqual(refused(said.CREDENTIAL_FILE));
+    else expect(await world.run()).toBe(`${PULLS}/9`);
+  });
+
+  test("a second delivery in a worktree with a filtered file it never wrote goes through", async () => {
+    // The branch holds the file sealed and the worktree holds it open, as with git-crypt.
+    for (const which of ["clean", "smudge"]) git(world.repoDir, "config", `filter.crypt.${which}`, "tr a-z n-za-m");
+    world.write(".gitattributes", "s.enc filter=crypt\n");
+    world.write("s.enc", "plain\n");
+    utimesSync(join(world.place.worktree, "s.enc"), new Date(0), new Date(0));
+    git(world.place.worktree, "add", "-A");
+    git(world.place.worktree, "commit", "--quiet", "-m", "sealed");
+    git(world.place.worktree, "push", "--quiet", "origin", "HEAD:wboard-7");
+    world.write("a.txt", "two\n");
+    await world.run();
+    world.write("a.txt", "three\n");
+    await world.run({ run: "hr_2" });
+    expect(git(world.origin, "show", "wboard-7:a.txt")).toBe("three");
   });
 
   test("another repository's origin is never pushed to", async () => {
