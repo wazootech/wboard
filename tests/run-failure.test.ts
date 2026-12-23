@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { hostMeta } from "@/backend/host-adapter.ts";
 import { withFailures } from "@/core/board.ts";
 import type { RunRecord } from "@/core/run.ts";
 import { hostedBoard } from "@/hosted/board.ts";
@@ -33,6 +34,18 @@ test("only wboard's own sentences show as stored, and other text never reaches a
   expect(shownReason("retries_exhausted")).toBe("the model provider kept failing, and the run gave up");
   for (const raw of ["org_123 is rate limited", "the host a b is not connected", "error", undefined])
     expect(shownReason(raw)).toBe(NOT_SHOWN);
+});
+
+test("a host's raw git error never reaches the card: its host's log is named instead (#536)", () => {
+  const key = ["sk", "ant", "made", "up"].join("-");
+  const path = "C:\\Users\\ada\\repos\\app";
+  const meta = hostMeta({ login: "ada", machine: "desk", harness: "claude-code" });
+  const shown = (reason: string) => failureLines([run("ws_1", { state: "failed", reason, meta })])[TASK];
+  const raw = `fatal: unable to access 'https://x:${key}@github.com/acme/app': ${path}`;
+  expect(shown(raw)).toBe("the log on desk says why");
+  expect(shown(`could not fetch the pull request: ${raw}`)).toBe("the log on desk says why");
+  expect(shown(`could not create the worktree: ${raw}`)).toBe("the host could not create the worktree");
+  expect(shown(LOST)).toBe(LOST);
 });
 
 test("the latest writer's failure shows until a run starts or succeeds, and never for a person's Stop (#536)", () => {

@@ -1,4 +1,5 @@
 import { SPOILED } from "@/agent/reason.ts";
+import { hostPlace } from "@/backend/host-adapter.ts";
 import { isFinal } from "@/core/lifecycle.ts";
 import type { RunRecord } from "@/core/run.ts";
 import { LOST } from "@/presence/run-wire.ts";
@@ -7,6 +8,7 @@ import { NEVER_TAKEN, WENT_QUIET } from "@/worker/host-runs.ts";
 /**
  * Why a card's last writer run failed (#536). A stored reason can hold an error's or an agent's own text, so only
  * wboard's own sentences show as they are, a few known failures are put in wboard's words, and the rest is not shown.
+ * A host's reason is never trusted: hosts up to 0.1.2 send git's stderr, local paths and all, as theirs.
  */
 
 /** NOT_SHOWN stands for a reason that may not be wboard's own. */
@@ -43,10 +45,13 @@ const PLAIN: [RegExp, string][] = [
   [/^refusal$/, "the model refused the work"],
 ];
 
-/** shownReason is what a card may say of a run's stored reason. */
-export function shownReason(reason = ""): string {
+/** elsewhere stands for a host run's reason that may not be wboard's own: the host's log has it. */
+const elsewhere = (machine: string) => `the log on ${/^[\w.-]+$/.test(machine) ? machine : "its host"} says why`;
+
+/** shownReason is what a card may say of a run's stored reason; `machine` is the host it ran on, if it ran on one. */
+export function shownReason(reason = "", machine?: string): string {
   if (EXACT.has(reason) || SHAPES.some((shape) => shape.test(reason))) return reason;
-  return PLAIN.find(([shape]) => shape.test(reason))?.[1] ?? NOT_SHOWN;
+  return PLAIN.find(([shape]) => shape.test(reason))?.[1] ?? (machine === undefined ? NOT_SHOWN : elsewhere(machine));
 }
 
 // A person's Stop has its own answer on the card, also when the stop itself gave up.
@@ -63,7 +68,7 @@ export function failureLines(runs: readonly RunRecord[]): Record<string, string>
     if (!isFinal(run.state) || run.state === "completed") delete lines[run.task];
     else if (!writer) continue;
     else if (run.state === "stopped" || stopped(run)) delete lines[run.task];
-    else lines[run.task] = shownReason(run.reason);
+    else lines[run.task] = shownReason(run.reason, hostPlace(run.meta)?.machine);
   }
   return lines;
 }
