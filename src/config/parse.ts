@@ -1,3 +1,4 @@
+import { Said } from "@/core/scm/transient.ts";
 import { parseHost } from "@/config/host.ts";
 import { DEFAULT_LIMIT, type Config, type ModelsConfig, type Source } from "@/config/types.ts";
 import { parseWaivers } from "@/config/waivers.ts";
@@ -8,7 +9,7 @@ const isRecord = (value: unknown): value is Record_ =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** ConfigError is a problem with `wboard.yml`, worded for the person editing it. */
-export class ConfigError extends Error {}
+export class ConfigError extends Said {}
 
 function text(record: Record_, key: string, where: string): string | undefined {
   const value = record[key];

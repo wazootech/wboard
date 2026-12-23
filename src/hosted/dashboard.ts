@@ -25,6 +25,8 @@ export interface DashboardDeps {
   boards: (org: string, login: string) => PresenceStub;
   fetch: Fetch;
   now: () => number;
+  /** waitUntil keeps a sign-in renewal running after its request has ended. */
+  waitUntil?: (work: Promise<unknown>) => void;
   /** anthropicKey is the org's Anthropic key, for people who have not connected their own. */
   anthropicKey?: string;
   /** anthropic replaces the fetch the Anthropic SDK uses, for tests. */
@@ -68,7 +70,8 @@ export async function dashboard(org: string, request: Request, path: string, dep
   }
   let current: Current | undefined;
   try {
-    current = await currentSession(request, { app: deps.app, fetch: deps.fetch, now: deps.now });
+    const { app, fetch, now, waitUntil } = deps;
+    current = await currentSession(request, { app, fetch, now, waitUntil });
   } catch (error) {
     if (!(error instanceof GitHubUnavailable)) throw error;
     return busy(path, org, error);

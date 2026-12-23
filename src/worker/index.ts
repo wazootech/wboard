@@ -25,11 +25,11 @@ export interface Env extends HostedEnv, ReviewEnv {
  * hosted dashboard when the GitHub App's secrets are set.
  */
 const worker = {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx?: { waitUntil(work: Promise<unknown>): void }): Promise<Response> {
     const orgs = parseOrgs(env.ORGS);
     const presence = (org: string) => env.PRESENCE.getByName(org);
     const boards = (org: string, login: string) => env.BOARDS.getByName(`${org}/${login}`);
-    const hosted = await createHosted(env, orgs, presence, boards);
+    const hosted = await createHosted(env, orgs, presence, boards, ctx && ((work) => ctx.waitUntil(work)));
     return routeToOrg(request, orgs, (org, inner) => presence(org).fetch(inner), hosted);
   },
 

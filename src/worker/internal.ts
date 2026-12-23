@@ -1,3 +1,4 @@
+import { Said } from "@/core/scm/transient.ts";
 import type { DelegationSpend } from "@/core/delegation/types.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { SessionSpend } from "@/core/spend.ts";
@@ -89,12 +90,12 @@ export function internalFor(org: string, presence: PresenceStub): Internal {
     async start(request) {
       const response = await call("POST", START_GRANT_PATH, request);
       const body = (await response.json()) as StartResult & { error?: string };
-      if (body.error) throw new Error(`not started: ${body.error}`);
+      if (body.error) throw new Said(`not started: ${body.error}`);
       return body;
     },
     async reserve(record) {
       const response = await call("POST", `${RUNS_PATH}reserve`, record);
-      if (response.status === 400) throw new Error("the run record was refused");
+      if (response.status === 400) throw new Said("the run record was refused");
       const body = (await response.json()) as Reservation & { run?: RunRecord };
       // Read `run`, then `session`, for one release. TODO(#329): remove after one release
       if (body.kind === "new" || body.kind === "existing") return { ...body, session: body.run ?? body.session };

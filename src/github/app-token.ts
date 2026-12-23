@@ -34,9 +34,9 @@ export interface AppConfig {
 
 /** AppCache holds an isolate's App state: the imported key, each org's installation, and minted tokens. */
 export interface AppCache {
-  keys: Map<string, Promise<CryptoKey>>;
-  installations: Map<string, Promise<number>>;
-  tokens: Map<string, Promise<GitHubAccess>>;
+  keys: Map<string, CryptoKey>;
+  installations: Map<string, number>;
+  tokens: Map<string, GitHubAccess>;
 }
 
 /** newAppCache is an empty AppCache. */
@@ -59,13 +59,15 @@ const permissionKey = (permissions: Permissions) =>
     .map(([name, level]) => `${name}:${level}`)
     .join(",");
 
-/** once caches a promise under a key, and forgets it if it fails, so the next call tries again. */
-function once<T>(map: Map<string, Promise<T>>, key: string, make: () => Promise<T>): Promise<T> {
+/**
+ * once keeps what `make` gave under a key. Only settled values are kept, never a call in flight, since on Workers a
+ * request can't wait on another request's promise: calls at the same time each make their own.
+ */
+async function once<T>(map: Map<string, T>, key: string, make: () => Promise<T>): Promise<T> {
   const cached = map.get(key);
-  if (cached) return cached;
-  const made = make();
+  if (cached !== undefined) return cached;
+  const made = await make();
   map.set(key, made);
-  made.catch(() => map.delete(key));
   return made;
 }
 
@@ -132,17 +134,16 @@ export class GitHubApp {
     const org = request.org.toLowerCase();
     if (!org || !request.repo) throw new Error("an App token needs an org and a repository");
     const key = `${this.config.appId}|${org}|${request.repo.toLowerCase()}|${permissionKey(request.permissions)}`;
-    const pending = this.cache.tokens.get(key);
-    if (pending && !request.fresh) {
-      const cached = await pending.catch(() => undefined);
-      if (cached?.expiresAt !== undefined && cached.expiresAt - this.now() > REFRESH_EARLY_MS) return cached;
-    }
-    // Drop only the entry read here: a parallel call may already have started the next mint.
-    if (pending && this.cache.tokens.get(key) === pending) this.cache.tokens.delete(key);
-    return once(this.cache.tokens, key, () => this.mint({ ...request, org })).catch((error: unknown) => {
+    const cached = request.fresh ? undefined : this.cache.tokens.get(key);
+    if (cached?.expiresAt !== undefined && cached.expiresAt - this.now() > REFRESH_EARLY_MS) return cached;
+    try {
+      const made = await this.mint({ ...request, org });
+      this.cache.tokens.set(key, made);
+      return made;
+    } catch (error) {
       // Every message here is wboard's own and names only the org, the repository, and GitHub's status.
       console.warn("wboard app token:", error instanceof Error ? error.message : "failed");
       throw error;
-    });
+    }
   }
 }

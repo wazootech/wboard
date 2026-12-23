@@ -1,3 +1,5 @@
+import { ourWords } from "@/web/our-words.ts";
+import { Said } from "@/core/scm/transient.ts";
 import { newRecord } from "@/backend/records.ts";
 import { type PayerChoice, resolvePayer } from "@/backend/payer.ts";
 import type { Payer } from "@/core/spend.ts";
@@ -17,7 +19,7 @@ interface PayerPick {
 /** pickPayer says who would pay, or throws the reason nobody can. A payer that must change is named with its reason. */
 function pickPayer(choice: PayerChoice): PayerPick {
   const resolved = resolvePayer(choice);
-  if (resolved.kind === "refuse") throw new Error(resolved.reason);
+  if (resolved.kind === "refuse") throw new Said(resolved.reason);
   return resolved.kind === "pay" ? { payer: resolved.payer } : { payer: resolved.instead, reason: resolved.reason };
 }
 
@@ -61,7 +63,7 @@ export async function cloudTerms(
       ...(reason && { switched: reason }),
     };
   } catch (error) {
-    return { fix: error instanceof Error ? error.message : String(error) };
+    return { fix: ourWords(error, "Could not read the terms. Click Start to try again.") };
   }
 }
 
@@ -74,7 +76,7 @@ export async function cloudStartWithTerms(
   bindings: PersonBindings | undefined,
   request: StartRequest,
 ): Promise<ChangedTerms | undefined> {
-  if (request.role) throw new Error(CLOUD_ROLE_REFUSAL);
+  if (request.role) throw new Said(CLOUD_ROLE_REFUSAL);
   const { payer, reason } = pickPayer(await payerChoice(bindings, request.payer, CLOUD_PAYERS));
   const shown = { termsHash: request.termsHash, payerReason: reason, supersedes: request.supersedes };
   try {

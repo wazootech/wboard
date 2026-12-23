@@ -6,7 +6,7 @@
  * Run with `bun run worker:smoke` from the repository root.
  */
 
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
@@ -16,6 +16,7 @@ import type { PresenceEvent } from "@/presence/types.ts";
 import { connectHost } from "@/host/connect.ts";
 import { driveHosted, fakeOAuth, HOSTED_BINDINGS } from "./smoke_hosted.ts";
 import { driveOrphan } from "./smoke_orphan.ts";
+import { bundled, driveOverlap } from "./smoke_overlap.ts";
 import { driveLinks } from "./smoke_links.ts";
 import { driveEvents } from "./smoke_events.ts";
 import { driveHostRuns, within } from "./smoke_host_runs.ts";
@@ -45,20 +46,6 @@ async function bundle(outdir: string): Promise<void> {
   const argv = ["bunx", "wrangler", "deploy", "--dry-run", "--outdir", outdir];
   const child = Bun.spawn(argv, { env, stdout: "ignore", stderr: "inherit" });
   if ((await child.exited) !== 0) throw new Error("wrangler deploy --dry-run failed");
-}
-
-/** bundled lists the bundle's modules with their contents: the entry, and the page wrangler keeps as a text module. */
-async function bundled(outdir: string) {
-  // The entry must come first: Miniflare treats the first module as the main one, and readdir's order varies.
-  const names = (await readdir(outdir)).filter((name) => name.endsWith(".html")).toSorted();
-  names.unshift("index.js");
-  return Promise.all(
-    names.map(async (name) => ({
-      type: name.endsWith(".js") ? ("ESModule" as const) : ("Text" as const),
-      path: join(outdir, name),
-      contents: await readFile(join(outdir, name), "utf8"),
-    })),
-  );
 }
 
 async function drive(base: string): Promise<void> {
@@ -131,6 +118,7 @@ try {
     },
     outboundService: fakeGitHub,
   });
+  await driveOverlap(outdir);
   mf = new Miniflare(options);
   const url = await mf.ready;
   await drive(new URL("acme", url).toString());

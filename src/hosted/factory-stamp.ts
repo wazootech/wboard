@@ -1,3 +1,4 @@
+import { Said } from "@/core/scm/transient.ts";
 import { factoryOf, factorySourceOf, factoryStampOf } from "@/core/definition/build.ts";
 import { bindingKey } from "@/core/scm/check.ts";
 import type { BindingRef } from "@/core/scm/types.ts";
@@ -31,7 +32,7 @@ async function readAsStarted(read: FactoryReader, repo: string, own?: OwnRead) {
     found = await read(repo, true);
     started = await own();
   }
-  if (moved(found.at, started)) throw new Error(MOVED);
+  if (moved(found.at, started)) throw new Said(MOVED);
   return { found, at: started && found.at };
 }
 
@@ -45,7 +46,7 @@ export interface FactoryPin {
 }
 
 /** FactoryRefused is a Start refused because the repository's factory asks for something wboard will not honour. */
-export class FactoryRefused extends Error {
+export class FactoryRefused extends Said {
   constructor(
     /**
      * refusals: each refused section and why. Only `section` is free of file values; `reason` may quote the found
