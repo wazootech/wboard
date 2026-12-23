@@ -3,6 +3,7 @@ import { verdictContentHash } from "@/core/verdict/hash.ts";
 import type { VerdictRecord } from "@/core/verdict/record.ts";
 import { validateVerdict, type ValidationContext } from "@/core/verdict/validate.ts";
 import type { SpendSql } from "@/worker/spend.ts";
+import { referredVerdict } from "@/worker/verdict-refs.ts";
 import type { VerdictEvents } from "@/worker/verdict-events.ts";
 import { isFaithfulCarry } from "@/worker/verdict-carry-check.ts";
 import { rebuildVerdicts } from "@/worker/verdict-rebuild.ts";
@@ -66,12 +67,15 @@ export class VerdictStore {
    * `verdict_superseded`. It refuses an unknown or already superseded `supersedes`, so each work item and pull
    * request has one chain.
    */
-  append(record: VerdictRecord, context: ValidationContext): VerdictRecord {
-    const refusal = validateVerdict(record, context);
+  append(given: VerdictRecord, context: ValidationContext): VerdictRecord {
+    const refusal = validateVerdict(given, context);
     if (refusal) throw new Error(`verdict refused: ${refusal}`);
-    if (record.org !== this.events.org()) throw new Error("verdict refused: its org is not the log's");
+    if (given.org !== this.events.org()) throw new Error("verdict refused: its org is not the log's");
+    if (given.id !== `vrd_${verdictContentHash(given)}`)
+      throw new Error("verdict refused: its id is not vrd_ and its content hash");
+    // The references are the store's to write, which changes the content hash and so the ID.
+    const record = referredVerdict(this.sql, given);
     const hash = verdictContentHash(record);
-    if (record.id !== `vrd_${hash}`) throw new Error("verdict refused: its id is not vrd_ and its content hash");
     if (this.get(record.id)) throw new Error("verdict refused: its id is taken");
     const current = this.latest(record.workItem, record.pullRequest);
     if (current && record.supersedes !== current.id)

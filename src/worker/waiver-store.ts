@@ -12,6 +12,7 @@ import { createRevocationTable, loadRevocation, loggedWithdrawal } from "@/worke
 import { withdrawWaiver } from "@/worker/waiver-withdraw.ts";
 import { changedSince } from "@/worker/waiver-current.ts";
 import type { SpendSql } from "@/worker/spend.ts";
+import { ownRefs, scopeRefsOf } from "@/worker/waiver-refs.ts";
 import type { WaiverEvents } from "@/worker/waiver-events.ts";
 import {
   createWaiverTables,
@@ -99,7 +100,12 @@ export class WaiverStore {
   sign(asked: Omit<UnsignedWaiver, "org" | "supersedes">, userId: number, seen: string[]): SettlementWaiver {
     if (!this.key) throw new Error("waiver refused: no signing key");
     const supersedes = lastSettlement(this.sql, asked.runId);
-    const waiver = signWaiver(this.key, { ...asked, org: this.events.org(), supersedes });
+    const waiver = signWaiver(this.key, {
+      ...asked,
+      ...scopeRefsOf(this.sql, asked.runId, asked.scopes),
+      org: this.events.org(),
+      supersedes,
+    });
     const current = () => {
       if (this.withdrawnOf(waiver.runId).some((id) => !seen.includes(id)))
         return "a waiver was withdrawn since the preview; read it again";
@@ -141,9 +147,10 @@ export class WaiverStore {
     return this.events.atomically(() => {
       const changed = current?.();
       if (changed) throw new Error(`waiver refused: ${changed}`);
-      saveWaiver(this.sql, waiver);
-      this.events.recorded(waiver, run.task, run.delegation ?? null, run.userId === userId);
-      return waiver;
+      const kept = ownRefs(this.sql, this.key!, waiver);
+      saveWaiver(this.sql, kept);
+      this.events.recorded(kept, run.task, run.delegation ?? null, run.userId === userId);
+      return kept;
     });
   }
 }

@@ -3,6 +3,7 @@ import { labelOf } from "@/core/delegation/bits.ts";
 import { type Refusal, resolveTerms, SHIPPED_DEFAULTS } from "@/core/delegation/resolve.ts";
 import { termsHash } from "@/core/delegation/sign.ts";
 import type { DelegationTerms, ProfileId } from "@/core/delegation/types.ts";
+import type { WorkItemRef } from "@/core/scm/types.ts";
 import type { Payer } from "@/core/spend.ts";
 
 /** HOUR_MS is the grain of every time in Start's terms. */
@@ -22,6 +23,8 @@ export interface StartTermsInput {
   budgetCents: number;
   profile: ProfileId;
   now: number;
+  /** item is the work item by reference (#250), when its repository is known. */
+  item?: WorkItemRef;
   /** definition is the identity the grant is stamped with; without it the stamps are null. */
   definition?: DefinitionStamp;
 }
@@ -74,6 +77,7 @@ export function startTerms(input: StartTermsInput): StartTermsResult {
   const granted: DelegationTerms = {
     workItem: task,
     repo: task.split("#")[0] ?? task,
+    ...(input.item && { workItemRef: input.item }),
     payer: {
       value: { payer, owner: org ? "org" : profile, ...(org ? {} : { approval }) },
       layer: "one-run",

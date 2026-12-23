@@ -1,6 +1,7 @@
 import { eventHash, genesisHash, newSalt, sensitiveDigest } from "@/core/log/hash.ts";
 import { EVENT_SCHEMA_VERSION } from "@/core/log/enums.ts";
 import { checkDraft } from "@/core/log/schema.ts";
+import { keptRefs } from "@/worker/record-refs.ts";
 import { segmentMarker } from "@/worker/run-segment.ts";
 import { createEventTables } from "@/worker/event-tables.ts";
 import { joinSensitive } from "@/worker/redact.ts";
@@ -67,8 +68,9 @@ export class EventLog {
     checkDraft(draft);
     if (!this.org()) throw new Error("the event log does not know its org");
     return this.sql.transactionSync(() => {
-      this.segment(draft);
-      return this.insert(draft);
+      const kept = keptRefs(this.sql, draft);
+      this.segment(kept);
+      return this.insert(kept);
     });
   }
 

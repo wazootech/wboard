@@ -73,7 +73,7 @@ export class SealStore {
     if (seal.delegationId !== run.delegation) throw new Error("seal refused: its delegation is not the run's");
     const prior = this.forRun(seal.runId);
     const latest = latestSeal(prior);
-    const scopes = referredScopes(this.sql, seal.scopes, latest?.scopes ?? []);
+    const scopes = referredScopes(this.sql, seal.scopes, latest, run.id);
     // A `force` (a person's recapture, #313) writes a superseding seal even for equal scopes, and logs the settlement again.
     if (latest && !force && sameScopes(latest, seal)) return latest;
     // A slow failing read from an overlapping tick never replaces a settled seal.

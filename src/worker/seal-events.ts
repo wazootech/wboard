@@ -1,6 +1,8 @@
 import type { EventKind } from "@/core/log/enums.ts";
 import type { Actor, EventDraft } from "@/core/log/types.ts";
 import type { CheckpointSeal, SealScope, SettlementState } from "@/core/seal/types.ts";
+import { itemFields } from "@/core/scm/event-ref.ts";
+import { itemRef } from "@/worker/record-refs.ts";
 import type { EventLog } from "@/worker/event-log.ts";
 
 /** SYSTEM is the actor of a seal event. It names no person. */
@@ -51,6 +53,7 @@ export class SealEvents {
       actor: SYSTEM,
       subject: {
         work_item: task,
+        ...itemFields(itemRef(seal.scopes.find((s) => s.repository === task.split("#")[0])?.repositoryRef, task)),
         run_id: seal.runId,
         attempt_id: seal.attemptId,
         delegation_id: seal.delegationId,

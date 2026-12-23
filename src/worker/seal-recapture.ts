@@ -19,6 +19,7 @@ export interface RecaptureRequest {
 
 const PREFIX = "recapture:";
 const REFUSED = "recapture-refused:";
+const STUCK = "seal-stuck:";
 
 /** Why a request ended with no new seal, and which seal it left in place. */
 interface Refusal {
@@ -34,6 +35,18 @@ export function recaptureIds(kv: RecaptureKv): string[] {
 /** clearRecapture drops a run's request, once a new seal is stored. */
 export function clearRecapture(kv: RecaptureKv, runId: string): void {
   kv.delete(`${PREFIX}${runId}`);
+  // A new seal ends whatever refused the run for good, so the sweep may try it again.
+  kv.delete(`${STUCK}${runId}`);
+}
+
+/** stopSweeping keeps the sweep from retrying a run whose seal is refused for good. A person may still recapture it. */
+export function stopSweeping(kv: RecaptureKv, runId: string): void {
+  kv.put(`${STUCK}${runId}`, true);
+}
+
+/** sweepable is the unsettled runs the sweep should still try. */
+export function sweepable(kv: RecaptureKv | undefined, runs: RunRecord[]): RunRecord[] {
+  return runs.filter((run) => !kv?.get(`${STUCK}${run.id}`));
 }
 
 /** refuseRecapture ends a run's request that no retry can meet, and keeps the reason for the run's card. */

@@ -66,7 +66,7 @@ describe("settled records and repository references (#250)", () => {
     expect(verifyExport(text.replace('"item_id":"7"', '"item_id":"8"')).ok).toBe(false);
   });
 
-  test("a carry keeps the old record's references, and may add one", () => {
+  test("a carry keeps the old record's references, and neither adds nor changes one", () => {
     const old = golden.goldenVerdict(true);
     const carry = { ...old, carry: { ...old.carry!, oldHead: old.headSha, oldBase: old.baseSha } };
     expect(isFaithfulCarry(carry, old)).toBe(true);
@@ -74,7 +74,7 @@ describe("settled records and repository references (#250)", () => {
     expect(isFaithfulCarry(dropped, old)).toBe(false);
     const { changeRef: _change, ...unchanged } = carry;
     expect(isFaithfulCarry(unchanged, old)).toBe(false);
-    expect(isFaithfulCarry(carry, golden.goldenVerdict(false))).toBe(true);
+    expect(isFaithfulCarry(carry, golden.goldenVerdict(false))).toBe(false);
   });
 
   test("a reference with a name for an ID, another number, or a missing scope is not storable", () => {
@@ -101,6 +101,7 @@ describe("settled records and repository references (#250)", () => {
 
   test("a delegation's reference reaches its events and their projection, and a name for an ID is not stored", () => {
     const sql = memorySql();
+    golden.registerGolden(sql);
     const log = new EventLog(sql, () => "acme");
     const events = new DelegationEvents(log);
     const held = signedDelegation("s", "acme", "dlg_1", "acme/app#7", 0, { workItemRef: golden.ITEM });
@@ -120,6 +121,7 @@ describe("settled records and repository references (#250)", () => {
 
   test("a verdict's reference reaches its event", () => {
     const sql = memorySql();
+    golden.registerGolden(sql);
     const log = new EventLog(sql, () => "acme");
     new VerdictEvents(log).recorded(golden.goldenVerdict(true), "c".repeat(64));
     expect(itemFromFields(log.range(0, 1)[0]!.subject)).toEqual(golden.ITEM);
