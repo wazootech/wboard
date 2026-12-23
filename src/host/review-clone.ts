@@ -1,3 +1,4 @@
+import { GIT_FAILED, IN_THE_WAY } from "@/core/scm/host-failures.ts";
 import {
   copyFileSync,
   existsSync,
@@ -98,7 +99,7 @@ function removeEnded(root: string, records: string, folder: string, log: (line: 
 
 function git(args: string[]): string {
   const ran = hostGit(args);
-  if (ran.code !== 0) throw new PlanError(`could not make the reviewer's clone: ${ran.stderr.trim()}`);
+  if (ran.code !== 0) throw new PlanError(`could not make the reviewer's clone: ${ran.stderr.trim()}`, GIT_FAILED);
   return ran.stdout;
 }
 
@@ -137,7 +138,8 @@ export const reviewClone: Checkout = (repoDir, cwd, sha, log) => {
   const commonDir = join(repoDir, ".git");
   const records = join(commonDir, "wboard", "reviews");
   removeEnded(root, records, dirname(cwd), log);
-  if (existsSync(cwd)) throw new PlanError(`${cwd} exists and was not made for this run, so it is left alone`);
+  if (existsSync(cwd))
+    throw new PlanError(`${cwd} exists and was not made for this run, so it is left alone`, IN_THE_WAY);
   const record = join(records, basename(cwd));
   mkdirSync(records, { recursive: true });
   writeFileSync(record, String(process.pid));

@@ -1,6 +1,7 @@
 import type { Delegation } from "@/core/delegation/types.ts";
 import { recordItemProblem } from "@/core/scm/record-ref.ts";
 import type { SpendSql } from "@/worker/spend.ts";
+import { Said } from "@/core/scm/transient.ts";
 
 /** createDelegationTables makes the delegations table and its indexes. Columns hold what queries filter on. */
 export function createDelegationTables(sql: SpendSql): void {
@@ -18,7 +19,7 @@ export function saveDelegation(sql: SpendSql, d: Delegation, insert = false): vo
   const at = d.grantedAt ?? null;
   for (const { workItemRef, workItem } of insert ? [d.granted, d.effective] : []) {
     const problem = workItemRef === undefined ? undefined : recordItemProblem(workItemRef, workItem);
-    if (problem) throw new Error(`delegation refused: ${problem}`);
+    if (problem) throw new Said(`delegation refused: ${problem}`);
   }
   if (insert)
     sql.exec(

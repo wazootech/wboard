@@ -2,6 +2,7 @@ import type { GitHubAccess } from "@/backend/contract.ts";
 import { GITHUB_TIMEOUT_MS, GitHubStatusError } from "@/github/rest.ts";
 import { importAppKey, signAppJwt } from "@/github/app-jwt.ts";
 import type { Fetch } from "@/core/fetch.ts";
+import { ours, Said } from "@/core/scm/transient.ts";
 
 /**
  * GitHub App installation tokens (#183): wboard signs as its App, finds the org's installation, and mints a token for
@@ -93,13 +94,13 @@ export class GitHubApp {
         // Keep the kind, so isTransient still sees a network failure or a timeout, but never the runtime's text.
         const name = typeof error === "object" && error !== null ? (error as { name?: unknown }).name : undefined;
         if (name === "TimeoutError" || name === "AbortError")
-          throw new DOMException(`could not ${what}: timed out`, name);
-        throw new TypeError(`could not ${what}: GitHub could not be reached`);
+          throw ours(new DOMException(`could not ${what}: GitHub did not answer in time; try again shortly`, name));
+        throw ours(new TypeError(`could not ${what}: GitHub could not be reached; try again shortly`));
       });
     if (!response.ok) throw new AppTokenError(response.status, what);
     // A parse error can quote the body, which may hold a token, so it is replaced with wboard's own message.
     return response.json().catch(() => {
-      throw new Error(`GitHub gave an unreadable answer when asked to ${what}`);
+      throw new Said(`GitHub gave an unreadable answer when asked to ${what}`);
     });
   }
 
@@ -107,7 +108,7 @@ export class GitHubApp {
     return once(this.cache.installations, `${this.config.appId}|${org}`, async () => {
       const path = `/orgs/${encodeURIComponent(org)}/installation`;
       const json = (await this.call(path, { method: "GET" }, `find its installation on ${org}`)) as { id?: unknown };
-      if (typeof json.id !== "number") throw new Error(`GitHub gave no installation ID for the App on ${org}`);
+      if (typeof json.id !== "number") throw new Said(`GitHub gave no installation ID for the App on ${org}`);
       return json.id;
     });
   }
@@ -125,14 +126,14 @@ export class GitHubApp {
       },
     )) as { token?: unknown; expires_at?: unknown };
     const expiresAt = typeof json.expires_at === "string" ? Date.parse(json.expires_at) : Number.NaN;
-    if (typeof json.token !== "string" || Number.isNaN(expiresAt)) throw new Error(`GitHub gave no token for ${what}`);
+    if (typeof json.token !== "string" || Number.isNaN(expiresAt)) throw new Said(`GitHub gave no token for ${what}`);
     return { token: json.token, expiresAt };
   }
 
   /** token returns a token for one repository, from the cache unless it is fresh or near its expiry. */
   async token(request: TokenRequest): Promise<GitHubAccess> {
     const org = request.org.toLowerCase();
-    if (!org || !request.repo) throw new Error("an App token needs an org and a repository");
+    if (!org || !request.repo) throw new Said("an App token needs an org and a repository");
     const key = `${this.config.appId}|${org}|${request.repo.toLowerCase()}|${permissionKey(request.permissions)}`;
     const cached = request.fresh ? undefined : this.cache.tokens.get(key);
     if (cached?.expiresAt !== undefined && cached.expiresAt - this.now() > REFRESH_EARLY_MS) return cached;

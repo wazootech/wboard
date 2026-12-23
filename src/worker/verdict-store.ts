@@ -18,6 +18,7 @@ import {
   saveVerdict,
   sealSettled,
 } from "@/worker/verdict-rows.ts";
+import { Said } from "@/core/scm/transient.ts";
 
 /**
  * VerdictStore is the org's verdict records in its PresenceObject. The `verdicts` table is a projection of the log and
@@ -69,27 +70,27 @@ export class VerdictStore {
    */
   append(given: VerdictRecord, context: ValidationContext): VerdictRecord {
     const refusal = validateVerdict(given, context);
-    if (refusal) throw new Error(`verdict refused: ${refusal}`);
-    if (given.org !== this.events.org()) throw new Error("verdict refused: its org is not the log's");
+    if (refusal) throw new Said(`verdict refused: ${refusal}`);
+    if (given.org !== this.events.org()) throw new Said("verdict refused: its org is not the log's");
     if (given.id !== `vrd_${verdictContentHash(given)}`)
-      throw new Error("verdict refused: its id is not vrd_ and its content hash");
+      throw new Said("verdict refused: its id is not vrd_ and its content hash");
     // The references are the store's to write, which changes the content hash and so the ID.
     const record = referredVerdict(this.sql, given);
     const hash = verdictContentHash(record);
-    if (this.get(record.id)) throw new Error("verdict refused: its id is taken");
+    if (this.get(record.id)) throw new Said("verdict refused: its id is taken");
     const current = this.latest(record.workItem, record.pullRequest);
     if (current && record.supersedes !== current.id)
-      throw new Error("verdict refused: the work item and pull request already have a verdict; supersede it");
+      throw new Said("verdict refused: the work item and pull request already have a verdict; supersede it");
     if (record.carry && record.carry.fromVerdict !== record.supersedes)
-      throw new Error("verdict refused: a carry must come from the verdict it supersedes");
+      throw new Said("verdict refused: a carry must come from the verdict it supersedes");
     const old = record.supersedes ? this.get(record.supersedes) : undefined;
     if (record.supersedes) {
-      if (!old) throw new Error("verdict refused: it supersedes an unknown verdict");
-      if (this.supersededBy(old.id)) throw new Error("verdict refused: that verdict is already superseded");
+      if (!old) throw new Said("verdict refused: it supersedes an unknown verdict");
+      if (this.supersededBy(old.id)) throw new Said("verdict refused: that verdict is already superseded");
       if (old.workItem !== record.workItem || old.pullRequest !== record.pullRequest)
-        throw new Error("verdict refused: it supersedes a verdict of another pull request");
+        throw new Said("verdict refused: it supersedes a verdict of another pull request");
       if (record.carry && !isFaithfulCarry(record, old))
-        throw new Error("verdict refused: a carry must repeat the old verdict and name its own heads");
+        throw new Said("verdict refused: a carry must repeat the old verdict and name its own heads");
     }
     return this.events.atomically(() => {
       saveVerdict(this.sql, record, hash);

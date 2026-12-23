@@ -1,3 +1,4 @@
+import { INSIDE, ourWords } from "@/backend/our-words.ts";
 import { orUnavailable } from "@/presence/unavailable.ts";
 import type { OAuthApp } from "@/hosted/oauth.ts";
 import { sessionTools } from "@/hosted/mcp-session.ts";
@@ -85,7 +86,8 @@ async function answer(request: Request, make: (session: HttpSession) => Tool[]):
   const rpc = message as RpcMessage;
   const fresh = rpc.method === "initialize" ? newSessionId(identify(clientOf(rpc))) : undefined;
   const session = readSession(fresh ?? request.headers.get("mcp-session-id"));
-  const reply = await new McpHandler(make(session), VERSION).handle(rpc);
+  const words = (error: unknown) => ourWords(error, INSIDE);
+  const reply = await new McpHandler(make(session), VERSION, words).handle(rpc);
   if (!reply) return new Response(null, { status: 202 });
   return Response.json(reply, { headers: fresh ? { "mcp-session-id": fresh } : {} });
 }

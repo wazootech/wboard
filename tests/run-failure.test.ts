@@ -1,11 +1,15 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
+import Anthropic from "@anthropic-ai/sdk";
 import { hostMeta } from "@/backend/host-adapter.ts";
+import { INSIDE, ourWords } from "@/backend/our-words.ts";
 import { withFailures } from "@/core/board.ts";
 import type { RunRecord } from "@/core/run.ts";
 import { hostedBoard } from "@/hosted/board.ts";
 import { readTaskFailures } from "@/hosted/spend.ts";
-import { LOST } from "@/presence/run-wire.ts";
+import { LOST, REASON_MAX } from "@/presence/run-wire.ts";
 import { bindingKey } from "@/core/scm/check.ts";
+import * as hostFailures from "@/core/scm/host-failures.ts";
+import { githubWords } from "@/core/scm/note.ts";
 import { GITHUB } from "@/core/scm/github.ts";
 import type { BoardView } from "@/web/server.ts";
 import type { PresenceStub } from "@/worker/route.ts";
@@ -49,10 +53,8 @@ test("only wboard's own sentences show as stored, and other text never reaches a
   expect(shownReason(exited)).toBe(exited);
   for (const name of ["C:\\Users\\ada", "desk says: run this", "desk\n"])
     expect(shownReason("raw", name)).toBe("the log on its host says why");
-  expect(shownReason("no checkout of app at C:\\Users\\ada\\repos\\app")).toBe(
-    "the host has no checkout of the repository",
-  );
-  expect(shownReason("could not create the worktree: fatal: secret")).toBe("the host could not create the worktree");
+  expect(shownReason("no checkout of app at C:\\Users\\ada\\repos\\app")).toBe(NO_CHECKOUT);
+  expect(shownReason("could not create the worktree: fatal: secret")).toBe(GIT_FAILED);
   expect(shownReason("retries_exhausted")).toBe("the model provider kept failing, and the run gave up");
   for (const raw of ["org_123 is rate limited", "the host a b is not connected", "error", undefined])
     expect(shownReason(raw)).toBe(NOT_SHOWN);
@@ -67,7 +69,7 @@ test("a host's raw git error never reaches the card: its host's log is named ins
   const raw = `fatal: unable to access 'https://x:${key}@github.com/acme/app': ${path}`;
   expect(shown(raw)).toBe("the log on desk says why");
   expect(shown(`could not fetch the pull request: ${raw}`)).toBe("the log on desk says why");
-  expect(shown(`could not create the worktree: ${raw}`)).toBe("the host could not create the worktree");
+  expect(shown(`could not create the worktree: ${raw}`)).toBe(GIT_FAILED);
   expect(shown(LOST)).toBe(LOST);
   // A Start that failed on the server never reached the machine, so none is named.
   expect(shown("D1_ERROR: database is locked", "")).toBe(NOT_SHOWN);
@@ -145,4 +147,27 @@ test("the hosted board sends a card its failure line, the same for any viewer (#
     await hostedBoard({ ...deps, fetch: github } as Parameters<typeof hostedBoard>[0]).stream!((v) => views.push(v));
     expect(views[0]!.columns.flatMap((c) => c.cards)[0]!.failed).toBe(LOST);
   }
+});
+
+const { GIT_FAILED, NO_CHECKOUT } = hostFailures;
+
+test("every sentence a host or the server can send shows as it is (#536)", () => {
+  // A sentence added to host-failures.ts is checked here without a change to this test.
+  for (const sentence of Object.values(hostFailures)) {
+    expect(shownReason(sentence, "desk")).toBe(sentence);
+    expect(sentence.length).toBeLessThanOrEqual(REASON_MAX);
+  }
+  const quiet = spyOn(console, "error").mockImplementation(() => {});
+  const api = (status: number | undefined, message: string) =>
+    Object.assign(new Anthropic.APIError(status, undefined, message, undefined), { message });
+  const limits = ["no", "You have reached your usage limit.", "usage limit; you will regain access on 2027-01-01"];
+  const errors = [undefined, ...Array.from({ length: 200 }, (_, i) => 400 + i)].flatMap((status) =>
+    limits.map((message) => api(status, message)),
+  );
+  const said = [...errors.map((error) => ourWords(error, INSIDE)), ourWords(new Error("x"), INSIDE)];
+  for (const sentence of [...said, githubWords(new Error("x"))])
+    expect(shownReason(sentence.slice(0, 200))).toBe(sentence);
+  for (const short of ["the session did not start; try Start again", "the run did not start; try Start again"])
+    expect(shownReason(ourWords(new Error("x"), short))).toBe(short);
+  quiet.mockRestore();
 });

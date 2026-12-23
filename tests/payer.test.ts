@@ -69,7 +69,7 @@ describe("paidStart", () => {
     expect(answer).toEqual({
       wanted: "org",
       instead: "personal",
-      reason: expect.stringContaining("Anthropic is down"),
+      reason: expect.stringContaining("the session did not start"),
     });
     expect(ran).toEqual(["org"]);
   });

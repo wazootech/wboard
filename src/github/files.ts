@@ -2,6 +2,7 @@ import type { TaskRef } from "@/backend/managed-agents-map.ts";
 import { type GitHubRead, githubGet } from "@/github/rest.ts";
 import type { ChangedFiles } from "@/core/scm/view.ts";
 import type { SyncFile } from "@/core/verdict/sync-hash.ts";
+import { Said } from "@/core/scm/transient.ts";
 
 /** The changed-file list and the head tree's modes, both pinned to commit SHAs, read once for a review's material and again for its facts. */
 
@@ -17,7 +18,7 @@ interface FileJson {
 }
 
 /** UnlistedFiles is an answer that does not list every changed file by name and blob ID: the list is unknown. */
-export class UnlistedFiles extends Error {}
+export class UnlistedFiles extends Said {}
 
 /**
  * lineless is true for a changed file with no changed lines, for which GitHub may give a null blob ID, as for a chmod.

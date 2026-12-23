@@ -20,6 +20,7 @@ import { placeReads } from "@/hosted/card-place.ts";
 import { cardReviews, offBoard } from "@/hosted/off-board.ts";
 import type { Session } from "@/hosted/session.ts";
 import { provenance, readTaskEvidence, readTaskFailures, readTaskReviews, readTaskSpend } from "@/hosted/spend.ts";
+import { boardWords } from "@/web/ndjson.ts";
 import { readStoppable, withStops } from "@/hosted/stoppable.ts";
 import { readSnapshots, requestTasks } from "@/hosted/tasks.ts";
 import { humanMessage } from "@/web/human-message.ts";
@@ -144,6 +145,7 @@ export function hostedBoard(deps: BoardDeps): WebDeps {
     board,
     stream,
     subscribe: liveFeed(deps),
+    words: boardWords,
     actions: {
       token: session.csrf,
       ...cloudActions({ ...deps, readFactory: factory, readRepositoryId: repositoryId, held: true }, presence),

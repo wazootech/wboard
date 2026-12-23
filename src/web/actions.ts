@@ -1,4 +1,4 @@
-import { ourWords } from "@/web/our-words.ts";
+import { ourWords } from "@/backend/our-words.ts";
 import { GitHubUnavailable, unavailable } from "@/presence/unavailable.ts";
 import type { Confirmation } from "@/backend/payer.ts";
 import type { StartTermsView } from "@/core/delegation/start-terms.ts";
@@ -113,7 +113,7 @@ async function sendMessage(request: Request, actions: Actions): Promise<Response
     await actions.message(message);
     return json(202, { ok: true });
   } catch (error) {
-    return json(upstreamStatus(error), { error: error instanceof Error ? error.message : String(error) });
+    return json(upstreamStatus(error), { error: ourWords(error, "Could not send. Try again in a minute.") });
   }
 }
 

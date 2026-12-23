@@ -1,4 +1,5 @@
 import { AllowlistUnavailable } from "@/core/scm/transient.ts";
+import { INSIDE, ourWords } from "@/backend/our-words.ts";
 
 /**
  * Which models may review (#150). A reviewer runs only on a model the org allows, read from the same
@@ -20,7 +21,7 @@ export async function checkAllowlist(
   try {
     allow = await allowedModels();
   } catch (error) {
-    const reason = `could not read the org's model allowlist: ${error instanceof Error ? error.message : String(error)}`;
+    const reason = `could not read the org's model allowlist: ${ourWords(error, INSIDE)}`;
     return { kind: error instanceof AllowlistUnavailable ? "retry" : "refused", reason };
   }
   if (!Array.isArray(allow)) return { kind: "refused", reason: "the org's model allowlist is not a list" };

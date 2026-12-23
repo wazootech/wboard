@@ -5,6 +5,8 @@ import { mergeRefusal } from "@/worker/override-checks.ts";
 import { decisionOf, overridesOf, recordOverride, type RunsRead, type Signing } from "@/worker/override-store.ts";
 import { profileHas, profileName, profileOfAccount } from "@/worker/profile.ts";
 import type { RecaptureKv } from "@/worker/seal-recapture.ts";
+import { INSIDE, ourWords } from "@/backend/our-words.ts";
+import { Said } from "@/core/scm/transient.ts";
 
 /** OVERRIDES_PATH is where the Worker reads and records a review's gate overrides. It is never routed from outside. */
 export const OVERRIDES_PATH = "/internal/overrides/";
@@ -54,7 +56,7 @@ export async function handleOverrides(
         (name) => url.searchParams.get(name) ?? "",
       ) as [string, string, string];
       const refusal = mergeSha ? mergeRefusal(log, decided, { mergeSha, headSha, patchIdentity }) : undefined;
-      if (refusal) throw new Error(`override refused: ${refusal}`);
+      if (refusal) throw new Said(`override refused: ${refusal}`);
       const state: OverrideState = {
         decisionSeq: event.seq,
         outcome,
@@ -71,15 +73,15 @@ export async function handleOverrides(
     const { userId, decisionSeq, headSha, patchIdentity, reasonCategory, why, merged } =
       (await request.json()) as OverrideRequest;
     // A string would still find the profile, and then never match the account that started the run.
-    if (!Number.isInteger(userId) || userId <= 0) throw new Error("override refused: not a GitHub account ID");
+    if (!Number.isInteger(userId) || userId <= 0) throw new Said("override refused: not a GitHub account ID");
     const person = profileOfAccount(kv, userId);
-    if (!person || !profileHas(kv, person)) throw new Error("override refused: no person profile records it");
+    if (!person || !profileHas(kv, person)) throw new Said("override refused: no person profile records it");
     const decision = decisionOf(log, runs, runId);
     const ownRun = startedRun(decision.run, userId);
     const merge = merged && mergeMarkOf(merged, userId);
     const signing = { person, decisionSeq, headSha, patchIdentity, reasonCategory, why, ownRun, merge };
     return Response.json(recordOverride(log, decision, signing));
   } catch (error) {
-    return Response.json({ error: error instanceof Error ? error.message : String(error) }, { status: 409 });
+    return Response.json({ error: ourWords(error, INSIDE) }, { status: 409 });
   }
 }

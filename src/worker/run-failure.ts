@@ -1,8 +1,11 @@
 import { SPOILED } from "@/agent/reason.ts";
 import { hostPlace } from "@/backend/host-adapter.ts";
+import { anthropicWords, INSIDE } from "@/backend/our-words.ts";
 import type { Failure } from "@/core/board.ts";
 import { isFinal } from "@/core/lifecycle.ts";
 import type { RunRecord } from "@/core/run.ts";
+import * as hostFailures from "@/core/scm/host-failures.ts";
+import { GITHUB_UNREAD } from "@/core/scm/note.ts";
 import { type CardRepos, UNREGISTERED } from "@/worker/card-repos.ts";
 import { LOST } from "@/presence/run-wire.ts";
 import { NEVER_TAKEN, WENT_QUIET } from "@/worker/host-runs.ts";
@@ -16,7 +19,11 @@ import { NEVER_TAKEN, WENT_QUIET } from "@/worker/host-runs.ts";
 /** NOT_SHOWN stands for a reason that may not be wboard's own. */
 export const NOT_SHOWN = "it ended in an error that is not shown here";
 
-const EXACT = new Set([
+const EXACT = new Set<string>([
+  // All of them, so a new one shows without a change here.
+  ...Object.values(hostFailures),
+  GITHUB_UNREAD,
+  INSIDE,
   LOST,
   WENT_QUIET,
   NEVER_TAKEN,
@@ -37,12 +44,25 @@ const SHAPES = [
   /^the (run|session) did not start(; try Start again)?$/,
 ];
 
+// A usage limit's sentence names the day it ends, so any day stands for the same sentence.
+const DAY = /\d{4}-\d{2}-\d{2}/;
+const SOME_DAY = "0000-00-00";
+
+/** anthropicSentences is every sentence `anthropicWords` can give, asked of it rather than copied. */
+function anthropicSentences(): Set<string> {
+  const said = new Set([anthropicWords({ message: "" })]);
+  for (let status = 400; status < 600; status++)
+    for (const message of ["", "usage limit", `usage limit, regain access on ${SOME_DAY}`])
+      said.add(anthropicWords({ status, message }));
+  return said;
+}
+const ANTHROPIC = anthropicSentences();
+
 // Failures whose text quotes a path or a program's output, and a backend's codes.
 const PLAIN: [RegExp, string][] = [
-  [/^no checkout of /, "the host has no checkout of the repository"],
-  [/^could not fetch origin/, "the host could not fetch from GitHub"],
-  [/^could not create the worktree/, "the host could not create the worktree"],
-  [/: (command not found|cannot be started without a shell)$/, "the host could not start the agent's program"],
+  [/^no checkout of /, hostFailures.NO_CHECKOUT],
+  [/^could not (fetch origin|create the worktree)/, hostFailures.GIT_FAILED],
+  [/: (command not found|cannot be started without a shell)$/, hostFailures.NO_PROGRAM],
   [/^blocked: /, "the agent stopped as blocked"],
   [/^retries_exhausted$/, "the model provider kept failing, and the run gave up"],
   [/^budget_reached$/, "it ran out of budget"],
@@ -54,7 +74,8 @@ const elsewhere = (machine: string) => `the log on ${/^[\w.-]+$/.test(machine) ?
 
 /** shownReason is what a card may say of a run's stored reason; `machine` is the host it ran on, if it ran on one. */
 export function shownReason(reason = "", machine?: string): string {
-  if (EXACT.has(reason) || SHAPES.some((shape) => shape.test(reason))) return reason;
+  const ours = EXACT.has(reason) || ANTHROPIC.has(reason.replace(DAY, SOME_DAY));
+  if (ours || SHAPES.some((shape) => shape.test(reason))) return reason;
   if (EXITED.test(reason)) return machine === undefined ? reason : `${reason}; ${elsewhere(machine)}`;
   return PLAIN.find(([shape]) => shape.test(reason))?.[1] ?? (machine === undefined ? NOT_SHOWN : elsewhere(machine));
 }

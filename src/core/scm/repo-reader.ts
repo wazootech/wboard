@@ -3,6 +3,7 @@ import type { Fact } from "@/core/scm/fact.ts";
 import type { SourceReader } from "@/core/scm/provider.ts";
 import type { RepoRef } from "@/core/scm/types.ts";
 import type { ScopeSource } from "@/core/seal/source.ts";
+import { Said } from "@/core/scm/transient.ts";
 
 /** How one repository is read with one credential. A composition root builds it, so callers name no provider. */
 
@@ -35,13 +36,13 @@ export interface RepoReader {
 /** repoIn names the repository `locator` (`owner/name`) as `source` does, and throws when it cannot. */
 export async function repoIn(source: Pick<RepoReader, "directory">, locator: string): Promise<RepoRef> {
   const repo = await source.directory.resolve(locator);
-  if (!repo) throw new Error(`the repository ${locator} is not visible`);
+  if (!repo) throw new Said(`the repository ${locator} is not visible`);
   return repo;
 }
 
 /** known returns a present fact's value, and throws the reason of any other, so it never passes for an answer. */
 export function known<T>(fact: Fact<T>): T {
-  if (fact.state !== "present") throw new Error(fact.reason);
+  if (fact.state !== "present") throw new Said(fact.reason);
   return fact.value;
 }
 
