@@ -1,3 +1,4 @@
+import { ourWords } from "@/web/our-words.ts";
 import { Said } from "@/core/scm/transient.ts";
 import { newRecord } from "@/backend/records.ts";
 import { type PayerChoice, resolvePayer } from "@/backend/payer.ts";
@@ -20,16 +21,6 @@ function pickPayer(choice: PayerChoice): PayerPick {
   const resolved = resolvePayer(choice);
   if (resolved.kind === "refuse") throw new Said(resolved.reason);
   return resolved.kind === "pay" ? { payer: resolved.payer } : { payer: resolved.instead, reason: resolved.reason };
-}
-
-/**
- * ourWords is what a card may say of a failure: its message when wboard wrote it, else a short one of wboard's, with
- * the cause logged. A runtime's own text never reaches the page.
- */
-function ourWords(error: unknown): string {
-  if (error instanceof Said) return error.message;
-  console.error("wboard terms:", error);
-  return "Could not read the terms. Click Start to try again.";
 }
 
 /** cloudTerms shows the terms a cloud Start would grant, without granting or reserving anything. */
@@ -72,7 +63,7 @@ export async function cloudTerms(
       ...(reason && { switched: reason }),
     };
   } catch (error) {
-    return { fix: ourWords(error) };
+    return { fix: ourWords(error, "Could not read the terms. Click Start to try again.") };
   }
 }
 
@@ -85,7 +76,7 @@ export async function cloudStartWithTerms(
   bindings: PersonBindings | undefined,
   request: StartRequest,
 ): Promise<ChangedTerms | undefined> {
-  if (request.role) throw new Error(CLOUD_ROLE_REFUSAL);
+  if (request.role) throw new Said(CLOUD_ROLE_REFUSAL);
   const { payer, reason } = pickPayer(await payerChoice(bindings, request.payer, CLOUD_PAYERS));
   const shown = { termsHash: request.termsHash, payerReason: reason, supersedes: request.supersedes };
   try {
