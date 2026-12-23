@@ -114,6 +114,17 @@ git clone https://github.com/wazootech/wboard && cd wboard
 bun install --frozen-lockfile && bun run ci
 ```
 
+### Upgrading from 0.1.2
+
+Nothing in `wboard.yml` or the commands changes. Stop `wboard host`, upgrade, and start it again. On that computer:
+
+- Start creates the worktree without running your checkout hooks. If `post-checkout` installs dependencies, run that by
+  hand or let the agent do it.
+- A review runs in its own clone, which is deleted afterwards, and the reviewer has no Git over SSH.
+- A restarted host tells the board which runs it lost, on Windows only. Elsewhere the board notices after 30 minutes.
+- The computer stays awake while a run is live.
+- Git's own error text and local paths stay in the host's log. The board gets a short reason instead.
+
 ### Upgrading from 0.1.1
 
 | Where                        | 0.1.1           | 0.1.2             |
