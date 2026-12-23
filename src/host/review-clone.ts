@@ -1,4 +1,13 @@
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { REFUSED } from "@/backend/review-policy/verdict.ts";
 import { changesSince, cloneState } from "@/host/clone-state.ts";
@@ -24,20 +33,31 @@ const MARKER = "wboard-review-clone";
 
 // A record is a file named as its clone's folder, holding the process ID of the host that made the folder.
 function drop(cwd: string, record: string): void {
-  rmSync(cwd, { recursive: true, force: true });
+  const gone = { recursive: true, force: true };
+  // `.git` and then its marker go last, so a clone that is only partly removed is still recognized later. A link in
+  // either place is never followed.
+  const order = [
+    [cwd, ".git"],
+    [join(cwd, ".git"), MARKER],
+  ] as const;
+  for (const [folder, last] of order) {
+    if (!lstatSync(folder, { throwIfNoEntry: false })?.isDirectory()) continue;
+    for (const name of readdirSync(folder)) if (name !== last) rmSync(join(folder, name), gone);
+  }
+  rmSync(cwd, gone);
   rmSync(record, { force: true });
 }
 
 /**
  * ended says whether a record is for a clone of a run that has ended, and the folder is one wboard may delete: a
- * review clone's name and its marker, since a record can be planted. When in doubt, such as a process ID that runs
- * again as something else, it says no.
+ * review clone's name, and its marker or nothing in it, since a record can be planted. When in doubt, such as a
+ * process ID that runs again as something else, it says no.
  */
 function ended(cwd: string, record: string): boolean {
   const owner = Number(readFileSync(record, "utf8"));
   if (!/-review-[\w-]+$/.test(cwd) || !(owner > 0)) return false;
   if (owner === process.pid ? live.has(cwd) : alive(owner)) return false;
-  return !existsSync(cwd) || existsSync(join(cwd, ".git", MARKER));
+  return !existsSync(cwd) || existsSync(join(cwd, ".git", MARKER)) || readdirSync(cwd).length === 0;
 }
 
 /** removeEnded deletes, best effort, the clones in `folder` that wboard made for runs that have ended. */

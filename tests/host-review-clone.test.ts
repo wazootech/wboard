@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { reviewClone } from "@/host/review-clone.ts";
@@ -38,6 +38,23 @@ function leftover(cwd: string, pid: string, marked = true): string {
 }
 /** gone is the process ID of a program that has ended. */
 const gone = () => String(spawnSync(process.execPath, ["--version"]).pid);
+
+/**
+ * hold keeps `folder` from being emptied until the returned function is called: on Windows with a process working in
+ * it, as one a reviewer left behind would, and elsewhere, where that blocks nothing, by taking away its write access.
+ */
+async function hold(folder: string): Promise<() => Promise<void>> {
+  if (process.platform !== "win32") {
+    chmodSync(folder, 0o555);
+    return async () => chmodSync(folder, 0o755);
+  }
+  const script = 'console.log("up"); setTimeout(() => {}, 60_000)';
+  const child = spawn(process.execPath, ["-e", script], { cwd: folder, stdio: ["ignore", "pipe", "ignore"] });
+  // Only once it runs is the folder sure to be held.
+  await new Promise((up) => child.stdout.once("data", up));
+  const exited = new Promise<void>((done) => child.once("exit", () => done()));
+  return () => (child.kill(), exited);
+}
 
 const record = (id: string) => join(repo.repoDir, ".git", "wboard", "reviews", `wboard-7-review-${id}`);
 
@@ -148,6 +165,42 @@ test("a relative hooks path never runs the pull request's own hook on the host",
   const ran = existsSync(marker);
   rmSync(marker, { force: true });
   expect(ran).toBe(false);
+});
+
+test("a partly removed clone keeps its marker, and a later review removes it", async () => {
+  git(repo.repoDir, "fetch", "--quiet", "origin", "pull/2/head");
+  const cwd = repo.cloneOf("hr_a");
+  const clone = reviewClone(repo.repoDir, cwd, repo.head);
+  const held = join(cwd, "node_modules", "held");
+  mkdirSync(held, { recursive: true });
+  writeFileSync(join(held, "file"), "x");
+  const release = await hold(held);
+  try {
+    expect(() => clone.remove()).toThrow();
+    expect(existsSync(join(cwd, ".git", "wboard-review-clone"))).toBe(true);
+  } finally {
+    await release();
+  }
+  await repo.review("", "hr_b");
+  expect(existsSync(cwd)).toBe(false);
+});
+
+test("an emptied folder that could not be removed is removed later", async () => {
+  const cwd = leftover(repo.cloneOf("hr_old"), gone());
+  rmSync(join(cwd, ".git"), { recursive: true });
+  await repo.review("");
+  expect(existsSync(cwd)).toBe(false);
+});
+
+test("a .git that a reviewer turned into a link is removed, never followed", async () => {
+  const outside = join(repo.root, "outside");
+  mkdirSync(outside);
+  writeFileSync(join(outside, "keep"), "x");
+  await repo.review(`
+    fs.rmSync(".git", { recursive: true, force: true });
+    fs.symlinkSync(${JSON.stringify(outside)}, ".git", "junction");`);
+  expect(existsSync(repo.cloneOf("hr_1"))).toBe(false);
+  expect(existsSync(join(outside, "keep"))).toBe(true);
 });
 
 test("a cleanup that fails never fails a review", async () => {
