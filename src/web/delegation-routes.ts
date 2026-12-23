@@ -1,10 +1,11 @@
+import { Said } from "@/core/scm/transient.ts";
 import { GitHubUnavailable, unavailable } from "@/presence/unavailable.ts";
 import type { DelegationView } from "@/core/delegation/view.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { SettlementView } from "@/core/seal/types.ts";
 
 /** Refused is a refusal that carries the HTTP status to answer with: 403 not allowed, 404 unknown, 409 not legal now. */
-export class Refused extends Error {
+export class Refused extends Said {
   constructor(
     readonly status: 400 | 403 | 404 | 409 | 422,
     message: string,

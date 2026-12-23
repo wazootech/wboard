@@ -24,8 +24,11 @@ export interface RunDeps extends PrepDeps {
   running: Map<string, Running>;
   /** stopped holds each run being prepared by ID, true once the server ended it, so it never launches (#374). */
   stopped?: Map<string, boolean>;
-  /** confirmMs is how long a reviewer waits, after reporting it is live, for the server to end it before launching. */
-  confirmMs?: number;
+  /**
+   * confirm sends a reviewer's status and waits for the server to answer it, after any stop for an ended run (#388);
+   * false when the server never did.
+   */
+  confirm?: (status: HostStatus) => Promise<boolean>;
   /** report sends a status to the server as the run goes. */
   report: (status: HostStatus) => void;
 }
@@ -74,6 +77,28 @@ function finish(
   return ended(id, `${harness} ended in an error (exit code ${code})`, { failed: true, ...usage });
 }
 
+/** UNCONFIRMED is why a reviewer is not launched when the server never answered for it. */
+export const UNCONFIRMED = "the server never answered that the review is still wanted";
+
+/** readying reports a run as running while it is prepared; a reviewer says it has not launched (#388). */
+function readying({ id, role }: RunMessage, deps: RunDeps): () => void {
+  const preparing = role.kind === "reviewer" && { preparing: true };
+  return () => deps.report({ type: "status", id, state: "running", ...preparing });
+}
+
+/**
+ * unanswered holds a reviewer until the server answered for it, however long it is disconnected, so a review that ended
+ * is not launched. It returns the run's end when the server never answered.
+ */
+async function unanswered(message: RunMessage, deps: RunDeps): Promise<HostStatus | undefined> {
+  const { id, role } = message;
+  if (role.kind !== "reviewer" || !deps.confirm) return undefined;
+  if (await deps.confirm({ type: "status", id, state: "running", preparing: true })) return undefined;
+  deps.stopped?.delete(id);
+  deps.log(`${id}: ${UNCONFIRMED}; not launching it`);
+  return { ...ended(id, UNCONFIRMED, { failed: true }), preparing: true };
+}
+
 /**
  * handleRun runs one role headless and returns its final status. It refuses a run for another login, and a harness
  * with no `host.runs` command, which an interactive `harnesses` entry cannot stand in for.
@@ -91,14 +116,12 @@ export async function handleRun(message: RunMessage, deps: RunDeps): Promise<Hos
     const place = placeTask({ org: deps.config.org, host: section }, message.task, deps.exists);
     const alive = () => deps.report({ type: "status", id, state: "running" });
     // A reviewer reports first: the server answers a run it ended with a stop, which can land while its material is read.
-    if (message.role.kind === "reviewer") alive();
+    const reading = readying(message, deps);
+    if (message.role.kind === "reviewer") reading();
     deps.stopped?.set(id, false);
-    const { cwd, prompt, env } = await prepareRole(message, place, { ...deps, alive });
-    // Report once more and give the server a moment to answer a run it ended with a stop, so a late start is not launched.
-    if (message.role.kind === "reviewer" && deps.confirmMs) {
-      alive();
-      await new Promise((resolve) => setTimeout(resolve, deps.confirmMs));
-    }
+    const { cwd, prompt, env } = await prepareRole(message, place, { ...deps, alive: reading });
+    const unconfirmed = await unanswered(message, deps);
+    if (unconfirmed) return unconfirmed;
     const wasStopped = deps.stopped?.get(id) === true;
     deps.stopped?.delete(id);
     if (wasStopped) {

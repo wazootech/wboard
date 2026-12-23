@@ -4,10 +4,10 @@ import {
   isPong,
   parseRun,
   parseStop,
-  PING_TEXT,
   type RunMessage,
   type StopMessage,
 } from "@/presence/run-wire.ts";
+import { Heartbeat } from "@/host/heartbeat.ts";
 import { SeenRuns } from "@/host/seen.ts";
 import type { StartMessage } from "@/presence/runners.ts";
 
@@ -26,8 +26,15 @@ export interface HostEvents {
   onRegistered(id: string): void;
   onStart(message: StartMessage): void;
   onClosed(reason: string): void;
-  /** onRun hears a review-loop run (#256); `report` sends the server the run's status. */
-  onRun?(message: RunMessage, report: (status: HostStatus) => void): void;
+  /**
+   * onRun hears a review-loop run (#256); `report` sends the server the run's status, and `confirm` sends one and waits
+   * for the server to answer (#388): false when it never did.
+   */
+  onRun?(
+    message: RunMessage,
+    report: (status: HostStatus) => void,
+    confirm: (status: HostStatus) => Promise<boolean>,
+  ): void;
   onStop?(message: StopMessage): void;
 }
 
@@ -58,6 +65,8 @@ export const PING_MS = 30_000;
 /** HostOptions tune a host connection; tests shorten the ping and keep run IDs in memory. */
 export interface HostOptions {
   pingMs?: number;
+  /** confirmMs is how long `confirm` waits for the server; see CONFIRM_MS. */
+  confirmMs?: number;
   /** seen remembers the runs this host took; by default in memory only. */
   seen?: SeenRuns;
 }
@@ -74,13 +83,13 @@ export function connectHost(
   token: string,
   hello: HostHello,
   events: HostEvents,
-  { pingMs = PING_MS, seen = new SeenRuns() }: HostOptions = {},
+  { pingMs = PING_MS, confirmMs, seen = new SeenRuns() }: HostOptions = {},
 ): () => void {
   let stopped = false;
   let socket: WebSocket | undefined;
   // A status goes only after the hello is accepted: the server reads a host's first message as its hello.
   let registered = false;
-  let pinger: ReturnType<typeof setInterval> | undefined;
+  const beat = new Heartbeat(pingMs, confirmMs);
   const unsent = new Map<string, string>();
   const flush = () => {
     for (const [id, text] of unsent) {
@@ -102,10 +111,10 @@ export function connectHost(
       return flush();
     }
     report({ type: "status", id: run.id, state: "starting" });
-    events.onRun?.(run, report);
+    events.onRun?.(run, report, (status) => beat.confirm(status.id, JSON.stringify(status)));
   };
   const drop = (ws: WebSocket, reason: string) => {
-    clearInterval(pinger);
+    beat.stop();
     ws.onclose = null;
     ws.onmessage = null;
     ws.close();
@@ -113,29 +122,18 @@ export function connectHost(
     events.onClosed(reason);
     if (!stopped) setTimeout(open, 5_000);
   };
-  const ping = (ws: WebSocket) => {
-    let answered = true;
-    clearInterval(pinger);
-    pinger = setInterval(() => {
-      if (!answered) return drop(ws, `no answer to a ping in ${pingMs / 1000}s`);
-      answered = false;
-      ws.send(PING_TEXT);
-    }, pingMs);
-    return () => void (answered = true);
-  };
   const open = () => {
     if (stopped) return;
     const headers = { authorization: `bearer ${token}`, "user-agent": "wboard" };
     const ws = new WebSocket(`${base.replace(/^http/, "ws")}/v1/runner`, { headers });
     socket = ws;
     registered = false;
-    let pong = () => {};
     // A failed connect also closes the socket, which retries; the error event only needs a listener.
     ws.on("error", () => {});
     ws.onopen = () => ws.send(JSON.stringify(hello));
     ws.onmessage = (message) => {
       const text = String(message.data);
-      if (isPong(text)) return pong();
+      if (isPong(text)) return beat.pong();
       const start = parseStart(text);
       if (start) return events.onStart(start);
       const run = parseRun(text);
@@ -145,12 +143,15 @@ export function connectHost(
       const id = parseRegistered(text);
       if (!id) return;
       registered = true;
-      pong = ping(ws);
       events.onRegistered(id);
       flush();
+      beat.start(
+        (sent) => ws.send(sent),
+        () => drop(ws, `no answer to a ping in ${pingMs / 1000}s`),
+      );
     };
     ws.onclose = (event) => drop(ws, event.reason || `code ${event.code}`);
   };
   open();
-  return () => ((stopped = true), clearInterval(pinger), socket?.close());
+  return () => ((stopped = true), beat.stop(), socket?.close());
 }

@@ -2,7 +2,7 @@
 export class Said extends Error {}
 
 /** TransientError is a provider failure worth retrying later: a rate limit, a 5xx, a timeout or a network error. */
-export class TransientError extends Error {
+export class TransientError extends Said {
   constructor(message: string, options?: { cause?: unknown }) {
     super(message, options);
     this.name = "TransientError";
@@ -18,7 +18,7 @@ export class AllowlistUnavailable extends Error {}
  * (core/seal/source.ts) is the exception: for a temporary failure it must throw TransientError, the only kind the
  * capture reads as temporary.
  */
-export class ProviderAnswerError extends Error {
+export class ProviderAnswerError extends Said {
   constructor(
     message: string,
     readonly transient: boolean,

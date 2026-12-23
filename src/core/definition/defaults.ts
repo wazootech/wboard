@@ -6,15 +6,15 @@
 import { WBOARD_ALWAYS_HUMAN } from "@/core/definition/wboard-paths.ts";
 
 /**
- * DEFAULT_PAIRING has a different family review each writer. Opus reviews Sonnet, the default writer, which costs less
- * than a Fable review and leaves more room in a subscription's usage window; Fable reviews Opus and Haiku, and Opus
- * reviews Fable.
+ * DEFAULT_PAIRING has a different family review each writer, and never picks Fable, which uses up a budget or a
+ * subscription's usage window fastest. Opus reviews Sonnet, the default writer, and Fable and Haiku; Sonnet reviews
+ * Opus.
  */
 export const DEFAULT_PAIRING: Readonly<Record<string, string>> = Object.freeze({
-  opus: "claude-fable-5-2",
+  opus: "claude-sonnet-5-6",
   sonnet: "claude-opus-5-5",
   fable: "claude-opus-5-5",
-  haiku: "claude-fable-5-2",
+  haiku: "claude-opus-5-5",
 });
 
 /**

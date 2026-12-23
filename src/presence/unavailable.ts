@@ -28,7 +28,8 @@ export class GitHubUnavailable extends Said {
 }
 
 /** pauseAfter is the pause GitHub's `retry-after` asks for, held between 15 and 60 seconds. */
-const pauseAfter = (response: Response) => Math.min(60, Math.max(15, Number(response.headers.get("retry-after")) || 0));
+export const pauseAfter = (response?: Response) =>
+  Math.min(60, Math.max(15, Number(response?.headers.get("retry-after")) || 0));
 
 /** failedCheck is why GitHub's answer says nothing about membership. A 403 for a rate limit passes; others stay. */
 export async function failedCheck(org: string, response: Response): Promise<GitHubUnavailable> {

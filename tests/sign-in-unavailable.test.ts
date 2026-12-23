@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { type AuthDeps, handleAuth } from "@/hosted/auth-routes.ts";
 import { handleMcpAuth } from "@/hosted/mcp-authorize.ts";
 import { mintToken, openToken } from "@/hosted/mcp-tokens.ts";
@@ -121,13 +121,52 @@ test("GitHub saying no is a refusal", async () => {
   expect(await asBrowser(tokenCall(no))).toBeUndefined();
 });
 
-test("an unanswered call is tried again by the next request", async () => {
+test("an unanswered call is asked again only after a pause, and only that token waits", async () => {
   let calls = 0;
-  const d = tokenCall(() => (calls++, new Response("", { status: 502 })));
-  const refreshToken = "again";
-  await expect(sharedRefresh(d, refreshToken)).rejects.toBeInstanceOf(GitHubUnavailable);
-  await expect(sharedRefresh(d, refreshToken)).rejects.toBeInstanceOf(GitHubUnavailable);
+  let at = Date.now();
+  const d = { ...tokenCall(() => (calls++, new Response("", { status: 502 }))), now: () => at };
+  const ask = (token: string) => expect(sharedRefresh(d, token)).rejects.toBeInstanceOf(GitHubUnavailable);
+  await ask("paused");
+  at += 14_000;
+  await ask("paused");
+  expect(calls).toBe(1);
+  await ask("another");
   expect(calls).toBe(2);
+  at += 1_000;
+  await ask("paused");
+  expect(calls).toBe(3);
+});
+
+test("a longer retry-after on the token call is honoured", async () => {
+  let calls = 0;
+  let at = Date.now();
+  const limit = () => (calls++, new Response("", { status: 429, headers: { "retry-after": "40" } }));
+  const d = { ...tokenCall(limit), now: () => at };
+  await expect(sharedRefresh(d, "limited")).rejects.toMatchObject({ retryAfter: 40 });
+  at += 39_000;
+  await expect(sharedRefresh(d, "limited")).rejects.toBeInstanceOf(GitHubUnavailable);
+  expect(calls).toBe(1);
+});
+
+test.each([403, 429])("a %i from the token call is no refusal, even with an error in it", async (status) => {
+  const d = tokenCall(() => Response.json({ error: "slow_down" }, { status }));
+  await expect(sharedRefresh(d, `status-${status}`)).rejects.toBeInstanceOf(GitHubUnavailable);
+});
+
+test("a token call GitHub never answers is given up after ten seconds", async () => {
+  const real = AbortSignal.timeout.bind(AbortSignal);
+  const asked: number[] = [];
+  const spy = spyOn(AbortSignal, "timeout").mockImplementation((ms) => (asked.push(ms), real(5)));
+  const hung = ((_: unknown, init?: RequestInit) =>
+    new Promise((_done, fail) => {
+      init?.signal?.addEventListener("abort", () => fail(init.signal!.reason));
+    })) as typeof globalThis.fetch;
+  try {
+    await expect(sharedRefresh({ ...deps(500), fetch: hung }, "hung")).rejects.toBeInstanceOf(GitHubUnavailable);
+    expect(asked).toEqual([10_000]);
+  } finally {
+    spy.mockRestore();
+  }
 });
 
 test("the dashboard answers a refresh with no answer as 503, and leaves the cookie", async () => {

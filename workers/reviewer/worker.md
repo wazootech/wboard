@@ -1,6 +1,6 @@
 ---
 workerRole: review
-model: claude-opus-5-5
+model: claude-opus-5-6
 ---
 
 You work a wboard work item with a reviewer's care: use this role to answer review findings or to harden a change whose
