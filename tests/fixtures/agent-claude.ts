@@ -65,6 +65,7 @@ export const CLAUDE_SAMPLES: AgentSamples = {
     (said) => `[${init},${earlier},${result(error(said))}]`,
   ],
   cutOff: result().slice(0, -40),
+  noEnd: `${init}\n${earlier}`,
   spoiled: [`${result()}\nstill serving`, `starting\n${result()}`, `${result()}\n${result()}`],
   clients: ["claude-code", "Claude-Code"],
   paid: [

@@ -50,16 +50,29 @@ export function failureReason(stdout: string): string | undefined {
   return reasonLine(subtype, String(said ?? ""));
 }
 
+// How a line of structured output starts.
+const JSON_START = /^(?:\{\s*"|\[\s*\{)/;
+
+type Event = { type?: unknown; subtype?: unknown } | null | undefined;
+const isInit = (event: Event) => event?.type === "system" && event.subtype === "init";
+const isResult = (event: Event) => event?.type === "result";
+
 /**
  * isSpoiled is true for output that starts like JSON, or holds a line starting like Claude Code's result, and does not
- * parse. One JSON value on every line is whole too, unless lines follow a result.
+ * parse. One JSON value on every line is whole too, unless lines follow a result. Claude Code's events, as a whole list
+ * or JSON on every line, are also spoiled without a result: the run's end is missing.
  */
 export function isSpoiled(stdout: string): boolean {
   const text = stdout.trim();
-  if (!/^(?:\{\s*"|\[\s*\{)|\n\{"type":"result"/.test(text) || parse(text)) return false;
+  const whole = parse(text);
   const lines = text.split("\n").filter((line) => line.trim() !== "");
-  const values = lines.map((line) => parse(line)?.value as { type?: unknown } | undefined);
-  const result = values.findIndex((value) => value?.type === "result");
+  const values = lines.map((line) => parse(line)?.value as Event);
+  const events = whole ? ([whole.value].flat() as Event[]) : values.includes(undefined) ? [] : values;
+  if (events.some(isInit) && !events.some(isResult)) return true;
+  if (whole || !(JSON_START.test(text) || text.includes('\n{"type":"result"'))) return false;
+  // A report may open by quoting the `system/init` line, when no other line looks like an event.
+  if (isInit(values[0]) && !lines.slice(1).some((line) => JSON_START.test(line.trim()))) return false;
+  const result = values.findIndex(isResult);
   return values.includes(undefined) || (result >= 0 && result < values.length - 1);
 }
 

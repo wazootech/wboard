@@ -61,6 +61,22 @@ test("only cut off or mixed JSON counts as spoiled", () => {
     expect(isSpoiled(fine)).toBe(false);
 });
 
+const init = JSON.stringify({ type: "system", subtype: "init" });
+const said = JSON.stringify({ type: "assistant", message: { content: [] } });
+
+test("Claude Code's events with no result are spoiled", () => {
+  for (const spoiled of [init, `[${init}]`, `[${init},${said}]`, `${init}\n${said}\n`, `${init}\r\n\r\n${said}`])
+    expect(isSpoiled(spoiled)).toBe(true);
+  for (const fine of [`[${init},${whole}]`, `${init}\n${said}\n${whole}`]) expect(isSpoiled(fine)).toBe(false);
+});
+
+test("text that only quotes a `system/init` line, and then reports, keeps its report", () => {
+  const report = "WBOARD: DONE https://github.com/acme/app/pull/9";
+  const texts = [`${init}\n${report}`, `${init}\n\nThat was the line.\n${report}`, `It printed:\n${init}\n${report}`];
+  for (const text of texts) expect(isSpoiled(text)).toBe(false);
+  expect(isSpoiled(`${init}\n{"type":"assist`)).toBe(true);
+});
+
 test("a run with spoiled output ends failed with a plain reason and no report", async () => {
   const stdout = `${whole}\nstill serving`;
   const world = hostWorld(
