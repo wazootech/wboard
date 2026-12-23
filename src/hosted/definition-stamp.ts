@@ -6,7 +6,7 @@ import { definitionOf, envelopeOf } from "@/core/definition/build.ts";
 import { stampOf } from "@/core/definition/hash.ts";
 import type { DefinitionStamp } from "@/core/definition/types.ts";
 import type { ConfigRead } from "@/hosted/board-config.ts";
-import { type FactoryReader, factoryPin } from "@/hosted/factory-stamp.ts";
+import { type FactoryReader, factoryPin, type OwnRead } from "@/hosted/factory-stamp.ts";
 
 /** StampSources is where a stamp's inputs come from. */
 export interface StampSources {
@@ -21,11 +21,12 @@ export interface StampSources {
 /** boardStamp is the stamp source a hosted board's Start uses: the org's config read and its payer policy. */
 export const boardStamp =
   (read: StampSources["read"], bindings?: PersonBindings, factory?: FactoryReader) =>
-  (task?: string, commit?: string) =>
+  (task?: string, commit?: string, own?: OwnRead) =>
     currentStamp(
       { read, payer: async () => (bindings ? policyOf(await bindings.orgBindings()) : IMPLICIT_POLICY), factory },
       task,
       commit,
+      own,
     );
 
 /**
@@ -33,14 +34,19 @@ export const boardStamp =
  * policy, the org's payer policy and configured model allowlist, and the hash of `wboard.yml`. It never reads the
  * paying key's model list or a request's cap. A `commit`, a picked role's, must be the one the factory was read at.
  */
-export async function currentStamp(sources: StampSources, task?: string, commit?: string): Promise<DefinitionStamp> {
+export async function currentStamp(
+  sources: StampSources,
+  task?: string,
+  commit?: string,
+  own?: OwnRead,
+): Promise<DefinitionStamp> {
   const [{ config, sourceHash }, payer] = await Promise.all([sources.read(), sources.payer()]);
   const base = definitionOf({ modelsDefault: config.models?.default ?? "", review: orgReviewPolicy() });
   const allow = config.models?.allow ?? [];
   const envelope = envelopeOf({ modelsAllow: allow, payer });
   // Only the work item's own repository governs; with the switch off, the stamp is as before.
   if (sources.factory && !task) throw new Error("a factory stamp needs a work item");
-  const pin = sources.factory && task ? await factoryPin(sources.factory, task, allow) : undefined;
+  const pin = sources.factory && task ? await factoryPin(sources.factory, task, allow, own) : undefined;
   if (commit && pin?.sha !== commit) throw new Error("the factory changed while this Start was read: start again");
   if (!pin) return stampOf({ definition: base, envelope }, [sourceHash]);
   const definition = { ...base, factory: pin.input };

@@ -770,6 +770,11 @@ hashed as input. Input is untrusted:
   provider gave when the factory was read, so a name that now leads to another repository is refused. An entry may
   list `mirrors`, other copies that never govern; work on one is refused, naming the repository that does. A copy
   listed twice anywhere is refused. The definition hash covers the IDs, not the labels.
+- `codeForges` still takes `["github"]` only, since v1 ships only the GitHub adapter; listing a repository of another
+  provider states membership and runs nothing there.
+- A Start holds the factory it read to its own read of the repository, made after it: the same ID before the files and
+  after them. A cached read or a name that moved is read once more, and a second mismatch refuses the Start with "try
+  again". Without either ID, `0.2.0+wboard.1` refuses and `0.2.0` goes on.
 
   ```yaml
   repositories:

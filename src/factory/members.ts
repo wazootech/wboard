@@ -63,7 +63,7 @@ function entryOf(value: unknown, found: Classified): Entry | undefined {
 
 /** notListed says why the repository read as `repo` is no member: only its ID makes it one, never a name. */
 function notListed(entries: Entry[], repo: string, at: BindingRef | undefined): string {
-  if (!at) return "could not be checked: the provider gave no ID of this repository";
+  if (!at) return "could not be checked: the provider gave no ID of this repository; try again";
   const key = bindingKey(at);
   const over = entries.find((e) => e.mirrors.some((mirror) => bindingKey(mirror) === key));
   if (over) {

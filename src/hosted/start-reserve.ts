@@ -2,7 +2,7 @@ import type { DefinitionStamp } from "@/core/definition/types.ts";
 import type { StartTermsView } from "@/core/delegation/start-terms.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { RepoId } from "@/core/scm/types.ts";
-import { FactoryRefused } from "@/hosted/factory-stamp.ts";
+import { FactoryRefused, type OwnRead } from "@/hosted/factory-stamp.ts";
 import type { Reservation } from "@/worker/reserve.ts";
 import type { Internal } from "@/worker/internal.ts";
 
@@ -26,15 +26,16 @@ export interface ShownTerms {
  */
 export async function withStamp(
   shown: ShownTerms,
-  stamp?: (task?: string, commit?: string) => Promise<DefinitionStamp | undefined>,
+  stamp?: (task?: string, commit?: string, own?: OwnRead) => Promise<DefinitionStamp | undefined>,
   delegation?: string,
   task?: string,
   internal?: Internal,
   commit?: string,
+  own?: OwnRead,
 ): Promise<ShownTerms> {
   if (delegation) return shown;
   try {
-    const definition = await stamp?.(task, commit);
+    const definition = await stamp?.(task, commit, own);
     return definition ? { ...shown, definition } : shown;
   } catch (error) {
     if (error instanceof FactoryRefused && task) await recordRefusal(internal, task, error);

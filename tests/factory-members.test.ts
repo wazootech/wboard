@@ -71,6 +71,10 @@ test.each([
   ["no ID", "{owner: acme, name: app}", ".id"],
   ["an unquoted ID", "{owner: acme, name: app, id: 101}", ".id"],
   ["a name as the ID", '{owner: acme, name: app, id: "acme/app"}', ".id"],
+  ["an unknown entry key", '{owner: a, name: b, id: "5", branch: main}', ".branch"],
+  ["a deferred that is no boolean", '{owner: a, name: b, id: "5", deferred: later}', ".deferred"],
+  ["a blank owner", '{owner: " ", name: b, id: "5"}', ""],
+  ["a blank name", '{owner: a, name: "", id: "5"}', ""],
   ["a forge with no instance", '{owner: a, name: b, codeForge: forge, id: "R"}', ".instance"],
   ["a bad kind", '{owner: a, name: b, codeForge: "A B", instance: forge.test, id: "R"}', ".codeForge"],
   ["a mirror with no ID", '{owner: a, name: b, id: "5", mirrors: [{codeForge: github}]}', ".id"],
@@ -80,13 +84,18 @@ test.each([
   expect(why(file([APP_ENTRY, entry])).map((line) => line.split(":")[0])).toContain(`repositories${section}`);
 });
 
+test("repositories that are no list are refused", () => {
+  const factory = file().replace(/repositories:\n(  - .*\n)+/, "repositories: all\n");
+  expect(why(factory)).toContain("repositories: must be a list");
+});
+
 test("an entry without an ID is refused as that, never read as a bare name", () => {
   const required = "repositories.id: required: the provider's own ID, as quoted text";
   expect(why(file([APP_ENTRY, "{owner: acme, name: lib}"]))).toContain(required);
 });
 
 test("the version is an exact string, and the old one reads names as before", () => {
-  for (const version of ["0.2.0+wboard.2", "0.2.0+other", "0.2.0-wboard.1", "0.3.0"]) {
+  for (const version of ["0.2.0+wboard.2", "0.2.0+wboard.12", "0.2.0+other", "0.2.0-wboard.1", "0.3.0"]) {
     const [reason] = why(file(undefined, version));
     expect(reason).toStartWith(`schemaVersion: found ${version}, supported 0.2.0 and 0.2.0+wboard.1`);
   }

@@ -83,7 +83,7 @@ export type YamlResult = { ok: true; value: unknown } | { ok: false; reason: str
 
 /** FactoryRead is what reading a repository's factory gives: no factory, or its files at one commit. */
 export type FactoryRead =
-  | { found: false }
+  | { found: false; at?: BindingRef }
   | {
       found: true;
       /** sha: the default branch head every file was read at. */

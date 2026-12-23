@@ -51,6 +51,10 @@ function api(token: string, fetcher: Fetch): Api {
   return { get, json };
 }
 
+/** bindingOf is GitHub's ID in an answer about a repository, when it is one. */
+const bindingOf = (id: unknown): BindingRef | undefined =>
+  Number.isSafeInteger(id) ? { provider: GITHUB, id: String(id) } : undefined;
+
 /**
  * head resolves the default branch to its commit and tree, reading the branch and never a tag of the same name. The
  * same answer gives GitHub's ID of the repository.
@@ -63,7 +67,7 @@ async function head(base: string, github: Api): Promise<{ sha: string; tree: str
   const tree = (commit.commit as { tree?: { sha?: unknown } } | undefined)?.tree?.sha;
   if (typeof commit.sha !== "string" || typeof tree !== "string")
     throw new GitHubError("the default branch has no commit");
-  const at = Number.isSafeInteger(id) ? { provider: GITHUB, id: String(id) } : undefined;
+  const at = bindingOf(id);
   return { sha: commit.sha, tree, ...(at && { at }) };
 }
 
@@ -80,7 +84,8 @@ export async function readFactory(repo: string, token: string, fetcher: Fetch): 
   const probe = await github.get(`${base}/contents/factory.yaml`, false);
   if (probe.status === 404) {
     const repository = await github.get(base, false);
-    if (repository.ok) return { found: false };
+    const at = repository.ok && bindingOf(((await repository.json().catch(() => null)) as { id?: unknown } | null)?.id);
+    if (repository.ok) return { found: false, ...(at && { at }) };
     throw failure("the repository", repository.status);
   }
   if (!probe.ok) throw failure("factory.yaml", probe.status);
