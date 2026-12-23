@@ -366,6 +366,9 @@ can promise, and knows its own hooks and MCP client name. No code that runs a ho
 checks for an agent by name. Factory files still accept only `claude-code` (`src/factory/worker-file.ts`, #401),
 and cloud runs, which are Claude-only, are labelled `claude`.
 
+The adapter also says who pays for a run (#397): `subscription`, `api_key`, or `unknown`, from the run's command and
+environment and from a read-only question the host asks once, when it starts. An unset key proves no subscription.
+
 To add an adapter, implement `AgentAdapter` (`src/agent/contract.ts`), list it in `src/agent/registry.ts`, and add
 it to `tests/agent-conformance.test.ts` with samples of its program's real output, as `tests/fixtures/agent-claude.ts`
 does: command, finished runs with and without a price, failed, cut-off and forged runs, and its hooks. A program that

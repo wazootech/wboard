@@ -28,7 +28,14 @@ const SUBJECTS: AgentSubject[] = [
   { adapter: agentFor("claude-code"), ...CLAUDE_SAMPLES },
   { adapter: agentFor("other"), ...plain },
   // Until #399, Codex has presence of its own and its runs are any other command's.
-  { adapter: agentFor("codex"), ...plain, clients: CODEX_SAMPLES.clients, hooks: CODEX_HOOKS },
+  {
+    adapter: agentFor("codex"),
+    ...plain,
+    command: ["codex", ...plain.command.slice(1)],
+    paid: CODEX_SAMPLES.paid,
+    clients: CODEX_SAMPLES.clients,
+    hooks: CODEX_HOOKS,
+  },
 ];
 
 for (const subject of SUBJECTS) {

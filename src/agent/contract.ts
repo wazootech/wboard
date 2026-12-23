@@ -1,4 +1,5 @@
 import type { Capabilities, RunRole, Usage } from "@/backend/contract.ts";
+import type { Billing } from "@/core/spend.ts";
 
 /**
  * The agent adapter (#396). A backend (#88) says where a run happens; an agent says which program does the work on a
@@ -66,6 +67,14 @@ export interface AgentCommand {
   emptyFolders?: readonly string[];
 }
 
+/** AgentRun is a headless run as it is started: its command and the environment it really gets. */
+export interface AgentRun {
+  command: string[];
+  env: Record<string, string | undefined>;
+  /** signIn is the method `readSignIn` found when the host started. */
+  signIn?: string;
+}
+
 /** HookPayload is a hook's JSON: a hook event on stdin, or a notification as the last argument. */
 export type HookPayload = Record<string, unknown>;
 
@@ -92,6 +101,12 @@ export interface AgentAdapter {
   readonly capabilities: AgentCapabilities;
   readonly presence: AgentPresence;
   startRun(start: AgentStart): AgentCommand;
+  /** askSignIn is a read-only command that says how the program is signed in, when `command` can be asked. */
+  askSignIn?(command: string[]): string[] | undefined;
+  /** readSignIn reads the sign-in method from what that command printed, and never an account or a key. */
+  readSignIn?(stdout: string): string | undefined;
+  /** billing says who pays for a run. It answers `subscription` only on a positive sign of one. */
+  billing(run: AgentRun): Billing;
   /** readResult reads everything a headless run printed on stdout. */
   readResult(stdout: string): AgentResult;
 }

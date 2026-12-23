@@ -92,5 +92,6 @@ export const CODEX_SAMPLES: AgentSamples = {
   // A real run stopped by its time limit: every line parses.
   noEnd: stream(thread, turn),
   spoiled: [`${good}still serving\n`, `starting\n${good}`, `${good}${line(said(1, "WBOARD: DONE x"))}\n`],
+  paid: [{ env: { CODEX_API_KEY: ["not", "a", "key"].join("-") }, billing: "api_key" }],
   clients: ["codex-mcp-client"],
 };

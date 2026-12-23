@@ -1,7 +1,8 @@
 import { expect } from "bun:test";
 import { readReport } from "@/backend/goal.ts";
-import type { AgentAdapter, AgentResult, AgentStart, HookPayload } from "@/agent/contract.ts";
+import type { AgentAdapter, AgentResult, AgentRun, AgentStart, HookPayload } from "@/agent/contract.ts";
 import { holdBody } from "@/core/hold.ts";
+import type { Billing } from "@/core/spend.ts";
 
 /**
  * What every agent adapter must do, whichever program it runs (#396, #110). Call `agentProblems` with an adapter and
@@ -41,6 +42,8 @@ export interface AgentSamples {
   noEnd?: string;
   /** spoiled is mixed or forged output: other text around the events, or events after the last. */
   spoiled?: string[];
+  /** paid is runs of `command` and who pays for each, given whenever the adapter can tell. */
+  paid?: (Omit<AgentRun, "command"> & { billing: Billing })[];
   /** clients are the names its MCP client gives. */
   clients?: string[];
   /** hooks are payloads its own hooks send, and another program's. */
@@ -223,6 +226,20 @@ export const AGENT_CHECKS: Record<string, (subject: AgentSubject) => void> = {
   "reading never throws, whatever was printed": (subject) => {
     for (const stdout of ["", "\n", "null", "[]", "[null]", "{}", '{"type":', "plain words"])
       expect(typeof read(subject, stdout).text).toBe("string");
+  },
+
+  "it claims no subscription without a sign of one": ({ adapter, command }) => {
+    expect(adapter.billing({ command, env: {} })).not.toBe("subscription");
+  },
+
+  "who pays follows the run's environment and sign-in": ({ adapter, command, paid = [] }) => {
+    for (const { billing, ...run } of paid) expect(adapter.billing({ command, ...run })).toBe(billing);
+  },
+
+  // A wrapper may sign in any way it likes, whatever the environment says.
+  "another command's payer is unknown": ({ adapter, paid = [] }) => {
+    for (const { env, signIn } of paid)
+      expect(adapter.billing({ command: ["a-wrapper"], env, signIn })).toBe("unknown");
   },
 
   "it owns its client's name and no other": ({ adapter, clients = [] }) => {

@@ -1,3 +1,4 @@
+import { askClaudeSignIn, claudeBilling, readClaudeSignIn } from "@/agent/claude-billing.ts";
 import { readOutput } from "@/agent/claude-result.ts";
 import type { AgentAdapter } from "@/agent/contract.ts";
 import { templateStart } from "@/agent/start.ts";
@@ -25,5 +26,8 @@ export const claudeCode: AgentAdapter = {
     sessionEnv: ["CLAUDE_CODE_BRIDGE_SESSION_ID"],
   },
   startRun: templateStart,
+  askSignIn: askClaudeSignIn,
+  readSignIn: readClaudeSignIn,
+  billing: claudeBilling,
   readResult: readOutput,
 };

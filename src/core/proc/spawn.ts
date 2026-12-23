@@ -67,6 +67,31 @@ export interface Ran {
   stderr: string;
 }
 
+/** OUTPUT_MS is how long outputSync waits. */
+const OUTPUT_MS = 15_000;
+
+/**
+ * outputSync runs a program to completion and returns its stdout, or undefined when it cannot be started or takes too
+ * long. Its exit code is not read: a program may answer and still exit with one.
+ */
+export function outputSync(argv: string[], options: Pick<StartOptions, "cwd" | "env"> = {}): string | undefined {
+  try {
+    const env = (options.env ?? process.env) as Record<string, string | undefined>;
+    const [path, ...rest] = resolveProgram(argv, env);
+    const result = spawnSync(path as string, rest, {
+      ...options,
+      stdio: ["ignore", "pipe", "ignore"],
+      shell: false,
+      windowsHide: true,
+      encoding: "utf8",
+      timeout: OUTPUT_MS,
+    });
+    return result.error ? undefined : result.stdout;
+  } catch {
+    return undefined;
+  }
+}
+
 /** runSync runs a program to completion with an argument array and discards stdout. A missing program gives NOT_FOUND. */
 export function runSync(argv: string[]): Ran {
   let resolved: string[];

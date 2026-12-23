@@ -1,6 +1,7 @@
 import { agentFor } from "@/agent/registry.ts";
 import type { Config } from "@/config/types.ts";
 import { ARGV_MAX, HEARTBEAT_MS, type RunProcess, type Running } from "@/host/headless.ts";
+import { childEnv } from "@/host/launch.ts";
 import { placeTask } from "@/host/plan.ts";
 import { ended, finish } from "@/host/run-finish.ts";
 import { type PrepDeps, prepareRole } from "@/host/run-prep.ts";
@@ -27,6 +28,8 @@ export interface RunDeps extends PrepDeps {
    * false when the server never did.
    */
   confirm?: (status: HostStatus) => Promise<boolean>;
+  /** signIns holds each harness's sign-in method, as the host found it when it started. */
+  signIns?: Record<string, string>;
   /** report sends a status to the server as the run goes. */
   report: (status: HostStatus) => void;
 }
@@ -104,6 +107,8 @@ export async function handleRun(message: RunMessage, deps: RunDeps): Promise<Hos
     const began = Date.now();
     const folders = emptyFolders(start.emptyFolders);
     const given = { ...start.env, ...folders.env, WBOARD_RUN: id, WBOARD_ROLE: message.role.kind, ...env };
+    const signIn = deps.signIns?.[harness];
+    const billing = agentFor(harness).billing({ command, env: childEnv(process.env, given), signIn });
     const running = deps.process(argv, cwd, given, input);
     deps.running.set(id, running);
     alive();
@@ -116,7 +121,9 @@ export async function handleRun(message: RunMessage, deps: RunDeps): Promise<Hos
     if (result.heldOpen) deps.log(`${id} on ${place.task}: ${LEFT_RUNNING}`);
     const stopped = deps.running.get(id) !== running;
     deps.running.delete(id);
-    return stopped ? ended(id, "stopped", { failed: true }) : finish(message, place, result, seconds, deps);
+    return stopped
+      ? ended(id, "stopped", { failed: true })
+      : finish(message, place, result, { seconds, billing }, deps);
   } catch (error) {
     deps.stopped?.delete(id);
     return ended(id, error instanceof Error ? error.message : String(error), { failed: true });
