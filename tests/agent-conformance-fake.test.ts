@@ -2,7 +2,13 @@ import { expect, test } from "bun:test";
 import type { AgentAdapter, AgentCommand, AgentResult, AgentUsage } from "@/agent/contract.ts";
 import { reasonLine } from "@/agent/reason.ts";
 import { templateStart } from "@/agent/start.ts";
-import { AGENT_CHECKS, agentProblems, type AgentSamples, type AgentSubject } from "./fixtures/agent-conformance.ts";
+import {
+  AGENT_CHECKS,
+  agentProblems,
+  type AgentSamples,
+  type AgentSubject,
+  EARLIER_REPORT,
+} from "./fixtures/agent-conformance.ts";
 
 /** A made-up program whose adapter keeps every promise, to break one at a time: the tests must notice each. */
 
@@ -62,7 +68,7 @@ const SAMPLES: AgentSamples = {
   good: { stdout: good, reads: { ...reads, listCents: 3 } },
   unpriced: { stdout: stream(start, { ...end, cents: undefined }), reads },
   warned: { stdout: stream(start, { type: "warn", text: "slow" }, end), reads: { ...reads, listCents: 3 } },
-  failed: [(said) => stream(start, { type: "fail", text: said })],
+  failed: [(said) => stream(start, { type: "say", text: EARLIER_REPORT }, { type: "fail", text: said })],
   cutOff: good.slice(0, -5),
   noEnd: stream(start),
   spoiled: [`${good}\nstill serving`],
@@ -87,7 +93,7 @@ const rawReason = (make: (said: string) => string) =>
 /** BROKEN is, for each check, an adapter or samples that break its promise. */
 const BROKEN: Record<keyof typeof AGENT_CHECKS, Partial<AgentAdapter> | { samples: Partial<AgentSamples> }> = {
   "it has a harness name and a board name presence takes": { agent: " " },
-  "it brings samples for what it claims": { samples: { noEnd: undefined } },
+  "it brings samples for what it claims": { samples: { cutOff: undefined } },
   "every role starts the person's command, filled in": starting(({ argv }) => ({ argv: argv.slice(0, -1) })),
   "without {prompt} the prompt goes on stdin, not the command line": starting(({ argv, input }) => ({
     argv: [...argv, input ?? ""],
@@ -105,6 +111,7 @@ const BROKEN: Record<keyof typeof AGENT_CHECKS, Partial<AgentAdapter> | { sample
     samples: { good: { stdout: stream(start, { ...end, in: -1 }), reads: { ...reads, listCents: 3 } } },
   },
   "a failed run says so, in the program's words": reading(() => ({ failed: false })),
+  "a failed run gives no report from before the error": reading((r) => (r.failed ? { text: EARLIER_REPORT } : {})),
   "a reason is one line, with no control characters": rawReason((said) => said.replace(/Zq7|key/g, "")),
   "no secret reaches a reason": rawReason((said) => reasonLine("", "x")! + said.replace(/\p{Cc}|\u2028/gu, "")),
   "cut-off output is spoiled": spoiledAs((out) => out === SAMPLES.cutOff),
@@ -129,6 +136,15 @@ test("the unbroken fake passes every check", () => {
 
 test("every check has an adapter that breaks it", () => {
   expect(Object.keys(BROKEN).sort()).toEqual(Object.keys(AGENT_CHECKS).sort());
+});
+
+test("the tests notice a prompt lost for one role only", () => {
+  const startRun: AgentAdapter["startRun"] = (run) =>
+    templateStart(run.role === "fixer" ? { ...run, prompt: "" } : run);
+  expect(agentProblems({ ...subject, adapter: { ...fake, startRun } })).toEqual([
+    "without {prompt} the prompt goes on stdin, not the command line",
+    "a command with {prompt} still gets the prompt",
+  ]);
 });
 
 for (const [check, broken] of Object.entries(BROKEN)) {

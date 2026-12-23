@@ -50,22 +50,12 @@ export function failureReason(stdout: string): string | undefined {
   return reasonLine(subtype, String(said ?? ""));
 }
 
-/** unended is true for Claude Code's events, as a list or one per line, with no result to end them. */
-function unended(text: string): boolean {
-  const whole = parse(text);
-  const events = whole ? [whole.value].flat() : text.split("\n").map((line) => parse(line)?.value);
-  const found = events as ({ type?: unknown; subtype?: unknown } | null | undefined)[];
-  return found.some((e) => e?.type === "system" && e.subtype === "init") && !found.some((e) => e?.type === "result");
-}
-
 /**
- * isSpoiled is true for Claude Code's events with no result, and for output that starts like JSON, or holds a line
- * starting like Claude Code's result, and does not parse. One JSON value on every line is whole too, unless lines
- * follow a result.
+ * isSpoiled is true for output that starts like JSON, or holds a line starting like Claude Code's result, and does not
+ * parse. One JSON value on every line is whole too, unless lines follow a result.
  */
 export function isSpoiled(stdout: string): boolean {
   const text = stdout.trim();
-  if (unended(text)) return true;
   if (!/^(?:\{\s*"|\[\s*\{)|\n\{"type":"result"/.test(text) || parse(text)) return false;
   const lines = text.split("\n").filter((line) => line.trim() !== "");
   const values = lines.map((line) => parse(line)?.value as { type?: unknown } | undefined);

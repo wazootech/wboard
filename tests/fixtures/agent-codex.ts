@@ -1,8 +1,10 @@
-import type { AgentSamples } from "./agent-conformance.ts";
+import { type AgentSamples, EARLIER_REPORT } from "./agent-conformance.ts";
 
 /**
- * Codex CLI 0.162.1's `exec --json` output, from real runs on Windows (#399), with the session IDs replaced. #399's
- * adapter has to pass the conformance tests with these. No event names the model, a price, or a duration.
+ * Codex CLI 0.162.1's `exec --json` output, after real runs on Windows (#399). These are edited, not captured as they
+ * are: session IDs are replaced, texts are shortened, `item.started` events are left out, and the retried `error` and
+ * the message before a failure are added by hand. #399's adapter has to pass the conformance tests with these. No event
+ * names the model, a price, or a duration.
  */
 
 const SESSION = "00000000-0000-7000-8000-000000000001";
@@ -45,13 +47,14 @@ const call = (id: number, tool: string, failed: boolean) =>
     error: failed ? { message: "MCP tool call requires approval, but approval policy is never" } : null,
     status: failed ? "failed" : "completed",
   });
-// A preamble, a refused tool call, and the final message: the last one counts.
+// A preamble, a refused tool call, an error Codex retries, and the final message: the last one counts.
 const warned = stream(
   thread,
   turn,
   said(0, "I'll call the two tools."),
   call(1, "allowed_tool", false),
   call(2, "other_tool", true),
+  { type: "error", message: "Reconnecting... 1/5 (stream disconnected before completion)" },
   said(3, "One ran, one was refused."),
   done(90_143, 83_299, 192),
 );
@@ -62,6 +65,7 @@ const refused = (message: string) =>
     thread,
     item(0, { type: "error", message: "Model metadata for `gpt-5.5` not found. Defaulting to fallback metadata." }),
     turn,
+    said(1, EARLIER_REPORT),
     { type: "error", message },
     { type: "turn.failed", error: { message } },
   );

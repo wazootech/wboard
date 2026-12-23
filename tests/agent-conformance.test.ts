@@ -49,6 +49,18 @@ test("Codex's real output is not read yet, so #399's adapter cannot claim usage 
   ]);
 });
 
+test("a known gap: an error without a final message loses the usage and price Claude Code reported", () => {
+  const stdout = JSON.stringify({
+    type: "result",
+    subtype: "error_max_turns",
+    is_error: true,
+    total_cost_usd: 0.4,
+    usage: { input_tokens: 12, output_tokens: 3 },
+  });
+  const { failed, usage, listCents } = agentFor("claude-code").readResult(stdout);
+  expect({ failed, usage, listCents }).toEqual({ failed: true, usage: undefined, listCents: undefined });
+});
+
 test("the line kept of Codex's refusal still names the model and the error", () => {
   const reason = reasonLine("", CODEX_REFUSAL);
   expect(reason).toContain("The 'gpt-5.5' model is not supported");

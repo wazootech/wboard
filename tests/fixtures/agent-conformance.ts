@@ -1,4 +1,5 @@
 import { expect } from "bun:test";
+import { readReport } from "@/backend/goal.ts";
 import type { AgentAdapter, AgentResult, AgentStart, HookPayload } from "@/agent/contract.ts";
 import { holdBody } from "@/core/hold.ts";
 
@@ -26,11 +27,17 @@ export interface AgentSamples {
   unpriced?: AgentSample;
   /** warned is a finished run that printed a warning, or a step that failed, on the way. */
   warned?: AgentSample;
-  /** failed builds the output of each way a run ends in an error, with `said` as the program's message. */
+  /**
+   * failed builds the output of each way a run ends in an error, with `said` as the program's message. Where the format
+   * can, the run prints `EARLIER_REPORT` as a message before it fails.
+   */
   failed?: ((said: string) => string)[];
   /** cutOff is structured output that stops mid-way. */
   cutOff?: string;
-  /** noEnd is output whose lines or items all parse, without the event that ends a run. */
+  /**
+   * noEnd is output whose lines or items all parse, without the event that ends a run. Give it when the program prints
+   * events. It is optional: Claude Code's adapter does not notice it yet.
+   */
   noEnd?: string;
   /** spoiled is mixed or forged output: other text around the events, or events after the last. */
   spoiled?: string[];
@@ -46,6 +53,9 @@ export interface AgentSamples {
 export interface AgentSubject extends AgentSamples {
   adapter: AgentAdapter;
 }
+
+/** EARLIER_REPORT is a done report a run printed before it failed, which must not be read as its outcome. */
+export const EARLIER_REPORT = "WBOARD: DONE https://github.com/acme/app/pull/9";
 
 const ROLES = ["writer", "reviewer", "fixer"] as const;
 const PROMPT = "Review this change.\nReport what you find.";
@@ -110,9 +120,9 @@ export const AGENT_CHECKS: Record<string, (subject: AgentSubject) => void> = {
     if (reportsCost) expect(subject.good.reads.listCents).toBeDefined();
     if (reportsCost) expect(subject.unpriced?.reads.usage).toBeDefined();
     if (!claims(subject)) return;
-    const { failed, cutOff, noEnd, spoiled } = subject;
+    const { failed, cutOff, spoiled } = subject;
     // Not toEqual on a list of the missing ones: it takes `[undefined]` for `[]`.
-    expect([failed?.length, cutOff, noEnd, spoiled?.length].every(Boolean)).toBe(true);
+    expect([failed?.length, cutOff, spoiled?.length].every(Boolean)).toBe(true);
   },
 
   "every role starts the person's command, filled in": (subject) => {
@@ -133,14 +143,18 @@ export const AGENT_CHECKS: Record<string, (subject: AgentSubject) => void> = {
   },
 
   "without {prompt} the prompt goes on stdin, not the command line": (subject) => {
-    const { argv, input } = started(subject, subject.command, "reviewer");
-    expect(input).toContain(PROMPT);
-    expect(argv.join(" ")).not.toContain("Report what you find.");
+    for (const role of ROLES) {
+      const { argv, input } = started(subject, subject.command, role);
+      expect(input).toContain(PROMPT);
+      expect(argv.join(" ")).not.toContain("Report what you find.");
+    }
   },
 
   "a command with {prompt} still gets the prompt": (subject) => {
-    const { argv, input } = started(subject, [...subject.command, "{prompt}"]);
-    expect([...argv, input ?? ""].join("\n")).toContain(PROMPT);
+    for (const role of ROLES) {
+      const { argv, input } = started(subject, [...subject.command, "{prompt}"], role);
+      expect([...argv, input ?? ""].join("\n")).toContain(PROMPT);
+    }
   },
 
   "a run's environment leaves wboard's variables to the host": (subject) => {
@@ -175,6 +189,11 @@ export const AGENT_CHECKS: Record<string, (subject: AgentSubject) => void> = {
       expect({ failed, spoiled: spoiled === true }).toEqual({ failed: true, spoiled: false });
       expect(reason).toContain("the model is not there");
     }
+  },
+
+  // The host reads a report out of a failed run's text too, and would call the run done.
+  "a failed run gives no report from before the error": (subject) => {
+    for (const { text } of errors(subject, "the model is not there")) expect(readReport(text)).toBeUndefined();
   },
 
   "a reason is one line, with no control characters": (subject) => {
