@@ -83,6 +83,7 @@
           src/worker/cloud-sync.ts,
           src/worker/cloud-delivery.ts,
           src/worker/review-sweep.ts,
+          src/worker/run-failure.ts,
           src/worker/human-kind.ts,
           src/worker/messages-api.ts,
           src/core/log/values.ts,
