@@ -1,4 +1,5 @@
 import type { Capabilities, RunRole, Usage } from "@/backend/contract.ts";
+import type { Billing } from "@/core/spend.ts";
 
 /**
  * The agent adapter (#396). A backend (#88) says where a run happens; an agent says which program does the work on a
@@ -66,6 +67,12 @@ export interface AgentCommand {
   emptyFolders?: readonly string[];
 }
 
+/** AgentRun is a headless run that has ended: its command and what it printed. */
+export interface AgentRun {
+  command: string[];
+  stdout: string;
+}
+
 /** HookPayload is a hook's JSON: a hook event on stdin, or a notification as the last argument. */
 export type HookPayload = Record<string, unknown>;
 
@@ -92,6 +99,8 @@ export interface AgentAdapter {
   readonly capabilities: AgentCapabilities;
   readonly presence: AgentPresence;
   startRun(start: AgentStart): AgentCommand;
+  /** billing says who pays for a run. It answers `api_key` only when the run's own output proves it. */
+  billing(run: AgentRun): Billing;
   /** readResult reads everything a headless run printed on stdout. */
   readResult(stdout: string): AgentResult;
 }

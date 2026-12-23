@@ -674,9 +674,9 @@ host refuses a run whose filled command line would pass 30,000. The allowlist le
 bun, and nothing else, without `--dangerously-skip-permissions`. A command for another harness must print the run's
 final message and exit.
 
-With a `runs:` entry, Start on that host sends it a run instead of opening the terminal. The run is billed to you, so
-the board records its token counts at $0: no API money is spent. The round cap, not the budget, ends the loop. The host
-then:
+With a `runs:` entry, Start on that host sends it a run instead of opening the terminal. The run is billed to you, and
+the board records its token counts at $0, also when an API key pays. The round cap, not the budget, ends the loop. The
+host's log says who pays, but a run's payer is known only when its command prints events. The host then:
 
 - builds each prompt itself from the run's role; the server sends only the work item, the role, the model and the budget;
 - runs a writer and a fixer in `worktrees/<repo>/wboard-<number>`, and a reviewer in a new clone beside it

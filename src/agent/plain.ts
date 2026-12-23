@@ -13,6 +13,7 @@ export function plainAgent(id: string): AgentAdapter {
     capabilities: { reportsUsage: false, reportsCost: false, runsRoles: false },
     presence: {},
     startRun: templateStart,
+    billing: () => "unknown",
     readResult: readOutput,
   };
 }

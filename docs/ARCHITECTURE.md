@@ -366,6 +366,8 @@ can promise, and knows its own hooks and MCP client name. No code that runs a ho
 checks for an agent by name. Factory files still accept only `claude-code` (`src/factory/worker-file.ts`, #401),
 and cloud runs, which are Claude-only, are labelled `claude`.
 
+The adapter also says who pays for a run (#397): `api_key` when the run's own output proves it, else `unknown`.
+
 To add an adapter, implement `AgentAdapter` (`src/agent/contract.ts`), list it in `src/agent/registry.ts`, and add
 it to `tests/agent-conformance.test.ts` with samples of its program's real output, as `tests/fixtures/agent-claude.ts`
 does: command, finished runs with and without a price, failed, cut-off and forged runs, and its hooks. A program that
@@ -402,7 +404,8 @@ arrives first. A run not ended that reports nothing for 30 minutes ends failed e
 the host has also been seen awake, by its pings, for 10 minutes of that silence, so a computer that slept gets time to
 report (#536). On Windows, where an agent the host starts directly dies with it (one started through `cmd /c` can outlive it, so
 both reasons ask a person to check the folder), a restarted host reports at once the runs it lost
-(`~/.config/wboard/open-runs.json`). The server stops any live status for a run it has ended, stopped or forgotten (#374). A stop for a host that is offline is refused, so the run is not recorded as stopped, and it is sent at the host's next hello or status until the host reports the run ended (#285). Hosts up to 0.1.2
+(`~/.config/wboard/open-runs.json`). A card whose
+latest writer run failed says why in wboard's words; an error's or an agent's own text is never shown. The server stops any live status for a run it has ended, stopped or forgotten (#374). A stop for a host that is offline is refused, so the run is not recorded as stopped, and it is sent at the host's next hello or status until the host reports the run ended (#285). Hosts up to 0.1.2
 send no `preparing` and do not wait; every server since #259 answers the ping.
 
 Patch identity is the diff hash over the canonical diff: changed paths, change types, file modes,

@@ -3,6 +3,7 @@ import { agentFor } from "@/agent/registry.ts";
 import { dollars, readReport } from "@/backend/goal.ts";
 import { readReview } from "@/backend/review-policy/read-review.ts";
 import { blockersOf, findingsOf, refusalOf } from "@/backend/review-policy/verdict.ts";
+import type { Billing } from "@/core/spend.ts";
 import type { RunResult } from "@/host/headless.ts";
 import type { Place } from "@/host/plan.ts";
 import type { RunDeps } from "@/host/run.ts";
@@ -12,6 +13,12 @@ import { type HostStatus, REASON_MAX, type RunMessage } from "@/presence/run-wir
 /** How a headless run ended (#256): what it printed, read into the status the host reports. */
 
 type Extra = Pick<HostStatus, "failed" | "report" | "review" | "blockers" | "usage">;
+
+/** PAID is what a person reads about who pays for a run. */
+const PAID: Record<Billing, string> = {
+  api_key: "paid with your API key",
+  unknown: "wboard can't tell who pays",
+};
 
 /** ended is the status of a run that ended for `reason`. */
 export const ended = (id: string, reason: string, extra: Extra = {}): HostStatus => ({
@@ -33,9 +40,10 @@ export function finish(
 ): HostStatus {
   const { id, harness, role } = message;
   const out = agentFor(harness).readResult(stdout);
-  if (out.listCents !== undefined)
-    deps.log(`${id} on ${place.task} ended: ${dollars(out.listCents)} at list price, paid by your subscription`);
-  // Every host run counts as a subscription's, so it costs wboard nothing, until #397 records who paid.
+  const billing = agentFor(harness).billing({ command: deps.config.host?.runs?.[harness] ?? [], stdout });
+  const price = out.listCents === undefined ? "" : `${dollars(out.listCents)} at list price, `;
+  if (price || billing !== "unknown") deps.log(`${id} on ${place.task} ended: ${price}${PAID[billing]}`);
+  // Every host run still costs wboard nothing: counting API key spend is a later part of #397.
   const usage = out.usage ? { usage: { activeSeconds: seconds, ...out.usage, cents: 0 } } : {};
   // A reviewer that changed its clone is not read at all: no verdict, and no findings for a fixer (#396).
   if (changed) {
