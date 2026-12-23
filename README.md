@@ -664,6 +664,11 @@ then:
   line's reading, token counts, each finding's severity, path and line number, and a hash of the output. Transcripts
   and finding text never leave the machine.
 
+While a run is live, the host keeps the computer from sleeping when idle, with `caffeinate` on macOS,
+`systemd-inhibit` on Linux and PowerShell on Windows, and says so in its log. If that fails, it logs that the computer may
+sleep and runs anyway. Closing a laptop lid still sleeps the computer. A terminal that Start opens is not
+covered.
+
 A host reviewer runs on your own machine, so its verdict is advisory: a `MERGE` from it goes to a person, never to
 auto-merge. Without a `runs:` entry for the harness, Start opens the harness as before, and the host refuses review-loop runs. A run
 whose host is disconnected and silent for 30 minutes fails, and the card goes to a person.

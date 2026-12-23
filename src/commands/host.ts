@@ -12,6 +12,7 @@ import { planLaunch } from "@/host/plan.ts";
 import { fileFindings } from "@/host/findings.ts";
 import { withoutCredentials } from "@/host/no-credentials.ts";
 import { runProcess, type Running } from "@/host/headless.ts";
+import { keepingAwake } from "@/host/keep-awake.ts";
 import { handleRun, stopRun } from "@/host/run.ts";
 import { gitShow } from "@/host/role-instructions.ts";
 import { runLine } from "@/host/run-line.ts";
@@ -109,7 +110,7 @@ export async function host(options: { config?: string; alias?: boolean }): Promi
   const stopped = new Map<string, boolean>();
   const runDeps = {
     ...deps,
-    process: runProcess,
+    process: keepingAwake(runProcess, log),
     running,
     stopped,
     confirmMs: 1_500,
