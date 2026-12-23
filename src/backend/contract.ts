@@ -103,6 +103,8 @@ export interface NativeStatus {
   report?: SessionReport;
   /** What a reviewer's last line decided (#140), when it ended its turn with a verdict. */
   review?: ReviewReport;
+  /** Why a last message would be refused as a review; only a reviewer's reading uses it (#170). */
+  refused?: string;
 }
 
 /** Usage is what a session has used so far. It holds counts only, never text. */

@@ -157,6 +157,15 @@ describe("the Managed Agents adapter", () => {
     expect((await adapter(older.fetcher).status("sesn_1")).review).toBeUndefined();
   });
 
+  test("a refused MERGE says why, apart from the reason a writer or fixer shows (#170)", async () => {
+    const text = "major: x\nBLOCKERS: 0\nWBOARD: REVIEW MERGE";
+    const message = { type: "agent.message", id: "m1", content: [{ type: "text", text }] };
+    const idle = { type: "session.status_idle", id: "e1", stop_reason: { type: "end_turn" } };
+    const { fetcher } = fakeApi("idle", [idle, message]);
+    const reason = "review refused: MERGE with a severity word on line 1";
+    expect(await adapter(fetcher).status("sesn_1")).toMatchObject({ reason: "end_turn", refused: reason });
+  });
+
   test("stop interrupts, archives, and removes the session's vault", async () => {
     const { calls, fetcher } = fakeApi("running");
     await adapter(fetcher).stop("sesn_1");
