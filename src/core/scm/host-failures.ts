@@ -48,7 +48,7 @@ export const CREDENTIAL_FILE = "the work adds a file that may hold a secret; the
 export const UNSUPPORTED_FILE = "the work holds a nested repository or a filtered file, such as Git LFS; see the log";
 
 /** NOT_OUR_REMOTE is said when the checkout's origin is not the task's repository, so nothing is pushed. */
-export const NOT_OUR_REMOTE = "this checkout's origin is not the task's repository; nothing was pushed";
+export const NOT_OUR_REMOTE = "this checkout's origin is not the work item's repository; nothing was pushed";
 
 /** COMMIT_FAILED is said when git could not commit; the work stays in the worktree. */
 export const COMMIT_FAILED = "git could not commit the work, which stays in the worktree; see the host's log";

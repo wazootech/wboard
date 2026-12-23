@@ -89,7 +89,7 @@ async function push(d: Delivery, own: OwnWorktree, url: string, links: ChangeLin
 export async function deliver(d: Delivery): Promise<string> {
   const { task, branch, repo: name, number } = d.place;
   // Only a task's own branch, never a default one.
-  if (branch !== `wboard-${number}`) throw new PlanError(`not the task's branch: ${branch}`, said.NOT_OWN_WORKTREE);
+  if (branch !== `wboard-${number}`) throw new PlanError(`not the branch of #${number}: ${branch}`, said.NOT_OWN_WORKTREE);
   const own = ownWorktree(d.place);
   const locator = `${task.split("/")[0]}/${name}`;
   const repo: RepoRef | undefined = await reading(d.changes.directory.resolve(locator), said.PULL_UNREAD);
