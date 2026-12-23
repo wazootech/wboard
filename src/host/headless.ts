@@ -10,6 +10,8 @@ export interface RunResult {
   stdout: string;
   stderr: string;
   signal?: string;
+  /** heldOpen is true when output was still open after the program exited, so a process it started may live on. */
+  heldOpen?: boolean;
 }
 
 /** Running is one headless run in progress: its exit status and output once it ends, and a way to end it early. */
@@ -44,10 +46,12 @@ export const runProcess: RunProcess = (argv, cwd, env, input) => {
   let stderr = "";
   child.stdout?.setEncoding("utf8").on("data", (chunk: string) => (stdout += chunk));
   child.stderr?.setEncoding("utf8").on("data", (chunk: string) => (stderr = stderrTail(stderr + chunk)));
-  releaseOutput(child);
+  const held = releaseOutput(child);
   child.stdin?.on("error", () => {}); // EPIPE: the program ended before reading its input.
   child.stdin?.end(input);
-  const done = exitStatus(child).then(({ code, signal }) => ({ code, stdout, stderr, ...(signal && { signal }) }));
+  const done = exitStatus(child).then(({ code, signal }) => {
+    return { code, stdout, stderr, ...(signal && { signal }), ...(held() && { heldOpen: true }) };
+  });
   const exited = () => child.exitCode !== null || child.signalCode !== null;
   return { done, exited, kill: () => killTree(child.pid, () => void child.kill()) };
 };

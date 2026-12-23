@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { failureReason, REASON_CHARS } from "@/host/failure-reason.ts";
+import { failureReason, isSpoiled, REASON_CHARS, SPOILED } from "@/host/failure-reason.ts";
 import { hostWorld } from "./fixtures/host-world.ts";
 
 const json = (fields: Record<string, unknown>) => JSON.stringify({ type: "result", ...fields });
@@ -40,4 +40,40 @@ test("a failed run logs the reason Claude Code printed on stdout", async () => {
   world.deliver({ ...run, role: { kind: "writer" }, model: "claude-sonnet-5-5", budgetCents: 500 });
   await world.settle();
   expect(lines).toContain("hr_1 on acme/app#7 failed (exit code 1); reason: Credit balance is too low");
+});
+
+test("URL passwords, AWS keys, password values and Slack tokens are hidden", () => {
+  const result = "git https://bob:hunter2@host/r AKIAABCDEFGHIJKLMNOP Password=hunter2&x xoxb-1-abc";
+  expect(failureReason(json({ is_error: true, result }))).toBe(
+    "git https://[redacted]@host/r [redacted] Password=[redacted]&x [redacted]",
+  );
+});
+
+const whole = json({ is_error: false, result: "WBOARD: DONE https://github.com/acme/app/pull/9" });
+
+test("only cut off or mixed JSON counts as spoiled", () => {
+  const event = JSON.stringify({ type: "item", text: "hi" });
+  for (const spoiled of [whole.slice(0, -5), `${whole}\nstill serving`, `${whole}\n${event}`, `starting\n${whole}`])
+    expect(isSpoiled(spoiled)).toBe(true);
+  for (const fine of [whole, `${event}\n${event}`, `${event}\n${whole}\n`, "[info] done", "WBOARD: BLOCKED {x}", ""])
+    expect(isSpoiled(fine)).toBe(false);
+});
+
+test("a run with spoiled output ends failed with a plain reason and no report", async () => {
+  const stdout = `${whole}\nstill serving`;
+  const world = hostWorld(
+    () => "",
+    {},
+    undefined,
+    () => ({
+      report: () => {},
+      process: () => ({ done: Promise.resolve({ code: 0, stdout, stderr: "" }), kill: () => {} }),
+    }),
+  );
+  const run = { type: "run", id: "hr_1", task: "acme/app#7", harness: "claude-code", by: "ada" } as const;
+  world.deliver({ ...run, role: { kind: "writer" }, model: "claude-sonnet-5-5", budgetCents: 500 });
+  await world.settle();
+  const sent = JSON.parse(world.toServer.at(-1) ?? "{}") as Record<string, unknown>;
+  expect(sent).toMatchObject({ state: "ended", failed: true, reason: SPOILED });
+  expect(sent.report).toBeUndefined();
 });

@@ -7,8 +7,8 @@ import { PassThrough } from "node:stream";
 import type { ChildProcess } from "node:child_process";
 import { exitCode, start } from "@/core/proc/spawn.ts";
 import { type Running, readOutput, type RunResult, runProcess } from "@/host/headless.ts";
-import { releaseOutput } from "@/host/output.ts";
-import { stopRun } from "@/host/run.ts";
+import { OUTPUT_IDLE_MS, OUTPUT_MAX_MS, releaseOutput } from "@/host/output.ts";
+import { LEFT_RUNNING, stopRun } from "@/host/run.ts";
 import { hostWorld } from "./fixtures/host-world.ts";
 
 /** HOLDER is a script whose child inherits only stdout and outlives it, after a report of about 2 MB. */
@@ -19,6 +19,7 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 /** check says the whole report arrived while the other process still lived, then ends that process. */
 const check = (result: RunResult) => {
   expect(result.code).toBe(0);
+  expect(result.heldOpen).toBe(true);
   const [pid = "", filler, last] = readOutput(result.stdout).text.split("\n");
   expect(filler).toHaveLength(2_000_000);
   expect(last).toBe("WBOARD: DONE https://github.com/acme/app/pull/9");
@@ -99,3 +100,36 @@ test("output that keeps arriving after the exit is read, until the longest wait"
   expect(Date.now() - started).toBeGreaterThanOrEqual(900);
   expect(child.stderr.destroyed).toBe(true);
 }, 5_000);
+
+test("the default waits are 1 second of silence and 10 seconds in all", () => {
+  expect([OUTPUT_IDLE_MS, OUTPUT_MAX_MS]).toEqual([1000, 10_000]);
+});
+
+test("output that closed by itself is left alone, even when the wait was already up", async () => {
+  const child = fakeChild();
+  const held = releaseOutput(child as unknown as ChildProcess, 20);
+  child.emit("exit");
+  // The same delay as the wait, set after it: it closes between the timer and the check the timer queued.
+  setTimeout(() => child.emit("close"), 20);
+  await wait(120);
+  expect(child.stdout.destroyed).toBe(false);
+  expect(held()).toBe(false);
+});
+
+test("a run that leaves its output held says so in the log", async () => {
+  const lines: string[] = [];
+  const world = hostWorld(
+    () => "",
+    {},
+    undefined,
+    () => ({
+      log: (line) => void lines.push(line),
+      report: () => {},
+      process: () => ({ done: Promise.resolve({ code: 0, stdout: "", stderr: "", heldOpen: true }), kill: () => {} }),
+    }),
+  );
+  const run = { type: "run", id: "hr_1", task: "acme/app#7", harness: "claude-code", by: "ada" } as const;
+  world.deliver({ ...run, role: { kind: "writer" }, model: "claude-sonnet-5-5", budgetCents: 500 });
+  await world.settle();
+  expect(lines).toContain(`hr_1 on acme/app#7: ${LEFT_RUNNING}`);
+});
