@@ -1,4 +1,4 @@
-import { plain } from "@/backend/review-policy/verdict.ts";
+import { plain } from "@/backend/review-policy/severity.ts";
 
 /** FindingSeverity is how a reviewer classed a finding: `BLOCKING:`, `minor:` or `nit:`. */
 export type FindingSeverity = "blocking" | "minor" | "nit";

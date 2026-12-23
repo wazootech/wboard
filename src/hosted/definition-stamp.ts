@@ -49,7 +49,11 @@ export async function currentStamp(
   if (sources.factory && !task) throw new Error("a factory stamp needs a work item");
   const pin = sources.factory && task ? await factoryPin(sources.factory, task, allow, own) : undefined;
   if (commit && pin?.sha !== commit) throw new Said("the factory changed while this Start was read: start again");
-  if (!pin) return stampOf({ definition: base, envelope }, [sourceHash]);
+  if (!pin) {
+    const stamp = stampOf({ definition: base, envelope }, [sourceHash]);
+    // Said only after a read that found none; a failed read threw above.
+    return sources.factory ? { ...stamp, noFactory: true } : stamp;
+  }
   const definition = { ...base, factory: pin.input };
   return stampOf({ definition, envelope, factory: pin.stamp }, [sourceHash, pin.source]);
 }

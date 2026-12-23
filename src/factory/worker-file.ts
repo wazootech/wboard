@@ -68,7 +68,7 @@ function spawnable(value: unknown, refusals: Refusal[], scope: string): string[]
     value.every((item) => typeof item === "string" && item.trim() !== "") &&
     new Set(value).size === value.length
   )
-    return [...value].sort();
+    return [...value] as string[];
   refusals.push({ section: `${scope}spawnableBy`, reason: "must be a list of worker names" });
   return null;
 }

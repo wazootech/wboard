@@ -89,7 +89,7 @@ export async function cloudStart(
   if (reservation.kind === "existing") return;
   if (reservation.kind === "refused") throw new Said(`not started: ${reservation.reason}`);
   if (reservation.kind === "conflict")
-    throw new Said(liveRefusal(task, reservation.holder, "cloud run", repo !== undefined));
+    throw new Said(liveRefusal(task, reservation.holder, "cloud run", repo !== undefined, reservation.stopping));
   const record = reservation.session;
   const fail = async (reason: string) => {
     await internal.update(record.id, { move: { state: "failed", endedBy: "adapter", reason } });
@@ -119,7 +119,7 @@ export async function cloudStart(
       move,
     });
     // A retraction that landed while the session was starting already ended the record: stop it, hold no lease.
-    if (await stopIfEnded(adapter, updated, started.nativeId)) return;
+    if (await stopIfEnded(adapter, internal, updated, started.nativeId)) return;
     await deps.presence.put(lease(record, started.url));
     await internal.recordSpend(openingSpend(record, started.nativeId));
   } catch (error) {

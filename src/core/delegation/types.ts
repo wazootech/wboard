@@ -67,6 +67,8 @@ export interface DelegationTerms {
   envelopeHash: string | null;
   /** factory names the repository factory that governed the grant; absent when none did (#33). */
   factory?: FactoryStamp;
+  /** noFactory says the work item's repository had no factory at grant; absent when that is not known. */
+  noFactory?: true;
   fallbackPayers: PayerTerm[];
   secretNames: string[];
   exitPredicate: null;

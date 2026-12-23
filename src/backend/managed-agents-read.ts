@@ -3,7 +3,7 @@ import type { NativeStatus } from "@/backend/contract.ts";
 import { readReport, type SessionReport } from "@/backend/goal.ts";
 import { statusOf } from "@/backend/managed-agents-map.ts";
 import { readReview } from "@/backend/review-policy/read-review.ts";
-import { findingsOf, readVerdict } from "@/backend/review-policy/verdict.ts";
+import { findingsOf, readVerdict, refusalOf } from "@/backend/review-policy/verdict.ts";
 
 /** Reading what a Managed Agents session said: its status and report, and a reviewer's findings. */
 
@@ -29,7 +29,8 @@ export async function readStatus(beta: Anthropic["beta"], nativeId: string): Pro
   const status = statusOf(session, reason);
   if (reason !== "end_turn") return status;
   const review = last === undefined ? undefined : readReview(last);
-  return { ...status, ...(report && { report }), ...(review && { review }) };
+  const refused = review || last === undefined ? undefined : refusalOf(last);
+  return { ...status, ...(refused && { refused }), ...(report && { report }), ...(review && { review }) };
 }
 
 /** readFindings reads a reviewer's last message again and returns its findings, when it ends in an ITERATE verdict. */

@@ -87,9 +87,12 @@ export function startGrant(deps: StartGrantDeps, request: StartGrantRequest): St
   const same = deps.sessions.byIntent(run.intentKey);
   if (same && !request.preview) return { kind: "existing", session: same };
   const holder = deps.sessions.liveOn(run.task, undefined, request.repo);
-  if (holder && !request.preview) return { kind: "conflict", holder };
+  const held = holder?.delegation ? deps.delegations.get(holder.delegation)?.status : undefined;
+  const stopping = held === "retracted";
+  if (holder && !request.preview) return { kind: "conflict", holder, stopping };
   // A preview offers no new terms that would then meet the run under the other name (#250).
-  if (holder && renamed(holder.task, run.task)) throw new Error(liveRefusal(run.task, holder, "run", !!request.repo));
+  if (holder && renamed(holder.task, run.task))
+    throw new Error(liveRefusal(run.task, holder, "run", !!request.repo, stopping));
   // Refused before anything is granted or reserved: the claim would be, and its cleanup must not touch that lease.
   // A lease of this repository under another name holds the item; another repository's under this name does not (#250).
   const lease = deps.held?.().find((r) => sameTask(r.task, r.repo, run.task, request.repo));
