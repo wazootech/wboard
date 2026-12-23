@@ -1,5 +1,5 @@
 import { redact } from "@/agent/reason.ts";
-import { isOurs } from "@/core/scm/transient.ts";
+import { isOurs, isTransient, Said, TransientError } from "@/core/scm/transient.ts";
 
 // A failure passes several handlers on its way out, and is logged by the first.
 const logged = new WeakSet<object>();
@@ -22,4 +22,14 @@ export function githubWords(error: unknown): string {
   if (isOurs(error)) return error.message;
   note(error);
   return GITHUB_UNREAD;
+}
+
+/**
+ * fromGitHub is a failed GitHub call as an error wboard may show: its own as it is, any other in wboard's words, and
+ * still worth retrying when it was.
+ */
+export function fromGitHub(error: unknown): Error {
+  if (isOurs(error)) return error;
+  const words = githubWords(error);
+  return isTransient(error) ? new TransientError(words, { cause: error }) : new Said(words, { cause: error });
 }

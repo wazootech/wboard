@@ -125,3 +125,15 @@ test("the shared patterns hide the shapes a service's error can carry", () => {
   ])
     expect(redact(text)).not.toContain(secret);
 });
+
+test("uppercase names are redacted, and each Anthropic refusal names a next step", () => {
+  const secret = "s3cr".repeat(3);
+  for (const name of ["ACCESS_TOKEN", "PASSWORD"]) expect(redact(`${name}=${secret}`)).not.toContain(secret);
+  for (const [status, step] of [
+    [409, "try again in a minute"],
+    [413, "split the work"],
+    [422, "pick another model"],
+    [418, "check wboard's log"],
+  ] as const)
+    expect(ourWords(Anthropic.APIError.generate(status, undefined, "x", new Headers()), "short")).toContain(step);
+});

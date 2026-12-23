@@ -8,7 +8,7 @@ export const SPOILED = "the harness's output looks like JSON but is cut off or m
 
 // Key, token and password shapes, and any long unbroken run of letters and digits, which may be one.
 const SECRET =
-  /\b(?:sk-|gh[pousr]_|github_pat_|xox[a-z]-)[\w-]+|\bA[KS]IA[0-9A-Z]{16}\b|\bBearer\s+\S+|(?<=\/\/)[^\s/@]+:[^\s/@]+(?=@)|(?<=[Pp]assword=)[^\s&;]+|(?<=[Aa]ccess_token=)[^\s&;"']+|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)|(?<long>[\w+=-]{32,})/g;
+  /\b(?:sk-|gh[pousr]_|github_pat_|xox[a-z]-)[\w-]+|\bA[KS]IA[0-9A-Z]{16}\b|\bBearer\s+\S+|(?<=\/\/)[^\s/@]+:[^\s/@]+(?=@)|(?<=(?:[Pp]assword|PASSWORD)=)[^\s&;]+|(?<=(?:[Aa]ccess_token|ACCESS_TOKEN)=)[^\s&;"']+|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)|(?<long>[\w+=-]{32,})/g;
 
 /** KIND_CHARS is the most characters of an error's kind, such as `error_max_turns`, the host log keeps. */
 const KIND_CHARS = 60;

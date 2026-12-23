@@ -18,6 +18,7 @@ import { writeFinal } from "@/worker/review-write.ts";
 import { ungrantedMerge, withGaps } from "@/worker/review-gaps.ts";
 import { settleRecord } from "@/worker/verdict-retry.ts";
 import { INSIDE, ourWords } from "@/backend/our-words.ts";
+import { githubWords } from "@/core/scm/note.ts";
 
 /**
  * Acting on a reviewer's verdict (#158). wboard reads the pull request's facts fresh from GitHub, asks the gate, and
@@ -72,7 +73,7 @@ function repoOf(settings: ReviewSettings, task: string) {
 
 /** iterate starts a fixer with the findings read again from the reviewer's last message, never from storage. */
 async function iterate(deps: SyncDeps, reviewer: RunRecord, decision: GateResult, fix: FixAccess): Promise<ActResult> {
-  if ("error" in fix) return human(`wboard could not get a fix credential: ${ourWords(fix.error, INSIDE)}`);
+  if ("error" in fix) return human(`wboard could not get a fix credential: ${githubWords(fix.error)}`);
   const access = fix.access;
   if (!access) return human("the reviewer asked for changes, but wboard has no fix credential for this org");
   let kind = "no findings";

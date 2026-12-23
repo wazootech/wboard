@@ -4,7 +4,7 @@ import type { RepoReader } from "@/core/scm/repo-reader.ts";
 import { isTransient } from "@/core/scm/transient.ts";
 import type { ReviewSettings } from "@/backend/review-policy/reviewer.ts";
 import type { RunRecord } from "@/core/run.ts";
-import { INSIDE, ourWords } from "@/backend/our-words.ts";
+import { githubWords } from "@/core/scm/note.ts";
 
 /** REVIEW_RETRY_MS is how long after its writer ended a review is retried for a transient GitHub failure (#183). */
 export const REVIEW_RETRY_MS = 30 * 60_000;
@@ -55,7 +55,7 @@ export async function reviewRead(
   try {
     return await readerFor(settings, repo);
   } catch (error) {
-    const reason = `wboard could not get a GitHub token: ${ourWords(error, INSIDE)}`;
+    const reason = `wboard could not get a GitHub token: ${githubWords(error)}`;
     return windowed(reason, isTransient(error), writer, now);
   }
 }

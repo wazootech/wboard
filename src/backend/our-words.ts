@@ -12,7 +12,9 @@ const ANTHROPIC: Record<number, string> = {
   402: "Anthropic refused for billing; ask an org owner to check the account",
   403: "Anthropic refused access; ask an org owner to check the API key and the model",
   404: "Anthropic has no such model or run; pick another model or start again",
-  413: "Anthropic refused the request as too large",
+  409: "Anthropic refused the request as a conflict; try again in a minute",
+  413: "Anthropic refused the request as too large; split the work into smaller pieces",
+  422: "Anthropic could not accept the request; pick another model and start again",
   429: "Anthropic's rate limit was reached; try again in a few minutes",
 };
 
@@ -25,14 +27,7 @@ function anthropicWords({ status, message }: InstanceType<typeof Anthropic.APIEr
     return `Anthropic's usage limit is reached${until}; an org owner can raise it (HTTP ${status})`;
   }
   const words = ANTHROPIC[status] ?? (status >= 500 ? "Anthropic is having trouble; try again in a few minutes" : "");
-  return `${words || "Anthropic refused the request"} (HTTP ${status})`;
-}
-
-/** outside words a failure to reach a service or read its answer, which a person can act on by trying again. */
-function outside(detail: string): string | undefined {
-  if (/timed out|TimeoutError|fetch failed|network/i.test(detail)) return "a service did not answer; try again shortly";
-  if (detail.startsWith("SyntaxError")) return "a service's answer could not be read; try again shortly";
-  return undefined;
+  return `${words || "Anthropic refused the request; an org owner can check wboard's log"} (HTTP ${status})`;
 }
 
 /**
@@ -41,7 +36,7 @@ function outside(detail: string): string | undefined {
  */
 export function ourWords(error: unknown, short: string): string {
   if (isOurs(error)) return error.message;
-  const detail = note(error);
-  if (error instanceof Anthropic.APIError) return anthropicWords(error);
-  return outside(detail) ?? short;
+  note(error);
+  // The service is named where the call is made (githubWords, Anthropic's error class), never from an error's words.
+  return error instanceof Anthropic.APIError ? anthropicWords(error) : short;
 }
