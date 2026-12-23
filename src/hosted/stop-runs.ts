@@ -15,11 +15,14 @@ function whyLive(run: RunRecord, adapter: BackendAdapter | undefined, failure: u
   return "the stop failed, and wboard tries again";
 }
 
-/**
- * stopLiveRuns ends each live run under a retracted delegation and returns why each one still live is. Such a run
- * stays live for the next sync.
- */
-export async function stopLiveRuns(adapters: BackendAdapter[], internal: Internal, d: Delegation): Promise<string[]> {
+/** Stopped is what a retraction did to the runs that were live: how many ended, and why each other one is still live. */
+export interface Stopped {
+  ended: number;
+  unstopped: string[];
+}
+
+/** stopLiveRuns ends each live run under a retracted delegation. One still live stays so for the next sync. */
+export async function stopLiveRuns(adapters: BackendAdapter[], internal: Internal, d: Delegation): Promise<Stopped> {
   const runs = (await internal.forTask(d.granted.workItem)).filter((r) => r.delegation === d.id && !isFinal(r.state));
   const unstopped: string[] = [];
   for (const run of runs) {
@@ -29,5 +32,5 @@ export async function stopLiveRuns(adapters: BackendAdapter[], internal: Interna
     const ended = await endRetracted(adapter, internal, run, Date.now(), at, (error) => (failure = error));
     if (!ended) unstopped.push(whyLive(run, adapter, failure));
   }
-  return unstopped;
+  return { ended: runs.length - unstopped.length, unstopped };
 }

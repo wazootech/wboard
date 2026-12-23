@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { RunMessage } from "@/presence/run-wire.ts";
 import { hostLinkFor } from "@/worker/host-link.ts";
 import { HOST_NO_SHOW_MS, HostRuns } from "@/worker/host-runs.ts";
+import { AWAKE_MS } from "@/worker/host-quiet.ts";
 import { handleHostRuns, HOST_RUNS_PATH, hostText } from "@/worker/host-runs-route.ts";
 import type { HubSocket, SocketTag } from "@/worker/hub.ts";
 import { memoryKv } from "./fixtures/memory-kv.ts";
@@ -58,7 +59,7 @@ function world(now = { at: 0 }) {
       () => runs,
       () => {},
     );
-  return { runs, sent, stop, hello, says, sockets, socketOf };
+  return { runs, sent, stop, hello, says, sockets, socketOf, deps };
 }
 
 describe("a stop for a host that is away is delivered later (#285)", () => {
@@ -120,5 +121,25 @@ describe("a stop for a host that is away is delivered later (#285)", () => {
     now.at = 3 * HOST_NO_SHOW_MS;
     expect(w.runs.giveUp("hr_1")).toBe(true);
     expect(w.runs.stops("ada", "box")).toEqual([]);
+  });
+});
+
+describe("a sleeping computer's socket stays open (#537)", () => {
+  test("its stop is not called done, and on a new connection it goes before a new run", async () => {
+    const now = { at: 0 };
+    const w = world(now);
+    const socket = w.hello();
+    socket.pingedAt = () => 0;
+    w.says("running");
+    now.at = AWAKE_MS + 1;
+    await expect(
+      hostLinkFor("acme", {
+        fetch: (request) => handleHostRuns(request, w.deps),
+      }).stop("hr_1"),
+    ).rejects.toThrow("has not confirmed the stop");
+    w.runs.sent({ ...run, id: "hr_2" }, "box");
+    w.sent.length = 0;
+    w.hello();
+    expect(w.sent).toEqual([STOP, { ...run, id: "hr_2" }]);
   });
 });

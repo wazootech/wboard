@@ -54,7 +54,7 @@ test("Keep it running sends nothing, and a new approval's run asks its own quest
 });
 
 test("an offline host's run is told to stop, not stopped, and the line goes when the run does", async () => {
-  const why = "the host desk is offline; it is told to stop when it reconnects";
+  const why = "the host desk is offline and has not confirmed the stop; it is told to stop when it reconnects";
   const page = await open(host, () => Response.json({ unstopped: [why] }));
   await click(panel(page), "Stop the run");
   page.render(columns({ ...host, stopping: true }));
@@ -72,7 +72,9 @@ test("a host run that ended says the host was told, and a stop someone else aske
 
   const other = waiverPage(stops);
   other.render(columns({ ...host, stopping: true }));
-  expect(panel(other).textContent).toContain("Told to stop, but not ended yet. If desk is offline");
+  expect(panel(other).textContent).toContain(
+    "Approval withdrawn. The run has not ended yet. desk has not confirmed the stop",
+  );
 });
 
 test("a refusal and a lost answer are said, and Stop stays offered", async () => {
@@ -96,4 +98,25 @@ test("a card with nothing to stop, and a local board, draw no Stop", () => {
     page.render(columns(stop));
     expect(page.board.querySelector(".stop")).toBeNull();
   }
+});
+
+test("a run that had already finished is not called stopped, and a second Stop says it already was", async () => {
+  const none = await open(cloud, () => Response.json({ ended: 0, unstopped: [] }));
+  await click(panel(none), "Stop the run");
+  none.render(columns());
+  expect(panel(none).textContent).toContain("Nothing was running any more.");
+
+  const error = "already stopped: this approval was withdrawn earlier, so it cannot be retracted";
+  const again = await open(cloud, () => Response.json({ error }, { status: 409 }));
+  await click(panel(again), "Stop the run");
+  expect(panel(again).textContent).toContain("Already stopped: the approval was withdrawn earlier.");
+  expect(panel(again).textContent).not.toContain("Refused");
+});
+
+test("an old answer goes when a new approval's run is on the card", async () => {
+  const page = await open(cloud, stops);
+  await click(panel(page), "Stop the run");
+  page.render(columns({ ...cloud, delegation: "dlg_2" }));
+  expect(panel(page).textContent).not.toContain("Pushed work stays.");
+  expect(panel(page).has("button", "Stop")).toBe(true);
 });

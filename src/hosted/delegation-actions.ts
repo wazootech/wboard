@@ -28,7 +28,9 @@ export interface DelegationActionDeps {
 const BASE = "https://presence.internal";
 
 async function refusal(response: Response): Promise<Refused> {
-  const { error } = (await response.json().catch(() => ({}))) as { error?: string };
+  const { error } = (await response.json().catch(() => ({}))) as {
+    error?: string;
+  };
   const message = error ?? `HTTP ${response.status}`;
   const status = response.status === 404 ? 404 : message.startsWith("only the delegator") ? 403 : 409;
   return new Refused(status, message);
@@ -47,7 +49,9 @@ const runLine = (r: RunRecord): DelegationDetail["runs"][number] => ({
 
 /** boardDelegations is a hosted board's delegation actions, stopping a retracted run on its host or in the cloud. */
 export function boardDelegations(
-  deps: Omit<DelegationActionDeps, "adapters"> & { cloud?: { adapter: BackendAdapter } },
+  deps: Omit<DelegationActionDeps, "adapters"> & {
+    cloud?: { adapter: BackendAdapter };
+  },
 ) {
   const { cloud, ...rest } = deps;
   const host = hostAdapter(hostLinkFor(deps.org, deps.presence));
@@ -99,8 +103,8 @@ export function delegationActions(deps: DelegationActionDeps): DelegationActions
     },
     async retract(id, reason) {
       const d = await change(id, (who) => ({ retract: { reason, ...who } }));
-      const unstopped = await stopLiveRuns(deps.adapters, internal, d);
-      return { ...(await view(d)), unstopped };
+      const stopped = await stopLiveRuns(deps.adapters, internal, d);
+      return { ...(await view(d)), ...stopped };
     },
   };
 }

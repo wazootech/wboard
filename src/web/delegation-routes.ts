@@ -34,16 +34,20 @@ export interface DelegationActions {
   /** narrow reduces one effective term in place; a widening is refused with 409. */
   narrow(id: string, term: string, to: unknown): Promise<DelegationView>;
   /**
-   * retract ends the delegation and stops its live runs. Only its delegator or an org owner may. `unstopped` says why
-   * each run still live is.
+   * retract ends the delegation and stops its live runs. Only its delegator or an org owner may. `ended` counts the
+   * runs it ended, and `unstopped` says why each run still live is.
    */
-  retract(id: string, reason: string): Promise<DelegationView & { unstopped?: string[] }>;
+  retract(id: string, reason: string): Promise<DelegationView & { ended?: number; unstopped?: string[] }>;
 }
 
 const json = (status: number, body: unknown) => Response.json(body, { status });
 
 async function mutate(request: Request, id: string, verb: string, actions: DelegationActions): Promise<Response> {
-  const body = (await request.json().catch(() => null)) as { term?: unknown; to?: unknown; reason?: unknown } | null;
+  const body = (await request.json().catch(() => null)) as {
+    term?: unknown;
+    to?: unknown;
+    reason?: unknown;
+  } | null;
   if (verb === "retract") {
     if (typeof body?.reason !== "string" || body.reason.trim() === "") return json(400, { error: "say why in reason" });
     return json(200, await actions.retract(id, body.reason));

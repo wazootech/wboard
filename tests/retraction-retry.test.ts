@@ -143,7 +143,7 @@ test("a Start during the retries says wboard is still stopping the run", async (
     return cloudStart(w.deps, TASK, MODEL);
   };
   await expect(start()).rejects.toThrow(
-    `started run ${w.run.id} or an org admin can use Stop on its card, then start again`,
+    `stop run ${w.run.id}, the person who started it or an org admin can use Stop on its card`,
   );
   w.delegations.retract(w.run.delegation!, ADA, "wrong task");
   await expect(start()).rejects.toThrow(`still trying to stop run ${w.run.id}`);

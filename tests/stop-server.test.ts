@@ -50,12 +50,12 @@ async function unstopped(run: Partial<RunRecord>, stop: () => Promise<void>, con
   } as unknown as Internal;
   const adapters = configured ? [{ id: "a", stop } as unknown as BackendAdapter] : [];
   const d = { id: "dlg_1", granted: { workItem: record.task } } as unknown as Delegation;
-  return stopLiveRuns(adapters, internal, d);
+  return (await stopLiveRuns(adapters, internal, d)).unstopped;
 }
 
 test("a retraction says why a run is still live, without a backend's error text", async () => {
   expect(await unstopped({}, async () => {})).toEqual([]);
-  const offline = "the host desk is offline; it is told to stop when it reconnects";
+  const offline = "the host desk is offline and has not confirmed the stop; it is told to stop when it reconnects";
   const away = () => Promise.reject(new HostLinkError(offline, 409));
   expect(await unstopped({}, away)).toEqual([offline]);
   const broken = () => Promise.reject(new Error("org_123 is rate limited"));
