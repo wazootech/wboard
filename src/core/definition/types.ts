@@ -66,6 +66,16 @@ export interface FactoryStamp {
   specVersion: string;
   /** ignored names the warned and ignored sections, at most 20, each at most 80 characters. */
   ignored: string[];
+  /** foreman names the bare foreman, mapped to a coordinator preset that routes nothing. */
+  foreman?: string;
+  /** spawnableBy holds each worker's declaration as written. wboard records it and does not enforce it. */
+  spawnableBy?: SpawnDeclaration[];
+}
+
+/** SpawnDeclaration is one worker's `spawnableBy` list. */
+export interface SpawnDeclaration {
+  worker: string;
+  names: string[];
 }
 
 /** EnvelopeInput is what the envelope hash covers: the org policy that bounded the grant. */
@@ -99,4 +109,6 @@ export interface DefinitionStamp {
   sourceHashes: string[];
   /** factory is set only when a repository factory governed; absent otherwise. */
   factory?: FactoryStamp;
+  /** noFactory says the work item's repository was read and has no factory. With neither key, nothing was read. */
+  noFactory?: true;
 }

@@ -86,9 +86,19 @@ export function factoryOf(parsed: ParsedFactory): FactoryInput {
   };
 }
 
-/** factoryStampOf is the name, spec version and ignored sections a delegation and run record. */
+/** factoryStampOf is what a delegation and run record about the factory, beside the hashed input. */
 export function factoryStampOf(parsed: ParsedFactory): FactoryStamp {
-  return { name: parsed.name, specVersion: parsed.specVersion, ignored: [...parsed.ignored] };
+  const { name, specVersion, coordinator } = parsed;
+  const spawnableBy = parsed.roles.flatMap((r) =>
+    r.spawnableBy ? [{ worker: r.name, names: [...r.spawnableBy] }] : [],
+  );
+  return {
+    name,
+    specVersion,
+    ignored: [...parsed.ignored],
+    ...(coordinator && { foreman: coordinator }),
+    ...(spawnableBy.length > 0 && { spawnableBy }),
+  };
 }
 
 /**

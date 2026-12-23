@@ -139,3 +139,10 @@ test("the check takes no version selector: it compares the pin with the stamp th
   const source = await Bun.file(new URL("../src/worker/start-continue.ts", import.meta.url)).text();
   expect(source).not.toMatch(/latest/i);
 });
+
+test("a run copies that its repository had no factory", async () => {
+  const w = startWorld();
+  w.deps.stamp = async () => ({ ...(await stampFor("a")), noFactory: true });
+  await cloudStart(w.deps, TASK, MODEL);
+  expect(w.store.forTask(TASK)[0]!.definition?.noFactory).toBe(true);
+});

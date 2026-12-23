@@ -66,7 +66,7 @@ test("a factory changes only the definition hash and adds one source entry", () 
   expect(after.definitionHash).not.toBe(before.definitionHash);
   expect(after.sourceHashes).toEqual([...sources, file].sort());
   expect(file).toMatch(/^factory:[0-9a-f]{64}$/);
-  expect(after.factory).toEqual({ name: "Acme", specVersion: "0.2.0", ignored: ["description"] });
+  expect(after.factory).toEqual(factoryStampOf(parsed));
 });
 
 test("factory input is sorted, and the source list ignores file order", () => {

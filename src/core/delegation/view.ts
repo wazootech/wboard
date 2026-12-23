@@ -55,6 +55,20 @@ export function underLine(id: string, status: string, spent: number, ceiling: nu
   return `under ${id} (${status}, ${dollars(spent)} of ${dollars(ceiling)})`;
 }
 
+/** factoryLines says what the grant knows of the repository's factory, and nothing when that was never read. */
+function factoryLines({ factory, noFactory }: Delegation["effective"]): string[] {
+  if (noFactory) return ["no repository factory governed: the work item's repository had no factory.yaml at grant"];
+  if (!factory) return [];
+  const { name, specVersion, foreman, spawnableBy, ignored } = factory;
+  const declared = spawnableBy?.map((d) => `${d.worker} [${d.names.join(", ")}]`).join("; ");
+  return [
+    `factory ${name} (spec ${specVersion})`,
+    ...(foreman ? [`foreman ${foreman}: mapped to the coordinator preset, which routes nothing`] : []),
+    ...(declared ? [`spawnableBy, recorded and not enforced by wboard: ${declared}`] : []),
+    ...(ignored.length > 0 ? [`ignored factory fields: ${ignored.join(", ")}`] : []),
+  ];
+}
+
 /** viewText is a delegation view as lines a session can read. */
 export function viewText(v: DelegationView): string {
   const spend = v.spend
@@ -72,6 +86,7 @@ export function viewText(v: DelegationView): string {
     `preset ${v.labels.preset}, payer ${v.labels.payer}, expires ${new Date(v.expiresAt).toISOString()}`,
     runs,
     `model ${v.terms.model.value.chosen}, ${v.labels.definition}`,
+    ...factoryLines(v.terms),
     spend,
     v.parked && `parked: ${v.parked.binding}, ${v.parked.decision}`,
     ...chain.filter(Boolean),

@@ -84,7 +84,8 @@ function withPin(run: RunRecord, delegations: DelegationStore | undefined): RunR
   const granted = delegations && run.delegation ? delegations.get(run.delegation)?.granted : undefined;
   if (!granted?.definitionHash || !granted.envelopeHash) return run;
   const pin = { hash: granted.definitionHash, envelope: granted.envelopeHash };
-  return { ...run, definition: granted.factory ? { ...pin, factory: granted.factory } : pin };
+  const { factory, noFactory } = granted;
+  return { ...run, definition: { ...pin, ...(factory && { factory }), ...(noFactory && { noFactory }) } };
 }
 
 /**

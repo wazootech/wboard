@@ -87,6 +87,7 @@ export function startTerms(input: StartTermsInput): StartTermsResult {
     sourceHashes: input.definition?.sourceHashes ?? null,
     envelopeHash: input.definition?.envelopeHash ?? null,
     ...(input.definition?.factory ? { factory: input.definition.factory } : {}),
+    ...(input.definition?.noFactory ? { noFactory: true as const } : {}),
     fallbackPayers: [],
     secretNames: [],
     exitPredicate: null,

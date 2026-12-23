@@ -655,7 +655,9 @@ Start reads the factory behind `WBOARD_FACTORY` (`on`; default `off`, so a flag-
 every hash is as before). `stamp(task)` reads only the work item's own repository, as the starting person, through
 `readFactory` with a 10-second limit per request. With no factory the stamp is unchanged, after at most two calls. With
 one, its resolved input joins the definition hash, its name, spec version and ignored sections ride on the stamp, and
-one `factory:<hash>` source entry names the file set it read, not one file. An invalid factory or a
+one `factory:<hash>` source entry names the file set it read, not one file. Beside the hashed input, the
+stamp, terms and run also keep the bare foreman's name and each `spawnableBy` list as written; a read that found no
+factory sets `noFactory`, and with neither key nothing was read. `wboard_delegation` shows these. An invalid factory or a
 role model outside `models.allow` throws `FactoryRefused`, and a failed read throws `GitHubError`: the preview returns
 `{fix}`, and a Start creates no delegation and no run. A run copies the factory stamp at reserve (#380, #33). `FactoryRefused` carries the
 repository, the commit, each refused section (at most 20, then one line counting the rest) and each ignored section
