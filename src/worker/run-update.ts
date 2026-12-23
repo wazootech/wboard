@@ -1,6 +1,6 @@
 import type { Usage } from "@/backend/contract.ts";
 import type { RecordingChange } from "@/backend/review-policy/recording.ts";
-import type { Waiting } from "@/backend/review-policy/record.ts";
+import type { Waiting } from "@/backend/review-policy/waiting.ts";
 import type { ReviewAction, ReviewRecord } from "@/backend/review-policy/record.ts";
 import type { Transition } from "@/core/lifecycle.ts";
 import type { RunRecord } from "@/core/run.ts";

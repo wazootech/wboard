@@ -2,8 +2,8 @@ import type { NativeStatus } from "@/backend/contract.ts";
 import type { GateOutcome } from "@/backend/review-policy/gate.ts";
 import { REFUSED, type Verdict } from "@/backend/review-policy/verdict.ts";
 import type { FirstRead } from "@/backend/review-policy/recording.ts";
+import type { Waiting } from "@/backend/review-policy/waiting.ts";
 import type { CheckState } from "@/core/scm/check-state.ts";
-import type { VerdictStatus } from "@/core/verdict/types.ts";
 import type { MergeRefusal } from "@/core/delegation/types.ts";
 import type { FailureReason } from "@/core/log/enums.ts";
 import type { FindingsReport } from "@/core/verdict/finding-meta.ts";
@@ -68,16 +68,6 @@ export interface ReviewAction {
   checks?: CheckState;
   /** overridden says a person overrode the gate while it waited: wboard does nothing, and theirs stays the last word. */
   overridden?: true;
-}
-
-/** Waiting is a gate decision that waits for checks before it acts on a passed verdict (#140). */
-export interface Waiting {
-  /** head is the pull request's head it waits at; a new one is a new decision. */
-  head: string;
-  verdictId: string;
-  status: VerdictStatus;
-  patchIdentity?: string;
-  at: number;
 }
 
 /** onlyDeploy is true when two actions differ in nothing but their deploy check, and the first one's is pending. */
@@ -154,13 +144,6 @@ export interface ReviewRecord {
   action?: ReviewAction;
   /** waiting is the latest decision that waits for checks (#140). It stays once the action supersedes it. */
   waiting?: Waiting;
-}
-
-/** applyWaiting keeps one waiting decision per verdict and head, and none once a sync claimed the review. */
-export function applyWaiting(review: ReviewRecord, waiting: Waiting): ReviewRecord {
-  const held = review.waiting;
-  const same = held?.head === waiting.head && held.verdictId === waiting.verdictId;
-  return review.action || same ? review : { ...review, waiting };
 }
 
 /**

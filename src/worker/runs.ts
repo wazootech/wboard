@@ -1,7 +1,8 @@
 import { endAttempt, withNative } from "@/core/attempt.ts";
 import { type EndedBy, isFinal, nextState } from "@/core/lifecycle.ts";
 import { type CardReview, reviewsByTask } from "@/backend/review-policy/card.ts";
-import { applyAction, applyWaiting, awaitsAction } from "@/backend/review-policy/record.ts";
+import { applyAction, awaitsAction } from "@/backend/review-policy/record.ts";
+import { applyWaiting } from "@/backend/review-policy/waiting.ts";
 import { applyRecording, owesRecord } from "@/backend/review-policy/recording.ts";
 import { delegationSpend } from "@/core/delegation/spend.ts";
 import type { DelegationId, DelegationSpend, PermissionBits } from "@/core/delegation/types.ts";
@@ -166,9 +167,8 @@ export class RunStore {
     const review = change.review && !isFinal(record.state) ? change.review : record.review;
     // Checked here, with nothing between it and the save: a withdrawn waiver (#315), the writer's delegation (#438).
     const act = storable(this.sql, change.act, record, (id) => this.get(id), this.mergeCheck);
-    const claimed = review && act ? applyAction(review, act) : review;
-    const waited = claimed && change.waiting ? applyWaiting(claimed, change.waiting) : claimed;
-    const acted = waited && change.recording ? applyRecording(waited, change.recording) : waited;
+    const claimed = review && act ? applyAction(review, act) : review && applyWaiting(review, change.waiting);
+    const acted = claimed && change.recording ? applyRecording(claimed, change.recording) : claimed;
     const next: RunRecord = {
       ...record,
       ...(change.usage && !isFinal(record.state) && { usage: change.usage }),

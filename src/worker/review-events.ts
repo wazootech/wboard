@@ -1,5 +1,6 @@
 import type { GateOutcome } from "@/backend/review-policy/gate.ts";
-import type { ReviewAction, Waiting } from "@/backend/review-policy/record.ts";
+import type { ReviewAction } from "@/backend/review-policy/record.ts";
+import type { Waiting } from "@/backend/review-policy/waiting.ts";
 import type { EventKind, FailureReason } from "@/core/log/enums.ts";
 import type { EventDraft, LogEvent } from "@/core/log/types.ts";
 import type { RunRecord } from "@/core/run.ts";
