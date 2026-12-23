@@ -24,6 +24,16 @@ export function identityOfAccount(storage: VaultStorage, userId: number): Linked
   return profile && githubIdentity(profile, userId);
 }
 
+/** identityToSave is identityOfAccount for a record being saved: a lookup that throws never costs the record (#250). */
+export function identityToSave(accounts: VaultStorage | undefined, userId: number): LinkedIdentityRef | undefined {
+  try {
+    return accounts && identityOfAccount(accounts, userId);
+  } catch {
+    console.warn("wboard: a record is saved without its person's identity: the profile lookup failed");
+    return undefined;
+  }
+}
+
 /** PROFILE_PATH is where the Worker finds a profile in an org's PresenceObject. It is never routed from outside. */
 export const PROFILE_PATH = "/internal/profile/";
 

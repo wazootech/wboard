@@ -9,7 +9,7 @@ import { RUNS_PATH } from "@/worker/runs-route.ts";
 import { FakeAdapter } from "./fixtures/fake-adapter.ts";
 import { reviewed } from "./fixtures/review-acting.ts";
 import { PR } from "./fixtures/review-world.ts";
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import type { DurableObjectState } from "@cloudflare/workers-types";
 import { personOf, samePerson, startedRun } from "@/core/scm/person.ts";
 import { groupByTask, type SessionSpend } from "@/core/spend.ts";
@@ -190,4 +190,24 @@ test("a waiver and an override ask one question about who started a run (#250)",
   expect(startedRun(session({ identity: ADA }), 42)).toBe(true);
   expect(startedRun(session({ identity: ADA }), 43)).toBe(false);
   expect(startedRun(session({ identity: ELSEWHERE }), 42)).toBe(false);
+});
+
+test("a profile lookup that throws costs no run and no spend row (#250)", () => {
+  const warned = spyOn(console, "warn").mockImplementation(() => {});
+  const broken = {
+    ...kv(),
+    get: () => {
+      throw new Error("ada's key is unreadable");
+    },
+  };
+  const { spend, rows } = stores(broken);
+  spend.record(spent());
+  const store = new RunStore(memorySql(), Date.now, undefined, undefined, undefined, broken);
+  store.add(session());
+  expect(rows()).toHaveLength(1);
+  expect(rows()[0]!.identity).toBeUndefined();
+  expect(store.get("ws_1")!.identity).toBeUndefined();
+  expect(warned.mock.calls).toHaveLength(2);
+  expect(JSON.stringify(warned.mock.calls)).not.toMatch(/ada|42/);
+  warned.mockRestore();
 });

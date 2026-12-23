@@ -1,4 +1,4 @@
-import { identityOfAccount } from "@/worker/profile.ts";
+import { identityToSave } from "@/worker/profile.ts";
 import type { VaultStorage } from "@/worker/vault.ts";
 import type { Inputs, Projected } from "@/core/log/inputs.ts";
 import type { Placed } from "@/worker/placed.ts";
@@ -54,7 +54,7 @@ export class SpendStore {
       // Only a new row is stamped. One already stored keeps what it has, so an old row never gains an identity (#250).
       const identity = before
         ? (JSON.parse(String(before.detail)) as SessionSpend).identity
-        : this.accounts && identityOfAccount(this.accounts, userId);
+        : identityToSave(this.accounts, userId);
       this.sql.exec(
         `INSERT OR REPLACE INTO spend (session, task, user_id, payer, cents, cap_cents, started_at, ended_at, detail)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
