@@ -1,3 +1,4 @@
+import { busy } from "@/hosted/busy.ts";
 import type { BackendAdapter } from "@/backend/contract.ts";
 import type { CloudBackend } from "@/hosted/board.ts";
 import { factoryFlagOn } from "@/hosted/factory-stamp.ts";
@@ -19,6 +20,7 @@ import { PersonBindings } from "@/hosted/person-bindings.ts";
 import { handleSettings, type SettingsDeps } from "@/hosted/settings.ts";
 import { personVault } from "@/hosted/vault.ts";
 import type { Verify } from "@/presence/auth.ts";
+import { GitHubUnavailable } from "@/presence/unavailable.ts";
 import { handle } from "@/web/server.ts";
 import type { PresenceStub } from "@/worker/route.ts";
 
@@ -115,7 +117,14 @@ export async function dashboard(org: string, request: Request, path: string, dep
   }
   const current = await currentSession(request, { app: deps.app, fetch: deps.fetch, now: deps.now });
   if (!current) return refuse(request, path, 401, "sign in with GitHub first", org);
-  const login = await deps.verifier(org)(current.session.accessToken);
+  let login: string | undefined;
+  try {
+    login = await deps.verifier(org)(current.session.accessToken);
+  } catch (error) {
+    // The cookie stays, and a refreshed one is still saved: a refresh token works once.
+    if (!(error instanceof GitHubUnavailable)) throw error;
+    return withCookies(busy(path, org), [current.setCookie]);
+  }
   if (!login || login.toLowerCase() !== current.session.login.toLowerCase()) {
     return refuse(request, path, 403, `Only members of the ${org} GitHub org can open this board.`, org);
   }

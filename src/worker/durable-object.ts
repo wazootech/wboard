@@ -1,5 +1,6 @@
 import type { DurableObjectState, WebSocket as CfWebSocket } from "@cloudflare/workers-types";
 import { githubIdentifier, type Identify } from "@/presence/auth.ts";
+import { orUnavailable } from "@/presence/unavailable.ts";
 import { type HubHost, PresenceHub } from "@/worker/hub.ts";
 import { answerPingsAsleep, hubSocket, stateHost } from "@/worker/presence-host.ts";
 import { CONNECTED_PATH, handleConnected } from "@/worker/connected.ts";
@@ -126,7 +127,15 @@ export class PresenceObject {
   private events = (): EventLog => (this.eventLog ??= new EventLog(durableLogSql(this.ctx.storage), this.orgName));
 
   /** fetch serves a request the Worker routed here, which names the org in a header. */
-  fetch(request: Request): Promise<Response> {
+  async fetch(request: Request): Promise<Response> {
+    try {
+      return await this.route(request);
+    } catch (error) {
+      return orUnavailable(error);
+    }
+  }
+
+  private route(request: Request): Promise<Response> {
     this.org = request.headers.get(ORG_HEADER) ?? this.org;
     const path = new URL(request.url).pathname;
     // The repository registry of #250, and the names its backfill report lists.

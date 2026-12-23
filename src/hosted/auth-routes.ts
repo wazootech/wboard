@@ -1,3 +1,4 @@
+import { GitHubUnavailable, TRY_AGAIN } from "@/presence/unavailable.ts";
 import type { Fetch } from "@/core/fetch.ts";
 import type { SpendCode } from "@/hosted/codes.ts";
 import { clearCookie, readCookie, setCookie, withCookies } from "@/hosted/cookies.ts";
@@ -63,8 +64,14 @@ async function callback(request: Request, url: URL, deps: AuthDeps): Promise<Res
   const redirectUri = `${url.origin}/auth/callback`;
   const grant = await exchangeCode(deps.app, code, redirectUri, deps.fetch, deps.now());
   if (!grant) return notice(502, "Sign-in failed", "GitHub did not return a token.", again(saved.org));
-  const member = await deps.verifier(saved.org)(grant.accessToken);
   const clearState = clearCookie(request, STATE_COOKIE);
+  let member: string | undefined;
+  try {
+    member = await deps.verifier(saved.org)(grant.accessToken);
+  } catch (error) {
+    if (!(error instanceof GitHubUnavailable)) throw error;
+    return withCookies(notice(503, "GitHub did not answer", TRY_AGAIN, again(saved.org)), [clearState]);
+  }
   if (!member) {
     const message = `Only members of the ${saved.org} GitHub org can open this board.`;
     return withCookies(notice(403, "Not a member", message), [clearState]);
