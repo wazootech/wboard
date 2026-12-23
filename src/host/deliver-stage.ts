@@ -4,7 +4,7 @@ import { COMMIT_FAILED, TOO_LARGE, UNSUPPORTED_FILE } from "@/core/scm/host-fail
 import { checkCommit, filteredPaths } from "@/host/deliver-check.ts";
 import { FILES_MAX, readWorkFile, statWork } from "@/host/deliver-files.ts";
 import type { DeliveryGit } from "@/host/deliver-git.ts";
-import { type Entry, entriesOf, split, theirIndex } from "@/host/deliver-index.ts";
+import { asCheckedOut, type Entry, entriesOf, split, theirIndex } from "@/host/deliver-index.ts";
 import { PlanError } from "@/host/plan.ts";
 
 /**
@@ -16,15 +16,18 @@ const nul = (paths: string[]) => paths.map((path) => `${path}\0`).join("");
 
 /** changes sorts what differs from the head into paths to remove and paths to add. */
 async function changes(git: DeliveryGit, worktree: string, head: Map<string, Entry>) {
-  const { skipped, kept } = await theirIndex(git, head);
+  const { skipped, index, kept } = await theirIndex(git, head);
   // Git then treats them as the worktree's own git does: not looked for, so not missing either.
   const known = skipped.filter((path) => head.has(path));
   if (known.length > 0) await git.run(["update-index", "--skip-worktree", "-z", "--stdin"], nul(known));
   const list = async (...which: string[]) => split(await git.run(["ls-files", "-z", ...which, "--exclude-standard"]));
   const left = new Set(skipped);
   const others = (await list("--others")).filter((path) => !left.has(path));
-  const differing = [...new Set(await list("--modified", "--deleted"))].filter((path) => !kept.has(path));
-  const filtered = await filteredPaths(git, [...others, ...differing]);
+  const unkept = [...new Set(await list("--modified", "--deleted"))].filter((path) => !kept.has(path));
+  const filtered = await filteredPaths(git, [...others, ...unkept]);
+  const marked = unkept.filter((path) => filtered.has(path));
+  const same = await asCheckedOut(git, worktree, index, head, marked);
+  const differing = unkept.filter((path) => !same.has(path));
   const remove: string[] = [];
   const add = [...others];
   for (const path of differing) {

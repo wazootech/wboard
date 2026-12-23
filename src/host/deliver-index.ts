@@ -1,4 +1,5 @@
 import { COMMIT_FAILED } from "@/core/scm/host-failures.ts";
+import { statWork } from "@/host/deliver-files.ts";
 import type { DeliveryGit } from "@/host/deliver-git.ts";
 import { PlanError } from "@/host/plan.ts";
 
@@ -41,5 +42,32 @@ export async function theirIndex(git: DeliveryGit, head: Map<string, Entry>) {
   const index = entriesOf(lines.map((line) => `${line.slice(2)}\0`).join(""));
   const written = new Set(split(modified.stdout));
   const kept = [...index].filter(([path, { sha }]) => head.get(path)?.sha === sha && !written.has(path));
-  return { skipped, kept: new Set(kept.map(([path]) => path)) };
+  return { skipped, index, kept: new Set(kept.map(([path]) => path)) };
+}
+
+const RECORDED = /([^\0]*)\0 {2}ctime: \S+\n {2}mtime: (\d+):(\d+)\n.*\n.*\n {2}size: (\d+)\tflags: \w+\n/g;
+
+/**
+ * asCheckedOut says which of `paths` still have the size and the time, to the nanosecond, that the index recorded for
+ * the head's entry. It is for filtered files: a filter such as Git LFS cannot run here, and git compares contents
+ * when a file was checked out in the same second as the index was written, which then always differ.
+ */
+export async function asCheckedOut(
+  git: DeliveryGit,
+  worktree: string,
+  index: Map<string, Entry>,
+  head: Map<string, Entry>,
+  paths: string[],
+): Promise<Set<string>> {
+  if (paths.length === 0) return new Set();
+  const listed = await git.theirs(["ls-files", "-z", "--debug"]);
+  const recorded = new Map([...listed.stdout.matchAll(RECORDED)].map(([, path = "", ...stat]) => [path, stat]));
+  return new Set(
+    paths.filter((path) => {
+      const now = statWork(worktree, path);
+      const [seconds = "", nanos = "", size = ""] = recorded.get(path) ?? [];
+      if (!now || !seconds || index.get(path)?.sha !== head.get(path)?.sha) return false;
+      return now.size === BigInt(size) && now.mtimeNs === BigInt(seconds) * 1_000_000_000n + BigInt(nanos);
+    }),
+  );
 }
