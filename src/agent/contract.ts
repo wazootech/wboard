@@ -9,11 +9,6 @@ import type { Capabilities, RunRole, Usage } from "@/backend/contract.ts";
 export type AgentCapabilities = Pick<Capabilities, "reportsUsage" | "reportsCost"> & {
   /** runsRoles is true when a factory role can run on it (#401). */
   runsRoles: boolean;
-  /**
-   * deliversItself is true when the program commits, pushes and opens the pull request itself. When false the host must
-   * do it, which it cannot yet (#399).
-   */
-  deliversItself: boolean;
 };
 
 /**
@@ -71,9 +66,6 @@ export interface AgentCommand {
   emptyFolders?: readonly string[];
 }
 
-/** PaidBy says what pays for a run's model calls. */
-export type PaidBy = "subscription" | "api-key" | "unknown";
-
 /** AgentAdapter is one program that does the work of a run. */
 export interface AgentAdapter {
   /** id is the harness name, as `host.runs` and a run name it. */
@@ -82,9 +74,4 @@ export interface AgentAdapter {
   startRun(start: AgentStart): AgentCommand;
   /** readResult reads everything a headless run printed on stdout. */
   readResult(stdout: string): AgentResult;
-  /**
-   * paidBy says what pays for a run that gets `env`, asked before it starts. It is "unknown" unless the adapter can
-   * tell (#397).
-   */
-  paidBy(env: Record<string, string | undefined>): PaidBy;
 }

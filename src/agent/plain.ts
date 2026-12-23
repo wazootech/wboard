@@ -9,10 +9,8 @@ import { templateStart } from "@/agent/start.ts";
 export function plainAgent(id: string): AgentAdapter {
   return {
     id,
-    // The host does no git steps, so any command has to deliver its own work.
-    capabilities: { reportsUsage: false, reportsCost: false, runsRoles: false, deliversItself: true },
+    capabilities: { reportsUsage: false, reportsCost: false, runsRoles: false },
     startRun: templateStart,
     readResult: readOutput,
-    paidBy: () => "unknown",
   };
 }
