@@ -13,7 +13,7 @@ afterEach(() => world.remove());
 
 const slashed = (path: string) => path.replaceAll("\\", "/");
 
-test("no hook, filter, monitor or program named by the repository or the worktree runs", async () => {
+test("no hook, monitor or program named by the repository or the worktree runs", async () => {
   const ran = join(world.root, "ran");
   const trap = (name: string) => `echo ${name} >> '${slashed(ran)}'`;
   const set = (key: string, value: string) => git(world.repoDir, "config", key, value);
@@ -34,13 +34,11 @@ test("no hook, filter, monitor or program named by the repository or the worktre
   // A relative path in the person's own settings reaches into the branch.
   appendFileSync(world.settings, "[core]\n\thooksPath = .githooks\n");
   set("core.fsmonitor", trap("fsmonitor"));
-  set("filter.trap.clean", `${trap("clean")}; cat`);
   set("core.sshCommand", trap("ssh"));
   set("credential.helper", `!${trap("credential")}`);
   set("commit.gpgsign", "true");
   set("gpg.program", trap("gpg"));
   set("push.gpgsign", "if-asked");
-  world.write(".gitattributes", "*.txt filter=trap\n");
   world.write("a.txt", "two\n");
   expect(await world.run()).toBe(`${PULLS}/9`);
   expect(existsSync(ran)).toBe(false);

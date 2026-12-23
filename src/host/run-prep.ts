@@ -112,7 +112,9 @@ export async function prepareRole(message: RunMessage, place: Place, deps: PrepD
     throw new PlanError(`the pull request moved past ${role.head.slice(0, 12)} after the review was asked`);
   if (!RUN_ID.test(message.id)) throw new PlanError(`not a run ID: ${message.id.slice(0, 40)}`);
   const cwd = `${worktree}-review-${message.id}`;
+  // Before the clone: nothing would remove it if this failed after.
+  const env = deps.isolate(place.repoDir);
   const clone = checkoutHead(place, cwd, material.headSha, pull, deps);
   const ask = { task, pullRequest: role.pullRequest, round: role.round, maxRounds: role.maxRounds };
-  return { cwd, prompt: reviewerPrompt(ask, material, cwd), env: deps.isolate(place.repoDir), clone };
+  return { cwd, prompt: reviewerPrompt(ask, material, cwd), env, clone };
 }
