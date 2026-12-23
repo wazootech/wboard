@@ -21,7 +21,7 @@ export interface SealScope {
   repository: string;
   /** `repository` by reference (#250). Hashed only when present. */
   repositoryRef?: RepoRef;
-  /** The delegation's branch, wboard-<n>. */
+  /** The delegation's branch, wboard-<n>: a branch name, meaningful only inside the repository this scope refers to. */
   branch: string;
   /** Audit only, not hashed; v1 writes null. */
   baselineRef: string | null;

@@ -1,3 +1,5 @@
+import type { LinkedIdentityRef } from "@/core/scm/types.ts";
+
 /** Payer is whose Anthropic key paid for a session: the org's, or the person's own. */
 export type Payer = "org" | "personal";
 
@@ -13,6 +15,8 @@ export interface SessionSpend {
   /** The GitHub account ID of the person who started the session. */
   userId: number;
   login: string;
+  /** Who spent it, as a provider-scoped account and its profile (#250). Stamped on new rows only: read `personOf`. */
+  identity?: LinkedIdentityRef;
   payer: Payer;
   model: string;
   /** Where the session ran, such as `claude-managed`. */
@@ -39,7 +43,7 @@ export interface SessionSpend {
 }
 
 /** SpendLine is one session's spend as a card shows it. */
-export type SpendLine = Omit<SessionSpend, "userId" | "task">;
+export type SpendLine = Omit<SessionSpend, "userId" | "identity" | "task">;
 
 /** TaskSpend is the spend of every recorded session on one task. */
 export interface TaskSpend {
@@ -107,7 +111,7 @@ export function parseSpend(value: unknown): SessionSpend | undefined {
 /** groupByTask sums sessions per task, newest session first. */
 export function groupByTask(sessions: SessionSpend[]): Map<string, TaskSpend> {
   const tasks = new Map<string, TaskSpend>();
-  for (const { userId: _, task, ...line } of sessions.toSorted((a, b) => b.startedAt - a.startedAt)) {
+  for (const { userId: _, identity: __, task, ...line } of sessions.toSorted((a, b) => b.startedAt - a.startedAt)) {
     const total = tasks.get(task) ?? { cents: 0, sessions: [] };
     total.cents += line.cents;
     total.sessions.push(line);
