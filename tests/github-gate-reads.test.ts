@@ -80,10 +80,11 @@ describe("the gate's reads", () => {
       return new Response("no", { status: 502 });
     }) as typeof globalThis.fetch;
     const presence = { fetch: async () => Response.json({}) } as unknown as PresenceStub;
-    const session = { login: "ada", userId: 42, accessToken: "gh-ada", csrf: "c" };
+    // A token of its own: a failed read is remembered per person and repository for a moment.
+    const session = { login: "ada", userId: 42, accessToken: "gh-ada-reads", csrf: "c" };
     const board = hostedBoard({ org: "acme", session, presence, board: presence, fetch, factory: true });
     const found = await board.actions!.roles!(TASK);
     expect(found).toEqual({ roles: [], reason: "Could not read this factory's roles." });
-    expect(asked).toEqual(["/repos/acme/app/contents/factory.yaml bearer gh-ada"]);
+    expect(asked).toEqual(["/repos/acme/app/contents/factory.yaml bearer gh-ada-reads"]);
   });
 });

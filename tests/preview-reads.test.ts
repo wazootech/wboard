@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { RepoId } from "@/core/scm/types.ts";
 import { PREVIEW_READ_MS, previewNoter } from "@/hosted/preview-reads.ts";
+import { GITHUB } from "@/core/scm/github.ts";
 import { leaseRefusal } from "@/worker/lease-refusal.ts";
 import type { PresenceRecord } from "@/presence/types.ts";
 import { session } from "./fixtures/run-world.ts";
@@ -43,6 +44,15 @@ describe("previews share a repository read (#250)", () => {
     const note = () => (asked++ ? Promise.resolve("repo_4" as RepoId) : new Promise<RepoId | undefined>(() => {}));
     void previewNoter(note, "e")("acme/four#1");
     expect(await previewNoter(note, "e")("acme/four#1")).toBe("repo_4" as RepoId);
+  });
+
+  test("a reused read still gives the provider's ID", async () => {
+    const at = { provider: GITHUB, id: "101" };
+    const note = previewNoter(async (_task, seen) => (seen?.(at), "repo_5" as RepoId), "f");
+    const seen: unknown[] = [];
+    await note("acme/five#1", (found) => seen.push(found));
+    await note("acme/five#2", (found) => seen.push(found));
+    expect(seen).toEqual([at, at]);
   });
 
   test("a read that gave nothing is not kept", async () => {

@@ -14,7 +14,12 @@ const SOURCE = [
 ].join("\n");
 
 /** boardPage is the page's Start controls, with the first `onScreen` cards in view and reads limited to `limit` ms. */
-export function boardPage(get: (url: string) => Promise<Response>, onScreen: number, limit = 15_000) {
+export function boardPage(
+  get: (url: string) => Promise<Response>,
+  onScreen: number,
+  limit = 15_000,
+  choice = `cloud|${MODEL}`,
+) {
   let observed = 0;
   let seen: (entries: { target: Node; isIntersecting: boolean }[]) => void = () => {};
   const unobserved: Node[] = [];
@@ -64,8 +69,8 @@ export function boardPage(get: (url: string) => Promise<Response>, onScreen: num
     fetch: fetcher,
     IntersectionObserver: Observer,
     AbortSignal: { timeout: () => AbortSignal.timeout(limit) },
-    startOptions: () => ({ options: [{ value: `cloud|${MODEL}`, text: "cloud" }] }),
-    runners: [],
+    startOptions: () => ({ options: [{ value: choice, text: choice }] }),
+    runners: [{ id: "m1", harnesses: ["claude-code"], runs: ["claude-code"] }],
     plan: undefined,
     signOut: "/signout",
     token: "c",

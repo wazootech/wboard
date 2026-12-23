@@ -55,10 +55,12 @@ test("a host's offer survives a refresh, and a second refusal posts the replacem
   await page.refresh();
   expect(page.line.textContent).toContain("Replaces dlg_1");
   await page.click();
+  await page.refresh();
+  await page.click();
   expect(posts.map((post) => [post.supersedes, post.termsHash])).toEqual([
-    [undefined, undefined],
-    ["dlg_1", undefined],
-    ["dlg_1", undefined],
+    [undefined, "h-mine-new"],
+    ["dlg_1", "h-mine-dlg_1"],
+    ["dlg_1", "h-host"],
   ]);
 });
 

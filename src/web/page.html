@@ -348,12 +348,42 @@
         });
 
       // startTermsStart
-      // What a cloud Start would grant, per task and choice, so the card shows the terms before the click (#267) and
+      // What a Start would grant, per task, choice and role, so the card shows the terms before the click (#267) and
       // the click grants exactly them. A 409 with new terms replaces them here; nothing needs a confirm dialog.
       const termsLine = (shown, now = Date.now()) => {
         if (!shown.terms) return shown.fix ? `Cannot start: ${shown.fix}` : shown.error || "Terms unavailable";
         const { terms, labels } = shown;
-        const hours = Math.max(1, Math.round((terms.expiresAt.value - now) / 3_600_000));
+        return [
+          ...changes(shown),
+          terms.workItem,
+          labels.payer,
+          `up to $${(terms.budgetCeilingCents.value / 100).toFixed(2)}`,
+          ...lasts(terms, now),
+          labels.bits,
+          ...stamped(shown),
+        ].join(" · ");
+      };
+      // A headless host Start: the subscription that runs it, then what it grants in the words cloud terms use.
+      const SUBSCRIPTION = "Runs headless on your own subscription: a self-delegation at $0, recorded";
+      const hostLine = (shown, role, now = Date.now()) => {
+        if (!shown.terms) return termsLine(shown, now);
+        const { terms, labels } = shown;
+        return [
+          SUBSCRIPTION,
+          ...changes(shown),
+          ...(role ? [`role ${role}`] : []),
+          `model ${terms.model.value.chosen}`,
+          // Nothing on the person's computer stops a run at its budget, so the line names no ceiling.
+          "no spending limit is enforced",
+          ...lasts(terms, now),
+          labels.bits,
+          ...stamped(shown),
+        ].join(" · ");
+      };
+      // A painted card's line: its host's or the cloud's.
+      const lineOf = (painted, entry) => (painted.host ? hostLine(entry, painted.role) : termsLine(entry));
+      // What the click continues, replaces or is refused.
+      const changes = (shown) => {
         const { continues } = shown;
         const under = continues
           ? [`Continue under ${continues.delegation} · ${continues.writeRuns} of ${continues.max} write runs used`]
@@ -365,24 +395,21 @@
           shown.continues && shown.changed && shown.reason
             ? [`Refused: ${shown.changed.join(", ")} ${shown.reason}`]
             : [];
-        return [
-          ...under,
-          ...replaces,
-          ...refused,
-          terms.workItem,
-          labels.payer,
-          `up to $${(terms.budgetCeilingCents.value / 100).toFixed(2)}`,
-          `expires in ${hours}h`,
-          `${terms.maxWriteRuns.value} write ${terms.maxWriteRuns.value === 1 ? "run" : "runs"}`,
-          labels.bits,
-          ...factoryParts(terms.factory),
-          ...(terms.definitionHash
-            ? [`definition ${terms.definitionHash.slice(0, 6)}…`]
-            : continues
-              ? ["not stamped (granted before #194)"]
-              : []),
-        ].join(" · ");
+        return [...under, ...replaces, ...refused];
       };
+      const lasts = (terms, now) => [
+        `expires in ${Math.max(1, Math.round((terms.expiresAt.value - now) / 3_600_000))}h`,
+        `${terms.maxWriteRuns.value} write ${terms.maxWriteRuns.value === 1 ? "run" : "runs"}`,
+      ];
+      // The factory and definition the grant is stamped with.
+      const stamped = ({ terms, continues }) => [
+        ...factoryParts(terms.factory),
+        ...(terms.definitionHash
+          ? [`definition ${terms.definitionHash.slice(0, 6)}…`]
+          : continues
+            ? ["not stamped (granted before #194)"]
+            : []),
+      ];
       // The factory that governs the grant: its name, spec version and the sections wboard ignored.
       const factoryParts = (factory) =>
         factory
@@ -462,11 +489,12 @@
       }
       // startTermsEnd
       const shownTerms = makeTermsCache(async (task, choice, payer, supersedes) => {
-        const [runner, harness] = choice.split("|");
+        const [runner, harness, role] = choice.split("|");
         const query = new URLSearchParams({
           runner,
           task,
           harness,
+          ...(role && { role }),
           ...(payer && { payer }),
           ...(supersedes && { supersedes }),
         });
@@ -477,8 +505,11 @@
       // A click may send only what its card shows. `show` paints the line and the button and records both on the card.
       function show(card, painted) {
         const { entry, label, text } = painted;
-        card.shown = painted;
-        card.line.textContent = text ?? termsLine(entry);
+        // When a plain look gave no terms, a refusal or a failed read; a refresh asks again once it is a minute old.
+        const looked = painted.host || painted.choice.startsWith("cloud|");
+        const failed = looked && label === "Start" && !entry.termsHash;
+        card.shown = { ...painted, failedAt: failed ? Date.now() : undefined };
+        card.line.textContent = text ?? lineOf(painted, entry);
         card.line.title = text === undefined ? termsTitle(entry) : "";
         // While a Start is in flight, the button is its own.
         if (card.busy) return;
@@ -494,8 +525,10 @@
         const { choice, role, label } = shown;
         let { entry } = shown;
         const [runner, harness] = choice.split("|");
-        const cloud = runner === "cloud";
-        if (cloud && !entry.termsHash) return card.paint();
+        // A cloud Start and a headless host Start send only the terms on the card.
+        const termed = runner === "cloud" || Boolean(shown.host);
+        const key = role ? `${choice}|${role}` : choice;
+        if (termed && !entry.termsHash) return card.paint();
         // `turn` moves whenever the card paints a changed pick; a reply from before that offers nothing.
         const turn = card.turn;
         const busy = () => {
@@ -505,20 +538,20 @@
         };
         const offer = (next, label, text) => {
           card.busy = false;
-          if (card.turn === turn) return show(card, { choice, role, entry: next, label, text });
+          if (card.turn === turn) return show(card, { ...shown, entry: next, label, text });
           button.textContent = "Start";
           button.disabled = false;
         };
         const newTerms = label === "Start with new terms";
         // The open delegation refuses these terms: offer new ones first, and show them before they can be started.
-        if (cloud && !entry.supersedes && entry.continues && entry.changed && entry.reason) {
+        if (termed && !entry.supersedes && entry.continues && entry.changed && entry.reason) {
           if (!newTerms) return offer(entry, "Start with new terms");
           busy();
-          const next = await shownTerms.load(task, choice, entry.payer, entry.continues.delegation);
+          const next = await shownTerms.load(task, key, entry.payer, entry.continues.delegation);
           return offer(next, next.termsHash ? "Start with these terms" : "Start");
         }
         busy();
-        // A host has no terms to show first: its refusal offered to supersede the open delegation.
+        // A refused Start offers to supersede the open delegation.
         const supersedes = newTerms ? entry.continues.delegation : entry.supersedes;
         for (let attempt = 0; attempt < 2; attempt++) {
           const { payer } = entry;
@@ -531,7 +564,7 @@
               harness,
               payer,
               role: role || undefined,
-              termsHash: cloud ? entry.termsHash : undefined,
+              termsHash: termed ? entry.termsHash : undefined,
               supersedes,
             }),
           }).catch(() => undefined);
@@ -543,13 +576,13 @@
           }
           const body = await response.json().catch(() => ({}));
           if (response.status === 409 && body.changed) {
-            shownTerms.drop(`${task}|${choice}`);
+            shownTerms.drop(`${task}|${key}`);
             const next = { ...body, payer, supersedes };
             if (next.continues && !next.supersedes && next.reason) return offer(next, "Start with new terms");
             // Only the hour rolled over: grant the same terms again without a word.
             if (attempt === 0 && card.turn === turn && sameButTime(entry, next)) {
               entry = next;
-              line.textContent = termsLine(next);
+              line.textContent = lineOf(shown, next);
               line.title = termsTitle(next);
               continue;
             }
@@ -557,12 +590,12 @@
           }
           if (response.status === 409 && body.confirm) {
             // Someone else would pay: show their terms, and the next click is the approval, as a one-run choice.
-            const next = await shownTerms.load(task, choice, body.confirm.instead);
+            const next = await shownTerms.load(task, key, body.confirm.instead);
             return offer(next, "Start with this payer", next.termsHash ? undefined : body.confirm.reason);
           }
           // A sent or failed Start is reported even if the pick has moved on; the button stays off until a refresh.
           card.done = true;
-          shownTerms.drop(`${task}|${choice}`);
+          shownTerms.drop(`${task}|${key}`);
           button.textContent = response.ok ? "Sent" : `Failed: ${body.error || response.status}`;
           return;
         }
@@ -709,8 +742,8 @@
             const card = unasked.get(target);
             if (!card) continue;
             card.onScreen = isIntersecting;
-            // One scrolled past while it waited is left for when it shows again, and one used meanwhile is done.
-            lookUp(() => (card.onScreen && !card.used ? card.use() : undefined));
+            // One scrolled past while it waited is left for when it shows again, and one asked meanwhile is done.
+            lookUp(() => (card.onScreen ? card.due?.() : undefined));
           }
         });
       function forget(node) {
@@ -806,25 +839,28 @@
           const turn = ++card.turn;
           const { choice, role } = card.pick();
           card.shown = undefined;
-          if (!choice.startsWith("cloud|")) {
-            const [id, harness] = choice.split("|");
-            const host = runners.find((runner) => runner.id === id);
-            const text =
-              signOut && host && host.runs && host.runs.includes(harness)
-                ? "Runs headless on your own subscription: a self-delegation at $0, recorded"
-                : "Presence only: no delegation, no spend recorded, no external write by wboard";
+          const cloud = choice.startsWith("cloud|");
+          const [id, harness] = choice.split("|");
+          const runner = runners.find((one) => one.id === id);
+          const host = !cloud && Boolean(signOut && runner && runner.runs && runner.runs.includes(harness));
+          if (!cloud && !host) {
+            const text = "Presence only: no delegation, no spend recorded, no external write by wboard";
             return show(card, { choice, role, entry: {}, label: "Start", text });
           }
           if (!card.busy) button.textContent = "Start";
-          // Nothing is shown, so nothing can be started, until the card is used or on screen.
-          if (!card.used && !shownTerms.peek(`${task.id}|${choice}`)) return;
-          if (!shownTerms.peek(`${task.id}|${choice}`)) {
-            line.textContent = "Loading terms…";
+          const key = role ? `${choice}|${role}` : choice;
+          // No terms are shown, so nothing can be started, until the card is used or on screen.
+          if (!card.used && !shownTerms.peek(`${task.id}|${key}`)) {
+            if (host) line.textContent = SUBSCRIPTION;
+            return;
+          }
+          if (!shownTerms.peek(`${task.id}|${key}`)) {
+            line.textContent = host ? `${SUBSCRIPTION} · Loading terms…` : "Loading terms…";
             line.title = "";
           }
-          const entry = await shownTerms.load(task.id, choice);
+          const entry = await shownTerms.load(task.id, key);
           // The person may have picked another choice while this loaded.
-          if (card.turn === turn) show(card, { choice, role, entry, label: "Start" });
+          if (card.turn === turn) show(card, { choice, role, host, entry, label: "Start" });
         };
         select.addEventListener("change", () => {
           pick.choice = select.value;
@@ -902,8 +938,20 @@
           line,
           goneLine,
         );
+        // A minute after terms failed, they are asked for again; the menus and the line stay until the answer.
+        const stale = () => Date.now() - card.shown?.failedAt >= 60_000;
+        const retry = async () => {
+          card.due = undefined;
+          forget(node);
+          if (!stale()) return;
+          const { shown } = card;
+          const { choice, role } = shown;
+          const entry = await shownTerms.load(task.id, role ? `${choice}|${role}` : choice);
+          if (card.shown === shown) show(card, { ...shown, entry });
+        };
         card.use = () => {
           card.used = true;
+          card.due = undefined;
           forget(node);
           return Promise.all([paint(), loadRoles()]);
         };
@@ -911,13 +959,22 @@
         const used = () => (card.used ? loadRoles() : card.use());
         node.addEventListener("pointerenter", used);
         node.addEventListener("focusin", used);
-        // A refresh reads no terms again, unless a Start on this card was answered. Roles are read again only where
+        // A refresh reads no terms again, unless a Start on this card was answered or a look failed a minute ago, which
+        // waits for the card to be in view. Roles are read again only where
         // that matters: one is picked, or the last read failed.
         const refresh = () => {
           if (card.busy && !card.done) return;
           if (card.done) {
             card.busy = card.done = false;
             paint();
+          }
+          if (stale()) {
+            card.due = retry;
+            if (!screen) retry();
+            else {
+              unasked.set(node, card);
+              screen.observe(node);
+            }
           }
           if (!card.used || card.rolesQueued || !(pick.role || pick.gone || card.rolesFailed)) return;
           card.rolesQueued = true;
@@ -929,6 +986,7 @@
         if (screen) {
           // What needs no read shows at once.
           paint();
+          card.due = card.use;
           unasked.set(node, card);
           screen.observe(node);
         } else card.use();
