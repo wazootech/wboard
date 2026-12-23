@@ -17,7 +17,7 @@ export const LOST = `the host restarted during the run, so its result is lost; $
 export const openRunsPath = (): string => join(homedir(), ".config", "wboard", "open-runs.json");
 
 /** alive says whether a process with this ID runs. */
-function alive(pid: number): boolean {
+export function alive(pid: number): boolean {
   try {
     process.kill(pid, 0);
     return true;

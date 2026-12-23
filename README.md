@@ -666,10 +666,15 @@ the board records its token counts at $0: no API money is spent. The round cap, 
 then:
 
 - builds each prompt itself from the run's role; the server sends only the work item, the role, the model and the budget;
-- runs a writer and a fixer in `worktrees/<repo>/wboard-<number>`, and a reviewer in a `-review` worktree beside it,
-  with the pull request's head checked out, reading the issue and diff with your own token. The reviewer runs without
-  your `gh` login and git credential helpers, and with git over SSH turned off. These stop mistakes, not an agent that
-  works around them, so its goal still says to change nothing;
+- runs a writer and a fixer in `worktrees/<repo>/wboard-<number>`, and a reviewer in a new clone beside it
+  (`wboard-<number>-review-<run>`), with the pull request's head checked out, reading the issue and diff with your own
+  token. The clone has its own git config and hooks and no remote, borrows the checkout's git objects, and leaves LFS
+  files as pointers. It is deleted after the review;
+- runs the reviewer without your `gh` login and git credential helpers, and with git over SSH turned off. These stop
+  mistakes, not an agent that works around them, so its goal still says to change nothing;
+- discards a review that changed a tracked file, the commit, a branch, the staged files or git's settings in its clone,
+  and the card says why. New files are only logged. An old `-review` worktree is left in place: remove it with
+  `git worktree remove`;
 - keeps a reviewer's findings in the checkout's `.git/wboard/` folder for the fixer, and sends the board the last
   line's reading, token counts, each finding's severity, path and line number, and a hash of the output. Transcripts
   and finding text never leave the machine.
