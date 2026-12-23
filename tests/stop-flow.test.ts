@@ -146,7 +146,8 @@ test("the hosted board puts a Stop on the card of a live run", async () => {
     return url.includes("contents") ? new Response("", { status: 404 }) : Response.json({ login: "ada" });
   };
   const deps = {
-    org: "acme",
+    // Its own org: the board config is cached by org, across tests.
+    org: "stop-card",
     session: {
       login: "ada",
       userId: 42,
