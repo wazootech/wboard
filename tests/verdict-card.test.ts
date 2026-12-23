@@ -38,6 +38,8 @@ test("the card carries the record's labels and no finding text", async () => {
   const card = await board(r, stored);
   expect(card?.record).toMatchObject({ status: "pass_with_notes", advisory: false, notesUnknown: true });
   expect(card?.record?.provisional).toBe(stored[0]?.checkpointId === null);
+  const { headSha: head, baseSha: base, patchIdentity: diff, definitionHash: definition } = stored[0]!;
+  expect(card?.record?.bound).toEqual({ head, base, diff, definition });
   expect(JSON.stringify(card?.record)).not.toContain(SENTINEL);
 });
 

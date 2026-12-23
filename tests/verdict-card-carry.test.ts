@@ -71,3 +71,38 @@ describe("the page's rendered marks (#326)", () => {
     expect(plain).not.toContain("family");
   });
 });
+
+describe("what the card says a verdict was given on, and what it cost (#140)", () => {
+  const bound = {
+    head: "1234567890abcdef",
+    base: "fedcba0987654321",
+    diff: "wbdiff-v1:sha256:aaaabbbbccccdddd",
+    definition: "sha256:0000111122223333",
+  };
+
+  test("each value shows shortened, with the full one on hover", () => {
+    const review = { round: 1, status: "merged", record: { status: "pass", grade: 2, producer: "p", bound } };
+    const drawn = waiverPage(() => new Response()).reviewLine(review);
+    expect(drawn.textContent).toContain(
+      "Judged on head commit 1234567, base commit fedcba0, diff aaaabbb, agent definition 0000111",
+    );
+    const title = (drawn.querySelectorAll(".bound")[0] as unknown as { title: string }).title;
+    for (const full of Object.values(bound)) expect(title).toContain(full);
+  });
+
+  test("a value the verdict has none of says so", () => {
+    const record = { status: "pass", grade: 2, producer: "p", bound: { ...bound, diff: null, definition: null } };
+    const text = line("merged", record);
+    expect(text).toContain("diff not recorded, agent definition not recorded");
+  });
+
+  test("the card shows the spend, with the verdict's grade and producer", () => {
+    const review = { round: 1, status: "merged", record: { status: "pass", grade: 2, producer: "reviewer:x" } };
+    const spend = { cents: 120, sessions: [] };
+    const task = { id: "acme/app#7", title: "t", url: "u", assignees: [] };
+    const page = waiverPage(() => new Response(), "/signout", true);
+    const text = page.card({ task, column: "done", review, spend }).textContent;
+    expect(text).toContain("$1.20 · 0 runs");
+    expect(text).toContain("grade 2, by reviewer:x");
+  });
+});
