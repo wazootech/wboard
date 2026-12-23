@@ -22,12 +22,14 @@ test("every secret shape is hidden, even when its value looks like an error code
     join("gh", "p_", WORDS),
     join(WORDS, "_staple_and_more"),
     join("error_", "gh", "p_", WORDS, "_staple"),
+    join("error_", "a".repeat(36)),
   ];
   for (const shape of shapes) {
     const line = reasonLine("", shape);
     expect(line).toContain("[redacted]");
     expect(line).not.toContain(CODE);
     expect(line).not.toContain(WORDS);
+    expect(line).not.toContain("a".repeat(36));
   }
   expect(reasonLine("", join("AK", "IA", "ABCDEFGHIJKLMNOP"))).toBe("[redacted]");
   expect(reasonLine(CODE, CODE)).toBe(`${CODE}: ${CODE}`);

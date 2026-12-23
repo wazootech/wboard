@@ -14,7 +14,7 @@ const SECRET =
 const KIND_CHARS = 60;
 
 // An error code, such as `error_max_structured_output_retries`, is long but is no secret.
-const CODE = /^error(?:_(?!gh[pousr]_|github_)[a-z]+)+$/;
+const CODE = /^error(?:_(?!gh[pousr]_|github_)[a-z]{1,16})+$/;
 
 /**
  * redact hides every secret shape in `text`. Only a long run that is an error code is kept: a key, token or password is
