@@ -29,6 +29,7 @@ export function finish(
   { code, stdout, stderr, signal }: RunResult,
   seconds: number,
   deps: RunDeps,
+  changed?: string,
 ): HostStatus {
   const { id, harness, role } = message;
   const out = agentFor(harness).readResult(stdout);
@@ -36,6 +37,11 @@ export function finish(
     deps.log(`${id} on ${place.task} ended: ${dollars(out.listCents)} at list price, paid by your subscription`);
   // Every host run counts as a subscription's, so it costs wboard nothing, until #397 records who paid.
   const usage = out.usage ? { usage: { activeSeconds: seconds, ...out.usage, cents: 0 } } : {};
+  // A reviewer that changed its clone is not read at all: no verdict, and no findings for a fixer (#396).
+  if (changed) {
+    deps.log(`${id} on ${place.task}: ${changed}`);
+    return ended(id, changed, usage);
+  }
   const { text, spoiled } = out;
   if (role.kind === "reviewer") {
     const review = readReview(text);

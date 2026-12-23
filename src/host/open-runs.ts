@@ -13,7 +13,7 @@ import { type SeenFile, seenFile } from "@/host/seen.ts";
 export const openRunsPath = (): string => join(homedir(), ".config", "wboard", "open-runs.json");
 
 /** alive says whether a process with this ID runs. */
-function alive(pid: number): boolean {
+export function alive(pid: number): boolean {
   try {
     process.kill(pid, 0);
     return true;

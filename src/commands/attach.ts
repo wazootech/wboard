@@ -68,6 +68,15 @@ export function forgetHarness(id: string, file = harnessesPath()): void {
   }
 }
 
+/** keepHarness records a session's named harness. Like forgetHarness it never throws: the session is attached. */
+function keepHarness(id: string, harness: string, file: string): void {
+  try {
+    writeSession(id, harness, file);
+  } catch {
+    // Without the entry, the session's hooks say who sent them.
+  }
+}
+
 /** attachNames is the harness and agent an attached session is claimed as: the flags, then the environment. */
 export function attachNames(options: HoldOptions, env: Record<string, string | undefined> = process.env) {
   const harness = options.harness ?? env.WBOARD_HARNESS ?? DEFAULT_AGENT.id;
@@ -97,7 +106,8 @@ export async function attach(task: string | undefined, options: AttachOptions, d
   const record = await client.put(holdInput(task, { ...options, harness, agent, session: hookSession(id) }, "coding"));
   writeSession(id, record.task, sessions);
   // Only a harness that was named is kept: without one, a hook says who sent it.
-  writeSession(id, (options.harness ?? process.env.WBOARD_HARNESS) && harness, harnesses);
+  if (options.harness ?? process.env.WBOARD_HARNESS) keepHarness(id, harness, harnesses);
+  else forgetHarness(id, harnesses);
   process.stdout.write(
     `attached ${id} to ${record.task} as ${record.agent ? `${record.agent} via ` : ""}${record.login}\n`,
   );
