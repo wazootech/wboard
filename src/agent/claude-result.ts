@@ -1,0 +1,84 @@
+import type { AgentResult } from "@/agent/contract.ts";
+import { reasonLine } from "@/agent/reason.ts";
+import type { Usage } from "@/backend/contract.ts";
+
+/** Claude Code's `--output-format json`: one result object, or a list ending in one. */
+
+type Fields = Record<string, unknown>;
+const count = (value: unknown): number =>
+  Number.isFinite(value) && (value as number) > 0 ? Math.round(value as number) : 0;
+
+const parse = (text: string): { value: unknown } | undefined => {
+  try {
+    return { value: JSON.parse(text) };
+  } catch {
+    return undefined;
+  }
+};
+
+/** resultObject finds the result object in Claude Code's JSON output. */
+function resultObject(stdout: string): Fields | undefined {
+  const value = parse(stdout.trim())?.value;
+  const last: unknown = Array.isArray(value) ? value.findLast((item) => (item as Fields)?.type === "result") : value;
+  const result = (last ?? {}) as Fields;
+  return result.type === "result" ? result : undefined;
+}
+
+/**
+ * failureReason is one line saying why Claude Code's JSON output reports an error: its error subtype and the first line
+ * of its error text. Output that reports no error gives nothing, so a model's final message is never logged.
+ */
+export function failureReason(stdout: string): string | undefined {
+  const result = resultObject(stdout);
+  if (!result) return undefined;
+  const subtype = typeof result.subtype === "string" && result.subtype.startsWith("error") ? result.subtype : "";
+  if (!subtype && result.is_error !== true) return undefined;
+  const errors: unknown = Array.isArray(result.errors) ? result.errors[0] : undefined;
+  const said = [result.is_error === true ? result.result : undefined, errors].find((t) => typeof t === "string" && t);
+  return reasonLine(subtype, String(said ?? ""));
+}
+
+/**
+ * isSpoiled is true for output that starts like JSON, or holds a line starting like Claude Code's result, and does not
+ * parse. One JSON value on every line is whole too, unless lines follow a result.
+ */
+export function isSpoiled(stdout: string): boolean {
+  const text = stdout.trim();
+  if (!/^(?:\{\s*"|\[\s*\{)|\n\{"type":"result"/.test(text) || parse(text)) return false;
+  const lines = text.split("\n").filter((line) => line.trim() !== "");
+  const values = lines.map((line) => parse(line)?.value as { type?: unknown } | undefined);
+  const result = values.findIndex((value) => value?.type === "result");
+  return values.includes(undefined) || (result >= 0 && result < values.length - 1);
+}
+
+/**
+ * readOutput reads a headless run's stdout. Claude Code's `--output-format json` gives the final message as
+ * `result`, token counts as `usage`, and a list price as `total_cost_usd`; any other output is the final message.
+ * Usage records cents as zero: no API money is spent on a person's subscription (#256).
+ */
+export function readOutput(stdout: string): AgentResult {
+  // Spoiled output is read for nothing: part of a report or verdict must not pass for the whole.
+  if (isSpoiled(stdout)) return { text: "", spoiled: true };
+  const reason = failureReason(stdout);
+  const why = reason ? { reason } : {};
+  const result = resultObject(stdout);
+  if (typeof result?.result !== "string") return { text: stdout, ...why };
+  const u = (result.usage ?? {}) as Fields;
+  const usage: Usage = {
+    inputTokens: count(u.input_tokens),
+    outputTokens: count(u.output_tokens),
+    cacheReadTokens: count(u.cache_read_input_tokens),
+    cacheWriteTokens: count(u.cache_creation_input_tokens),
+    activeSeconds: count(Number(result.duration_ms) / 1000),
+    cents: 0,
+  };
+  const cost = Number(result.total_cost_usd);
+  const listCents = Number.isFinite(cost) && cost >= 0 ? Math.round(cost * 100) : undefined;
+  return {
+    text: result.result,
+    usage,
+    ...why,
+    ...(result.is_error === true && { failed: true }),
+    ...(listCents !== undefined && { listCents }),
+  };
+}
