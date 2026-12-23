@@ -18,6 +18,7 @@ const SOURCE = [
   cut(/\/\/ offBoardStart\n[\s\S]*?\/\/ offBoardEnd/),
   cut(/function reviewLine[\s\S]*?\n {6}\}\n/),
   cut(/function reviewMeta[\s\S]*?\n {6}\}\n/),
+  cut(/function boundLine[\s\S]*?\n {6}\}\n/),
   cut(/function card\(\{[\s\S]*?\n {6}\}\n/),
   cut(/function render\(columns, done, offBoard\)[\s\S]*?\n {6}\}\n/),
 ].join("\n");

@@ -1433,7 +1433,22 @@
             ].filter(Boolean)
           : [];
         const recordText = marks.length ? ` · ${marks.join(" · ")}` : "";
-        return el("div", { className: "meta review", title }, label, merged, recordText, why ? ` — ${why}` : "");
+        const reason = why ? ` — ${why}` : "";
+        return el("div", { className: "meta review", title }, label, merged, recordText, reason, boundLine(rec?.bound));
+      }
+      // What the verdict was given on (#140): each value shortened, and in full on hover.
+      function boundLine(bound) {
+        if (!bound) return undefined;
+        const parts = [
+          ["head commit", bound.head],
+          ["base commit", bound.base],
+          ["diff hash", bound.diff],
+          ["agent definition hash", bound.definition],
+        ];
+        const short = (value) => (value ? value.slice(value.lastIndexOf(":") + 1).slice(0, 7) : "not recorded");
+        const title = parts.map(([name, value]) => `${name}: ${value || "not recorded"}`).join("\n");
+        const text = parts.map(([name, value]) => `${name.replace(" hash", "")} ${short(value)}`).join(", ");
+        return el("div", { className: "bound", title }, `Judged on ${text}`);
       }
 
       const out = (href, text) => el("a", { href, target: "_blank", rel: "noopener" }, text);

@@ -18,6 +18,8 @@ export interface CardRecord {
   notesUnknown: boolean;
   /** producer is the agent profile that produced the verdict. */
   producer: string;
+  /** bound is what the verdict was given on: a commit pair, the patch between them and the agent definition. */
+  bound: { head: string; base: string; diff: string | null; definition: string | null };
   /** reviewerRunId is the reviewer run that holds the notes of a pass_with_notes. */
   reviewerRunId: string | null;
   /** notes says where a pass_with_notes keeps its notes: the reviewer run, or unavailable when that run is gone. */
@@ -46,6 +48,12 @@ export function cardRecord(record: VerdictRecord, provisional: boolean, runExist
     advisory: record.verifier.placement === "local",
     notesUnknown: record.checks.some((c) => c.name === NOTES_UNKNOWN),
     producer: record.verifier.agentProfile,
+    bound: {
+      head: record.headSha,
+      base: record.baseSha,
+      diff: record.patchIdentity,
+      definition: record.definitionHash,
+    },
     reviewerRunId: record.verifier.runId,
     ...(record.carry && { carriedFrom: record.carry.oldHead.slice(0, 7), carriedTo: record.carry.newHead }),
     ...(record.status === "pass_with_notes" && { notes: runExists ? ("run" as const) : ("unavailable" as const) }),
