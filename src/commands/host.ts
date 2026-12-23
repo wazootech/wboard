@@ -12,6 +12,7 @@ import { planLaunch } from "@/host/plan.ts";
 import { fileFindings } from "@/host/findings.ts";
 import { withoutCredentials } from "@/host/no-credentials.ts";
 import { runProcess, type Running } from "@/host/headless.ts";
+import { keepingAwake } from "@/host/keep-awake.ts";
 import { handleRun, stopRun } from "@/host/run.ts";
 import { gitShow } from "@/host/role-instructions.ts";
 import { runLine } from "@/host/run-line.ts";
@@ -112,12 +113,12 @@ export async function host(options: { config?: string; alias?: boolean }): Promi
     process: runProcess,
     running,
     stopped,
-    confirmMs: 1_500,
     source: githubSource({ fetch: github, token }),
     show: gitShow,
     findings: fileFindings,
     isolate: withoutCredentials,
   };
+  const awakeRun = keepingAwake(handleRun, log);
   connectHost(
     config.server,
     token,
@@ -125,9 +126,9 @@ export async function host(options: { config?: string; alias?: boolean }): Promi
     {
       onRegistered: (id) => log(`registered as ${id}: ${machine} (${harnesses.join(", ")}) for ${login}`),
       onStart: (message) => void handleStart(message, deps).then(log),
-      onRun: (message, report) => {
+      onRun: (message, report, confirm) => {
         log(`running the ${message.role.kind} for ${message.task} (${message.id})`);
-        void handleRun(message, { ...runDeps, report }).then((status) => {
+        void awakeRun(message, { ...runDeps, report, confirm }).then((status) => {
           log(runLine(message.id, status));
           report(status);
         });

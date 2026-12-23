@@ -21,13 +21,19 @@ export function boardPage(
   choice = `cloud|${MODEL}`,
 ) {
   let observed = 0;
+  let seen: (entries: { target: Node; isIntersecting: boolean }[]) => void = () => {};
+  const unobserved: Node[] = [];
   class Observer {
-    constructor(private readonly seen: (entries: { target: Node; isIntersecting: boolean }[]) => void) {}
+    constructor(private readonly report: typeof seen) {
+      seen = report;
+    }
     observe(target: Node): void {
       const isIntersecting = observed++ < onScreen;
-      queueMicrotask(() => this.seen([{ target, isIntersecting }]));
+      queueMicrotask(() => this.report([{ target, isIntersecting }]));
     }
-    unobserve(): void {}
+    unobserve(target: Node): void {
+      unobserved.push(target);
+    }
   }
   let flying = 0;
   const waiting: (() => void)[] = [];
@@ -69,9 +75,15 @@ export function boardPage(
     signOut: "/signout",
     token: "c",
   };
-  const startControl = new Function(...Object.keys(globals), `${SOURCE}\nreturn startControl;`)(
-    ...Object.values(globals),
-  ) as (task: { id: string }) => Node;
+  const { startControl, dropStarts } = new Function(
+    ...Object.keys(globals),
+    `${SOURCE}\nreturn { startControl, dropStarts };`,
+  )(...Object.values(globals)) as {
+    startControl(task: { id: string }): Node;
+    dropStarts(columns: { cards: object[] }[]): void;
+  };
+  /** see reports a card coming into view or leaving it, as the browser's observer does. */
+  const see = (target: Node, isIntersecting: boolean) => seen([{ target, isIntersecting }]);
   const settle = async () => {
     let last = -1;
     while (last !== statuses.length || flying > 0) {
@@ -85,5 +97,8 @@ export function boardPage(
     statuses,
     settle,
     most: () => most,
+    dropStarts,
+    unobserved,
+    see,
   };
 }

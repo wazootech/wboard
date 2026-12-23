@@ -223,12 +223,12 @@ describe("reviewerFor", () => {
   test("pairs each writer family with a different reviewer", () => {
     const p = DEFAULT_REVIEW_POLICY;
     expect(["opus-5-5", "sonnet-5-5", "haiku-5-5", "fable-5-2"].map((m) => reviewerFor(`claude-${m}`, p))).toEqual([
-      "claude-fable-5-2",
+      "claude-sonnet-5-6",
       "claude-opus-5-5",
-      "claude-fable-5-2",
+      "claude-opus-5-5",
       "claude-opus-5-5",
     ]);
-    expect(reviewerFor("CLAUDE-OPUS-5", p)).toBe("claude-fable-5-2");
+    expect(reviewerFor("CLAUDE-OPUS-5", p)).toBe("claude-sonnet-5-6");
   });
 
   test("prefers the longest family, and refuses an unknown model or the writer's own family", () => {

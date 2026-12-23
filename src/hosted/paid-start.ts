@@ -1,3 +1,4 @@
+import { Said } from "@/core/scm/transient.ts";
 import { KEY_BINDING, ORG_BINDING } from "@/backend/binding.ts";
 import { IMPLICIT_POLICY, policyOf } from "@/backend/org-policy.ts";
 import { type Confirmation, type PayerChoice, resolvePayer } from "@/backend/payer.ts";
@@ -30,7 +31,7 @@ export async function paidStart(
   run: (payer: Payer) => Promise<void>,
 ): Promise<Confirmation | undefined> {
   const resolved = resolvePayer(choice);
-  if (resolved.kind === "refuse") throw new Error(resolved.reason);
+  if (resolved.kind === "refuse") throw new Said(resolved.reason);
   if (resolved.kind === "confirm")
     return { wanted: resolved.wanted, instead: resolved.instead, reason: resolved.reason };
   try {

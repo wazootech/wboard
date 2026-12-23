@@ -70,6 +70,10 @@ export async function handleHostRuns(request: Request, deps: HostRunsDeps): Prom
   return reading ? json(200, reading) : json(404, { error: "no such run" });
 }
 
+/** ended says whether a run a host still works on is over: it ended, or it was stopped while the host was away. */
+const ended = (runs: HostRuns, id: string): boolean =>
+  runs.entry(id)?.dropped === true || runs.read(id, true)?.status.state === "ended";
+
 /**
  * hostSocketMessage takes a status a registered host sent about one of its runs, and says whether the text was a
  * status. A status about a run sent to another login or machine changes nothing.
@@ -84,7 +88,7 @@ export function hostSocketMessage(socket: HubSocket, text: string, runs: () => H
     console.warn("wboard host:", tag.login, tag.runner.machine, "sent a status for a run it was not sent");
     // A run with no entry was ended and forgotten: a host still working on it, as a late start, is told to stop (#374).
     if (status.state !== "ended" && !runs().entry(status.id)) stop();
-  } else if (status.state !== "ended" && runs().read(status.id, true)?.status.state === "ended") stop();
+  } else if (status.state !== "ended" && ended(runs(), status.id)) stop();
   return true;
 }
 
