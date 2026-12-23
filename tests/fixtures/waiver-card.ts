@@ -15,6 +15,7 @@ const SOURCE = [
   cut(/const REVIEW_TEXT = \{[\s\S]*?\n {6}\};\n/),
   cut(/\/\/ waiverStart\n[\s\S]*?\/\/ waiverEnd/),
   cut(/\/\/ overrideStart\n[\s\S]*?\/\/ overrideEnd/),
+  cut(/\/\/ stopStart\n[\s\S]*?\/\/ stopEnd/),
   cut(/\/\/ offBoardStart\n[\s\S]*?\/\/ offBoardEnd/),
   cut(/function reviewLine[\s\S]*?\n {6}\}\n/),
   cut(/function reviewMeta[\s\S]*?\n {6}\}\n/),
@@ -126,7 +127,7 @@ export function waiverPage(
       return section;
     },
   };
-  const source = `${SOURCE}\n${lines ? LINES : ""}\nreturn { waiverControl, overrideControl, reviewLine, card, render, composing: () => composing };`;
+  const source = `${SOURCE}\n${lines ? LINES : ""}\nreturn { waiverControl, overrideControl, stopControl, reviewLine, card, render, composing: () => composing };`;
   Object.assign(made, new Function(...Object.keys(globals), source)(...Object.values(globals)));
   return {
     ...made,

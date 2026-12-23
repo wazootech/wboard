@@ -13,7 +13,13 @@ import { memoryKv } from "./fixtures/memory-kv.ts";
 
 const socketOf = (login: string, machine: string, sent: string[] = []): HubSocket => {
   const tag: SocketTag = { kind: "runner", login, runner: { id: "r", login, machine, harnesses: ["claude-code"] } };
-  return { send: (text) => void sent.push(text), close: () => {}, tag: () => tag, retag: () => {} };
+  return {
+    send: (text) => void sent.push(text),
+    close: () => {},
+    tag: () => tag,
+    retag: () => {},
+    pingedAt: Date.now,
+  };
 };
 const status = (id: string, extra: Record<string, unknown> = {}) => JSON.stringify({ type: "status", id, ...extra });
 const run: RunMessage = {

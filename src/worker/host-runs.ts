@@ -1,7 +1,7 @@
 import { CHECK_AGENT, type HostStatus, type RunMessage } from "@/presence/run-wire.ts";
 import type { HostRunEntry, HostRunReading } from "@/worker/host-entry.ts";
 import { keepListed, listed } from "@/worker/host-lists.ts";
-import { QUIET_GRACE_MS, watch } from "@/worker/host-quiet.ts";
+import { AWAKE_MS, QUIET_GRACE_MS, watch } from "@/worker/host-quiet.ts";
 import type { VaultStorage } from "@/worker/vault.ts";
 
 export type { HostRunEntry, HostRunReading };
@@ -82,6 +82,11 @@ export class HostRuns {
   /** entry reads what is kept about a run, or undefined when there is no such run. */
   entry(id: string): HostRunEntry | undefined {
     return this.storage.get<HostRunEntry>(key(id));
+  }
+
+  /** awake says whether a host last heard at `heard` is seen awake: a sleeping computer's socket can stay open. */
+  awake(heard: number | undefined): boolean {
+    return heard !== undefined && this.now() - heard <= AWAKE_MS;
   }
 
   /**
