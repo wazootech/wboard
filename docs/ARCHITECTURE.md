@@ -366,6 +366,11 @@ can promise, and knows its own hooks and MCP client name. No code that runs a ho
 checks for an agent by name. Factory files still accept only `claude-code` (`src/factory/worker-file.ts`, #401),
 and cloud runs, which are Claude-only, are labelled `claude`.
 
+To add an adapter, implement `AgentAdapter` (`src/agent/contract.ts`), list it in `src/agent/registry.ts`, and add
+it to `tests/agent-conformance.test.ts` with samples of its program's real output, as `tests/fixtures/agent-claude.ts`
+does: command, finished runs with and without a price, failed, cut-off, unended and forged runs, and its hooks. Then run
+`bun test tests/agent-conformance`. An adapter claims usage or cost only once it passes.
+
 A role runs where the writer ran unless the delegation names another runner (#256). Placement is a backend adapter,
 not a second loop: the same sync, reviewer start, gate, and fixer start drive cloud runs through the Managed Agents
 adapter and host runs through the host adapter, on the same cron. A host writer's done report gets a reviewer on the
