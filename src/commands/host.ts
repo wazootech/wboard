@@ -17,6 +17,7 @@ import { handleRun, stopRun } from "@/host/run.ts";
 import { gitShow } from "@/host/role-instructions.ts";
 import { runLine } from "@/host/run-line.ts";
 import { SeenRuns, seenFile } from "@/host/seen.ts";
+import { openRuns } from "@/host/open-runs.ts";
 import type { Fetch } from "@/core/fetch.ts";
 import { githubSource } from "@/github/review-source.ts";
 
@@ -136,6 +137,6 @@ export async function host(options: { config?: string; alias?: boolean }): Promi
       onStop: (message) => stopRun(message.id, running, stopped),
       onClosed: (reason) => log(`disconnected (${reason}); retrying in 5s`),
     },
-    { seen: new SeenRuns(seenFile()) },
+    { seen: new SeenRuns(seenFile()), open: openRuns() },
   );
 }

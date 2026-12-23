@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { agentFor, DEFAULT_AGENT } from "@/agent/registry.ts";
+import { attachedAgent, DEFAULT_AGENT } from "@/agent/registry.ts";
 import { assignIfFree, type HoldOptions, holdInput, presenceFor } from "@/commands/claim.ts";
 import { ConfigError } from "@/config/parse.ts";
 
@@ -44,6 +44,12 @@ export function writeSession(id: string, task: string | undefined, file = sessio
   writeFileSync(file, `${JSON.stringify(sessions, null, 2)}\n`);
 }
 
+/** attachNames is the harness and agent an attached session is claimed as: the flags, then the environment. */
+export function attachNames(options: HoldOptions, env: Record<string, string | undefined> = process.env) {
+  const harness = options.harness ?? env.WBOARD_HARNESS ?? DEFAULT_AGENT.id;
+  return { harness, agent: options.agent ?? env.WBOARD_AGENT ?? attachedAgent(harness) };
+}
+
 /** attach claims a task for a running session and records it, so `wboard hook` sends that session's heartbeats. */
 export async function attach(task: string | undefined, options: AttachOptions): Promise<void> {
   const id = options.session;
@@ -55,8 +61,7 @@ export async function attach(task: string | undefined, options: AttachOptions): 
   }
   if (!task) throw new ConfigError("name a work item: owner/repo#123");
   const { client, token } = presenceFor(options.config);
-  const harness = options.harness ?? process.env.WBOARD_HARNESS ?? DEFAULT_AGENT.id;
-  const agent = options.agent ?? process.env.WBOARD_AGENT ?? agentFor(harness).agent;
+  const { harness, agent } = attachNames(options);
   const record = await client.put(holdInput(task, { ...options, harness, agent, session: hookSession(id) }, "coding"));
   writeSession(id, record.task);
   process.stdout.write(
