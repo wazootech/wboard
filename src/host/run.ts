@@ -2,6 +2,7 @@ import { dollars, readReport } from "@/backend/goal.ts";
 import { readReview } from "@/backend/review-policy/read-review.ts";
 import { blockersOf, findingsOf } from "@/backend/review-policy/verdict.ts";
 import type { Config } from "@/config/types.ts";
+import { failureReason } from "@/host/failure-reason.ts";
 import { ARGV_MAX, HEARTBEAT_MS, readOutput, type RunProcess, type Running } from "@/host/headless.ts";
 import { fillCommand, type Place, placeTask } from "@/host/plan.ts";
 import { type PrepDeps, prepareRole } from "@/host/run-prep.ts";
@@ -65,7 +66,11 @@ function finish(
   }
   if (code === 0 && !out.failed) return ended(id, "end_turn", usage);
   const exit = signal ? `exit code ${code}, signal ${signal}` : `exit code ${code}`;
-  deps.log(`${id} on ${place.task} failed (${exit}); stderr: ${loggable(stderr.trim()) || "none"}`);
+  // Claude Code prints its errors on stdout, so stderr alone may say nothing.
+  const reason = failureReason(stdout);
+  const said = loggable(stderr.trim());
+  const why = [reason && `reason: ${reason}`, said && `stderr: ${said}`].filter(Boolean).join("; ");
+  deps.log(`${id} on ${place.task} failed (${exit}); ${why || "stderr: none"}`);
   return ended(id, `${harness} ended in an error (exit code ${code})`, { failed: true, ...usage });
 }
 
@@ -129,6 +134,8 @@ export async function handleRun(message: RunMessage, deps: RunDeps): Promise<Hos
 /** stopRun ends a run in progress, if this host has it. */
 export function stopRun(id: string, running: Map<string, Running>, stopped?: Map<string, boolean>): void {
   const run = running.get(id);
+  // A run whose program has ended is finished: it keeps its report while the last of its output is read.
+  if (run?.exited?.()) return;
   running.delete(id);
   // A stop for a run still being prepared is remembered, so handleRun never launches it (#374).
   if (stopped?.has(id)) stopped.set(id, true);

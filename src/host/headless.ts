@@ -1,6 +1,7 @@
 import type { Usage } from "@/backend/contract.ts";
 import { childEnv } from "@/host/launch.ts";
-import { releaseStderr, stderrTail } from "@/host/stderr.ts";
+import { releaseOutput } from "@/host/output.ts";
+import { stderrTail } from "@/host/stderr.ts";
 import { exitStatus, runSync, start } from "@/core/proc/spawn.ts";
 
 /** RunResult is what a headless run left: its exit status, stdout, and bounded stderr. */
@@ -15,6 +16,8 @@ export interface RunResult {
 export interface Running {
   done: Promise<RunResult>;
   kill(): void;
+  /** exited is true once the program has ended, while its last output may still be read. */
+  exited?(): boolean;
 }
 
 /**
@@ -41,11 +44,12 @@ export const runProcess: RunProcess = (argv, cwd, env, input) => {
   let stderr = "";
   child.stdout?.setEncoding("utf8").on("data", (chunk: string) => (stdout += chunk));
   child.stderr?.setEncoding("utf8").on("data", (chunk: string) => (stderr = stderrTail(stderr + chunk)));
-  releaseStderr(child);
+  releaseOutput(child);
   child.stdin?.on("error", () => {}); // EPIPE: the program ended before reading its input.
   child.stdin?.end(input);
   const done = exitStatus(child).then(({ code, signal }) => ({ code, stdout, stderr, ...(signal && { signal }) }));
-  return { done, kill: () => killTree(child.pid, () => void child.kill()) };
+  const exited = () => child.exitCode !== null || child.signalCode !== null;
+  return { done, exited, kill: () => killTree(child.pid, () => void child.kill()) };
 };
 
 /** ARGV_MAX is the most characters a role run's command line may hold; Windows refuses one past 32,767. */
@@ -68,8 +72,8 @@ type Fields = Record<string, unknown>;
 const count = (value: unknown): number =>
   Number.isFinite(value) && (value as number) > 0 ? Math.round(value as number) : 0;
 
-/** claudeResult finds the result object in Claude Code's `--output-format json`: one object, or a list ending in one. */
-function claudeResult(stdout: string): Fields | undefined {
+/** resultObject finds the result object in Claude Code's `--output-format json`: one object, or a list ending in one. */
+export function resultObject(stdout: string): Record<string, unknown> | undefined {
   let value: unknown;
   try {
     value = JSON.parse(stdout.trim());
@@ -78,7 +82,7 @@ function claudeResult(stdout: string): Fields | undefined {
   }
   const last: unknown = Array.isArray(value) ? value.findLast((item) => (item as Fields)?.type === "result") : value;
   const result = (last ?? {}) as Fields;
-  return result.type === "result" && typeof result.result === "string" ? result : undefined;
+  return result.type === "result" ? result : undefined;
 }
 
 /**
@@ -87,8 +91,8 @@ function claudeResult(stdout: string): Fields | undefined {
  * Usage records cents as zero: no API money is spent on a person's subscription (#256).
  */
 export function readOutput(stdout: string): RunOutput {
-  const result = claudeResult(stdout);
-  if (!result) return { text: stdout };
+  const result = resultObject(stdout);
+  if (typeof result?.result !== "string") return { text: stdout };
   const u = (result.usage ?? {}) as Fields;
   const usage: Usage = {
     inputTokens: count(u.input_tokens),
@@ -101,7 +105,7 @@ export function readOutput(stdout: string): RunOutput {
   const cost = Number(result.total_cost_usd);
   const listCents = Number.isFinite(cost) && cost >= 0 ? Math.round(cost * 100) : undefined;
   return {
-    text: String(result.result),
+    text: result.result,
     usage,
     ...(result.is_error === true && { failed: true }),
     ...(listCents !== undefined && { listCents }),
