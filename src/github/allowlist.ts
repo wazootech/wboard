@@ -1,3 +1,4 @@
+import { githubWords } from "@/core/scm/note.ts";
 import { GITHUB_TIMEOUT_MS, GitHubStatusError, type GitHubRead } from "@/github/rest.ts";
 import { AllowlistUnavailable, isTransient } from "@/core/scm/transient.ts";
 import type { Fetch } from "@/core/fetch.ts";
@@ -26,6 +27,6 @@ export async function orgAllowlist(org: string, read: GitHubRead): Promise<reado
     return config.models?.allow ?? [];
   } catch (error) {
     if (!transientRead(error, !read.token)) throw error;
-    throw new AllowlistUnavailable(error instanceof Error ? error.message : String(error), { cause: error });
+    throw new AllowlistUnavailable(githubWords(error), { cause: error });
   }
 }

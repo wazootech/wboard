@@ -2,7 +2,7 @@ import type { GitHubAccess } from "@/backend/contract.ts";
 import { GITHUB_TIMEOUT_MS, GitHubStatusError } from "@/github/rest.ts";
 import { importAppKey, signAppJwt } from "@/github/app-jwt.ts";
 import type { Fetch } from "@/core/fetch.ts";
-import { Said } from "@/core/scm/transient.ts";
+import { ours, Said } from "@/core/scm/transient.ts";
 
 /**
  * GitHub App installation tokens (#183): wboard signs as its App, finds the org's installation, and mints a token for
@@ -94,8 +94,8 @@ export class GitHubApp {
         // Keep the kind, so isTransient still sees a network failure or a timeout, but never the runtime's text.
         const name = typeof error === "object" && error !== null ? (error as { name?: unknown }).name : undefined;
         if (name === "TimeoutError" || name === "AbortError")
-          throw new DOMException(`could not ${what}: timed out`, name);
-        throw new TypeError(`could not ${what}: GitHub could not be reached`);
+          throw ours(new DOMException(`could not ${what}: GitHub did not answer in time; try again shortly`, name));
+        throw ours(new TypeError(`could not ${what}: GitHub could not be reached; try again shortly`));
       });
     if (!response.ok) throw new AppTokenError(response.status, what);
     // A parse error can quote the body, which may hold a token, so it is replaced with wboard's own message.

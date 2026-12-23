@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { Said } from "@/core/scm/transient.ts";
+import { note } from "@/core/scm/note.ts";
+import { isOurs } from "@/core/scm/transient.ts";
 
 /** INSIDE is what a card says of a failure inside wboard, whose own text stays in the log. */
 export const INSIDE = "wboard hit an internal error; try again, or ask an org owner to check its log";
@@ -15,7 +16,14 @@ const ANTHROPIC: Record<number, string> = {
   429: "Anthropic's rate limit was reached; try again in a few minutes",
 };
 
-function anthropicWords(status: number): string {
+function anthropicWords({ status, message }: InstanceType<typeof Anthropic.APIError>): string {
+  // A failed connection has no status.
+  if (status === undefined) return "Anthropic could not be reached; try again in a few minutes";
+  if (/usage limits?/i.test(message)) {
+    const reset = /regain access on (\d{4}-\d{2}-\d{2})/.exec(message)?.[1];
+    const until = reset ? ` until ${reset}` : "";
+    return `Anthropic's usage limit is reached${until}; an org owner can raise it (HTTP ${status})`;
+  }
   const words = ANTHROPIC[status] ?? (status >= 500 ? "Anthropic is having trouble; try again in a few minutes" : "");
   return `${words || "Anthropic refused the request"} (HTTP ${status})`;
 }
@@ -27,18 +35,13 @@ function outside(detail: string): string | undefined {
   return undefined;
 }
 
-/** SECRET matches credentials an error's text might carry, so a log line never holds one. */
-const SECRET = /(sk-ant-|gh[a-z]_|github_pat_|bearer\s+)[\w.-]+/gi;
-
 /**
- * ourWords is what a card may say of a failure: its message when wboard wrote it, wboard's wording for the status when
- * Anthropic's API answered with it, else `short`. Anything but wboard's own message is logged, without credentials.
+ * ourWords is what a card may say of a failure: its message when wboard wrote it, wboard's wording when Anthropic's API
+ * failed, else `short`. Anything but wboard's own message is logged.
  */
 export function ourWords(error: unknown, short: string): string {
-  if (error instanceof Said) return error.message;
-  // No stack: it names this machine's paths, and a log line should read the same everywhere.
-  const detail = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
-  console.error("wboard:", detail.replace(SECRET, "$1[removed]"));
-  if (error instanceof Anthropic.APIError) return error.status ? anthropicWords(error.status) : short;
+  if (isOurs(error)) return error.message;
+  const detail = note(error);
+  if (error instanceof Anthropic.APIError) return anthropicWords(error);
   return outside(detail) ?? short;
 }

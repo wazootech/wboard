@@ -77,10 +77,10 @@ test("Anthropic's text never reaches a card, and a log line never holds a creden
     expect(log).toContain("org_123");
   }
   const [lost] = await quietly(() => ourWords(new Anthropic.APIConnectionError({ message: RAW }), "short"));
-  expect(lost).toBe("short");
+  expect(lost).toBe("Anthropic could not be reached; try again in a few minutes");
   const leaky = new Error(`Authorization: Bearer ${"x".repeat(8)} refused`);
   const [, log] = await quietly(() => ourWords(leaky, "short"));
-  expect(log).toContain("Bearer [removed]");
+  expect(log).toContain("[redacted]");
 });
 
 const SECRET = "ef".repeat(32);

@@ -1,6 +1,18 @@
 /** Said is a failure whose message wboard wrote for the person, so a page may show it as it is. */
 export class Said extends Error {}
 
+const marked = new WeakSet<Error>();
+
+/** ours marks an error of another class, such as a TypeError that says to retry, as one whose message wboard wrote. */
+export function ours<E extends Error>(error: E): E {
+  marked.add(error);
+  return error;
+}
+
+/** isOurs says whether wboard wrote an error's message, so it may be shown. */
+export const isOurs = (error: unknown): error is Error =>
+  error instanceof Said || (error instanceof Error && marked.has(error));
+
 /** TransientError is a provider failure worth retrying later: a rate limit, a 5xx, a timeout or a network error. */
 export class TransientError extends Said {
   constructor(message: string, options?: { cause?: unknown }) {

@@ -3,7 +3,7 @@ import type { Config } from "@/config/types.ts";
 import { type CachedTasks, type Snapshot, TaskCache } from "@/core/task-cache.ts";
 import type { Fetch } from "@/core/fetch.ts";
 import { configKey, taskReader } from "@/github/reader.ts";
-import { streamLines } from "@/web/ndjson.ts";
+import { boardWords, streamLines } from "@/web/ndjson.ts";
 
 const TASKS = "tasks";
 
@@ -18,7 +18,7 @@ export async function answerTasks(request: Request, cache: TaskCache, fetcher?: 
   if (!token) return Response.json({ error: "no token" }, { status: 401 });
   const { config } = (await request.json()) as TasksRequest;
   const reader = taskReader(token, config, fetcher);
-  return streamLines<Snapshot>((emit) => cache.read(configKey(config), reader, emit));
+  return streamLines<Snapshot>((emit) => cache.read(configKey(config), reader, emit), boardWords);
 }
 
 /**

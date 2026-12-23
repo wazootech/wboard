@@ -1,3 +1,4 @@
+import { githubWords } from "@/core/scm/note.ts";
 import type { GitHubAccess } from "@/backend/contract.ts";
 import { isTransient } from "@/core/scm/transient.ts";
 import type { Permissions } from "@/github/app-token.ts";
@@ -58,7 +59,7 @@ export function githubAccess(deps: AccessDeps): SourceWriter["access"] {
       return { ok: true, value, as: { account: "", handle: "wboard-fix" } };
     } catch (error) {
       if (isTransient(error)) throw error;
-      const detail = error instanceof Error ? error.message : String(error);
+      const detail = githubWords(error);
       return { ok: false, refusal: "unavailable", detail };
     }
   };

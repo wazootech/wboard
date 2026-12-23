@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { TaskCache } from "@/core/task-cache.ts";
 import type { Fetch } from "@/core/fetch.ts";
 import { deriveKey, importKey } from "@/hosted/crypto.ts";
@@ -175,4 +175,18 @@ test("a non-member is refused, and leaving the org cuts access", async () => {
   now += 5 * 60_000 + 1;
   expect((await call(token, body)).status).toBe(403);
   MEMBERS.add("bob");
+});
+
+test("a failed tool call answers in wboard's words, not a service's", async () => {
+  const boards = () => ({ fetch: () => Promise.reject(new Error("SQLITE_ERROR at org_123")) });
+  const body = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "wboard_next", arguments: {} } };
+  const headers = {
+    "content-type": "application/json",
+    authorization: `Bearer ${await tokenFor(grant("ada", "t-ada"))}`,
+  };
+  const request = new Request(`${H}/mcpco/mcp`, { method: "POST", headers, body: JSON.stringify(body) });
+  const logged = spyOn(console, "error").mockImplementation(() => {});
+  const said = await text(await serveMcp("mcpco", request, { ...deps, boards }));
+  logged.mockRestore();
+  expect(said).toContain("wboard hit an internal error");
 });

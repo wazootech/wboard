@@ -1,3 +1,4 @@
+import { githubWords } from "@/core/scm/note.ts";
 import type { TaskRef } from "@/backend/managed-agents-map.ts";
 import { JSON_TYPE, treeModes } from "@/github/files.ts";
 import { type GitHubRead, GitHubStatusError, githubGet } from "@/github/rest.ts";
@@ -25,7 +26,7 @@ async function get(
     return as === "json" ? await response.json() : await response.text();
   } catch (error) {
     if (isTransient(error)) {
-      throw new TransientError(error instanceof Error ? error.message : "GitHub failed", { cause: error });
+      throw new TransientError(githubWords(error), { cause: error });
     }
     throw error;
   }
