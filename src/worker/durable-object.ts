@@ -127,15 +127,7 @@ export class PresenceObject {
   private events = (): EventLog => (this.eventLog ??= new EventLog(durableLogSql(this.ctx.storage), this.orgName));
 
   /** fetch serves a request the Worker routed here, which names the org in a header. */
-  async fetch(request: Request): Promise<Response> {
-    try {
-      return await this.route(request);
-    } catch (error) {
-      return orUnavailable(error);
-    }
-  }
-
-  private route(request: Request): Promise<Response> {
+  fetch(request: Request): Promise<Response> {
     this.org = request.headers.get(ORG_HEADER) ?? this.org;
     const path = new URL(request.url).pathname;
     // The repository registry of #250, and the names its backfill report lists.
@@ -178,9 +170,9 @@ export class PresenceObject {
     }
     if (isExportApi(path)) {
       const host = { org: this.orgName, log: () => this.events(), ...this.env, identify: this.identify };
-      return handleEventsApi(request, { ...host, storage: this.ctx.storage });
+      return handleEventsApi(request, { ...host, storage: this.ctx.storage }).catch(orUnavailable);
     }
-    if (isMessagesApi(path)) return handleMessagesApi(request, api(this.identify));
+    if (isMessagesApi(path)) return handleMessagesApi(request, api(this.identify)).catch(orUnavailable);
     if (path.startsWith(LEASES_PATH)) return handleLeases(request, this.hub);
     if (path.startsWith(SPEND_PATH)) return handleSpend(request, this.spend(), this.events());
     return this.hub.fetch(request);
