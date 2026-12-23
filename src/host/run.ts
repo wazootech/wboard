@@ -4,9 +4,10 @@ import { dollars, readReport } from "@/backend/goal.ts";
 import { readReview } from "@/backend/review-policy/read-review.ts";
 import { blockersOf, findingsOf, refusalOf } from "@/backend/review-policy/verdict.ts";
 import type { Config } from "@/config/types.ts";
-import { ARGV_MAX, HEARTBEAT_MS, type RunProcess, type Running } from "@/host/headless.ts";
-import { fillCommand, type Place, placeTask } from "@/host/plan.ts";
+import { ARGV_MAX, HEARTBEAT_MS, type RunProcess, type Running, type RunResult } from "@/host/headless.ts";
+import { type Place, placeTask } from "@/host/plan.ts";
 import { type PrepDeps, prepareRole } from "@/host/run-prep.ts";
+import { emptyFolders } from "@/host/scratch.ts";
 import { loggable } from "@/host/stderr.ts";
 import { type HostStatus, REASON_MAX, type RunMessage } from "@/presence/run-wire.ts";
 
@@ -48,17 +49,16 @@ const ended = (id: string, reason: string, extra: Extra = {}): HostStatus => ({
 function finish(
   message: RunMessage,
   place: Place,
-  code: number,
-  stdout: string,
-  stderr: string,
-  signal: string | undefined,
+  { code, stdout, stderr, signal }: RunResult,
+  seconds: number,
   deps: RunDeps,
 ): HostStatus {
   const { id, harness, role } = message;
   const out = agentFor(harness).readResult(stdout);
   if (out.listCents !== undefined)
     deps.log(`${id} on ${place.task} ended: ${dollars(out.listCents)} at list price, paid by your subscription`);
-  const usage = out.usage ? { usage: out.usage } : {};
+  // Every host run counts as a subscription's, so it costs wboard nothing, until #397 records who paid.
+  const usage = out.usage ? { usage: { activeSeconds: seconds, ...out.usage, cents: 0 } } : {};
   const { text, spoiled } = out;
   if (role.kind === "reviewer") {
     const review = readReview(text);
@@ -135,27 +135,37 @@ export async function handleRun(message: RunMessage, deps: RunDeps): Promise<Hos
       deps.log(`${id} on ${place.task} was ended by the server before it started; not launching it`);
       return ended(id, "stopped", { failed: true });
     }
-    // A command without `{prompt}` gets the prompt on stdin, as `claude -p` reads it: a reviewer's diff is too long
-    // for a Windows command line.
-    const stdin = command.some((part) => part.includes("{prompt}")) ? undefined : prompt;
-    const argv = fillCommand(command, { prompt, cwd, task: place.task, model: message.model });
+    const start = agentFor(harness).startRun({
+      command,
+      role: message.role.kind,
+      prompt,
+      cwd,
+      task: place.task,
+      model: message.model,
+    });
+    const { argv, input } = start;
     const length = argv.reduce((sum, part) => sum + part.length + 1, 0);
     if (length > ARGV_MAX) {
       const reason = `the ${message.role.kind}'s command line would be ${length} characters, past ${ARGV_MAX}; drop {prompt} from host.runs.${harness} so the prompt goes on stdin`;
       return ended(id, reason, { failed: true });
     }
     // No WBOARD_TASK: wboard's hooks leave the run alone, and the lease stays the one the server holds for it.
-    const running = deps.process(argv, cwd, { WBOARD_RUN: id, WBOARD_ROLE: message.role.kind, ...env }, stdin);
+    const began = Date.now();
+    const folders = emptyFolders(start.emptyFolders);
+    const given = { ...start.env, ...folders.env, WBOARD_RUN: id, WBOARD_ROLE: message.role.kind, ...env };
+    const running = deps.process(argv, cwd, given, input);
     deps.running.set(id, running);
     alive();
     const heartbeat = setInterval(alive, HEARTBEAT_MS);
-    const { code, stdout, stderr, signal, heldOpen } = await running.done.finally(() => clearInterval(heartbeat));
-    if (heldOpen) deps.log(`${id} on ${place.task}: ${LEFT_RUNNING}`);
+    const result = await running.done.finally(() => {
+      clearInterval(heartbeat);
+      folders.remove();
+    });
+    const seconds = Math.max(0, Math.round((Date.now() - began) / 1000));
+    if (result.heldOpen) deps.log(`${id} on ${place.task}: ${LEFT_RUNNING}`);
     const stopped = deps.running.get(id) !== running;
     deps.running.delete(id);
-    return stopped
-      ? ended(id, "stopped", { failed: true })
-      : finish(message, place, code, stdout, stderr, signal, deps);
+    return stopped ? ended(id, "stopped", { failed: true }) : finish(message, place, result, seconds, deps);
   } catch (error) {
     deps.stopped?.delete(id);
     return ended(id, error instanceof Error ? error.message : String(error), { failed: true });
