@@ -1,30 +1,46 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { withoutCredentials } from "@/host/no-credentials.ts";
+import { reviewClone } from "@/host/review-clone.ts";
 import { git, reviewerRepo } from "./fixtures/reviewer-repo.ts";
 
 // Each test starts real git many times, which is slow on Windows.
 setDefaultTimeout(120_000);
 
 let repo: ReturnType<typeof reviewerRepo>;
+const env = { ...process.env };
 beforeEach(() => void (repo = reviewerRepo()));
-afterEach(() => repo.remove());
+afterEach(() => {
+  for (const name of ["GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "GIT_TEMPLATE_DIR"])
+    if (env[name] === undefined) delete process.env[name];
+    else process.env[name] = env[name];
+  repo.remove();
+});
+
+/** ownConfig gives the host's git only `text` as its config, whatever this computer has. */
+function ownConfig(text: string): void {
+  const file = join(repo.root, "gitconfig");
+  writeFileSync(file, text);
+  process.env.GIT_CONFIG_GLOBAL = file;
+  process.env.GIT_CONFIG_NOSYSTEM = "1";
+}
+
+const record = (id: string) => join(repo.repoDir, ".git", "wboard", "reviews", `wboard-7-review-${id}`);
 
 describe("a reviewer that changes its clone has its review discarded (#396)", () => {
   const changes: [string, string, string][] = [
-    ["edits a file", `fs.writeFileSync("a.txt", "three\\n");`, "1 file(s), such as a.txt"],
+    ["edits a file", `fs.writeFileSync("a.txt", "three\\n");`, "1 tracked file(s), such as a.txt"],
     ["deletes a file", `fs.rmSync("a.txt");`, "such as a.txt"],
-    ["adds a file", `fs.writeFileSync("new.txt", "x");`, "such as new.txt"],
     ["commits", `fs.writeFileSync("a.txt", "3"); git("commit", "-am", "x");`, "its commit or branches"],
     ["commits nothing new", `git("commit", "--allow-empty", "-m", "x");`, "its commit or branches"],
     ["makes a branch", `git("branch", "mine");`, "its commit or branches"],
+    ["removes a remote branch", `git("update-ref", "-d", "refs/remotes/origin/main");`, "its commit or branches"],
     ["only stages a removal", `git("rm", "--cached", "-q", "a.txt");`, "its staged files"],
     ["changes a setting", `git("config", "core.fsmonitor", "echo");`, "its git settings or hooks"],
     [
-      "hides a new file behind a new ignore file",
-      `fs.mkdirSync("d"); fs.writeFileSync("d/.gitignore", "*"); fs.writeFileSync("d/x", "1");`,
-      "d/.gitignore",
+      "adds an attributes rule",
+      `fs.mkdirSync(".git/info", { recursive: true }); fs.writeFileSync(".git/info/attributes", "* -text");`,
+      "its git settings or hooks",
     ],
   ];
   test.each(changes)("%s", async (_name, script, said) => {
@@ -33,17 +49,22 @@ describe("a reviewer that changes its clone has its review discarded (#396)", ()
     expect(status.reason).toStartWith("review refused: the reviewer");
     expect(status.reason).toContain(said);
     expect(status.review).toBeUndefined();
-    expect(existsSync(repo.clone)).toBe(false);
+    expect(existsSync(repo.cloneOf("hr_1"))).toBe(false);
   });
 
-  test("a reviewer that only reads, and builds into ignored folders, keeps its verdict", async () => {
+  test("a reviewer that only reads keeps its verdict", async () => {
     const status = await repo.review(`
       git("status"); git("log", "-1"); git("diff", "origin/main...HEAD");
-      fs.mkdirSync("build"); fs.writeFileSync("build/out.js", "x"); fs.writeFileSync("build/.gitignore", "*");
       if (fs.readFileSync("a.txt", "utf8").trim() !== "two") process.exit(3);`);
     expect(status).toMatchObject({ reason: "end_turn", review: { verdict: "merge" } });
-    expect(existsSync(repo.clone)).toBe(false);
+    expect(existsSync(repo.cloneOf("hr_1"))).toBe(false);
   });
+});
+
+test("new files, such as a lockfile or a scratch test, are logged and keep the verdict", async () => {
+  const status = await repo.review(`fs.writeFileSync("bun.lock", "x"); fs.writeFileSync("scratch.test.ts", "x");`);
+  expect(status.review?.verdict).toBe("merge");
+  expect(repo.logs.join("\n")).toMatch(/left 2 new file\(s\), such as .*bun\.lock/);
 });
 
 test("a hook or a setting a reviewer adds never reaches the main checkout", async () => {
@@ -60,50 +81,88 @@ test("a hook or a setting a reviewer adds never reaches the main checkout", asyn
   expect(existsSync(join(repo.repoDir, "planted"))).toBe(false);
 });
 
-test("a reviewer's git cannot reach an SSH remote, whatever ssh program is set", async () => {
-  const marker = join(repo.root, "ssh-ran").replaceAll("\\", "/");
-  const status = await repo.review(`
-    const env = { ...process.env, GIT_SSH: "not-used" };
-    const ssh = 'echo > "${marker}";';
-    const ran = spawnSync("git", ["-c", "core.sshCommand=" + ssh, "ls-remote", "git@example.invalid:a/b"], { env });
-    if (ran.status === 0 || !String(ran.stderr).includes("no git over SSH")) process.exit(3);`);
-  expect(status.review?.verdict).toBe("merge");
-  expect(existsSync(marker)).toBe(false);
-});
-
 test("a link a reviewer left is removed, never followed", async () => {
   const outside = join(repo.root, "outside");
   mkdirSync(outside);
   writeFileSync(join(outside, "keep"), "x");
   await repo.review(`fs.symlinkSync(${JSON.stringify(outside)}, "link", "junction");`);
-  expect(existsSync(repo.clone)).toBe(false);
+  expect(existsSync(repo.cloneOf("hr_1"))).toBe(false);
   expect(existsSync(join(outside, "keep"))).toBe(true);
 });
 
-test("a clone left by a run that was stopped halfway is made again", async () => {
-  mkdirSync(join(repo.clone, ".git"), { recursive: true });
-  writeFileSync(join(repo.clone, ".git", "wboard-review-clone"), "");
-  writeFileSync(join(repo.clone, "half"), "x");
-  expect((await repo.review("")).review?.verdict).toBe("merge");
+test("a reviewer that deletes its .git loses its review, and the next one runs", async () => {
+  const status = await repo.review(`fs.rmSync(".git", { recursive: true, force: true });`);
+  expect(status.reason).toStartWith("review refused:");
+  expect(existsSync(repo.cloneOf("hr_1"))).toBe(false);
+  expect((await repo.review("", "hr_2")).review?.verdict).toBe("merge");
 });
 
-test("a folder wboard did not make, and an old review worktree, are left alone", async () => {
+test("a second clone leaves one in use alone, and removes what an ended run left", async () => {
+  git(repo.repoDir, "fetch", "--quiet", "origin", "pull/2/head");
+  const running = reviewClone(repo.repoDir, repo.cloneOf("hr_a"), repo.head);
+  mkdirSync(repo.cloneOf("hr_old"), { recursive: true });
+  writeFileSync(record("hr_old"), "");
+  expect((await repo.review("", "hr_b")).review?.verdict).toBe("merge");
+  expect(existsSync(repo.cloneOf("hr_a"))).toBe(true);
+  expect(existsSync(repo.cloneOf("hr_old"))).toBe(false);
+  expect(existsSync(record("hr_old"))).toBe(false);
+  running.remove();
+});
+
+test("a cleanup that fails never fails a review", async () => {
+  // A record that is a folder cannot be removed as a file.
+  mkdirSync(record("hr_old"), { recursive: true });
+  const status = await repo.review(`
+    const own = ${JSON.stringify(record("hr_1"))};
+    fs.rmSync(own); fs.mkdirSync(own);`);
+  expect(status.review?.verdict).toBe("merge");
+  expect(repo.logs.join("\n")).toContain("could not remove the reviewer's clone");
+});
+
+test("a folder this host did not make, and an old review worktree, are left alone", async () => {
   const old = `${repo.worktree}-review`;
   git(repo.repoDir, "worktree", "add", "--quiet", "--detach", old);
   writeFileSync(join(old, "mine"), "x");
   expect((await repo.review("")).review?.verdict).toBe("merge");
   expect(existsSync(join(old, "mine"))).toBe(true);
   expect(repo.logs.join("\n")).toContain("old review worktree");
-  mkdirSync(repo.clone, { recursive: true });
-  writeFileSync(join(repo.clone, "mine"), "x");
-  const status = await repo.review("");
-  expect(status).toMatchObject({ failed: true, reason: expect.stringContaining("is not a review clone") });
-  expect(existsSync(join(repo.clone, "mine"))).toBe(true);
+  mkdirSync(repo.cloneOf("hr_2"), { recursive: true });
+  writeFileSync(join(repo.cloneOf("hr_2"), "mine"), "x");
+  const status = await repo.review("", "hr_2");
+  expect(status).toMatchObject({ failed: true, reason: expect.stringContaining("left alone") });
+  expect(existsSync(join(repo.cloneOf("hr_2"), "mine"))).toBe(true);
 });
 
-test("what a reviewer writes to its global git config is gone before the next review", () => {
-  const file = withoutCredentials(repo.repoDir).GIT_CONFIG_GLOBAL as string;
-  writeFileSync(file, "[core]\n\thooksPath = planted\n");
-  withoutCredentials(repo.repoDir);
-  expect(readFileSync(file, "utf8")).toBe("");
+test("a run ID that would leave the folder is refused", async () => {
+  expect((await repo.review("", "x/../../y")).reason).toStartWith("not a run ID");
+});
+
+test("hooks from the person's git template are not put in a clone", async () => {
+  const template = join(repo.root, "template");
+  mkdirSync(join(template, "hooks"), { recursive: true });
+  writeFileSync(join(template, "hooks", "pre-commit"), "#!/bin/sh\n");
+  process.env.GIT_TEMPLATE_DIR = template;
+  const status = await repo.review(`if (fs.existsSync(".git/hooks/pre-commit")) process.exit(3);`);
+  expect(status.review?.verdict).toBe("merge");
+});
+
+test("a repository with LFS is checked out without its remote", async () => {
+  const attributes = join(repo.root, "attributes").replaceAll("\\", "/");
+  writeFileSync(attributes, "a.txt filter=lfs\n");
+  ownConfig(`[core]\n\tattributesFile = ${attributes}\n[filter "lfs"]\n\tsmudge = false\n\trequired = true\n`);
+  expect((await repo.review("")).review?.verdict).toBe("merge");
+});
+
+test("a shallow checkout gives a shallow clone whose history reads", async () => {
+  repo.remove();
+  repo = reviewerRepo({ shallow: true });
+  expect((await repo.review(`git("log", "--oneline");`)).review?.verdict).toBe("merge");
+});
+
+test.if(process.platform === "win32")("a path past 260 characters is checked out and removed", async () => {
+  repo.remove();
+  repo = reviewerRepo({ longPath: true });
+  ownConfig("");
+  expect((await repo.review(`git("status");`)).review?.verdict).toBe("merge");
+  expect(existsSync(repo.cloneOf("hr_1"))).toBe(false);
 });

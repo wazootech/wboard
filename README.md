@@ -657,13 +657,13 @@ then:
 
 - builds each prompt itself from the run's role; the server sends only the work item, the role, the model and the budget;
 - runs a writer and a fixer in `worktrees/<repo>/wboard-<number>`, and a reviewer in a new clone beside it
-  (`wboard-<number>-review-clone`), with the pull request's head checked out, reading the issue and diff with your own
+  (`wboard-<number>-review-<run>`), with the pull request's head checked out, reading the issue and diff with your own
   token. The clone has its own git config and hooks and no remote, borrows the checkout's git objects, and leaves LFS
   files as pointers. It is deleted after the review;
-- runs the reviewer without your `gh` login and git credential helpers, and with git over SSH turned off. These stop
-  mistakes, not an agent that works around them: it still runs as you;
-- discards a review whose clone changed (commit, branches, git settings, hooks, staged or other files; new files your
-  ignore rules cover do not count), and the card says why. An old `-review` worktree is left in place: remove it with
+- runs the reviewer without your `gh` login and git credential helpers; an SSH key in your agent stays reachable, so its goal still says to
+  change nothing;
+- discards a review that changed a tracked file, the commit, a branch, the staged files or git's settings in its clone,
+  and the card says why. New files are only logged. An old `-review` worktree is left in place: remove it with
   `git worktree remove`;
 - keeps a reviewer's findings in the checkout's `.git/wboard/` folder for the fixer, and sends the board the last
   line's reading, token counts, each finding's severity, path and line number, and a hash of the output. Transcripts

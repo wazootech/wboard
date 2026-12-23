@@ -146,7 +146,7 @@ export async function handleRun(message: RunMessage, deps: RunDeps): Promise<Hos
     deps.running.delete(id);
     return stopped
       ? ended(id, "stopped", { failed: true })
-      : finish(message, place, code, stdout, stderr, signal, deps, clone?.changed());
+      : finish(message, place, code, stdout, stderr, signal, deps, clone?.changed(deps.log));
   } catch (error) {
     deps.stopped?.delete(id);
     return ended(id, error instanceof Error ? error.message : String(error), { failed: true });

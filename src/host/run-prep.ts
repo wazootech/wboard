@@ -1,7 +1,7 @@
 import { readMaterialFrom } from "@/backend/review-policy/material.ts";
 import { pullIn } from "@/backend/review-policy/pull.ts";
 import type { ReviewSource } from "@/core/scm/review-source.ts";
-import type { FindingsStore } from "@/host/findings.ts";
+import { type FindingsStore, RUN_ID } from "@/host/findings.ts";
 import type { Isolate } from "@/host/no-credentials.ts";
 import type { Checkout, ReviewCheckout } from "@/host/review-clone.ts";
 import { ensureWorktree, type Exec } from "@/host/launch.ts";
@@ -84,7 +84,8 @@ export async function prepareRole(message: RunMessage, place: Place, deps: PrepD
   const material = await readWithRetry(() => readMaterialFrom(task, pull, deps.source), deps);
   if (role.head && material.headSha !== role.head)
     throw new PlanError(`the pull request moved past ${role.head.slice(0, 12)} after the review was asked`);
-  const cwd = `${worktree}-review-clone`;
+  if (!RUN_ID.test(message.id)) throw new PlanError(`not a run ID: ${message.id.slice(0, 40)}`);
+  const cwd = `${worktree}-review-${message.id}`;
   const clone = checkoutHead(place, cwd, material.headSha, pull, deps);
   const ask = { task, pullRequest: role.pullRequest, round: role.round, maxRounds: role.maxRounds };
   return { cwd, prompt: reviewerPrompt(ask, material, cwd), env: deps.isolate(place.repoDir), clone };

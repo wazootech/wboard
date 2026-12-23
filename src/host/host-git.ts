@@ -25,10 +25,3 @@ export function hostGit(args: string[], options: { input?: string; env?: Record<
     stderr: result.stderr || result.error?.message || "",
   };
 }
-
-/** commonDirOf is a checkout's shared `.git` folder, as an absolute path; it throws when git cannot say. */
-export function commonDirOf(repoDir: string): string {
-  const ran = hostGit(["-C", repoDir, "rev-parse", "--path-format=absolute", "--git-common-dir"]);
-  if (ran.code !== 0) throw new Error(`could not find ${repoDir}'s git folder: ${ran.stderr.trim()}`);
-  return ran.stdout.trim();
-}

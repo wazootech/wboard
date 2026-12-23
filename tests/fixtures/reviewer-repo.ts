@@ -2,13 +2,14 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { parseConfig } from "@/config/parse.ts";
 import type { ReviewSource } from "@/core/scm/review-source.ts";
 import { runProcess } from "@/host/headless.ts";
 import { execSync } from "@/host/launch.ts";
 import { withoutCredentials } from "@/host/no-credentials.ts";
 import { reviewClone } from "@/host/review-clone.ts";
-import { handleRun, type RunDeps } from "@/host/run.ts";
+import { handleRun } from "@/host/run.ts";
 import type { HostStatus, RunMessage } from "@/presence/run-wire.ts";
 
 /** git runs real git in `dir` and returns what it printed; it throws when git fails. */
@@ -24,20 +25,27 @@ const PULL = "https://github.com/acme/app/pull/2";
 /**
  * reviewerRepo is a host's `repos/app` checkout in a temporary folder, with a local origin that holds pull request 2.
  * `review` runs the real `handleRun` for a reviewer whose agent is the script it is given, run by this runtime.
+ * `shallow` gives the checkout only the last commit of the base branch; `longPath` adds a file past 260 characters.
  */
-export function reviewerRepo() {
+export function reviewerRepo({ shallow = false, longPath = false } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "wboard-review-")));
   const origin = join(root, "origin");
   const repoDir = join(root, "repos", "app");
   mkdirSync(origin, { recursive: true });
   git(origin, "init", "--quiet", "--initial-branch=main");
+  git(origin, "commit", "--quiet", "--allow-empty", "-m", "first");
   writeFileSync(join(origin, "a.txt"), "one\n");
   writeFileSync(join(origin, ".gitignore"), "build/\n");
   git(origin, "add", "-A");
   git(origin, "commit", "--quiet", "-m", "base");
-  git(root, "clone", "--quiet", origin, repoDir);
+  git(root, "clone", "--quiet", ...(shallow ? ["--depth", "1"] : []), pathToFileURL(origin).href, repoDir);
   writeFileSync(join(origin, "a.txt"), "two\n");
-  git(origin, "commit", "--quiet", "-am", "change");
+  git(origin, "add", "a.txt");
+  if (longPath) {
+    const name = ["d", "e", "f"].map((part) => part.repeat(90)).join("/");
+    git(origin, "update-index", "--add", "--cacheinfo", `100644,${git(origin, "hash-object", "-w", "a.txt")},${name}`);
+  }
+  git(origin, "commit", "--quiet", "-m", "change");
   const head = git(origin, "rev-parse", "HEAD");
   git(origin, "update-ref", "refs/pull/2/head", head);
   const worktree = join(root, "worktrees", "app", "wboard-7");
@@ -56,7 +64,7 @@ export function reviewerRepo() {
       readPatch: async () => ({ text: "diff" }),
     },
   } as unknown as ReviewSource;
-  const review = (script: string, extra: Partial<RunDeps> = {}): Promise<HostStatus> => {
+  const review = (script: string, id = "hr_1"): Promise<HostStatus> => {
     const agent = join(root, "agent.mjs");
     writeFileSync(
       agent,
@@ -74,7 +82,7 @@ console.log("BLOCKERS: 0\\nWBOARD: REVIEW MERGE");`,
     });
     const run: RunMessage = {
       type: "run",
-      id: "hr_1",
+      id,
       task: "acme/app#7",
       harness: "any",
       role: { kind: "reviewer", pullRequest: PULL, round: 1, maxRounds: 2 },
@@ -96,9 +104,9 @@ console.log("BLOCKERS: 0\\nWBOARD: REVIEW MERGE");`,
       process: runProcess,
       running: new Map(),
       report: () => {},
-      ...extra,
     });
   };
   const remove = () => rmSync(root, { recursive: true, force: true, maxRetries: 3 });
-  return { root, repoDir, head, worktree, clone: `${worktree}-review-clone`, logs, review, remove };
+  const cloneOf = (id: string) => `${worktree}-review-${id}`;
+  return { root, repoDir, head, worktree, cloneOf, logs, review, remove };
 }

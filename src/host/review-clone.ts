@@ -1,34 +1,39 @@
 import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { REFUSED } from "@/backend/review-policy/verdict.ts";
 import { changesSince, cloneState } from "@/host/clone-state.ts";
-import { commonDirOf, hostGit } from "@/host/host-git.ts";
+import { hostGit } from "@/host/host-git.ts";
 import { PlanError } from "@/host/plan.ts";
 
 /** ReviewCheckout is the folder one review reads, until it is removed. */
 export interface ReviewCheckout {
-  /** changed is why the review does not count, or undefined when the clone is as it was made. */
-  changed(): string | undefined;
+  /** changed is why the review does not count, or undefined when it does; it logs the new files. */
+  changed(log: (line: string) => void): string | undefined;
   remove(): void;
 }
 
-/** Checkout makes a reviewer's clone of `repoDir` at `sha` in the folder `cwd`. */
+/** Checkout makes a reviewer's clone of `repoDir` at `sha` in the folder `cwd`, which is one run's own. */
 export type Checkout = (repoDir: string, cwd: string, sha: string) => ReviewCheckout;
 
-/** MARKER is the file in a clone's `.git` that says wboard made the folder, so wboard may delete it. */
-const MARKER = "wboard-review-clone";
+/** live holds the folders of the reviews in progress, which a cleanup leaves alone. */
+const live = new Set<string>();
 
-/**
- * removeClone deletes a review clone, and nothing wboard did not make. `.git` goes last, so a removal that a locked
- * file stopped can be tried again.
- */
-export function removeClone(cwd: string): void {
-  if (!existsSync(cwd)) return;
-  if (readdirSync(cwd).length > 0 && !existsSync(join(cwd, ".git", MARKER)))
-    throw new PlanError(`${cwd} is not a review clone wboard made, so it is left alone; move it to run this review`);
-  const gone = { recursive: true, force: true, maxRetries: 3, retryDelay: 200 };
-  for (const name of readdirSync(cwd)) if (name !== ".git") rmSync(join(cwd, name), gone);
-  rmSync(cwd, gone);
+// A record is an empty file, named as its clone's folder, that says this host made the folder.
+function drop(cwd: string, record: string): void {
+  rmSync(cwd, { recursive: true, force: true });
+  rmSync(record, { force: true });
+}
+
+/** removeEnded deletes, best effort, the clones this host made in `folder` for runs that are no longer in progress. */
+function removeEnded(records: string, folder: string): void {
+  for (const name of existsSync(records) ? readdirSync(records) : []) {
+    const cwd = join(folder, name);
+    try {
+      if (!live.has(cwd)) drop(cwd, join(records, name));
+    } catch {
+      // A locked file keeps the folder and its record for a later review; this one goes on.
+    }
+  }
 }
 
 function git(args: string[]): string {
@@ -47,8 +52,6 @@ const NO_LFS = ["-c", "filter.lfs.smudge=", "-c", "filter.lfs.process=", "-c", "
  */
 function clone(commonDir: string, cwd: string, sha: string): void {
   const dotGit = join(cwd, ".git");
-  mkdirSync(dotGit, { recursive: true });
-  writeFileSync(join(dotGit, MARKER), "");
   git(["init", "--quiet", "--template=", cwd]);
   const objects = join(commonDir, "objects").replaceAll("\\", "/");
   writeFileSync(join(dotGit, "objects", "info", "alternates"), `${objects}\n`);
@@ -56,35 +59,35 @@ function clone(commonDir: string, cwd: string, sha: string): void {
   const refs = ["for-each-ref", "--format=%(objectname) %(refname)", "refs/remotes/origin"];
   writeFileSync(join(dotGit, "packed-refs"), git([`--git-dir=${commonDir}`, ...refs]));
   git(["-C", cwd, "config", "core.longpaths", "true"]);
-  // The person's own hooks do not run for a checkout made for a reviewer.
-  const hooks = ["-c", `core.hooksPath=${join(dotGit, "no-hooks")}`];
-  git(["-C", cwd, ...hooks, ...NO_LFS, "checkout", "--quiet", "--detach", sha]);
+  git(["-C", cwd, ...NO_LFS, "checkout", "--quiet", "--detach", sha]);
 }
 
 /**
- * reviewClone is the real Checkout. Each review gets a new clone, so nothing a reviewer left is ever used again, and
- * its state is read before the reviewer starts and held in the host's memory, out of the reviewer's reach.
+ * reviewClone is the real Checkout. Each run gets a new clone, so nothing a reviewer left is ever used again, and its
+ * state is read before the reviewer starts and held in the host's memory, out of the reviewer's reach. It deletes only
+ * folders it has a record of, in the checkout's `.git/wboard/reviews/`, and a folder it cannot delete waits.
  */
 export const reviewClone: Checkout = (repoDir, cwd, sha) => {
-  const commonDir = commonDirOf(repoDir);
-  removeClone(cwd);
-  try {
-    clone(commonDir, cwd, sha);
-  } catch (error) {
-    removeClone(cwd);
-    throw error;
-  }
+  const commonDir = join(repoDir, ".git");
+  const records = join(commonDir, "wboard", "reviews");
+  removeEnded(records, dirname(cwd));
+  if (existsSync(cwd)) throw new PlanError(`${cwd} exists and was not made for this run, so it is left alone`);
+  const record = join(records, basename(cwd));
+  mkdirSync(records, { recursive: true });
+  writeFileSync(record, "");
+  clone(commonDir, cwd, sha);
   const before = cloneState(commonDir, cwd);
+  live.add(cwd);
   return {
-    changed() {
-      let found: string | undefined;
-      try {
-        found = changesSince(before, commonDir, cwd);
-      } catch {
-        return `${REFUSED}its checkout could not be checked for changes, so the verdict does not count`;
-      }
-      return found && `${REFUSED}the reviewer changed ${found}. The verdict does not count`;
+    changed(log) {
+      const { counted, added } = changesSince(before, commonDir, cwd);
+      const first = added.slice(0, 3).join(", ");
+      if (added.length > 0) log(`${cwd}: the reviewer left ${added.length} new file(s), such as ${first}`);
+      return counted && `${REFUSED}the reviewer changed ${counted}. The verdict does not count`;
     },
-    remove: () => removeClone(cwd),
+    remove() {
+      live.delete(cwd);
+      drop(cwd, record);
+    },
   };
 };
