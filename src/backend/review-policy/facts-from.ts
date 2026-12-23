@@ -3,6 +3,7 @@ import type { ReviewFacts } from "@/backend/review-policy/facts.ts";
 import type { ReviewRecord } from "@/backend/review-policy/record.ts";
 import type { Fact } from "@/core/scm/fact.ts";
 import type { ChangeView, CheckResult } from "@/core/scm/view.ts";
+import { Said } from "@/core/scm/transient.ts";
 
 /** PatchFacts is what a change's patch gives the gate: every path it touches, and the first mode problem, if any. */
 export interface PatchFacts {
@@ -16,7 +17,7 @@ const CI: Record<CheckResult, CheckState> = { passed: "green", pending: "pending
 /** unreadable is the error an unknown fact throws: ChecksUnreadable for a cut-short list, else the original reason. */
 const unreadable = (fact: Unknown): Error => {
   const { reason } = fact;
-  const error = reason === new ChecksUnreadable().message ? new ChecksUnreadable() : new Error(reason);
+  const error = reason === new ChecksUnreadable().message ? new ChecksUnreadable() : new Said(reason);
   unknownChecks.set(error, fact);
   return error;
 };

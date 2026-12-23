@@ -1,6 +1,7 @@
 import { parseTask } from "@/backend/managed-agents-map.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { SyncDeps } from "@/worker/cloud-sync.ts";
+import { Said } from "@/core/scm/transient.ts";
 
 /**
  * Keeping a fixer's GitHub token alive (#183). A fixer pushes with an App token that lasts an hour, and may run for two,
@@ -22,7 +23,7 @@ export async function rotateFixer(deps: SyncDeps, record: RunRecord): Promise<bo
   const ref = parseTask(record.task);
   const repo = ref && (await deps.review?.directory.resolve(`${ref.owner}/${ref.repo}`));
   const result = repo && (await deps.review?.provider.write.access(repo, ["push_branch", "open_change"]));
-  if (result && !result.ok && result.refusal === "unavailable") throw new Error(result.detail);
+  if (result && !result.ok && result.refusal === "unavailable") throw new Said(result.detail);
   if (!result?.ok || !result.value.expiresAt) return false;
   const { token, expiresAt } = result.value;
   await deps.adapter.rotateGitHub(record.nativeId, { token, expiresAt });

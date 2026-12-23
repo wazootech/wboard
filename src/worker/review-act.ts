@@ -7,7 +7,7 @@ import type { ReviewAction } from "@/backend/review-policy/record.ts";
 import type { ReviewSettings } from "@/backend/review-policy/reviewer.ts";
 import type { Verdict } from "@/backend/review-policy/verdict.ts";
 import type { RunRecord } from "@/core/run.ts";
-import { isTransient } from "@/core/scm/transient.ts";
+import { isTransient, Said } from "@/core/scm/transient.ts";
 import { type Reading, readFor, withSeals } from "@/worker/review-seals.ts";
 import type { SyncDeps } from "@/worker/cloud-sync.ts";
 import { decide } from "@/worker/review-decide.ts";
@@ -61,7 +61,7 @@ async function merge(
   if (result.ok) return { ...decision, mergeSha: result.value.id, deploy: "pending" };
   if (result.refusal === "not_granted") return refused();
   if (result.refusal === "refused") return unmerged(`acting on the review failed: ${result.detail}`);
-  throw new Error(result.detail);
+  throw new Said(result.detail);
 }
 
 /** repoOf is the task's repository as the provider names it, or undefined for a task that is no repository issue. */
@@ -129,7 +129,7 @@ async function fixAccess(settings: ReviewSettings, task: string): Promise<FixAcc
       return {
         access: { token: result.value.token, ...(result.value.expiresAt && { expiresAt: result.value.expiresAt }) },
       };
-    return result.refusal === "unavailable" ? { error: new Error(result.detail) } : {};
+    return result.refusal === "unavailable" ? { error: new Said(result.detail) } : {};
   } catch (error) {
     return { error };
   }

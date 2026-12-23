@@ -1,7 +1,7 @@
 import type { TaskRef } from "@/backend/managed-agents-map.ts";
 import { JSON_TYPE, treeModes } from "@/github/files.ts";
 import { type GitHubRead, GitHubStatusError, githubGet } from "@/github/rest.ts";
-import { isTransient, TransientError } from "@/core/scm/transient.ts";
+import { isTransient, TransientError, Said } from "@/core/scm/transient.ts";
 import type { ChangedFile, Comparison, PullEnd, ScopeSource } from "@/core/seal/source.ts";
 
 const DIFF_TYPE = "application/vnd.github.diff";
@@ -45,7 +45,7 @@ interface CompareJson {
 
 /** fileOf reads one compare file entry, or throws when it has no name. */
 function fileOf(file: FileJson): ChangedFile {
-  if (typeof file.filename !== "string") throw new Error("GitHub listed a file without a name");
+  if (typeof file.filename !== "string") throw new Said("GitHub listed a file without a name");
   return {
     filename: file.filename,
     ...(typeof file.previous_filename === "string" && { previous_filename: file.previous_filename }),
@@ -81,7 +81,7 @@ export function githubSource(read: GitHubRead, ref: TaskRef): ScopeSource {
         const path = `/git/ref/heads/${branch.split("/").map(encodeURIComponent).join("/")}`;
         const json = (await get(read, ref, path, JSON_TYPE, "json")) as { object?: { sha?: unknown } };
         const sha = json.object?.sha;
-        if (typeof sha !== "string") throw new Error("GitHub gave a branch without a commit");
+        if (typeof sha !== "string") throw new Said("GitHub gave a branch without a commit");
         return sha;
       } catch (error) {
         if (statusOf(error) === 404) return null;
@@ -98,7 +98,7 @@ export function githubSource(read: GitHubRead, ref: TaskRef): ScopeSource {
       // A fork's pull request can use the same branch name; it is not this run's push.
       const own = `${ref.owner}/${ref.repo}`.toLowerCase();
       if (typeof head.repo?.full_name !== "string" || head.repo.full_name.toLowerCase() !== own) {
-        throw new Error("the pull request head is not in this repository");
+        throw new Said("the pull request head is not in this repository");
       }
       return { headRef: head.ref, headSha: head.sha, baseSha: base.sha };
     },
@@ -106,7 +106,7 @@ export function githubSource(read: GitHubRead, ref: TaskRef): ScopeSource {
       const range = `/compare/${encodeURIComponent(base)}...${head}`;
       const meta = (await get(read, ref, `${range}?per_page=1&page=1`, JSON_TYPE, "json")) as CompareJson;
       const mergeBase = meta.merge_base_commit?.sha;
-      if (typeof mergeBase !== "string" || !Array.isArray(meta.files)) throw new Error("GitHub gave no comparison");
+      if (typeof mergeBase !== "string" || !Array.isArray(meta.files)) throw new Said("GitHub gave no comparison");
       const files = (meta.files as FileJson[]).map(fileOf);
       let diff: string | undefined;
       try {

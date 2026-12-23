@@ -3,7 +3,7 @@ import type { MergedPull } from "@/core/log/override.ts";
 import type { RepoDirectory } from "@/core/scm/directory.ts";
 import { presentOf, unknownOf } from "@/core/scm/fact.ts";
 import type { SourceReader } from "@/core/scm/provider.ts";
-import { TransientError } from "@/core/scm/transient.ts";
+import { TransientError, Said } from "@/core/scm/transient.ts";
 import type { ChangeRef, RepoRef } from "@/core/scm/types.ts";
 import type { ChangeView } from "@/core/scm/view.ts";
 import { GitHubError } from "@/github/client.ts";
@@ -112,9 +112,9 @@ const json = (response: Promise<Response>): Promise<unknown> => body(response, (
 export function changeViewOf(change: ChangeRef, locator: string, raw: unknown): ChangeView {
   const pull = (raw ?? {}) as PullJson;
   if (lower(pull.base?.repo?.full_name) !== locator)
-    throw new Error("the pull request does not target the work item's repository");
+    throw new Said("the pull request does not target the work item's repository");
   const [baseSha, headSha] = [pull.base?.sha, pull.head?.sha];
-  if (typeof baseSha !== "string" || typeof headSha !== "string") throw new Error("the pull request has no commits");
+  if (typeof baseSha !== "string" || typeof headSha !== "string") throw new Said("the pull request has no commits");
   const defaultBranch = pull.base?.repo?.default_branch;
   const unknown = pull.mergeable === null || pull.mergeable === undefined || pull.mergeable_state === "unknown";
   const mergeable = pull.mergeable === true && MERGEABLE_STATES.includes(pull.mergeable_state);
