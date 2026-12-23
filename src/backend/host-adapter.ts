@@ -9,6 +9,7 @@ import type {
 } from "@/backend/contract.ts";
 import type { RunMessage } from "@/presence/run-wire.ts";
 import type { HostRunReading } from "@/worker/host-runs.ts";
+import { Said } from "@/core/scm/transient.ts";
 
 /**
  * The host adapter (#256): runs on a person's own machine, through their `wboard host`, as one more backend. The review
@@ -82,7 +83,7 @@ export function hostAdapter(link: HostLink): BackendAdapter {
     capabilities: CAPABILITIES,
     async start(spec): Promise<StartedSession> {
       const place = hostPlace(spec.placedWith);
-      if (!place) throw new Error("the run has no host to run on");
+      if (!place) throw new Said("the run has no host to run on");
       const id = `hr_${crypto.randomUUID()}`;
       const role = spec.role ?? { kind: "writer" };
       const { task, model, budgetCents } = spec;

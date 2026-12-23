@@ -1,3 +1,4 @@
+import { Said } from "@/core/scm/transient.ts";
 import { viewText } from "@/core/delegation/view.ts";
 import type { Tool } from "@/mcp/protocol.ts";
 import type { MessageClient } from "@/presence/messages.ts";
@@ -21,7 +22,7 @@ export function delegationTool(messages: () => MessageClient): Tool {
     async run(args) {
       const id = text(args.id);
       const task = text(args.task);
-      if (!id && !task) throw new Error("name a work item or a delegation ID");
+      if (!id && !task) throw new Said("name a work item or a delegation ID");
       const views = await messages().delegations(id ? { id } : { task });
       return views.map(viewText).join("\n\n") || "no delegations";
     },

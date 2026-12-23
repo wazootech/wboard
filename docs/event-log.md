@@ -82,7 +82,7 @@ Worker's caller sees an error, not an HTTP 500), and a retried cron call finds n
   when the backend reported the session failed. A failure with no cause, a completion, and a release have none; a stop
   with no cause is `human_stop`.
 - `SpendStore.record`: `budget_settled` and `spend_recorded` (cents, payer, model, token counts, and, only when the run proved them, `billing` and
-  `ran_model`), once, on the first
+  `ran_model`; an absent key means unknown, and `unknown` is never written), once, on the first
   record with an `endedAt`. Readings while the run is live stay in the spend table. The run ID is found by the backend
   session ID (the native one), and is null if none is registered. What the harness did not report is **null, not zero**:
   `SessionSpend.unknown` is `usage` (no usage at all: null cents and token counts) or `cents` (counts but no cost: null

@@ -6,6 +6,8 @@ import { DelegationEvents } from "@/worker/delegation-events.ts";
 import { DelegationStore } from "@/worker/delegations.ts";
 import type { EventLog } from "@/worker/event-log.ts";
 import type { SpendSql } from "@/worker/spend.ts";
+import { INSIDE, ourWords } from "@/backend/our-words.ts";
+import { Said } from "@/core/scm/transient.ts";
 
 /** DELEGATIONS_PATH is where the Worker reads and writes an org's delegations. It is never routed from outside. */
 export const DELEGATIONS_PATH = "/internal/delegations/";
@@ -30,7 +32,7 @@ export function sweepDelegations(store: DelegationStore): void {
 const json = (status: number, body: unknown) => Response.json(body, { status });
 
 /** NotFound is a refusal that answers 404 rather than 409. */
-class NotFound extends Error {}
+class NotFound extends Said {}
 
 /** Change is one body a PATCH carries: a narrowing, a park, or a retraction. `owner` says the actor is an org owner. */
 interface Change {
@@ -51,7 +53,7 @@ function delegationEvents(log: EventLog): ReadEvent[] {
 }
 
 function mayAct(d: Delegation, actor: { by: string; owner?: boolean }, what: string): void {
-  if (actor.by !== d.delegator && !actor.owner) throw new Error(`only the delegator or an org owner ${what}`);
+  if (actor.by !== d.delegator && !actor.owner) throw new Said(`only the delegator or an org owner ${what}`);
 }
 
 function change(store: DelegationStore, id: string, body: Change): Delegation {
@@ -66,7 +68,7 @@ function change(store: DelegationStore, id: string, body: Change): Delegation {
     return store.park(id, body.park.binding, body.park.decision);
   }
   const { retract } = body;
-  if (!retract) throw new Error("name a narrow, a park, or a retract");
+  if (!retract) throw new Said("name a narrow, a park, or a retract");
   mayAct(d, retract, "retracts");
   return store.retract(id, retract.by, retract.reason);
 }
@@ -103,6 +105,6 @@ export async function handleDelegations(request: Request, store: DelegationStore
     return json(405, { error: "method not allowed" });
   } catch (error) {
     const status = error instanceof NotFound ? 404 : 409;
-    return json(status, { error: error instanceof Error ? error.message : String(error) });
+    return json(status, { error: ourWords(error, INSIDE) });
   }
 }

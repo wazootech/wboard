@@ -1,3 +1,4 @@
+import { githubWords } from "@/core/scm/note.ts";
 import { orgAllowlist } from "@/github/allowlist.ts";
 import { AllowlistUnavailable, isTransient } from "@/core/scm/transient.ts";
 import { GitHubApp, type Permissions } from "@/github/app-token.ts";
@@ -44,7 +45,7 @@ export async function appAllowlist(app: GitHubApp, org: string, fetcher: Fetch):
     token = (await app.token({ org, repo: ".github", permissions: CONFIG_PERMISSIONS })).token;
   } catch (error) {
     if (!isTransient(error)) throw error;
-    throw new AllowlistUnavailable(error instanceof Error ? error.message : String(error), { cause: error });
+    throw new AllowlistUnavailable(githubWords(error), { cause: error });
   }
   return orgAllowlist(org, { fetch: fetcher, token });
 }

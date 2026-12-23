@@ -18,6 +18,7 @@ import { quietLog, type RunLog } from "@/worker/run-log.ts";
 import type { VaultStorage } from "@/worker/vault.ts";
 import { createRunTables, type DelegationGuard, readRuns, saveRun, stamped } from "@/worker/run-tables.ts";
 import type { SpendSql } from "@/worker/spend.ts";
+import { Said } from "@/core/scm/transient.ts";
 
 /**
  * RunStore is the org's run registry in its PresenceObject. Columns hold what queries filter on; `detail`
@@ -39,7 +40,7 @@ export class RunStore {
 
   /** admit throws unless a new run's delegation exists, is signed, and is granted for its task (#265). */
   admit(record: RunRecord): PermissionBits | undefined {
-    if (!record.delegation) throw new Error("a run needs a delegation");
+    if (!record.delegation) throw new Said("a run needs a delegation");
     return this.guard(record.delegation, record.task);
   }
 

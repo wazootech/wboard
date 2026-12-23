@@ -12,14 +12,15 @@ import { viewerTeams } from "@/github/teams.ts";
 import { readFactory } from "@/github/factory-read.ts";
 import { githubRepoReader } from "@/github/repo-reader.ts";
 import { readRepositoryId } from "@/github/repository-id.ts";
-import { buildBoard } from "@/core/board.ts";
+import { buildBoard, withFailures } from "@/core/board.ts";
 import type { RepositoryIdReader } from "@/core/scm/repository.ts";
 import type { Fetch } from "@/core/fetch.ts";
 import { boardConfig } from "@/hosted/board-config.ts";
 import { placeReads } from "@/hosted/card-place.ts";
 import { cardReviews, offBoard } from "@/hosted/off-board.ts";
 import type { Session } from "@/hosted/session.ts";
-import { provenance, readTaskEvidence, readTaskReviews, readTaskSpend } from "@/hosted/spend.ts";
+import { provenance, readTaskEvidence, readTaskFailures, readTaskReviews, readTaskSpend } from "@/hosted/spend.ts";
+import { boardWords } from "@/web/ndjson.ts";
 import { readStoppable, withStops } from "@/hosted/stoppable.ts";
 import { readSnapshots, requestTasks } from "@/hosted/tasks.ts";
 import { humanMessage } from "@/web/human-message.ts";
@@ -106,13 +107,14 @@ export function hostedBoard(deps: BoardDeps): WebDeps {
   const presence = createPresenceClient(INTERNAL, session.accessToken, toPresence(deps));
   const stream: BoardStream = async (emit) => {
     const config = await boardConfig(org, session.accessToken, deps.fetch);
-    const [response, [records, evaluatedAt], spend, reviews, evidence, stops] = await Promise.all([
+    const [response, [records, evaluatedAt], spend, reviews, evidence, stops, failures] = await Promise.all([
       requestTasks(deps.board, session.accessToken, config),
       presence.list().then((list) => [list, Date.now()] as const),
       readTaskSpend(org, deps.presence),
       readTaskReviews(org, deps.presence),
       readTaskEvidence(org, deps.presence),
       readStoppable(deps),
+      readTaskFailures(org, deps.presence),
     ]);
     const mirror = new PresenceMirror();
     mirror.apply({ type: "snapshot", records });
@@ -121,7 +123,8 @@ export function hostedBoard(deps: BoardDeps): WebDeps {
       // Which card a record goes on depends on what this view's tasks say their repositories are.
       const placed = placeReads({ spend, reviews, evidence }, buildBoard(tasks, holders));
       const onCards = cardReviews(placed.reviews.data);
-      const columns = withStops(buildBoard(tasks, holders, placed.spend, onCards, placed.evidence.data), stops);
+      const built = buildBoard(tasks, holders, placed.spend, onCards, placed.evidence.data);
+      const columns = withFailures(withStops(built, stops), failures.data);
       // Only a whole view says which work items have no card; a failed read leaves the page's list as it was.
       const listed = done && !reviews.failed;
       emit({
@@ -142,6 +145,7 @@ export function hostedBoard(deps: BoardDeps): WebDeps {
     board,
     stream,
     subscribe: liveFeed(deps),
+    words: boardWords,
     actions: {
       token: session.csrf,
       ...cloudActions({ ...deps, readFactory: factory, readRepositoryId: repositoryId, held: true }, presence),

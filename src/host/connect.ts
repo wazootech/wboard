@@ -2,6 +2,7 @@ import { WebSocket } from "ws";
 import {
   type HostStatus,
   isPong,
+  LOST,
   parseRun,
   parseStatus,
   parseStop,
@@ -9,7 +10,7 @@ import {
   type StopMessage,
 } from "@/presence/run-wire.ts";
 import { Heartbeat } from "@/host/heartbeat.ts";
-import { LOST, type OpenRuns } from "@/host/open-runs.ts";
+import type { OpenRuns } from "@/host/open-runs.ts";
 import { SeenRuns } from "@/host/seen.ts";
 import type { StartMessage } from "@/presence/runners.ts";
 

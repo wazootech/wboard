@@ -2,6 +2,8 @@ import { type CardReview, current } from "@/backend/review-policy/card.ts";
 import { type CardEvidence, evidenceOnCard } from "@/core/seal/view.ts";
 import type { TaskSpend } from "@/core/spend.ts";
 import type { Activity } from "@/core/activity.ts";
+import { bindingKey } from "@/core/scm/check.ts";
+import { GITHUB } from "@/core/scm/github.ts";
 import { boardColumn, COLUMNS, type ColumnName } from "@/core/column.ts";
 import type { Task } from "@/core/task.ts";
 
@@ -37,6 +39,12 @@ export interface Stop {
   stopping?: boolean;
 }
 
+/** Failure is why a work item's latest writer run failed, and its repository's keys when the run has them. */
+export interface Failure {
+  why: string;
+  keys?: string[];
+}
+
 /** Card is one task with its column and holder. */
 export interface Card {
   task: Task;
@@ -50,6 +58,8 @@ export interface Card {
   evidence?: CardEvidence & { line?: string };
   /** What the viewer may stop here; only on a hosted board, for whoever started the run and org owners. */
   stop?: Stop;
+  /** failed is why the latest writer run failed, in words anyone who sees the card may read (#536). */
+  failed?: string;
 }
 
 /** Column is the cards in one board column. */
@@ -66,6 +76,22 @@ const rank = (priority?: string) => {
 /** byPriority sorts P0 first, then the most recently updated. */
 export function byPriority(a: Task, b: Task): number {
   return rank(a.priority) - rank(b.priority) || b.updatedAt.localeCompare(a.updatedAt);
+}
+
+/** ofRepository is false only for a failure known to be of another repository that had the card's name before. */
+function ofRepository({ keys }: Failure, repoId?: string): boolean {
+  return !keys || repoId === undefined || keys.includes(bindingKey({ provider: GITHUB, id: repoId }));
+}
+
+/** withFailures puts each work item's failure line on its card, unless the work already has a pull request. */
+export function withFailures(columns: Column[], failed: ReadonlyMap<string, Failure>): Column[] {
+  return columns.map(({ name, cards }) => ({
+    name,
+    cards: cards.map((card) => {
+      const found = card.task.pull ? undefined : failed.get(card.task.id.toLowerCase());
+      return found && ofRepository(found, card.task.repoId) ? { ...card, failed: found.why } : card;
+    }),
+  }));
 }
 
 /** recordsOnCard is a review and evidence as they show for a task, against its live pull request. */

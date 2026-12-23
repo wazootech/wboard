@@ -1,4 +1,7 @@
-import { existsSync } from "node:fs";
+import { GIT_FAILED } from "@/core/scm/host-failures.ts";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { SESSION_ENV } from "@/agent/registry.ts";
 import { PlanError, type Launch } from "@/host/plan.ts";
 import { runSync, start } from "@/core/proc/spawn.ts";
@@ -52,20 +55,34 @@ export function ensureWorktree(
   exists: (path: string) => boolean = existsSync,
 ): void {
   if (exists(launch.worktree)) return;
+  // A fresh, private, empty folder for core.hooksPath: nobody else can plant a hook in it.
+  const noHooks = mkdtempSync(join(tmpdir(), "wboard-no-hooks-"));
+  try {
+    addWorktree(launch, exec, noHooks);
+  } finally {
+    rmSync(noHooks, { recursive: true, force: true });
+  }
+}
+
+function addWorktree(launch: Pick<Launch, "repoDir" | "worktree" | "branch">, exec: Exec, noHooks: string): void {
   const git = ["git", "-C", launch.repoDir];
-  const add = [...git, "worktree", "add"];
+  // No hooks run on the host while a branch is checked out: with a relative `core.hooksPath`, an existing branch would
+  // bring its own `post-checkout` (#547). The path is an empty private folder. Git LFS still checks files out,
+  // since its smudge filter is not a hook.
+  const add = [...git, "-c", `core.hooksPath=${noHooks}`, "worktree", "add"];
   const ref = (name: string) => exec([...git, "show-ref", "--verify", "--quiet", name]).code === 0;
   if (ref(`refs/heads/${launch.branch}`)) {
     // The branch exists from an earlier start; check it out instead.
     const reuse = exec([...add, launch.worktree, launch.branch]);
-    if (reuse.code !== 0) throw new PlanError(`could not create the worktree: ${reuse.stderr}`);
+    if (reuse.code !== 0) throw new PlanError(`could not create the worktree: ${reuse.stderr}`, GIT_FAILED);
     return;
   }
   const fetch = exec([...git, "fetch", "--prune", "origin"]);
-  if (fetch.code !== 0) throw new PlanError(`could not fetch origin, so no worktree was made: ${fetch.stderr}`);
+  if (fetch.code !== 0)
+    throw new PlanError(`could not fetch origin, so no worktree was made: ${fetch.stderr}`, GIT_FAILED);
   let base = "origin/main";
   if (ref(`refs/remotes/origin/${launch.branch}`)) base = `origin/${launch.branch}`;
   else if (ref("refs/remotes/origin/HEAD")) base = "origin/HEAD";
   const fresh = exec([...add, "--no-track", launch.worktree, "-b", launch.branch, base]);
-  if (fresh.code !== 0) throw new PlanError(`could not create the worktree: ${fresh.stderr}`);
+  if (fresh.code !== 0) throw new PlanError(`could not create the worktree: ${fresh.stderr}`, GIT_FAILED);
 }

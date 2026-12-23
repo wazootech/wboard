@@ -3,6 +3,7 @@ import type { EventLog } from "@/worker/event-log.ts";
 import type { SpendSql } from "@/worker/spend.ts";
 import { WaiverEvents } from "@/worker/waiver-events.ts";
 import { WaiverStore } from "@/worker/waiver-store.ts";
+import { INSIDE, ourWords } from "@/backend/our-words.ts";
 
 /** WAIVERS_PATH is where the Worker reads an org's verified waivers. It is never routed from outside. */
 export const WAIVERS_PATH = "/internal/waivers/";
@@ -29,6 +30,6 @@ export async function handleWaivers(request: Request, store: WaiverStore): Promi
     if (request.method === "POST") return json(200, store.record((await request.json()) as SettlementWaiver));
     return json(405, { error: "method not allowed" });
   } catch (error) {
-    return json(409, { error: error instanceof Error ? error.message : String(error) });
+    return json(409, { error: ourWords(error, INSIDE) });
   }
 }

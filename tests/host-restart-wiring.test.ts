@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DurableObjectState } from "@cloudflare/workers-types";
-import { LOST } from "@/host/open-runs.ts";
+import { LOST } from "@/presence/run-wire.ts";
 import { PresenceObject } from "@/worker/durable-object.ts";
 import { WENT_QUIET } from "@/worker/host-runs.ts";
 import { HOST_RUNS_PATH } from "@/worker/host-runs-route.ts";
@@ -72,7 +72,10 @@ test("`wboard host` says which runs it lost on Windows, and claims none elsewher
     const lost = { type: "status", id: "hr_1", state: "ended", failed: true, reason: LOST };
     expect(heard.slice(1).map((text) => JSON.parse(text))).toEqual(windows ? [lost] : []);
     const kept = windows ? [] : ["999999999:hr_1"];
-    expect(JSON.parse(readFileSync(openPath, "utf8"))).toEqual(kept);
+    // The host clears the entry after it sends the status, so the file can lag behind what the server heard.
+    const want = JSON.stringify(kept);
+    for (let i = 0; i < 100 && readFileSync(openPath, "utf8") !== want; i++) await Bun.sleep(20);
+    expect(readFileSync(openPath, "utf8")).toBe(want);
   } finally {
     proc.kill();
     await proc.exited;

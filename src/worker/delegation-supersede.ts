@@ -5,6 +5,7 @@ import { renamed } from "@/core/scm/github.ts";
 import type { DelegationEvents } from "@/worker/delegation-events.ts";
 import { saveDelegation } from "@/worker/delegation-rows.ts";
 import type { SpendSql } from "@/worker/spend.ts";
+import { Said } from "@/core/scm/transient.ts";
 
 /** SupersedeDeps is what superseding open delegations needs from the store. */
 export interface SupersedeDeps {
@@ -34,12 +35,12 @@ export function supersedeOpen(deps: SupersedeDeps, next: Delegation, by: string,
   const extra = endsOf(deps.forTask(workItem), "", workItem).filter((d) => d.delegation !== next.supersedes);
   for (const id of [...named, ...extra.map((d) => d.delegation)]) {
     const old = deps.get(id);
-    if (!OPEN.includes(old.status)) throw new Error(`this delegation is ${old.status}, so it cannot be superseded`);
+    if (!OPEN.includes(old.status)) throw new Said(`this delegation is ${old.status}, so it cannot be superseded`);
     // One spelled differently, or found under another name of the repository, is the same work item (#250).
     const mine = () => deps.forTask(workItem).some((d) => d.id === old.id);
     if (old.org !== next.org || (old.granted.workItem !== workItem && !mine()))
-      throw new Error("a delegation supersedes only one for the same work item");
-    if (!deps.proven && renamed(old.granted.workItem, workItem)) throw new Error(unproven(old));
+      throw new Said("a delegation supersedes only one for the same work item");
+    if (!deps.proven && renamed(old.granted.workItem, workItem)) throw new Said(unproven(old));
     const done: Delegation = { ...old, status: "superseded", supersededBy: next.id };
     saveDelegation(deps.sql, done);
     deps.events.superseded(done, next.id, at, by);

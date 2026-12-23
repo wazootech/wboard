@@ -57,6 +57,9 @@ export interface HostStatus extends RunFacts {
 /** CHECK_AGENT ends the reason of a run whose agent nobody saw stop, so a person looks before starting again (#536). */
 export const CHECK_AGENT = "before you start again, check that no agent still runs in its folder";
 
+/** LOST is why a run ends when the host that ran it is gone (#536). */
+export const LOST = `the host restarted during the run, so its result is lost; ${CHECK_AGENT}`;
+
 /** REASON_MAX caps a status reason, so it stays a line. */
 export const REASON_MAX = 200;
 

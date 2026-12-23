@@ -13,6 +13,7 @@ import { type HubHost, PresenceHub } from "@/worker/hub.ts";
 import { DIFF, fakeGitHub, HEAD_SHA, isFileList } from "./fixtures/fake-github.ts";
 import type { TestSettings } from "./fixtures/review-settings.ts";
 import { PR, TASK, world } from "./fixtures/review-world.ts";
+import { INSIDE } from "@/backend/our-words.ts";
 
 describe("starting a reviewer", () => {
   test("a done report starts one reviewer on the paired model, the writer's payer and the rest of its budget", async () => {
@@ -157,7 +158,7 @@ describe("paid sessions never run unrecorded", () => {
       change.nativeId ? Promise.reject(new Error("registry down")) : update(id, change);
     finish();
     await syncOrg(deps);
-    expect(reviewers()[0]).toMatchObject({ state: "failed", reason: "the review did not start: registry down" });
+    expect(reviewers()[0]).toMatchObject({ state: "failed", reason: `the review did not start: ${INSIDE}` });
     expect(adapter.sessions.get("fake_2")!.status.state).toBe("ended");
   });
 

@@ -6,6 +6,7 @@ import { syncOrg } from "@/worker/cloud-sync.ts";
 import { REVIEWER_HARD_MS, REVIEWER_MAX_MS } from "@/worker/review-sweep.ts";
 import { REVIEW_SWEEP_MAX, REVIEW_SWEEP_MS } from "@/worker/run-windows.ts";
 import { PR, world } from "./fixtures/review-world.ts";
+import { INSIDE } from "@/backend/our-words.ts";
 
 /** wboardYml answers `<org>/.github/wboard.yml` with this text, and anything else with 404. */
 const wboardYml = (text: string, status = 200) => {
@@ -33,7 +34,7 @@ describe("the reviewer model must be on the org's allowlist (#150)", () => {
   test("a model the org does not allow, or an allowlist that cannot be read, fails the review and pays nothing", async () => {
     const cases: [() => Promise<readonly string[]>, string][] = [
       [async () => ["claude-sonnet-5-5"], "claude-opus-5-6 is not in the org's model allowlist"],
-      [() => Promise.reject(new Error("HTTP 502")), "could not read the org's model allowlist: HTTP 502"],
+      [() => Promise.reject(new Error("HTTP 502")), `could not read the org's model allowlist: ${INSIDE}`],
       [async () => "claude-fable-5-2" as never, "the org's model allowlist is not a list"],
     ];
     for (const [allowedModels, reason] of cases) {
@@ -83,7 +84,7 @@ describe("a failed start whose stop also fails stays live (#150)", () => {
     failReviewerSpend(deps);
     finish();
     await syncOrg(deps);
-    expect(reviewers()[0]).toMatchObject({ state: "failed", reason: "the review did not start: spend down" });
+    expect(reviewers()[0]).toMatchObject({ state: "failed", reason: `the review did not start: ${INSIDE}` });
     expect(adapter.sessions.get("fake_2")!.status.state).toBe("ended");
   });
 });

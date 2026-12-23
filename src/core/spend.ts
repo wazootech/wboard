@@ -1,3 +1,4 @@
+import { knownModel } from "@/core/model-names.ts";
 import type { LinkedIdentityRef } from "@/core/scm/types.ts";
 
 /** Payer is whose Anthropic key paid for a session: the org's, or the person's own. */
@@ -6,22 +7,19 @@ export type Payer = "org" | "personal";
 /** Billing is what a host run proves about its payer (#397). `unknown` is its own answer, never read as another. */
 export type Billing = "api_key" | "unknown";
 
-/** RunFacts is what a run proved about itself. Older records and hosts have neither, which reads as unknown. */
+/** RunFacts is what a run proved about itself. An absent field means unknown, as for older records and hosts. */
 export interface RunFacts {
-  billing?: Billing;
+  billing?: Exclude<Billing, "unknown">;
   /** The model the agent says did the work, which may differ from the one asked for. */
   ranModel?: string;
 }
-
-// A model ID, such as `claude-opus-5-6[1m]`, and nothing shaped like a key.
-const MODEL = /^(?!sk-|gh[pousr]_|github_pat_|xox)[A-Za-z0-9][A-Za-z0-9._:@/[\]-]{0,99}$/;
 
 /** runFacts reads the facts out of anything a host or a record gives, keeping only well-formed ones. */
 export function runFacts(value: object): RunFacts {
   const { billing, ranModel } = value as Record<string, unknown>;
   return {
-    ...((billing === "api_key" || billing === "unknown") && { billing }),
-    ...(typeof ranModel === "string" && MODEL.test(ranModel) && { ranModel }),
+    ...(billing === "api_key" && { billing }),
+    ...(typeof ranModel === "string" && knownModel(ranModel) && { ranModel }),
   };
 }
 

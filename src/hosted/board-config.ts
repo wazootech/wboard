@@ -1,3 +1,4 @@
+import { fromGitHub } from "@/core/scm/note.ts";
 import { parse as parseYaml } from "yaml";
 import { ConfigError, parseConfig } from "@/config/parse.ts";
 import type { Config } from "@/config/types.ts";
@@ -63,7 +64,9 @@ export async function fetchBoardConfigWithSource(
     {
       headers,
     },
-  );
+  ).catch((error: unknown) => {
+    throw fromGitHub(error);
+  });
   if (response.status === 404) {
     throw new ConfigError(`${where} does not exist yet. Add it with the board's sources (see wboard.example.yml).`);
   }

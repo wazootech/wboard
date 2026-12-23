@@ -1,4 +1,4 @@
-import { ourWords } from "@/web/our-words.ts";
+import { ourWords } from "@/backend/our-words.ts";
 import { Said } from "@/core/scm/transient.ts";
 import { newRecord } from "@/backend/records.ts";
 import { type PayerChoice, resolvePayer } from "@/backend/payer.ts";
