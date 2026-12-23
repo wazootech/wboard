@@ -53,7 +53,7 @@ async function commit(d: Delivery, git: DeliveryGit, own: OwnWorktree, head: str
   const message = commitMessage(title, d.agent, d.run);
   const sha = (await git.run(["commit-tree", tree, "-p", head, "-F", "-"], message)).trim();
   await text(git.repo(["update-ref", `refs/heads/${d.place.branch}`, sha, head]), said.COMMIT_FAILED);
-  git.keepIndex();
+  await git.keepIndex(sha);
   return sha;
 }
 
@@ -70,19 +70,28 @@ async function push(d: Delivery, own: OwnWorktree, url: string, links: ChangeLin
     let sha = await commit(d, git, own, head);
     if (!sha) {
       // This run's delivery may have committed and then failed to push, or to open the pull request.
-      const ours = delivered(await git.run(["cat-file", "commit", head]), d.run);
+      const message = await git.run(["cat-file", "commit", head]);
+      const ours = delivered(message, d.run);
       const open = links.some((link) => link.open);
       // A merged or closed one may have taken this work already, whatever commit it ended at.
       const spent = !open && links.length > 0;
       const done = there === head && (d.pullRequest !== undefined || open);
-      if (!ours || spent || done) throw new PlanError(`nothing new on ${d.place.branch}`, said.NO_CHANGES);
+      // Or an earlier run's push went through and nothing ever opened for it, as a person starting again finds it.
+      const unopened = links.length === 0 && there === head && delivered(message);
+      if (!unopened && (!ours || spent || done))
+        throw new PlanError(`nothing new on ${d.place.branch}`, said.NO_CHANGES);
       sha = head;
     }
     if (there === sha) return;
     goOn(d, "push");
     // The person may sign their pushes, which a remote can refuse; no other setting of theirs adds to this one.
-    const pushed = await git.remote(["push", "--no-signed", url, `${sha}:${ref}`]);
+    // Nor may theirs push only submodules, which reads as a success that sent nothing.
+    const flags = ["--no-signed", "--no-recurse-submodules"];
+    const pushed = await git.remote(["push", ...flags, url, `${sha}:${ref}`]);
     if (pushed.code !== 0) throw new PlanError(`could not push: ${pushed.stderr.trim()}`, said.PUSH_REJECTED);
+    const after = await git.remote(["ls-remote", url, ref]);
+    if (after.code !== 0 || after.stdout.split("\t")[0] !== sha)
+      throw new PlanError(`the remote's ${ref} is not at ${sha} after the push: ${after.stderr}`, said.PUSH_REJECTED);
   } finally {
     git.remove();
   }
