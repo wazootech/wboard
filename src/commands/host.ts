@@ -110,7 +110,7 @@ export async function host(options: { config?: string; alias?: boolean }): Promi
   const stopped = new Map<string, boolean>();
   const runDeps = {
     ...deps,
-    process: keepingAwake(runProcess, log),
+    process: runProcess,
     running,
     stopped,
     confirmMs: 1_500,
@@ -119,6 +119,7 @@ export async function host(options: { config?: string; alias?: boolean }): Promi
     findings: fileFindings,
     isolate: withoutCredentials,
   };
+  const awakeRun = keepingAwake(handleRun, log);
   connectHost(
     config.server,
     token,
@@ -128,7 +129,7 @@ export async function host(options: { config?: string; alias?: boolean }): Promi
       onStart: (message) => void handleStart(message, deps).then(log),
       onRun: (message, report) => {
         log(`running the ${message.role.kind} for ${message.task} (${message.id})`);
-        void handleRun(message, { ...runDeps, report }).then((status) => {
+        void awakeRun(message, { ...runDeps, report }).then((status) => {
           log(runLine(message.id, status));
           report(status);
         });
