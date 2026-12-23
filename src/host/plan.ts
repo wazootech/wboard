@@ -1,4 +1,6 @@
 import { join } from "node:path";
+import { agentFor } from "@/agent/registry.ts";
+import { fillCommand } from "@/agent/start.ts";
 import type { HostConfig } from "@/config/types.ts";
 import { parseTaskId } from "@/core/task.ts";
 
@@ -53,17 +55,6 @@ export function placeTask(
   return { task: parsed.id, repo: parsed.repo, number: parsed.number, repoDir, worktree, branch };
 }
 
-/** fillCommand replaces `{prompt}`, `{cwd}`, `{task}`, and `{model}` in each argument of a configured command. */
-export function fillCommand(command: string[], values: { prompt: string; cwd: string; task: string; model?: string }) {
-  const fill = (part: string) =>
-    part
-      .replaceAll("{prompt}", values.prompt)
-      .replaceAll("{cwd}", values.cwd)
-      .replaceAll("{task}", values.task)
-      .replaceAll("{model}", values.model ?? "");
-  return command.map(fill);
-}
-
 /**
  * planLaunch checks a start request and works out the launch. It refuses a task outside `org`, a harness this host
  * has no command for, and a repo with no checkout under `root/repos/`.
@@ -92,7 +83,7 @@ export function planLaunch(
       WBOARD_TASK: task,
       WBOARD_SESSION: session,
       WBOARD_HARNESS: request.harness,
-      WBOARD_AGENT: request.harness === "claude-code" ? "claude" : request.harness,
+      WBOARD_AGENT: agentFor(request.harness).agent,
     },
   };
 }

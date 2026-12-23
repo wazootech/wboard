@@ -2,10 +2,11 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { text as readAll } from "node:stream/consumers";
-import { attachedTask, hookSession } from "@/commands/attach.ts";
+import type { HookPayload } from "@/agent/contract.ts";
+import { agentFor, hookAgent } from "@/agent/registry.ts";
+import { attachedHarness, attachedTask, forgetHarness, harnessesPath, hookSession } from "@/commands/attach.ts";
 import { holdInput, presenceFor } from "@/commands/claim.ts";
 import { inboxOutput } from "@/commands/hook-inbox.ts";
-import { isSessionUrl } from "@/core/sessions.ts";
 import type { PresenceClient } from "@/presence/client.ts";
 import { createMessageClient, type Waiting } from "@/presence/messages.ts";
 
@@ -15,11 +16,7 @@ export type HookAction = "start" | "beat" | "end" | "none";
 /** HEARTBEAT_MS is the least time between two tool-use heartbeats, so a busy session does not flood the server. */
 export const HEARTBEAT_MS = 30_000;
 
-/** HookPayload is a hook's JSON: a Claude Code or Codex hook event on stdin, or a Codex notify as the last argument. */
-export type HookPayload = Record<string, unknown>;
-
-/** HookSource is the harness that sent a payload. */
-export type HookSource = "claude" | "codex";
+export type { HookPayload };
 
 const BEATS = new Set(["UserPromptSubmit", "PostToolUse", "Stop", "agent-turn-complete"]);
 
@@ -31,15 +28,8 @@ export function hookAction(payload: HookPayload): HookAction {
   return BEATS.has(event) ? "beat" : "none";
 }
 
-/**
- * hookSource says which harness sent a payload. Codex hooks use Claude Code's event names, so a Codex hook is told
- * apart by its `turn_id` or its `rollout-*.jsonl` transcript. A payload without `hook_event_name` is a Codex notify.
- */
-export function hookSource(payload: HookPayload): HookSource {
-  if (payload.hook_event_name === undefined || typeof payload.turn_id === "string") return "codex";
-  const transcript = typeof payload.transcript_path === "string" ? payload.transcript_path : "";
-  return /(^|[\\/])rollout-[^\\/]*\.jsonl$/.test(transcript) ? "codex" : "claude";
-}
+/** hookSource is the board's name for the agent that sent a payload. */
+export const hookSource = (payload: HookPayload): string => hookAgent(payload).agent;
 
 /** hookSessionId is the harness's own session id: `session_id` in hook events, `thread-id` in a Codex notify. */
 export function hookSessionId(payload: HookPayload): string {
@@ -60,14 +50,8 @@ export function throttled(session: string, now: number, dir = join(tmpdir(), "wb
   return false;
 }
 
-/**
- * hookUrl is the live claude.ai link of a Claude Code session, when Claude Code runs it there (web or Remote Control)
- * and sets CLAUDE_CODE_BRIDGE_SESSION_ID to its `session_…` id. Otherwise none: a local `session_id` is not a link.
- */
-export function hookUrl(env: Record<string, string | undefined> = process.env): string | undefined {
-  const url = `https://claude.ai/code/${env.CLAUDE_CODE_BRIDGE_SESSION_ID ?? ""}`;
-  return isSessionUrl(url) ? url : undefined;
-}
+/** hookUrl is a Claude Code session's claude.ai link; its adapter defines it. */
+export { claudeSessionUrl as hookUrl } from "@/agent/claude-code.ts";
 
 /** HookDeps lets tests replace the presence client, the clock, and the attached-session lookup. */
 export interface HookDeps {
@@ -75,6 +59,8 @@ export interface HookDeps {
   now: () => number;
   /** attached returns the task `wboard attach` tied a session id to (default: the per-user sessions file). */
   attached?: (id: string) => string | undefined;
+  /** harnesses is the file of the harnesses `wboard attach` was given (default: the per-user one). */
+  harnesses?: string;
 }
 
 /** HookTarget is the task a hook event acts on, and the presence session that holds it. */
@@ -98,13 +84,20 @@ export async function runHook(payload: HookPayload, deps: HookDeps): Promise<Hoo
   const target = action === "none" ? undefined : hookTarget(payload, deps);
   if (!target) return "none";
   const { task, session } = target;
-  if (action === "end") return (await deps.presence().release(task, session), action);
+  const names = deps.harnesses ?? harnessesPath();
+  if (action === "end") {
+    // Before the release, so a server that cannot be reached leaves no entry behind.
+    forgetHarness(hookSessionId(payload), names);
+    return (await deps.presence().release(task, session), action);
+  }
   if (action === "beat" && throttled(session, deps.now())) return "none";
   const note = action === "start" ? "session started" : undefined;
-  const from = hookSource(payload);
-  const harness = process.env.WBOARD_HARNESS ?? (from === "claude" ? "claude-code" : "codex");
-  const agent = process.env.WBOARD_AGENT ?? from;
-  const url = from === "claude" ? hookUrl() : undefined;
+  const from = hookAgent(payload);
+  // A harness that was named, in the environment or to `attach`, is who acts; only without one is it the sender.
+  const named = process.env.WBOARD_HARNESS ?? attachedHarness(hookSessionId(payload), names);
+  const harness = named ?? from.id;
+  const agent = process.env.WBOARD_AGENT ?? (named ? agentFor(named).agent : from.agent);
+  const url = from.presence.sessionUrl?.(process.env);
   await deps.presence().put(holdInput(task, { session, note, harness, agent, url }, "coding"));
   return action;
 }
@@ -128,7 +121,7 @@ async function waitingFor(payload: HookPayload, config: string | undefined): Pro
 }
 
 /**
- * hook runs `wboard hook`: heartbeats, then, for Claude Code, unread messages as hook output. It always exits 0 and
+ * hook runs `wboard hook`: heartbeats, then unread messages as hook output, for an agent that reads it. It always exits 0 and
  * gives up after 5 seconds, so it can never block the harness or fail a tool call.
  */
 export async function hook(options: { config?: string; payload?: string }): Promise<void> {

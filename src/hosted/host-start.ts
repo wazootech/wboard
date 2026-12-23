@@ -1,3 +1,4 @@
+import { agentFor } from "@/agent/registry.ts";
 import { Said } from "@/core/scm/transient.ts";
 import type { BackendAdapter, StartSpec } from "@/backend/contract.ts";
 import { liveRefusal } from "@/worker/reserve.ts";
@@ -50,7 +51,7 @@ const lease = (record: RunRecord, place: HostPlace): PresenceInput => ({
   task: record.task,
   session: record.id,
   harness: place.harness,
-  agent: "claude",
+  agent: agentFor(place.harness).agent,
   machine: place.machine,
   activity: "coding",
   note: `${place.machine} · ${record.model}`,
@@ -148,7 +149,8 @@ export async function startOnHost(
   const runner = (await deps.presence.runners()).find((info) => info.id === request.runner);
   const headless = runner?.runs?.includes(request.harness) && deps.session.userId !== undefined;
   if (request.role && !headless) throw new Said("this host cannot run a role headless");
-  if (request.role && request.harness !== "claude-code") throw new Said("a role runs on a claude-code harness only");
+  if (request.role && !agentFor(request.harness).capabilities.runsRoles)
+    throw new Said("a role runs on a claude-code harness only");
   if (request.role && !runner?.roles)
     throw new Said("this host is too old to deliver a role's instructions: update wboard");
   if (!runner || !headless) return plain(request).then(() => undefined);

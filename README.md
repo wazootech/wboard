@@ -573,7 +573,8 @@ wboard attach --clear --session <session-id>          # forget it
 
 This claims the work item and records the session in `~/.config/wboard/sessions.json`, which stays on the machine. When
 `WBOARD_TASK` is unset, `wboard hook` looks up the hook's `session_id` there, so the attached session sends heartbeats
-like one the host started. The record outlives the session, so a resumed session claims the work item again.
+like one the host started. The record outlives the session, so a resumed session claims the work item again. A harness
+named with `--harness` or `WBOARD_HARNESS` is kept in `harnesses.json` beside it, until it ends or is detached.
 
 ### Start
 
@@ -658,8 +659,8 @@ then:
 - builds each prompt itself from the run's role; the server sends only the work item, the role, the model and the budget;
 - runs a writer and a fixer in `worktrees/<repo>/wboard-<number>`, and a reviewer in a `-review` worktree beside it,
   with the pull request's head checked out, reading the issue and diff with your own token. The reviewer runs without
-  your `gh` login and git credential helpers; an SSH key in your agent stays reachable, so its goal still says to
-  change nothing;
+  your `gh` login and git credential helpers, and with git over SSH turned off. These stop mistakes, not an agent that
+  works around them, so its goal still says to change nothing;
 - keeps a reviewer's findings in the checkout's `.git/wboard/` folder for the fixer, and sends the board the last
   line's reading, token counts, each finding's severity, path and line number, and a hash of the output. Transcripts
   and finding text never leave the machine.

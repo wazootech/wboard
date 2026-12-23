@@ -1,14 +1,11 @@
-import { SPOILED } from "@/agent/reason.ts";
 import { agentFor } from "@/agent/registry.ts";
-import { dollars, readReport } from "@/backend/goal.ts";
-import { readReview } from "@/backend/review-policy/read-review.ts";
-import { blockersOf, findingsOf, refusalOf } from "@/backend/review-policy/verdict.ts";
 import type { Config } from "@/config/types.ts";
 import { ARGV_MAX, HEARTBEAT_MS, type RunProcess, type Running } from "@/host/headless.ts";
-import { fillCommand, type Place, placeTask } from "@/host/plan.ts";
+import { placeTask } from "@/host/plan.ts";
+import { ended, finish } from "@/host/run-finish.ts";
 import { type PrepDeps, prepareRole } from "@/host/run-prep.ts";
-import { loggable } from "@/host/stderr.ts";
-import { type HostStatus, REASON_MAX, type RunMessage } from "@/presence/run-wire.ts";
+import { emptyFolders } from "@/host/scratch.ts";
+import { type HostStatus, type RunMessage } from "@/presence/run-wire.ts";
 
 /**
  * A review-loop run on a person's host (#256). The host builds the prompt, runs the harness headless, reads the last
@@ -32,52 +29,6 @@ export interface RunDeps extends PrepDeps {
   confirm?: (status: HostStatus) => Promise<boolean>;
   /** report sends a status to the server as the run goes. */
   report: (status: HostStatus) => void;
-}
-
-type Extra = Pick<HostStatus, "failed" | "report" | "review" | "blockers" | "usage">;
-
-const ended = (id: string, reason: string, extra: Extra = {}): HostStatus => ({
-  type: "status",
-  id,
-  state: "ended",
-  reason: reason.slice(0, REASON_MAX),
-  ...extra,
-});
-
-/** finish reads what a run printed: a reviewer's verdict, whose findings it keeps here, or a writer's report. */
-function finish(
-  message: RunMessage,
-  place: Place,
-  code: number,
-  stdout: string,
-  stderr: string,
-  signal: string | undefined,
-  deps: RunDeps,
-): HostStatus {
-  const { id, harness, role } = message;
-  const out = agentFor(harness).readResult(stdout);
-  if (out.listCents !== undefined)
-    deps.log(`${id} on ${place.task} ended: ${dollars(out.listCents)} at list price, paid by your subscription`);
-  const usage = out.usage ? { usage: out.usage } : {};
-  const { text, spoiled } = out;
-  if (role.kind === "reviewer") {
-    const review = readReview(text);
-    if (review?.verdict === "iterate") deps.findings.save(place.repoDir, id, findingsOf(text));
-    const blockers = blockersOf(text);
-    if (review) return ended(id, "end_turn", { review, ...(blockers !== undefined && { blockers }), ...usage });
-  } else {
-    const report = readReport(text);
-    if (report) return ended(id, "end_turn", { report, ...usage });
-  }
-  const refused = role.kind === "reviewer" ? refusalOf(text) : undefined;
-  if (code === 0 && !out.failed && !spoiled) return ended(id, refused ?? "end_turn", usage);
-  const exit = signal ? `exit code ${code}, signal ${signal}` : `exit code ${code}`;
-  // An agent may print its errors on stdout, so stderr alone may say nothing.
-  const reason = spoiled ? SPOILED : out.reason;
-  const said = loggable(stderr.trim());
-  const why = [reason && `reason: ${reason}`, said && `stderr: ${said}`].filter(Boolean).join("; ");
-  deps.log(`${id} on ${place.task} failed (${exit}); ${why || "stderr: none"}`);
-  return ended(id, spoiled ? SPOILED : `${harness} ended in an error (exit code ${code})`, { failed: true, ...usage });
 }
 
 /** LEFT_RUNNING is logged when a harness's output outlived it. */
@@ -135,27 +86,37 @@ export async function handleRun(message: RunMessage, deps: RunDeps): Promise<Hos
       deps.log(`${id} on ${place.task} was ended by the server before it started; not launching it`);
       return ended(id, "stopped", { failed: true });
     }
-    // A command without `{prompt}` gets the prompt on stdin, as `claude -p` reads it: a reviewer's diff is too long
-    // for a Windows command line.
-    const stdin = command.some((part) => part.includes("{prompt}")) ? undefined : prompt;
-    const argv = fillCommand(command, { prompt, cwd, task: place.task, model: message.model });
+    const start = agentFor(harness).startRun({
+      command,
+      role: message.role.kind,
+      prompt,
+      cwd,
+      task: place.task,
+      model: message.model,
+    });
+    const { argv, input } = start;
     const length = argv.reduce((sum, part) => sum + part.length + 1, 0);
     if (length > ARGV_MAX) {
       const reason = `the ${message.role.kind}'s command line would be ${length} characters, past ${ARGV_MAX}; drop {prompt} from host.runs.${harness} so the prompt goes on stdin`;
       return ended(id, reason, { failed: true });
     }
     // No WBOARD_TASK: wboard's hooks leave the run alone, and the lease stays the one the server holds for it.
-    const running = deps.process(argv, cwd, { WBOARD_RUN: id, WBOARD_ROLE: message.role.kind, ...env }, stdin);
+    const began = Date.now();
+    const folders = emptyFolders(start.emptyFolders);
+    const given = { ...start.env, ...folders.env, WBOARD_RUN: id, WBOARD_ROLE: message.role.kind, ...env };
+    const running = deps.process(argv, cwd, given, input);
     deps.running.set(id, running);
     alive();
     const heartbeat = setInterval(alive, HEARTBEAT_MS);
-    const { code, stdout, stderr, signal, heldOpen } = await running.done.finally(() => clearInterval(heartbeat));
-    if (heldOpen) deps.log(`${id} on ${place.task}: ${LEFT_RUNNING}`);
+    const result = await running.done.finally(() => {
+      clearInterval(heartbeat);
+      folders.remove();
+    });
+    const seconds = Math.max(0, Math.round((Date.now() - began) / 1000));
+    if (result.heldOpen) deps.log(`${id} on ${place.task}: ${LEFT_RUNNING}`);
     const stopped = deps.running.get(id) !== running;
     deps.running.delete(id);
-    return stopped
-      ? ended(id, "stopped", { failed: true })
-      : finish(message, place, code, stdout, stderr, signal, deps);
+    return stopped ? ended(id, "stopped", { failed: true }) : finish(message, place, result, seconds, deps);
   } catch (error) {
     deps.stopped?.delete(id);
     return ended(id, error instanceof Error ? error.message : String(error), { failed: true });
