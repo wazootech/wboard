@@ -1,3 +1,4 @@
+import { Said } from "@/core/scm/transient.ts";
 import { WebSocket } from "ws";
 import { parseTaskId } from "@/core/task.ts";
 import type { Fetch } from "@/core/fetch.ts";
@@ -14,7 +15,7 @@ import {
  * PresenceError is a refused or failed presence call. `holder` is set when another holder has the task, and `status`
  * is the server's HTTP status when it answered.
  */
-export class PresenceError extends Error {
+export class PresenceError extends Said {
   constructor(
     message: string,
     readonly holder?: PresenceRecord,
