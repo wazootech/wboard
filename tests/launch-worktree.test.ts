@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
@@ -84,6 +84,18 @@ describe("ensureWorktree", () => {
     git(repo, "add", "-A");
     git(repo, "commit", "-q", "-m", "x", "--no-verify");
     git(repo, "branch", "wboard-1");
+    git(repo, "branch", "control");
+    // Control: without the override the hook does run.
+    git(repo, "worktree", "add", join(root, "ctl"), "control");
+    expect(existsSync(marker)).toBe(true);
+    rmSync(marker);
+    // A hook planted in the old fixed, guessable folder must not run either.
+    const planted = join(tmpdir(), "wboard-no-hooks");
+    const hadPlanted = existsSync(planted);
+    if (!hadPlanted) {
+      mkdirSync(planted);
+      writeFileSync(join(planted, "post-checkout"), `#!/bin/sh\ntouch "${marker}"\n`, { mode: 0o755 });
+    }
     const exec: Exec = (argv) => {
       try {
         execFileSync(argv[0]!, argv.slice(1), { encoding: "utf8", stdio: "pipe" });
@@ -93,8 +105,13 @@ describe("ensureWorktree", () => {
       }
     };
     const worktree = join(root, "wt");
-    ensureWorktree({ repoDir: repo, worktree, branch: "wboard-1" }, exec);
-    expect(existsSync(join(worktree, ".githooks", "post-checkout"))).toBe(true);
-    expect(existsSync(marker)).toBe(false);
+    try {
+      ensureWorktree({ repoDir: repo, worktree, branch: "wboard-1" }, exec);
+      expect(existsSync(join(worktree, ".githooks", "post-checkout"))).toBe(true);
+      expect(existsSync(marker)).toBe(false);
+    } finally {
+      if (!hadPlanted) rmSync(planted, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
