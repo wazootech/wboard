@@ -2,6 +2,7 @@ import type { Fetch } from "@/core/fetch.ts";
 import { readCookie, setCookie } from "@/hosted/cookies.ts";
 import { seal, unseal } from "@/hosted/crypto.ts";
 import { type Grant, type OAuthApp, refreshGrant } from "@/hosted/oauth.ts";
+import { GitHubUnavailable } from "@/presence/unavailable.ts";
 
 /** Session is what the sealed session cookie holds. It never reaches page scripts or URLs. */
 export interface Session extends Grant {
@@ -32,7 +33,7 @@ const REFRESH_EARLY_MS = 5 * 60_000;
 const DEFAULT_AGE_S = 30 * 24 * 60 * 60;
 
 // Refresh tokens are single-use, and a page load sends several requests at once, so they share one refresh.
-const refreshing = new Map<string, { at: number; grant: Promise<Grant | undefined> }>();
+const refreshing = new Map<string, { until: number; grant: Promise<Grant | undefined> }>();
 
 function isSession(value: unknown): value is Session {
   const record = value as Partial<Session> | null;
@@ -49,14 +50,16 @@ export async function sessionCookie(request: Request, deps: SessionDeps, session
 /** sharedRefresh renews a GitHub grant once per refresh token, however many requests in this isolate ask at once. */
 export function sharedRefresh(deps: SessionDeps, refreshToken: string): Promise<Grant | undefined> {
   const now = deps.now();
-  for (const [key, entry] of refreshing) if (now - entry.at > 60_000) refreshing.delete(key);
+  for (const [key, entry] of refreshing) if (now >= entry.until) refreshing.delete(key);
   const hit = refreshing.get(refreshToken);
   if (hit) return hit.grant;
-  const grant = refreshGrant(deps.app, refreshToken, deps.fetch, now);
-  refreshing.set(refreshToken, { at: now, grant });
-  // A call GitHub did not answer spent nothing that we know of, so the next request tries again.
-  grant.catch(() => refreshing.delete(refreshToken));
-  return grant;
+  const entry = { until: now + 60_000, grant: refreshGrant(deps.app, refreshToken, deps.fetch, now) };
+  refreshing.set(refreshToken, entry);
+  // A call GitHub did not answer spent nothing that we know of: after a short pause the next request tries again.
+  entry.grant.catch((error: unknown) => {
+    entry.until = deps.now() + (error instanceof GitHubUnavailable ? error.retryAfter * 1000 : 0);
+  });
+  return entry.grant;
 }
 
 /**
