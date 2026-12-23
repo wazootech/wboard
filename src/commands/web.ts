@@ -1,3 +1,4 @@
+import { Said } from "@/core/scm/transient.ts";
 import { loadConfig } from "@/config/load.ts";
 import { buildBoard } from "@/core/board.ts";
 import { TaskCache } from "@/core/task-cache.ts";
@@ -23,7 +24,7 @@ export interface WebCommandOptions {
 export const localStart =
   <T>(start: (request: StartRequest) => T) =>
   (request: StartRequest): T => {
-    if (request.role) throw new Error("factory roles need a hosted board");
+    if (request.role) throw new Said("factory roles need a hosted board");
     return start(request);
   };
 

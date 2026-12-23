@@ -709,13 +709,8 @@
             const card = unasked.get(target);
             if (!card) continue;
             card.onScreen = isIntersecting;
-            if (!isIntersecting || card.queued) continue;
-            card.queued = true;
-            // One scrolled past while it waited is left for when it shows again.
-            lookUp(() => {
-              card.queued = false;
-              return card.onScreen ? card.use() : undefined;
-            });
+            // One scrolled past while it waited is left for when it shows again, and one used meanwhile is done.
+            lookUp(() => (card.onScreen && !card.used ? card.use() : undefined));
           }
         });
       function forget(node) {
