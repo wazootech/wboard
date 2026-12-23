@@ -1,7 +1,8 @@
-schemaVersion: "0.2.0"
+schemaVersion: "0.2.0+wboard.1"
 name: wboard
 repositories:
   - owner: wazootech
     name: wboard
+    id: "1488826987"
 workerDefaults:
-  model: claude-sonnet-5-5
+  model: claude-sonnet-5-6
