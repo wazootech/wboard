@@ -40,8 +40,8 @@ export interface Internal extends WaiverAccess {
   unacted(adapter: string): Promise<RunRecord[]>;
   /** delegationSpend is what a delegation has settled, reserved, and left (#268), or undefined for an unknown one. */
   delegationSpend(id: string): Promise<DelegationSpend | undefined>;
-  /** delegationStatus reads a delegation's status, or undefined for an unknown one (#269). Sync stops runs under a retracted one. */
-  delegationStatus?(id: string): Promise<string | undefined>;
+  /** retractedAt reads when a delegation was retracted, or undefined if it was not (#269). Sync stops runs under one. */
+  retractedAt?(id: string): Promise<number | undefined>;
   /** lease renews or releases a lease a run holds, and says whether it held it. */
   lease(action: "renew" | "release", request: LeaseRequest): Promise<boolean>;
   recordSpend(spend: SessionSpend): Promise<void>;
@@ -116,9 +116,9 @@ export function internalFor(org: string, presence: PresenceStub): Internal {
       const response = await call("GET", `${RUNS_PATH}?spend=${encodeURIComponent(id)}`);
       return response.ok ? ((await response.json()) as DelegationSpend) : undefined;
     },
-    async delegationStatus(id) {
+    async retractedAt(id) {
       const response = await call("GET", `${DELEGATIONS_PATH}${encodeURIComponent(id)}`);
-      return response.ok ? ((await response.json()) as { status: string }).status : undefined;
+      return response.ok ? ((await response.json()) as { retracted?: { at: number } }).retracted?.at : undefined;
     },
     async lease(action, request) {
       return ((await (await call("POST", `${LEASES_PATH}${action}`, request)).json()) as { held: boolean }).held;

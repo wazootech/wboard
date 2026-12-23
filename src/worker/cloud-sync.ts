@@ -91,11 +91,11 @@ export async function syncOrg(given: SyncDeps): Promise<number> {
       continue;
     }
     // A retracted delegation's run is stopped and settled here, so a stop that failed at retraction is retried (#269).
-    const status = record.delegation
-      ? await Promise.resolve(deps.internal.delegationStatus?.(record.delegation)).catch(() => undefined)
+    const retractedAt = record.delegation
+      ? await Promise.resolve(deps.internal.retractedAt?.(record.delegation)).catch(() => undefined)
       : undefined;
-    if (status === "retracted") {
-      const ended = await endRetracted(deps.adapter, deps.internal, record, deps.now()).catch(() => false);
+    if (retractedAt !== undefined) {
+      const ended = await endRetracted(deps.adapter, deps.internal, record, deps.now(), retractedAt).catch(() => false);
       if (ended) synced++;
       continue;
     }

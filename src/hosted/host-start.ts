@@ -103,7 +103,7 @@ export async function hostStart(
     const move = { state: stateFromNative(started.status) };
     const updated = await internal.update(record.id, { nativeId: started.nativeId, meta: started.meta, move });
     // A retraction that landed while the run was starting already ended the record: stop the run.
-    if (await stopIfEnded(adapter, updated, started.nativeId)) return;
+    if (await stopIfEnded(adapter, internal, updated, started.nativeId)) return;
     await internal.recordSpend(openingSpend(record, started.nativeId));
   } catch (error) {
     const reason = error instanceof Error ? error.message.slice(0, 200) : "the run did not start";
