@@ -16,9 +16,14 @@ export interface RunResult {
 /** Running is one headless run in progress: its exit status and output once it ends, and a way to end it early. */
 export interface Running {
   done: Promise<RunResult>;
-  kill(): void;
+  /** kill ends the run; `force` also ends a program that ignored being asked. */
+  kill(force?: boolean): void;
+  /** stop is a Stop for a run that stays held until it ends, so that a later Stop tries again. */
+  stop?(): void;
   /** exited is true once the program has ended, while its last output may still be read. */
   exited?(): boolean;
+  /** output is the stdout read so far. */
+  output?(): string;
 }
 
 /**
@@ -46,13 +51,19 @@ export const runProcess: RunProcess = (argv, cwd, env, input) => {
   child.stdout?.setEncoding("utf8").on("data", (chunk: string) => (stdout += chunk));
   child.stderr?.setEncoding("utf8").on("data", (chunk: string) => (stderr = stderrTail(stderr + chunk)));
   const held = releaseOutput(child);
+  child.on("error", () => {}); // A second failed kill must not end the host.
   child.stdin?.on("error", () => {}); // EPIPE: the program ended before reading its input.
   child.stdin?.end(input);
   const done = exitStatus(child).then(({ code, signal }) => {
     return { code, stdout, stderr, ...(signal && { signal }), ...(held() && { heldOpen: true }) };
   });
   const exited = () => child.exitCode !== null || child.signalCode !== null;
-  return { done, exited, kill: () => killTree(child.pid, () => void child.kill()) };
+  return {
+    done,
+    exited,
+    output: () => stdout,
+    kill: (force) => killTree(child.pid, () => void child.kill(force ? "SIGKILL" : undefined)),
+  };
 };
 
 /** ARGV_MAX is the most characters a role run's command line may hold; Windows refuses one past 32,767. */
