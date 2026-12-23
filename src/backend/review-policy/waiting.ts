@@ -14,8 +14,7 @@ export interface Waiting {
 }
 
 /** applyWaiting keeps one waiting decision per head, and none once a sync claimed the review. */
-export function applyWaiting(review: ReviewRecord, waiting?: Waiting): ReviewRecord {
-  if (!waiting) return review;
+export function applyWaiting(review: ReviewRecord, waiting: Waiting): ReviewRecord {
   const held = review.waiting;
   const noted = held && [...(held.seen ?? []), held.head];
   if (review.action || noted?.includes(waiting.head)) return review;

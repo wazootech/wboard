@@ -1,4 +1,4 @@
-import { describe, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import type { RunId } from "@/core/verdict/ids.ts";
 import type { VerdictRecord } from "@/core/verdict/record.ts";
 import { signWaiver, waiverKey } from "@/core/seal/waiver.ts";
@@ -74,6 +74,10 @@ async function direct(before: Change) {
 }
 
 describe("a wait freezes nothing the decision reads (#140)", () => {
+  let logged: ReturnType<typeof spyOn>;
+  beforeEach(() => void (logged = spyOn(console, "error").mockImplementation(() => {})));
+  afterEach(() => logged.mockRestore());
+
   for (const [name, before, during] of arrivals)
     test(`${name} that arrives during the wait counts as it would without one`, async () => {
       const w = await waiting(1, false, before);
@@ -85,7 +89,6 @@ describe("a wait freezes nothing the decision reads (#140)", () => {
     });
 
   test("a save that keeps failing goes to a person at the limit, as without a wait", async () => {
-    spyOn(console, "error").mockImplementation(() => {});
     const w = await waiting(1, false, (r) => void failing(r));
     expect(w.gates()).toEqual([]);
     await w.settle(CANCELLED, CI_WAIT_MS);
@@ -93,7 +96,6 @@ describe("a wait freezes nothing the decision reads (#140)", () => {
   });
 
   test("a save that fails once when the checks settle delays by one sweep, and never decides on the old", async () => {
-    spyOn(console, "error").mockImplementation(() => {});
     const w = await waiting();
     const mend = failing(w);
     await w.settle(GREEN);
@@ -104,7 +106,6 @@ describe("a wait freezes nothing the decision reads (#140)", () => {
   });
 
   test("a record that could not be made again past the limit is not decided from", async () => {
-    spyOn(console, "error").mockImplementation(() => {});
     const w = await waiting();
     failing(w);
     await w.settle(GREEN, CI_WAIT_MS);

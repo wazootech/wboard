@@ -53,7 +53,7 @@ async function judge(
     return { decision, head: facts.head, waiverId: facts.settlement?.waiverId ?? undefined };
   }
   try {
-    const stored = { due: young && due, unsaved: due, refusal: state?.recordRefusal };
+    const stored = { due: young && due, unsaved: due && !!state?.waiting, refusal: state?.recordRefusal };
     const judged = await judgeVerdict(deps, settings, reviewer, facts, stored);
     return judged && { ...judged, head: facts.head };
   } catch (error) {
