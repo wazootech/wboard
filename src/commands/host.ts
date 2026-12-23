@@ -12,6 +12,7 @@ import { planLaunch } from "@/host/plan.ts";
 import { fileFindings } from "@/host/findings.ts";
 import { withoutCredentials } from "@/host/no-credentials.ts";
 import { runProcess, type Running } from "@/host/headless.ts";
+import { reviewClone } from "@/host/review-clone.ts";
 import { keepingAwake } from "@/host/keep-awake.ts";
 import { handleRun, stopRun } from "@/host/run.ts";
 import { gitShow } from "@/host/role-instructions.ts";
@@ -118,6 +119,7 @@ export async function host(options: { config?: string; alias?: boolean }): Promi
     show: gitShow,
     findings: fileFindings,
     isolate: withoutCredentials,
+    checkout: reviewClone,
   };
   const awakeRun = keepingAwake(handleRun, log);
   connectHost(
