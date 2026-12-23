@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
+import type { FactoryRead } from "@/factory/types.ts";
 import { cachedFactory } from "@/hosted/factory-cache.ts";
 import { keyedCache } from "@/web/cache.ts";
 import { boardPage } from "./fixtures/board-page.ts";
@@ -182,11 +183,11 @@ describe("a host card's Start keeps to its role (#440)", () => {
 
 test("a factory read that works clears the failure previews reuse", async () => {
   let down = true;
-  const read = async () => {
+  const read = async (): Promise<FactoryRead> => {
     if (down) throw new Error("down");
-    return { found: false } as const;
+    return { found: false };
   };
-  const cache = keyedCache<Awaited<ReturnType<typeof read>>>(60_000);
+  const cache = keyedCache<FactoryRead>(60_000);
   const preview = cachedFactory("token-z", read, cache, true);
   await expect(preview("o/z")).rejects.toThrow("down");
   down = false;
