@@ -40,8 +40,15 @@ async function outranked(internal: SyncDeps["internal"], before: VerdictRecord, 
  * recordVerdict records the verdict object for a completed review, once: it returns without a write when a record of
  * this reviewer run exists, and a later round supersedes the pull request's current record. A late record from an older
  * round is refused (#326). It throws on a failure, NoRecord when a retry would end the same way; the caller logs it.
+ * With `again`, this run's current record is superseded when `read` makes a different one: the record saved for a wait
+ * (#140) states what was seen then, and the decision is made from what is seen now.
  */
-export async function recordVerdict(deps: SyncDeps, reviewer: RunRecord, read?: Partial<FirstRead>): Promise<void> {
+export async function recordVerdict(
+  deps: SyncDeps,
+  reviewer: RunRecord,
+  read?: Partial<FirstRead>,
+  again = false,
+): Promise<void> {
   const { internal } = deps;
   const review = reviewer.review;
   if (!internal.verdicts || !internal.appendVerdict || !review?.verdict) return;
@@ -50,7 +57,10 @@ export async function recordVerdict(deps: SyncDeps, reviewer: RunRecord, read?: 
   const pullRequest = verdictPull(task, review.pullRequest);
   if (pullRequest === undefined) throw new NoRecord("the pull request is not in the repository");
   const all = await internal.verdicts(task);
-  if (all.some((v) => v.verifier.runId === reviewer.id)) return;
+  const before = current(all, pullRequest);
+  const mine = all.some((v) => v.verifier.runId === reviewer.id);
+  // A carry is the gate's own newer record of this run, and another run's record is never taken back.
+  if (mine && !(again && before?.verifier.runId === reviewer.id && !before.carry)) return;
   const writer = await internal.get(review.writer);
   const { head, baseSha, syncHash, syncBase } = review;
   if (!writer?.profile || !head || !baseSha || !syncHash || !syncBase) {
@@ -105,7 +115,11 @@ export async function recordVerdict(deps: SyncDeps, reviewer: RunRecord, read?: 
     now: read?.at ?? deps.now(),
   });
   if (!made.ok) throw new NoRecord(`verdict refused: ${made.refusal}`);
-  const before = current(all, pullRequest);
+  // The same facts make the same record: its ID with the old one's time and link is the old ID.
+  const { supersedes } = before ?? {};
+  const unchanged = { ...made.record, org: before?.org ?? "", ...(supersedes && { supersedes }) };
+  if (mine && before && `vrd_${verdictContentHash({ ...unchanged, recordedAt: before.recordedAt })}` === before.id)
+    return;
   if (before && (await outranked(internal, before, review.round)))
     throw new NoRecord(`${reviewer.id} is an older round`);
   // The org is the one this access reaches, as a seal's is: the store refuses a record that names another.

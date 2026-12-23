@@ -9,12 +9,15 @@ export interface Waiting {
   status: VerdictStatus;
   patchIdentity?: string;
   at: number;
+  /** seen are the heads it waited at before this one. */
+  seen?: string[];
 }
 
-/** applyWaiting keeps one waiting decision per verdict and head, and none once a sync claimed the review. */
+/** applyWaiting keeps one waiting decision per head, and none once a sync claimed the review. */
 export function applyWaiting(review: ReviewRecord, waiting?: Waiting): ReviewRecord {
   if (!waiting) return review;
   const held = review.waiting;
-  const same = held?.head === waiting.head && held.verdictId === waiting.verdictId;
-  return review.action || same ? review : { ...review, waiting };
+  const noted = held && [...(held.seen ?? []), held.head];
+  if (review.action || noted?.includes(waiting.head)) return review;
+  return { ...review, waiting: { ...waiting, ...(noted && { seen: noted }) } };
 }

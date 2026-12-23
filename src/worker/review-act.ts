@@ -12,7 +12,8 @@ import { type Reading, readFor, withSeals } from "@/worker/review-seals.ts";
 import type { SyncDeps } from "@/worker/cloud-sync.ts";
 import { decide } from "@/worker/review-decide.ts";
 import { claimReview } from "@/worker/merge-grant.ts";
-import { afterWaiting, checksState, noteWaiting } from "@/worker/review-waiting.ts";
+import { checksState, noteWaiting } from "@/worker/review-waiting.ts";
+import { named } from "@/worker/verdict-gate.ts";
 import { writeFinal } from "@/worker/review-write.ts";
 import { ungrantedMerge, withGaps } from "@/worker/review-gaps.ts";
 import { settleRecord } from "@/worker/verdict-retry.ts";
@@ -151,7 +152,6 @@ export async function actOnReview(deps: SyncDeps, reviewer: RunRecord): Promise<
   await settleRecord(deps, reviewer, "facts" in reading ? reading.facts : undefined).catch((error: unknown) =>
     console.error("wboard verdict:", errorText(error)),
   );
-  const waited = await afterWaiting(deps, reviewer, "facts" in reading ? reading.facts : undefined);
   const decided = await decide(deps, settings, reviewer, reading, young);
   if (!decided) return;
   const { decision: judged, head, ...relied } = decided;
@@ -159,14 +159,16 @@ export async function actOnReview(deps: SyncDeps, reviewer: RunRecord): Promise<
   // A fixer's token is had before the claim, so a transient failure to mint it waits for a later tick, as a read does.
   const fix = decision.outcome === "iterate" ? await fixAccess(settings, reviewer.task) : {};
   if (young && "error" in fix && isTransient(fix.error)) return;
+  // A decision after a wait names the verdict it waited to act on, even when this read could not.
+  const waited = review.waiting && { checks: checksState(reading), found: await named(deps, reviewer) };
+  const verdictId = relied.verdictId ?? waited?.found.record?.id;
   const action: ReviewAction = {
     stage: "acting",
     claim: crypto.randomUUID(),
     ...decision,
     failureReason: decision.failureReason ?? null,
     ...relied,
-    // A decision after a wait names the verdict it waited to act on, even when this read could not.
-    ...(waited && { verdictId: relied.verdictId ?? waited.verdictId, checks: checksState(reading) }),
+    ...(waited && { ...(verdictId && { verdictId }), checks: waited.checks }),
     at: deps.now(),
   };
   // The registry may store a merge claim as a person's call, when the writer's delegation refuses it (#438).

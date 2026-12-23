@@ -68,6 +68,11 @@ export async function claimReview(internal: Internal, id: string, action: Review
 const overridden = (sql: SpendSql, id: string): boolean =>
   sql.exec("SELECT 1 FROM events WHERE kind = 'gate_overridden' AND run_id = ?", id).toArray().length > 0;
 
+/** storableWait is a waiting note as the registry may store it: an override ends the wait, so none follows one. */
+export function storableWait<W>(sql: SpendSql, id: string, waiting: W | undefined): W | undefined {
+  return waiting && !overridden(sql, id) ? waiting : undefined;
+}
+
 /** afterOverride leaves a review a person overrode while it waited to that person: no merge and no fixer. */
 function afterOverride(act: ReviewAction): ReviewAction {
   const { waiverId: _waived, noObjection: _none, ...kept } = act;

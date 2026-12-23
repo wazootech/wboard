@@ -75,10 +75,10 @@ async function recorded(deps: SyncDeps, reviewer: RunRecord): Promise<readonly V
  * named is the record a decision taken without the record still names (#140): this review's current one of this pull
  * request, unaltered. It changes nothing else about the decision.
  */
-function named(all: readonly VerdictRecord[], deps: SyncDeps, reviewer: RunRecord): Pick<Judged, "verdictId"> {
-  const pullRequest = verdictPull(reviewer.task, reviewer.review!.pullRequest);
-  const found = standing(all, pullRequest, reviewer.id);
-  return typeof found === "string" || altered(deps, found, reviewer) ? {} : { verdictId: found.id };
+export async function named(deps: SyncDeps, reviewer: RunRecord): Promise<{ record?: VerdictRecord }> {
+  const all = await recorded(deps, reviewer);
+  const found = standing(all, verdictPull(reviewer.task, reviewer.review!.pullRequest), reviewer.id);
+  return typeof found === "string" || altered(deps, found, reviewer) ? {} : { record: found };
 }
 
 /**
@@ -90,7 +90,7 @@ export async function judgeVerdict(
   settings: ReviewSettings,
   reviewer: RunRecord,
   facts: ReviewFacts,
-  stored: { due: boolean; refusal?: string },
+  stored: { due: boolean; unsaved?: boolean; refusal?: string },
 ): Promise<Judged | undefined> {
   const review = reviewer.review!;
   // Today's gate comes first, with the evidence left to the record and the org's permissions to the end: the record can
@@ -98,10 +98,14 @@ export async function judgeVerdict(
   const settled = { state: "evidence_settled" as const, unsettled: [], bound: true };
   const permitted = { ...settings.policy, autoMerge: true, deploys: true, publishes: true };
   const basic = gate(review.verdict, { ...facts, settlement: settled }, permitted);
-  if (basic.outcome === "human") return { decision: basic, ...named(await recorded(deps, reviewer), deps, reviewer) };
+  if (basic.outcome === "human") {
+    const { record } = await named(deps, reviewer);
+    return { decision: basic, ...(record && { verdictId: record.id }) };
+  }
   const pullRequest = verdictPull(reviewer.task, review.pullRequest);
   const all = (await deps.internal.verdicts?.(reviewer.task)) ?? [];
-  const found = standing(all, pullRequest, reviewer.id);
+  // A record saved for a wait (#140) is not this review's record until the review says it is saved.
+  const found = stored.unsaved ? "missing" : standing(all, pullRequest, reviewer.id);
   if (found === "missing") {
     if (stored.due) return undefined;
     // The reviewer's findings are about this very commit, so the fixer needs no record to judge them against.

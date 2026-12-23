@@ -1,46 +1,23 @@
 import { describe, expect, test } from "bun:test";
 import { syncOrg } from "@/worker/cloud-sync.ts";
-import { RunEvents } from "@/worker/run-events.ts";
-import { RunStore } from "@/worker/runs.ts";
 import { CI_WAIT_MS } from "@/worker/review-act.ts";
 import { decisionOf, recordOverride } from "@/worker/override-store.ts";
-import { mergeCheckFor } from "@/worker/merge-grant.ts";
-import { type CheckRun, GREEN, HEAD_SHA } from "./fixtures/fake-github.ts";
+import { GREEN, HEAD_SHA } from "./fixtures/fake-github.ts";
 import { reviewed } from "./fixtures/review-acting.ts";
+import { CANCELLED, RED, waiting } from "./fixtures/review-waiting.ts";
 import { TASK } from "./fixtures/review-world.ts";
+import { AT_NEW_HEAD } from "./fixtures/verdict-gate-world.ts";
 
-const CANCELLED: CheckRun[] = [{ ...GREEN[0]!, conclusion: "cancelled" }];
-const RED: CheckRun[] = [{ ...GREEN[0]!, conclusion: "failure" }];
-
-/** waiting is a passed review that met cancelled checks, with its events logged, after `sweeps` syncs. */
-async function waiting(sweeps = 1, together = false) {
-  const r = await reviewed({ runs: CANCELLED });
-  const events = new RunEvents(
-    r.log,
-    () => "prof_ada",
-    () => undefined,
-  );
-  const merging = mergeCheckFor(() => r.delegations);
-  const store = new RunStore(r.sql, () => r.now.at, events, undefined, merging);
-  r.deps.internal.update = async (id, change) => store.update(id, change);
-  r.say("fake_2", "merge");
-  if (together) await Promise.all([syncOrg(r.deps), syncOrg({ ...r.deps })]);
-  for (let i = 0; i < sweeps; i++) await syncOrg(r.deps);
-  const run = r.reviewers()[0]!;
-  const gates = () => r.log.range(0, 500).filter((e) => e.kind === "gate_decided");
-  const verdicts = () => r.verdicts.forWorkItem(TASK);
-  const settle = async (runs: CheckRun[], later = 60_000) => {
-    r.gh.options.runs = runs;
-    r.now.at += later;
-    await syncOrg(r.deps);
-  };
-  return { ...r, run, gates, verdicts, settle };
-}
+/** standing is the one verdict record nothing supersedes. */
+const standing = (w: Awaited<ReturnType<typeof waiting>>) => {
+  const all = w.saved();
+  return all.find((v) => !all.some((other) => other.supersedes === v.id))!;
+};
 
 describe("a passed review whose checks are cancelled waits, and says so (#140)", () => {
   test("one decision names the verdict it waits to act on, however many sweeps overlap", async () => {
     const w = await waiting(3, true);
-    const [verdict] = w.verdicts();
+    const [verdict] = w.saved();
     expect(w.gates()).toHaveLength(1);
     expect(w.gates()[0]).toMatchObject({
       failure_reason: "checks_unavailable",
@@ -71,20 +48,20 @@ describe("a passed review whose checks are cancelled waits, and says so (#140)",
     await w.settle(CANCELLED, CI_WAIT_MS);
     expect(w.gates()[1]).toMatchObject({
       detail: { outcome: "human", checks: "unavailable" },
-      subject: { verdict_id: w.verdicts()[0]!.id },
+      subject: { verdict_id: standing(w).id },
     });
   });
 
   test("green checks merge under a new decision that supersedes the waiting one; the old verdict stays", async () => {
     const w = await waiting();
-    const [before] = w.verdicts();
+    const [before] = w.saved();
     await w.settle(GREEN);
     const [first, last] = w.gates();
     expect(last).toMatchObject({ detail: { outcome: "merge", checks: "green" } });
     expect(last!.subject.supersedes_seq).toBe(first!.seq);
-    const after = w.verdicts().find((v) => v.supersedes === before!.id)!;
+    const after = w.saved().find((v) => v.supersedes === before!.id)!;
     expect(last!.subject.verdict_id).toBe(after.id);
-    expect(w.verdicts()).toContainEqual(before!);
+    expect(w.saved()).toContainEqual(before!);
     expect(w.merges()).toHaveLength(1);
   });
 
@@ -93,7 +70,7 @@ describe("a passed review whose checks are cancelled waits, and says so (#140)",
     await w.settle(RED);
     expect(w.gates()[1]).toMatchObject({
       detail: { outcome: "human", checks: "red" },
-      subject: { verdict_id: w.verdicts()[0]!.id },
+      subject: { verdict_id: standing(w).id },
     });
     expect([w.merges(), w.fixers()]).toEqual([[], []]);
   });
@@ -106,7 +83,8 @@ describe("a passed review whose checks are cancelled waits, and says so (#140)",
       detail: { outcome: "human", checks: "unavailable" },
       failure_reason: "checks_unavailable",
     });
-    expect(last!.subject).toMatchObject({ verdict_id: w.verdicts()[0]!.id, supersedes_seq: w.gates()[0]!.seq });
+    expect(w.saved()).toHaveLength(1);
+    expect(last!.subject).toMatchObject({ verdict_id: standing(w).id, supersedes_seq: w.gates()[0]!.seq });
     expect(w.merges()).toEqual([]);
   });
 
@@ -122,10 +100,14 @@ describe("a passed review whose checks are cancelled waits, and says so (#140)",
     };
     recordOverride(w.log, decision, {
       ...asked,
-      patchIdentity: w.verdicts()[0]!.patchIdentity!,
+      patchIdentity: w.saved()[0]!.patchIdentity!,
       reasonCategory: "other",
       why: "by hand",
     });
+    w.gh.options.pull = AT_NEW_HEAD;
+    await w.settle(CANCELLED);
+    expect(w.gates()).toHaveLength(1);
+    w.gh.options.pull = undefined;
     await w.settle(GREEN);
     expect(w.action()).toMatchObject({ outcome: "human", overridden: true });
     expect(w.merges()).toEqual([]);
