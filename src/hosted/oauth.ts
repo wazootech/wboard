@@ -1,4 +1,4 @@
-import { GitHubUnavailable } from "@/presence/unavailable.ts";
+import { GitHubUnavailable, pauseAfter } from "@/presence/unavailable.ts";
 import type { Fetch } from "@/core/fetch.ts";
 import { githubGet } from "@/presence/auth.ts";
 
@@ -37,8 +37,9 @@ export function authorizeUrl(app: OAuthApp, redirectUri: string, state: string):
 const seconds = (value: unknown, now: number) =>
   typeof value === "number" && value > 0 ? now + value * 1000 : undefined;
 
-const unanswered = (): never => {
-  throw new GitHubUnavailable("GitHub did not answer the sign-in. Try again in a minute.");
+const unanswered = (response?: Response): never => {
+  const message = "GitHub did not answer the sign-in. Try again in a minute.";
+  throw new GitHubUnavailable(message, 503, pauseAfter(response));
 };
 
 /**
@@ -56,12 +57,12 @@ async function tokenCall(app: OAuthApp, params: Record<string, string>, fetcher:
       "user-agent": "wboard",
     },
     body: body.toString(),
-  }).catch(unanswered);
-  if (response.status === 403 || response.status === 429 || response.status >= 500) unanswered();
-  const data = ((await response.json().catch(unanswered)) ?? {}) as Record<string, unknown>;
+  }).catch(() => unanswered());
+  if (response.status === 403 || response.status === 429 || response.status >= 500) unanswered(response);
+  const data = ((await response.json().catch(() => unanswered())) ?? {}) as Record<string, unknown>;
   if (typeof data.access_token !== "string" || data.access_token === "") {
-    // GitHub says no with an `error`, or with a client error; anything else is no answer.
-    return typeof data.error === "string" || !response.ok ? undefined : unanswered();
+    // GitHub says no with an `error`; anything else is no answer.
+    return typeof data.error === "string" ? undefined : unanswered();
   }
   const grant: Grant = {
     accessToken: data.access_token,

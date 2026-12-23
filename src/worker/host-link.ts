@@ -1,3 +1,4 @@
+import { Said } from "@/core/scm/transient.ts";
 import type { HostLink } from "@/backend/host-adapter.ts";
 import type { HostRunReading } from "@/worker/host-runs.ts";
 import { HOST_RUNS_PATH } from "@/worker/host-runs-route.ts";
@@ -6,7 +7,7 @@ import { ORG_HEADER, type PresenceStub } from "@/worker/route.ts";
 const BASE = "https://presence.internal";
 
 /** HostLinkError is a refused host-run request, with the HTTP status the org's Durable Object answered. */
-export class HostLinkError extends Error {
+export class HostLinkError extends Said {
   constructor(
     message: string,
     readonly status: number,

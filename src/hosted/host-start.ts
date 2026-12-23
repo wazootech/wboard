@@ -1,3 +1,4 @@
+import { Said } from "@/core/scm/transient.ts";
 import type { BackendAdapter, StartSpec } from "@/backend/contract.ts";
 import { liveRefusal } from "@/worker/reserve.ts";
 import { goalFor } from "@/backend/goal.ts";
@@ -65,7 +66,7 @@ export async function hostStart(
   pick?: RolePick,
 ): Promise<void> {
   const { session, adapter, internal } = deps;
-  if (session.userId === undefined) throw new Error("sign out and in again to start runs on your hosts");
+  if (session.userId === undefined) throw new Said("sign out and in again to start runs on your hosts");
   const pilot = { userId: session.userId, login: session.login };
   // A role's model wins over the host default.
   const model = pick?.model ?? HOST_MODEL;
@@ -82,9 +83,8 @@ export async function hostStart(
   const repo = await reads.repo();
   const reservation = await reserveRun(internal, wanted, [model], delegation, { ...shown, repo });
   if (reservation.kind === "existing") return;
-  if (reservation.kind === "refused") throw new Error(`not started: ${reservation.reason}`);
-  if (reservation.kind === "conflict")
-    throw new Error(liveRefusal(task, reservation.holder, "run", repo !== undefined));
+  if (reservation.kind === "refused") throw new Said(`not started: ${reservation.reason}`);
+  if (reservation.kind === "conflict") throw new Said(liveRefusal(task, reservation.holder, "run", repo !== undefined));
   const record = reservation.session;
   try {
     await deps.presence.put(lease(record, place));
@@ -116,7 +116,7 @@ export async function hostStart(
 
 /** resolveRole names a role of the task's factory, or throws why it cannot start; with no factory source it refuses. */
 function resolveRole(deps: HostStartDeps, task: string, role: string): Promise<RolePick> {
-  if (!deps.role) throw new Error("factory roles are not turned on");
+  if (!deps.role) throw new Said("factory roles are not turned on");
   return deps.role(task, role);
 }
 
@@ -139,10 +139,10 @@ export async function startOnHost(
 ): Promise<ChangedTerms | undefined> {
   const runner = (await deps.presence.runners()).find((info) => info.id === request.runner);
   const headless = runner?.runs?.includes(request.harness) && deps.session.userId !== undefined;
-  if (request.role && !headless) throw new Error("this host cannot run a role headless");
-  if (request.role && request.harness !== "claude-code") throw new Error("a role runs on a claude-code harness only");
+  if (request.role && !headless) throw new Said("this host cannot run a role headless");
+  if (request.role && request.harness !== "claude-code") throw new Said("a role runs on a claude-code harness only");
   if (request.role && !runner?.roles)
-    throw new Error("this host is too old to deliver a role's instructions: update wboard");
+    throw new Said("this host is too old to deliver a role's instructions: update wboard");
   if (!runner || !headless) return plain(request).then(() => undefined);
   const place = { login: deps.session.login, machine: runner.machine, harness: request.harness };
   try {
