@@ -1,5 +1,6 @@
 import type { NativeStatus, Usage } from "@/backend/contract.ts";
 import type { HostStatus, RunMessage } from "@/presence/run-wire.ts";
+import { keepListed, listed } from "@/worker/host-lists.ts";
 import type { VaultStorage } from "@/worker/vault.ts";
 
 /** HOST_SILENT_MS is how long a run may go unheard while its host is disconnected before it ends failed (#256). */
@@ -55,7 +56,6 @@ export interface HostRunReading {
 }
 
 const key = (id: string) => `hostrun:${id}`;
-const pendingKey = (login: string, machine: string) => `hostpending:${login}\n${machine}`;
 
 /**
  * HostRuns keeps the latest status of each run sent to a person's host, in the org's Durable Object storage. Only the
@@ -72,8 +72,7 @@ export class HostRuns {
   sent(run: RunMessage, machine: string): void {
     const at = this.now();
     this.storage.put<HostRunEntry>(key(run.id), { login: run.by, machine, lastAt: at, run, sentAt: at });
-    const pending = this.pending(run.by, machine);
-    if (!pending.includes(run.id)) this.storage.put(pendingKey(run.by, machine), [...pending, run.id]);
+    keepListed(this.storage, "hostpending", { login: run.by, machine }, run.id, true);
   }
 
   /** report stores a status from `login`'s host `machine`, and says whether that host may report on the run. */
@@ -87,8 +86,14 @@ export class HostRuns {
     if (rest.state === "ended" && rest.preparing) rest.reason = `${rest.reason}: ${NEVER_TAKEN}`;
     const { run: _run, sentAt: _sentAt, again: _again, ...kept } = entry;
     this.storage.put<HostRunEntry>(key(status.id), { ...kept, status: rest, lastAt: this.now() });
-    this.unpend(entry, status.id);
+    keepListed(this.storage, "hostpending", entry, status.id, false);
+    if (rest.state === "ended") keepListed(this.storage, "hoststops", entry, status.id, false);
     return true;
+  }
+
+  /** stops lists the stopped runs `login`'s host `machine` has not yet confirmed, so a hello can send their stops. */
+  stops(login: string, machine: string): string[] {
+    return listed(this.storage, "hoststops", { login, machine });
   }
 
   /** entry reads what is kept about a run, or undefined when there is no such run. */
@@ -101,7 +106,7 @@ export class HostRuns {
    * a host that reconnects often still fails fast.
    */
   sendAgain(login: string, machine: string): RunMessage[] {
-    const entries = this.pending(login, machine).map((id) => this.entry(id));
+    const entries = listed(this.storage, "hostpending", { login, machine }).map((id) => this.entry(id));
     return entries.flatMap((entry) => (entry?.run && !entry.status && !this.neverTaken(entry) ? [entry.run] : []));
   }
 
@@ -116,7 +121,8 @@ export class HostRuns {
     const { run: _run, ...kept } = entry;
     const status = { state: "ended" as const, failed: true, reason };
     this.storage.put<HostRunEntry>(key(id), { ...kept, status, lastAt: this.now() });
-    this.unpend(entry, id);
+    keepListed(this.storage, "hostpending", entry, id, false);
+    keepListed(this.storage, "hoststops", entry, id, false);
     return true;
   }
 
@@ -150,14 +156,15 @@ export class HostRuns {
     return { status, ...(usage && { usage }) };
   }
 
-  /** forget drops a run that has ended, once its session is stopped; a live run is kept but never sent again. */
+  /** forget drops a run that has ended, once its session is stopped; a live one keeps its stop until the host confirms. */
   forget(id: string): void {
     const entry = this.entry(id);
     if (!entry) return;
-    this.unpend(entry, id);
+    keepListed(this.storage, "hostpending", entry, id, false);
     if (entry.status?.state === "ended") return void this.storage.delete(key(id));
     const { run: _run, ...kept } = entry;
     this.storage.put<HostRunEntry>(key(id), { ...kept, dropped: true });
+    keepListed(this.storage, "hoststops", entry, id, true);
   }
 
   /** lost is why a run not ended counts as never taken, or undefined while it may still be. */
@@ -169,17 +176,5 @@ export class HostRuns {
 
   private neverTaken(entry: HostRunEntry): boolean {
     return !entry.status && entry.again === true && this.now() - (entry.sentAt ?? entry.lastAt) > HOST_NO_SHOW_MS;
-  }
-
-  private pending(login: string, machine: string): string[] {
-    return this.storage.get<string[]>(pendingKey(login, machine)) ?? [];
-  }
-
-  private unpend(entry: HostRunEntry, id: string): void {
-    const pending = this.pending(entry.login, entry.machine);
-    const rest = pending.filter((other) => other !== id);
-    if (rest.length === pending.length) return;
-    if (rest.length > 0) this.storage.put(pendingKey(entry.login, entry.machine), rest);
-    else this.storage.delete(pendingKey(entry.login, entry.machine));
   }
 }

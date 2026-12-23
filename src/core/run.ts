@@ -61,7 +61,7 @@ export interface RunRecord {
   /** The delegation that authorized the run (#192). Every new run has one; only `legacy` runs have none. */
   delegation?: string;
   /** The delegation's definition and envelope hashes, copied at reserve (#304). Old rows have none: not stamped. */
-  definition?: { hash: string; envelope: string; factory?: FactoryStamp };
+  definition?: { hash: string; envelope: string; factory?: FactoryStamp; noFactory?: true };
   /** The factory role the run was started as (#33); absent for a Start without one. Its model is the run's `model`. */
   factoryRole?: FactoryRoleRef;
   /** True for a run that predates delegations (#265): never backfilled, shown as pre-delegation, spawns no reviewer or fixer. */

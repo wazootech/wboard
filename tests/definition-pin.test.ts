@@ -101,8 +101,12 @@ test("a Start under a null pin takes a run with no definition", async () => {
 
 test("a reviewer and a fixer copy the pin, and a changed definition does not stop them", async () => {
   const w = startWorld();
-  await restart(w, "a");
+  const spawnableBy = [{ worker: "writer", names: ["boss"] }];
+  const factory = { name: "Acme", specVersion: "0.2.0", ignored: ["description"], foreman: "boss", spawnableBy };
+  w.deps.stamp = async () => ({ ...(await stampFor("a")), factory });
+  await cloudStart(w.deps, TASK, MODEL);
   const first = w.store.forTask(TASK)[0]!;
+  expect(first.definition?.factory).toEqual(factory);
   await w.store.update(first.id, fail);
   w.deps.stamp = () => stampFor("changed");
   const base = newRecord(
@@ -138,4 +142,11 @@ test("a host Start and a cloud Start both send the stamp", async () => {
 test("the check takes no version selector: it compares the pin with the stamp the request carries", async () => {
   const source = await Bun.file(new URL("../src/worker/start-continue.ts", import.meta.url)).text();
   expect(source).not.toMatch(/latest/i);
+});
+
+test("a run copies that its repository had no factory", async () => {
+  const w = startWorld();
+  w.deps.stamp = async () => ({ ...(await stampFor("a")), noFactory: true });
+  await cloudStart(w.deps, TASK, MODEL);
+  expect(w.store.forTask(TASK)[0]!.definition?.noFactory).toBe(true);
 });

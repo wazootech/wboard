@@ -3,6 +3,7 @@
  * keeps only the verdict line and its one-line summary; for MERGE it also reads the findings, only to refuse (#150).
  */
 
+import { doubt, plain, tooLong } from "@/backend/review-policy/severity.ts";
 import type { FindingsReport } from "@/core/verdict/finding-meta.ts";
 
 /** Verdict is what a reviewer decided: merge the pull request, send it back to the writer, or hand it to a person. */
@@ -48,12 +49,6 @@ const ANY_MARKER = /wboard[\W_]*review/gi;
 const VERDICT_LINE = /^WBOARD:[ \t]+REVIEW[ \t]+(ITERATE|HUMAN)(?:[ \t]+(.*?))?[ \t]*$/;
 const MERGE = /^WBOARD: REVIEW MERGE[ \t]*$/;
 const ZERO = /^BLOCKERS: 0[ \t]*$/;
-/**
- * SEVERE is any severity word, in any case and inside any markup, as in `(blocker)`, `| major |`, `Severity: major`
- * or `<b>BLOCKING:</b>`. Any such word in a MERGE review's findings refuses the MERGE, even `blocker: none`.
- */
-const SEVERE = /block(?:er|ing)|critical|sever(?:e|ity)|major|must[\W_]*fix|do(?:[\W_]*not|n['’]?t)[\W_]*merge/i;
-
 /** LINE_MAX caps the verdict line wboard matches, so a huge line cannot slow it down. */
 const LINE_MAX = 2000;
 
@@ -69,37 +64,33 @@ function contradicts(verdict: Verdict, summary: string): boolean {
   );
 }
 
-/** INVISIBLE is a format or default-ignorable character, such as a zero-width space, that could split a word. */
-const INVISIBLE = /[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
-
-/**
- * plain folds text to the form the severity check reads: NFKC, so fullwidth or styled letters read as plain ones, with
- * every zero-width and other invisible character removed, so `BLO\u200bCKING` reads as `BLOCKING` (#140).
- */
-export const plain = (text: string): string => text.normalize("NFKC").replace(INVISIBLE, "");
-
-/** LOOKALIKE are scripts with letters drawn like Latin ones, such as a Cyrillic \u043e for an o. */
-const LOOKALIKE = /[\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Armenian}\p{Script=Cherokee}]/u;
-
-/**
- * severe is true when a line holds a severity word, or a word wboard cannot trust to spell what it looks like (#170):
- * one mixing Latin letters with look-alike ones (`\u03bc`, as in microseconds, is allowed). Accents and the dotless or
- * script forms of i and g are folded first.
- */
-function severe(line: string): boolean {
-  const folded = plain(line)
-    .normalize("NFD")
-    .replace(/\p{M}/gu, "")
-    .replace(/\u0131/g, "i")
-    .replace(/\u0261/g, "g");
-  const mixed = (word: string) => /\p{Script=Latin}/u.test(word) && LOOKALIKE.test(word.replace(/\u03bc/g, ""));
-  return SEVERE.test(folded) || (folded.match(/\p{L}+/gu) ?? []).some(mixed);
-}
-
 /** passes is true when a review ends in the fixed MERGE form: no blockers counted, and no severity word above. */
 function passes(lines: string[]): boolean {
   const [count, findings] = [lines.at(-2), lines.slice(0, -2)];
-  return count !== undefined && ZERO.test(count) && !findings.some(severe);
+  return count !== undefined && ZERO.test(count) && !findings.some(doubt);
+}
+
+/** REFUSED starts the reason of a review wboard would not take, so a card can show it in place of a generic one. */
+export const REFUSED = "review refused: ";
+
+const markers = (text: string): number => (plain(text).match(ANY_MARKER) ?? []).length;
+const written = (text: string): string[] => text.split(/\r?\n/).filter((line) => line.trim() !== "");
+
+/**
+ * refusalOf says why a review that readVerdict does not read was refused: it is too long to check, or its MERGE sits
+ * over a doubted line. It names the line's number and never its text. Undefined for any other message.
+ */
+export function refusalOf(text: string): string | undefined {
+  if (tooLong(text)) return `${REFUSED}too long to check safely; read it yourself`;
+  const [count, last] = written(text).slice(-2);
+  if (markers(text) !== 1 || !MERGE.test(last ?? "") || !ZERO.test(count ?? "")) return undefined;
+  const lines = text.split(/\r?\n/);
+  const findings = lines.slice(
+    0,
+    lines.findLastIndex((line) => ZERO.test(line)),
+  );
+  const at = findings.findIndex(doubt);
+  return at < 0 ? undefined : `${REFUSED}MERGE with ${doubt(findings[at] as string)} on line ${at + 1}`;
 }
 
 /** reviewGoalFor is the goal for a reviewer session: an adversarial, read-only review that ends with a verdict line. */
@@ -136,11 +127,11 @@ export function reviewGoalFor(input: ReviewInput): string {
  * fixed form: the last line exactly MERGE_LINE, right under BLOCKERS_ZERO, with no severity word anywhere above.
  * ITERATE and HUMAN carry a summary; one that names another verdict in capitals is a hedge, so it reads as HUMAN, and
  * a person decides. Anything else is undefined. The marker count and the severity check read the text folded by
- * `plain`, so a fullwidth or zero-width spelling cannot hide from them.
+ * `plain`, so a fullwidth or zero-width spelling cannot hide from them. A message `tooLong` is not read at all.
  */
 export function readVerdict(text: string): ReviewReport | undefined {
-  if ((plain(text).match(ANY_MARKER) ?? []).length !== 1) return undefined;
-  const lines = text.split(/\r?\n/).filter((line) => line.trim() !== "");
+  if (tooLong(text) || markers(text) !== 1) return undefined;
+  const lines = written(text);
   const last = lines.at(-1);
   if (last === undefined || last.length > LINE_MAX) return undefined;
   if (MERGE.test(last)) return passes(lines) ? { verdict: "merge", summary: "" } : undefined;

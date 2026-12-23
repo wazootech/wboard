@@ -47,7 +47,7 @@ test("no reader makes no call; no factory gives the same stamp", async () => {
     calls++;
     return { found: false };
   });
-  expect(none).toEqual(plain);
+  expect(none).toEqual({ ...plain, noFactory: true });
   expect(calls).toBe(1);
   expect(plain.factory).toBeUndefined();
 });

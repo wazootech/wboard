@@ -39,7 +39,7 @@ export interface FactoryRole {
   model: string;
   /** promptHash: SHA-256 of the LF-normalised body of `worker.md`. */
   promptHash: string;
-  /** spawnableBy: declared worker names, sorted, recorded and unenforced; null when omitted. */
+  /** spawnableBy: declared worker names, as written, recorded and unenforced; null when omitted. */
   spawnableBy: string[] | null;
 }
 

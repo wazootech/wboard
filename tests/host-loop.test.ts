@@ -201,3 +201,19 @@ describe("a host reviewer reports finding counts, never text (#318)", () => {
     expect(failing.toServer.join("\n")).not.toContain('"findings"');
   });
 });
+
+test("a host reviewer's refused MERGE reaches the card with its reason, not its text (#170)", async () => {
+  const reply = "major: local-only-finding\nBLOCKERS: 0\nWBOARD: REVIEW MERGE";
+  const w = hostWorld((run) => (run.role.kind === "reviewer" ? reply : `Opened it.\nWBOARD: DONE ${PR}`));
+  await hostStart(w.starts, PLACE, TASK);
+  await w.settle();
+  w.now.at += 1_000;
+  await syncOrg(w.deps);
+  await w.settle();
+  w.now.at += 1_000;
+  await syncOrg(w.deps);
+  const reviewer = w.records().find((record) => record.review);
+  const reason = "review refused: MERGE with a severity word on line 1";
+  expect(reviewer).toMatchObject({ state: "failed", reason });
+  expect(w.toServer.join("\n")).not.toContain("local-only-finding");
+});
