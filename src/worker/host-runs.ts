@@ -1,4 +1,4 @@
-import type { HostStatus, RunMessage } from "@/presence/run-wire.ts";
+import { CHECK_AGENT, type HostStatus, type RunMessage } from "@/presence/run-wire.ts";
 import type { HostRunEntry, HostRunReading } from "@/worker/host-entry.ts";
 import { keepListed, listed } from "@/worker/host-lists.ts";
 import { QUIET_GRACE_MS, watch } from "@/worker/host-quiet.ts";
@@ -28,7 +28,7 @@ export const PREPARE_SILENT_MS = 10 * 60_000;
 export const STALLED = `the host went silent while preparing the review: ${NEVER_TAKEN}`;
 
 /** WENT_QUIET is why a run fails when its host is awake and connected but the run stopped reporting (#536). */
-export const WENT_QUIET = `the run reported nothing for ${HOST_SILENT_MS / 60_000} minutes while its host was connected`;
+export const WENT_QUIET = `the run reported nothing for ${HOST_SILENT_MS / 60_000} minutes while its host was connected; ${CHECK_AGENT}`;
 
 /** UNSENT is wboard's own refusal of a send to a host that is away, alone or as a review's failure reason. */
 const UNSENT = new RegExp(`^(the review did not start: )?the host \\S+ ${NOT_CONNECTED}$`);

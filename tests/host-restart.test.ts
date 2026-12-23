@@ -81,6 +81,13 @@ describe("a connected host's silent run (#536)", () => {
     expect((await read()).status.reason).toBe(WENT_QUIET);
   });
 
+  test("leaves a run that ended as it ended, however long ago", async () => {
+    const { runs, says, pass } = world();
+    says("ended");
+    expect(await pass(minutesTo(HOST_SILENT_MS + QUIET_GRACE_MS) + 5)).toEqual({ state: "ended" } as never);
+    expect(runs.quieted("hr_1", Number.MAX_SAFE_INTEGER)).toBe(false);
+  });
+
   test("never ends a run that reports, however long it runs", async () => {
     const { says, pass } = world();
     for (let i = 0; i < 30; i++) {
@@ -192,6 +199,12 @@ describe("a restarted host (#536)", () => {
     expect(new OpenRuns(file, 3, () => false).lost()).toEqual(["hr_1"]);
     new OpenRuns(file, 3).drop("hr_1");
     expect(file.load()).toEqual([]);
+  });
+
+  test("takes a run kept under its own process ID as an earlier process's", () => {
+    const file = memoryFile();
+    new OpenRuns(file, 7).add("hr_1");
+    expect(new OpenRuns(file, 7, () => true).lost()).toEqual(["hr_1"]);
   });
 
   test("claims nothing where an agent may outlive its host", () => {

@@ -1,15 +1,17 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { type SeenFile, seenFile } from "@/host/seen.ts";
+import { CHECK_AGENT } from "@/presence/run-wire.ts";
 
 /**
  * The runs a host took and has not reported the end of, kept on disk, so a restarted host can say they are lost (#536).
- * Windows only: there a run's agent was seen to die with its host, however the host ended. Elsewhere it may live on, so
- * the host claims nothing and the server's silence rule ends the run.
+ * Windows only: there an agent the host starts directly was seen to die with it, while one started through `cmd /c`
+ * outlived a killed host, so the reason asks a person to look. Elsewhere the host claims nothing, and the server's
+ * silence rule ends the run.
  */
 
 /** LOST is why a run ends when the host that ran it is gone. */
-export const LOST = "the host restarted during the run, so its result is lost";
+export const LOST = `the host restarted during the run, so its result is lost; ${CHECK_AGENT}`;
 
 /** openRunsPath is where a host keeps the runs it has not reported the end of. */
 export const openRunsPath = (): string => join(homedir(), ".config", "wboard", "open-runs.json");
@@ -62,7 +64,7 @@ export class OpenRuns {
   }
 }
 
-/** openRuns is this host's OpenRuns, or undefined where a run's agent may outlive the host. */
+/** openRuns is this host's OpenRuns, or undefined where the host cannot claim that a run's agent died with it. */
 export function openRuns(platform: NodeJS.Platform = process.platform, path = openRunsPath()): OpenRuns | undefined {
   return platform === "win32" ? new OpenRuns(seenFile(path)) : undefined;
 }
