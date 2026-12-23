@@ -61,6 +61,26 @@ async function carry(
   return carried;
 }
 
+/** recorded reads the work item's verdicts for naming one, or none when they cannot be read. */
+async function recorded(deps: SyncDeps, reviewer: RunRecord): Promise<readonly VerdictRecord[]> {
+  try {
+    return (await deps.internal.verdicts?.(reviewer.task)) ?? [];
+  } catch (error) {
+    console.error("wboard verdict gate:", reviewer.id, error instanceof Error ? error.message : String(error));
+    return [];
+  }
+}
+
+/**
+ * named is the record a decision taken without the record still names (#140): this review's current one of this pull
+ * request, unaltered. It changes nothing else about the decision.
+ */
+function named(all: readonly VerdictRecord[], deps: SyncDeps, reviewer: RunRecord): Pick<Judged, "verdictId"> {
+  const pullRequest = verdictPull(reviewer.task, reviewer.review!.pullRequest);
+  const found = standing(all, pullRequest, reviewer.id);
+  return typeof found === "string" || altered(deps, found, reviewer) ? {} : { verdictId: found.id };
+}
+
 /**
  * judgeVerdict decides from the review's stored record. It answers undefined while `stored.due` says the record may still
  * be saved; with no record, only findings about the reviewed commit itself still go to a fixer. It throws when it cannot read what it needs or cannot store a carry.
@@ -78,7 +98,7 @@ export async function judgeVerdict(
   const settled = { state: "evidence_settled" as const, unsettled: [], bound: true };
   const permitted = { ...settings.policy, autoMerge: true, deploys: true, publishes: true };
   const basic = gate(review.verdict, { ...facts, settlement: settled }, permitted);
-  if (basic.outcome === "human") return { decision: basic };
+  if (basic.outcome === "human") return { decision: basic, ...named(await recorded(deps, reviewer), deps, reviewer) };
   const pullRequest = verdictPull(reviewer.task, review.pullRequest);
   const all = (await deps.internal.verdicts?.(reviewer.task)) ?? [];
   const found = standing(all, pullRequest, reviewer.id);
