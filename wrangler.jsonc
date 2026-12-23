@@ -22,8 +22,8 @@
     "MANAGED_ENVIRONMENT_ID": "env_01R8PaCQkyW4wuU6yf5xqnAp",
     // "off" stops reviewer sessions (#140). Change it here: a deploy resets variables set in the dashboard.
     "WBOARD_REVIEW": "on",
-    // "on" reads the starting repository's factory.yaml at Start (#33). Off until the board stops reading it for every card (#440).
-    "WBOARD_FACTORY": "off",
+    // "on" reads the starting repository's factory.yaml at Start (#33). "off" stops that; its roles then can't be started.
+    "WBOARD_FACTORY": "on",
     // The wboard-at-wazoo GitHub App. With GITHUB_APP_PRIVATE_KEY set, review reads and fixers use its tokens (#183).
     "GITHUB_APP_ID": "6178297",
   },
