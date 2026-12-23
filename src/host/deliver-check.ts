@@ -1,4 +1,4 @@
-import { CREDENTIAL_FILE, LINK_IN_WORK, TOO_LARGE, UNSUPPORTED_FILE } from "@/core/scm/host-failures.ts";
+import { COMMIT_FAILED, CREDENTIAL_FILE, LINK_IN_WORK, TOO_LARGE, UNSUPPORTED_FILE } from "@/core/scm/host-failures.ts";
 import { checkName, FILE_MAX, isSecret } from "@/host/deliver-files.ts";
 import type { DeliveryGit } from "@/host/deliver-git.ts";
 import { PlanError } from "@/host/plan.ts";
@@ -46,9 +46,19 @@ async function checkSizes(git: DeliveryGit, files: Changed[]): Promise<void> {
   if (large) throw new PlanError(`${large.path} is larger than ${FILE_MAX} bytes`, TOO_LARGE);
 }
 
-/** checkCommit refuses what a commit of `to` on top of `from` would hold that a host does not push. */
-export async function checkCommit(git: DeliveryGit, from: string, to: string): Promise<void> {
-  const changed = await changedIn(git, from, to);
+/**
+ * checkCommit refuses what a commit of `to` on top of `from` would hold that a host does not push. A merge's other
+ * parents are `others`: only what differs from every parent is the merge's own.
+ */
+export async function checkCommit(git: DeliveryGit, from: string, to: string, others: string[] = []): Promise<void> {
+  let changed = await changedIn(git, from, to);
+  for (const other of others) {
+    const also = new Map((await changedIn(git, other, to)).map((file) => [file.path, file.status]));
+    // New only when no parent had it.
+    changed = changed.flatMap((file) =>
+      also.has(file.path) ? [{ ...file, status: also.get(file.path) === "A" ? file.status : "M" }] : [],
+    );
+  }
   const files = changed.filter((file) => file.status !== "D");
   for (const { path, status, mode } of files) {
     checkName(path);
@@ -65,4 +75,28 @@ export async function checkCommit(git: DeliveryGit, from: string, to: string): P
     files.map((file) => file.path),
   );
   if (filtered !== undefined) throw new PlanError(`${filtered} is filtered, such as by Git LFS`, UNSUPPORTED_FILE);
+}
+
+/**
+ * checkUnpushed checks each commit that a push of `head` would add to the remote, so an earlier one that nobody pushed
+ * is held to the same rules. A file that only a later commit removed still counts: it would be in the history.
+ */
+export async function checkUnpushed(git: DeliveryGit, head: string, there: string): Promise<void> {
+  const known = there ? [there] : [];
+  // Only what the remote pushed to is known to hold: another remote may be private.
+  const ran = await git.repo([
+    "rev-list",
+    "--parents",
+    "--ignore-missing",
+    head,
+    "--not",
+    "--remotes=origin",
+    ...known,
+  ]);
+  if (ran.code !== 0) throw new PlanError(`could not list what is not pushed: ${ran.stderr.trim()}`, COMMIT_FAILED);
+  for (const line of ran.stdout.split("\n").filter(Boolean)) {
+    const [commit = "", parent, ...others] = line.split(" ");
+    const from = parent ?? (await git.run(["hash-object", "-t", "tree", "--stdin"], "")).trim();
+    await checkCommit(git, from, commit, others);
+  }
 }
