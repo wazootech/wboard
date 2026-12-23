@@ -9,13 +9,14 @@ import { git } from "./reviewer-repo.ts";
 
 type World = ReturnType<typeof deliveryWorld>;
 
-/** stage stages the worktree's work and returns what its tree changes, as `status<tab>path` lines. */
-export async function stage(world: World): Promise<string[]> {
+/** stage stages the worktree's work and returns what its tree changes, as `status<tab>path`, or `path blob`. */
+export async function stage(world: World, as: "status" | "sha" = "status"): Promise<string[]> {
   const head = git(world.repoDir, "rev-parse", "wboard-7");
   const made = await deliveryGit(ownWorktree(world.place));
   try {
     const tree = await stageWork(made, world.place.worktree, head);
-    return (await changedIn(made, head, tree)).map((file) => `${file.status}\t${file.path}`);
+    const changed = await changedIn(made, head, tree);
+    return changed.map((file) => (as === "sha" ? `${file.path} ${file.sha}` : `${file.status}\t${file.path}`));
   } finally {
     made.remove();
   }

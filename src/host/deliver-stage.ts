@@ -1,7 +1,10 @@
-import { TOO_LARGE, UNSUPPORTED_FILE } from "@/core/scm/host-failures.ts";
+import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { COMMIT_FAILED, TOO_LARGE, UNSUPPORTED_FILE } from "@/core/scm/host-failures.ts";
 import { checkCommit, filteredPaths } from "@/host/deliver-check.ts";
 import { FILES_MAX, readWorkFile, statWork } from "@/host/deliver-files.ts";
 import type { DeliveryGit } from "@/host/deliver-git.ts";
+import { type Entry, entriesOf, split, theirIndex } from "@/host/deliver-index.ts";
 import { PlanError } from "@/host/plan.ts";
 
 /**
@@ -9,85 +12,71 @@ import { PlanError } from "@/host/plan.ts";
  * nobody checked. Ignored files stay out, as the repository's `.gitignore` says.
  */
 
-interface Entry {
-  mode: string;
-  sha: string;
-}
+const nul = (paths: string[]) => paths.map((path) => `${path}\0`).join("");
 
-const split = (listed: string) => listed.split("\0").filter(Boolean);
-
-/** entriesOf reads `mode [type] sha [number]<tab>path` lines, as git lists a tree or an index. */
-function entriesOf(listed: string): Map<string, Entry> {
-  return new Map(
-    split(listed).map((line) => {
-      const tab = line.indexOf("\t");
-      const fields = line.slice(0, tab).split(" ");
-      const sha = fields.find((field) => field.length >= 40) ?? "";
-      return [line.slice(tab + 1), { mode: fields[0] ?? "", sha }];
-    }),
-  );
-}
-
-/**
- * untouched says which of `paths`, all filtered, nobody has written since they were checked out: the worktree's index
- * still holds the head's entry, and the file's times still match it. Their filter cannot run here to compare them.
- */
-async function untouched(git: DeliveryGit, head: Map<string, Entry>, paths: string[]): Promise<Set<string>> {
-  if (paths.length === 0) return new Set();
-  const staged = await git.theirs(["ls-files", "-z", "--stage"]);
-  const modified = await git.theirs(["ls-files", "-z", "--modified"]);
-  if (staged.code !== 0 || modified.code !== 0) return new Set();
-  const index = entriesOf(staged.stdout);
-  const written = new Set(split(modified.stdout));
-  return new Set(paths.filter((path) => index.get(path)?.sha === head.get(path)?.sha && !written.has(path)));
-}
-
-/** hashFile writes a checked file's content as git would add it, and returns its index line. */
-async function hashFile(git: DeliveryGit, worktree: string, path: string, was?: Entry, bits?: boolean) {
-  const { bytes, executable } = readWorkFile(worktree, path);
-  const sha = (await git.run(["hash-object", "-w", "--stdin", `--path=${path}`], bytes)).trim();
-  // Where the file system keeps no executable bit, a file keeps the mode it had.
-  const mode = bits ? (executable ? "100755" : "100644") : (was?.mode ?? "100644");
-  return `${mode} ${sha}\t${path}\0`;
-}
-
-/** changes sorts what differs from the head into index lines that remove, and paths to add. */
+/** changes sorts what differs from the head into paths to remove and paths to add. */
 async function changes(git: DeliveryGit, worktree: string, head: Map<string, Entry>) {
+  const { skipped, kept } = await theirIndex(git, head);
+  // Git then treats them as the worktree's own git does: not looked for, so not missing either.
+  const known = skipped.filter((path) => head.has(path));
+  if (known.length > 0) await git.run(["update-index", "--skip-worktree", "-z", "--stdin"], nul(known));
   const list = async (...which: string[]) => split(await git.run(["ls-files", "-z", ...which, "--exclude-standard"]));
-  const others = await list("--others");
-  const differing = [...new Set(await list("--modified", "--deleted"))];
+  const left = new Set(skipped);
+  const others = (await list("--others")).filter((path) => !left.has(path));
+  const differing = [...new Set(await list("--modified", "--deleted"))].filter((path) => !kept.has(path));
   const filtered = await filteredPaths(git, [...others, ...differing]);
-  const kept = await untouched(
-    git,
-    head,
-    differing.filter((path) => filtered.has(path)),
-  );
   const remove: string[] = [];
   const add = [...others];
   for (const path of differing) {
     const found = statWork(worktree, path);
     if (!found || (found.isDirectory() && head.get(path)?.mode !== "160000")) remove.push(path);
-    else if (kept.has(path)) continue;
     else add.push(path);
   }
   const refused = add.find((path) => filtered.has(path));
   if (refused) throw new PlanError(`${refused} is filtered, such as by Git LFS`, UNSUPPORTED_FILE);
   if (add.length + remove.length > FILES_MAX)
     throw new PlanError(`${add.length + remove.length} files changed`, TOO_LARGE);
-  return { add, remove };
+  return { add, remove, skipped: known };
+}
+
+/**
+ * addFiles has git add each path as `git add` would, line endings included, but from a folder of the delivery's own
+ * that holds what was read through a checked handle, so nothing can be swapped under git.
+ */
+async function addFiles(git: DeliveryGit, worktree: string, head: Map<string, Entry>, add: string[]): Promise<void> {
+  if (add.length === 0) return;
+  const copies = join((await git.run(["rev-parse", "--absolute-git-dir"])).trim(), "..", "work");
+  // Attributes decide how the others are read; where the worktree has none, git reads the index's.
+  const rules = [...head.keys(), ...add].filter((path) => /(^|\/)\.gitattributes$/.test(path));
+  const written = new Set([...add, ...rules.filter((path) => statWork(worktree, path)?.isFile())]);
+  try {
+    for (const path of written) {
+      const { bytes, executable } = readWorkFile(worktree, path);
+      const copy = join(copies, path);
+      mkdirSync(dirname(copy), { recursive: true });
+      writeFileSync(copy, bytes);
+      chmodSync(copy, executable ? 0o755 : 0o644);
+    }
+    await git.run([`--work-tree=${copies}`, "update-index", "--add", "--replace", "-z", "--stdin"], nul(add));
+  } finally {
+    rmSync(copies, { recursive: true, force: true });
+  }
 }
 
 /** stageWork writes the tree of the worktree's work on top of `head`, and checks what that tree changes. */
 export async function stageWork(git: DeliveryGit, worktree: string, head: string): Promise<string> {
   await git.run(["read-tree", head]);
-  const tree = entriesOf(await git.run(["ls-tree", "-r", "-z", "--full-tree", head]));
-  const bits = (await git.run(["config", "--type=bool", "--default=true", "core.filemode"])).trim() === "true";
-  const { add, remove } = await changes(git, worktree, tree);
-  const lines = remove.map((path) => `0 ${"0".repeat(head.length)}\t${path}\0`);
-  for (const path of add) lines.push(await hashFile(git, worktree, path, tree.get(path), bits));
+  const listed = async (tree: string) => entriesOf(await git.run(["ls-tree", "-r", "-z", "--full-tree", tree]));
+  const tree = await listed(head);
+  const { add, remove, skipped } = await changes(git, worktree, tree);
   // Removals go first, so a folder can take a file's name, and a file a folder's.
-  if (lines.length > 0) await git.run(["update-index", "--add", "--replace", "-z", "--index-info"], lines.join(""));
+  if (remove.length > 0) await git.run(["update-index", "--force-remove", "-z", "--stdin"], nul(remove));
+  await addFiles(git, worktree, tree, add);
   const written = (await git.run(["write-tree"])).trim();
+  const after = await listed(written);
+  // A new file or folder can take the place of one that is to be left alone.
+  const lost = skipped.find((path) => after.get(path)?.sha !== tree.get(path)?.sha);
+  if (lost) throw new PlanError(`${lost} is left out of this worktree, and new work takes its place`, COMMIT_FAILED);
   await checkCommit(git, head, written);
   return written;
 }

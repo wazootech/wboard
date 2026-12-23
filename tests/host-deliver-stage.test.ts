@@ -175,7 +175,7 @@ describe("links and submodules", () => {
 
   test("a tracked link that changed is refused", async () => {
     // As where links are checked out as plain files, as on Windows: elsewhere a changed one is a link or a new file.
-    git(world.repoDir, "config", "core.filemode", "false");
+    git(world.repoDir, "config", "core.symlinks", "false");
     world.write("to", "a.txt");
     entry("120000", git(world.place.worktree, "hash-object", "-w", "to"), "to");
     world.write("to", "elsewhere");
