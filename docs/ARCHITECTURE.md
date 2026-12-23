@@ -14,10 +14,14 @@ verdicts, spend, leases and gate decisions, which is execution provenance: who a
 under what budget and policy, who or what ran it, what evidence settled, and who decided the merge
 (#197, #195). GitHub is the reference implementation and the only provider in v1 (#245). The
 reference types, the provider contract and GitHub behind that contract define the provider boundary
-(#247, #248, #249; see `docs/scm-provider-contract.md`). Durable records key work items,
-repositories, changes, revisions and linked identities by the canonical references, never by a bare
-`owner/repo#123` string or Git SHA, and records written under the older keys stay readable and are
-never rewritten (#250).
+(#247, #248, #249; see `docs/scm-provider-contract.md`). Where
+a record carries a canonical reference, it sits beside the older name or ID. New events, verdicts,
+seals, waivers and delegations carry repository and work item references, and verdicts and waivers
+change references, when the registry bears the name out. New runs and spend rows name their person
+by a linked identity (profile, provider and account) when the person has a profile. Revisions are
+still keyed by Git SHA, and a person's lease is keyed by the `owner/repo#123` name they typed; only
+a live run's lease also carries a repository ID. A record without a reference stays readable, is
+never rewritten, and names a GitHub account (#250).
 
 ## 1. The v1 proof loop
 

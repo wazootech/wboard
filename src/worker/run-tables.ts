@@ -1,3 +1,5 @@
+import type { ProfileId } from "@/core/profile.ts";
+import { githubIdentity } from "@/core/scm/github.ts";
 import type { PermissionBits } from "@/core/delegation/types.ts";
 import { readRun } from "@/core/run-read.ts";
 import type { RunRecord } from "@/core/run.ts";
@@ -21,7 +23,9 @@ export function readRuns(sql: SpendSql, where: string, bindings: (string | numbe
  */
 export function saveRun(sql: SpendSql, record: RunRecord, insert: boolean, repo?: RepoId): void {
   const { id, task, userId, state, intentKey, startedAt } = record;
-  const detail = JSON.stringify(record);
+  // A new run names its pilot by identity too. An update keeps what the run was stored with (#250).
+  const named = insert && record.profile ? githubIdentity(record.profile as ProfileId, userId) : undefined;
+  const detail = JSON.stringify(named ? { ...record, identity: named } : record);
   if (insert) {
     const extra = [record.delegation ?? null, 0, record.profile ?? null];
     const columns = "id, task, user_id, state, intent_key, started_at, detail, delegation, legacy, profile";

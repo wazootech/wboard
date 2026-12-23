@@ -108,7 +108,7 @@ export class PresenceObject {
     (this.delegationStore ??= openDelegations(this.ctx.storage.sql, this.events(), this.env.SESSION_SECRET));
 
   private spend(): SpendStore {
-    return (this.spendStore ??= new SpendStore(this.ctx.storage.sql, Date.now, this.runLog()));
+    return (this.spendStore ??= new SpendStore(this.ctx.storage.sql, Date.now, this.runLog(), this.ctx.storage.kv));
   }
 
   private messages(): MessageStore {

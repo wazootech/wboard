@@ -1,4 +1,6 @@
 import type { Profile, ProfileId } from "@/core/profile.ts";
+import { githubIdentity } from "@/core/scm/github.ts";
+import type { LinkedIdentityRef } from "@/core/scm/types.ts";
 import type { Identity } from "@/presence/auth.ts";
 import { knownUserId } from "@/worker/known-users.ts";
 import type { VaultStorage } from "@/worker/vault.ts";
@@ -6,12 +8,21 @@ import type { VaultStorage } from "@/worker/vault.ts";
 /** profileKey is where a Profile is stored in an org's Durable Object KV. */
 export const profileKey = (id: ProfileId): string => `profile:${id}`;
 
-/** githubProfileKey is where the ProfileId of a GitHub account is stored, keyed on the account ID and never the login. */
+/**
+ * githubProfileKey is where the ProfileId of a GitHub account is stored, keyed on the account ID and never the login.
+ * It counts as github.com only: an account of another provider with the same number needs a key of its own (#250).
+ */
 export const githubProfileKey = (accountId: number): string => `github-profile:${accountId}`;
 
 /** profileOfAccount returns the profile minted for a GitHub account here, or undefined when it never reached this board. */
 export const profileOfAccount = (storage: VaultStorage, accountId: number): ProfileId | undefined =>
   storage.get<ProfileId>(githubProfileKey(accountId));
+
+/** identityOfAccount is a GitHub account as the linked identity of its profile here, or undefined when it has none. */
+export function identityOfAccount(storage: VaultStorage, userId: number): LinkedIdentityRef | undefined {
+  const profile = profileOfAccount(storage, userId);
+  return profile && githubIdentity(profile, userId);
+}
 
 /** PROFILE_PATH is where the Worker finds a profile in an org's PresenceObject. It is never routed from outside. */
 export const PROFILE_PATH = "/internal/profile/";

@@ -1,3 +1,5 @@
+import { identityOfAccount } from "@/worker/profile.ts";
+import type { VaultStorage } from "@/worker/vault.ts";
 import type { Inputs, Projected } from "@/core/log/inputs.ts";
 import type { Placed } from "@/worker/placed.ts";
 import { parseSpend, type SessionSpend, type TaskSpend } from "@/core/spend.ts";
@@ -26,6 +28,8 @@ export class SpendStore {
     private readonly sql: SpendSql,
     private readonly now: () => number = Date.now,
     private readonly log: RunLog = quietLog,
+    /** accounts is the org's KV, which holds the profile of each account. Without it no row is stamped. */
+    private readonly accounts?: VaultStorage,
   ) {
     sql.exec(`CREATE TABLE IF NOT EXISTS spend (
       session TEXT PRIMARY KEY, task TEXT NOT NULL, user_id INTEGER NOT NULL, payer TEXT NOT NULL,
@@ -46,12 +50,16 @@ export class SpendStore {
     const { session, task, userId, payer, cents, capCents, startedAt, endedAt } = spend;
     const values = [session, task, userId, payer, cents, capCents ?? null, startedAt, endedAt ?? null];
     this.log.atomically(() => {
-      const before = this.sql.exec("SELECT ended_at FROM spend WHERE session = ?", session).toArray()[0];
+      const before = this.sql.exec("SELECT ended_at, detail FROM spend WHERE session = ?", session).toArray()[0];
+      // Only a new row is stamped. One already stored keeps what it has, so an old row never gains an identity (#250).
+      const identity = before
+        ? (JSON.parse(String(before.detail)) as SessionSpend).identity
+        : this.accounts && identityOfAccount(this.accounts, userId);
       this.sql.exec(
         `INSERT OR REPLACE INTO spend (session, task, user_id, payer, cents, cap_cents, started_at, ended_at, detail)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         ...values,
-        JSON.stringify(spend),
+        JSON.stringify({ ...spend, ...(identity && { identity }) }),
       );
       if (endedAt !== undefined && before?.ended_at == null) this.log.settled(spend);
     });
