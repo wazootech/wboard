@@ -43,7 +43,9 @@ test("a failed run logs the reason Claude Code printed on stdout", async () => {
 });
 
 test("URL passwords, AWS keys, password values and Slack tokens are hidden", () => {
-  const result = "git https://bob:hunter2@host/r AKIAABCDEFGHIJKLMNOP Password=hunter2&x xoxb-1-abc";
+  // Joined so no scanner takes the made-up key for a real one.
+  const key = ["AKIA", "ABCDEFGHIJKLMNOP"].join("");
+  const result = `git https://bob:hunter2@host/r ${key} Password=hunter2&x xoxb-1-abc`;
   expect(failureReason(json({ is_error: true, result }))).toBe(
     "git https://[redacted]@host/r [redacted] Password=[redacted]&x [redacted]",
   );
