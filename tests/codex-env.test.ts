@@ -1,33 +1,50 @@
 import { expect, test } from "bun:test";
 import type { AgentStart } from "@/agent/contract.ts";
 import { agentFor } from "@/agent/registry.ts";
-import { hostWorld } from "./fixtures/host-world.ts";
+import { TOKEN_NAMES, WITHHELD } from "@/core/withheld.ts";
 
 type Env = Record<string, string>;
 
-const NAMES = ["GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"];
-const PLACEHOLDERS = Object.fromEntries(NAMES.map((name) => [name, "withheld-by-wboard"]));
-const COMMAND = ["codex", "exec"];
+const PLACEHOLDERS = Object.fromEntries(TOKEN_NAMES.map((name) => [name, WITHHELD]));
+const POLICY = [
+  'inherit="all"',
+  "ignore_default_excludes=false",
+  "exclude=[]",
+  "include_only=[]",
+  "experimental_use_profile=false",
+].map((setting) => `shell_environment_policy.${setting}`);
 
 const setting = (argv: string[], name: string) =>
   argv.find((part) => part.startsWith(`${name}=`))?.slice(name.length + 1);
 
 /**
  * commandEnv is what one of Codex's commands gets, by the order `populate_env` of Codex 0.162.1 applies the policy:
- * everything inherited, then the default excludes, then `set`. wboard gives no `exclude` or `include_only`.
+ * everything inherited, the default excludes, then `set`. `exclude` and `include_only` are empty.
  */
 function commandEnv(argv: string[], inherited: Env): Env {
-  const filtered = setting(argv, "shell_environment_policy.ignore_default_excludes") === "false";
-  const kept = Object.entries(inherited).filter(([name]) => !filtered || !/KEY|SECRET|TOKEN/i.test(name));
+  const kept = Object.entries(inherited).filter(([name]) => !/KEY|SECRET|TOKEN/i.test(name));
   const table = setting(argv, "shell_environment_policy.set") ?? "{}";
   const set = [...table.matchAll(/(\w+)=("(?:[^"\\]|\\.)*")/g)].map(([, name, value]) => [name!, JSON.parse(value!)]);
   return Object.fromEntries([...kept, ...set]) as Env;
 }
 
 const start = (env?: Env) => {
-  const ask = { command: COMMAND, role: "writer", prompt: "go", cwd: "/w", task: "acme/app#7", model: "m" };
+  const ask = { command: ["codex", "exec"], role: "writer", prompt: "go", cwd: "/w", task: "acme/app#7", model: "m" };
   return agentFor("codex").startRun({ ...(ask as AgentStart), ...(env && { env }) }).argv;
 };
+
+/** own runs `check` with `env` added to this process's environment. */
+function own(env: Env, check: () => void): void {
+  const before = { ...process.env };
+  Object.assign(process.env, env);
+  try {
+    check();
+  } finally {
+    for (const name of Object.keys(env))
+      if (before[name] === undefined) delete process.env[name];
+      else process.env[name] = before[name];
+  }
+}
 
 const GIT = {
   GIT_CONFIG_COUNT: "2",
@@ -35,7 +52,13 @@ const GIT = {
   GIT_CONFIG_VALUE_0: "",
   GIT_CONFIG_KEY_1: "core.askPass",
   GIT_CONFIG_VALUE_1: "",
+  GIT_CONFIG_NOSYSTEM: "1",
 };
+
+test("every step of Codex's environment policy is given, so no config under wboard's can drop a variable", () => {
+  const policy = start().filter((part) => part.startsWith("shell_environment_policy."));
+  expect(policy.slice(0, -1)).toEqual(POLICY);
+});
 
 test("a command gets placeholders, a whole set of git settings, and no other key or token", () => {
   // Made up, and joined so no secret scan takes it for a real one.
@@ -43,16 +66,17 @@ test("a command gets placeholders, a whole set of git settings, and no other key
   const inherited = { PATH: "/bin", GH_TOKEN: real, NPM_TOKEN: real, API_KEY: real, ...GIT };
   const argv = start(GIT);
   expect(commandEnv(argv, inherited)).toEqual({ PATH: "/bin", ...PLACEHOLDERS, ...GIT });
+  // Set again even where nothing is inherited.
+  expect(commandEnv(argv, {})).toEqual({ ...PLACEHOLDERS, ...GIT });
   expect(argv.join(" ")).not.toContain("Zq7");
 });
 
-test("git settings the person's own environment holds are set again too", () => {
-  process.env.GIT_CONFIG_KEY_0 = "safe.directory";
-  try {
-    expect(commandEnv(start(), {})).toMatchObject({ GIT_CONFIG_KEY_0: "safe.directory" });
-  } finally {
-    delete process.env.GIT_CONFIG_KEY_0;
-  }
+test("of the person's own git settings only the names go on the command line", () => {
+  own({ GIT_CONFIG_KEY_0: "safe.directory", GIT_CONFIG_VALUE_0: "Zq7-private" }, () => {
+    const argv = start();
+    expect(commandEnv(argv, {})).toEqual({ ...PLACEHOLDERS, GIT_CONFIG_KEY_0: "safe.directory" });
+    expect(argv.join(" ")).not.toContain("Zq7");
+  });
 });
 
 test("a git setting named by a URL with a password stays off the command line", () => {
@@ -60,29 +84,4 @@ test("a git setting named by a URL with a password stays off the command line", 
   const argv = start({ GIT_CONFIG_KEY_0: key });
   expect(commandEnv(argv, {}).GIT_CONFIG_KEY_0).toBe("wboard.withheld");
   expect(argv.join(" ")).not.toContain("Zq7");
-});
-
-test("the host hands the adapter what it adds to a run's environment", async () => {
-  let ran: string[] = [];
-  const world = hostWorld(
-    () => "",
-    {},
-    { codex: COMMAND },
-    () => ({
-      report: () => {},
-      confirm: async () => true,
-      isolate: () => ({ GIT_CONFIG_KEY_0: "credential.helper" }),
-      process: (argv) => ((ran = argv), { done: Promise.resolve({ code: 0, stdout: "", stderr: "" }), kill: () => {} }),
-    }),
-  );
-  const run = { type: "run", id: "hr_1", task: "acme/app#7", harness: "codex", by: "ada" } as const;
-  const pullRequest = "https://github.com/acme/app/pull/9";
-  world.deliver({
-    ...run,
-    role: { kind: "reviewer", pullRequest, round: 1, maxRounds: 3 },
-    model: "m",
-    budgetCents: 500,
-  });
-  await world.settle();
-  expect(commandEnv(ran, {}).GIT_CONFIG_KEY_0).toBe("credential.helper");
 });

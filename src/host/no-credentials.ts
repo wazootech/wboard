@@ -1,17 +1,14 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { GIT_FAILED } from "@/core/scm/host-failures.ts";
+import { TOKEN_NAMES, WITHHELD } from "@/core/withheld.ts";
 import { hostGit } from "@/host/host-git.ts";
 import { PlanError } from "@/host/plan.ts";
 
 /** Isolate returns the environment that withholds the person's GitHub credentials from a run in `repoDir`. */
 export type Isolate = (repoDir: string) => Record<string, string>;
 
-/**
- * WITHHELD stands where a token would. It must not be empty: `gh` then reads the system's keyring, and `gh auth token`
- * prints the person's token.
- */
-export const WITHHELD = "withheld-by-wboard";
+export { WITHHELD };
 
 /**
  * resets empties every credential helper and extra HTTP header the checkout's own settings name, as environment
@@ -36,7 +33,8 @@ function resets(repoDir: string, env: Record<string, string>): Record<string, st
 }
 
 /**
- * withoutCredentials keeps a reviewer read-only on a person's host, as it is in the cloud (#256): `gh` gets a token
+ * withoutCredentials keeps a run from using the person's GitHub sign-in: a reviewer, which stays read-only as it is in
+ * the cloud (#256), and a writer or fixer whose work the host delivers (#399). `gh` gets a token
  * that opens nothing and an empty config, and git reads no global or system config, has the checkout's credential
  * helpers and extra headers emptied, and asks no program for a password. Git over SSH fails at once: `GIT_SSH_COMMAND`
  * wins over `GIT_SSH` and every `core.sshCommand`.
@@ -50,14 +48,10 @@ export const withoutCredentials: Isolate = (repoDir) => {
   const dir = join(repoDir, ".git", "wboard", "no-credentials");
   mkdirSync(join(dir, "gh"), { recursive: true });
   const gitconfig = join(dir, "gitconfig");
-  // Emptied each time: an earlier reviewer can write here through `git config --global`.
+  // Emptied each time: an earlier run can write here through `git config --global`.
   writeFileSync(gitconfig, "");
   const env = {
-    // `gh` takes the first pair for github.com and ghe.com, and the second for GitHub Enterprise Server.
-    GH_TOKEN: WITHHELD,
-    GITHUB_TOKEN: WITHHELD,
-    GH_ENTERPRISE_TOKEN: WITHHELD,
-    GITHUB_ENTERPRISE_TOKEN: WITHHELD,
+    ...Object.fromEntries(TOKEN_NAMES.map((name) => [name, WITHHELD])),
     GH_CONFIG_DIR: join(dir, "gh"),
     GIT_CONFIG_GLOBAL: gitconfig,
     GIT_CONFIG_NOSYSTEM: "1",
@@ -67,7 +61,7 @@ export const withoutCredentials: Isolate = (repoDir) => {
     // Empty, and not unset: git would otherwise turn to `core.askPass` and `SSH_ASKPASS`.
     GIT_ASKPASS: "",
     // Git runs this through a shell, its own on Windows; `exit 1` ends it before the arguments git appends.
-    GIT_SSH_COMMAND: "echo wboard: a reviewer has no git over SSH >&2; exit 1;",
+    GIT_SSH_COMMAND: "echo wboard: this run has no git over SSH >&2; exit 1;",
     GCM_INTERACTIVE: "never",
   };
   return { ...env, ...resets(repoDir, env) };

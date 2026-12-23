@@ -13,13 +13,13 @@ function sentHook(payload: HookPayload): boolean {
 }
 
 /**
- * codex is the adapter for Codex CLI, run with `codex exec --json`. It runs no factory role until a real run has passed
- * (#399), and no output proves who pays.
+ * codex is the adapter for Codex CLI, run with `codex exec --json`. Its sandbox refuses a commit, so the host delivers
+ * its work. It runs no factory role until a real run has passed (#399), and no output proves who pays.
  */
 export const codex: AgentAdapter = {
   id: "codex",
   agent: "codex",
-  capabilities: { reportsUsage: true, reportsCost: false, runsRoles: false },
+  capabilities: { reportsUsage: true, reportsCost: false, runsRoles: false, delivers: false },
   presence: { ownsClient: (name) => name.includes("codex"), sentHook },
   startRun: startCodex,
   billing: () => "unknown",

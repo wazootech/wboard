@@ -1,7 +1,7 @@
 import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { codexCommand } from "@/agent/codex-command.ts";
-import { codexEnvSetting } from "@/agent/codex-env.ts";
+import { codexEnvSettings } from "@/agent/codex-env.ts";
 import type { AgentCommand, AgentStart } from "@/agent/contract.ts";
 
 /**
@@ -36,9 +36,6 @@ const SETTINGS = [
   "sandbox_workspace_write.exclude_slash_tmp=true",
   'web_search="disabled"',
   "notify=[]",
-  // Keeps variables named *KEY*, *SECRET* or *TOKEN* from Codex's commands, but for those `codexEnvSetting` sets again.
-  // Partial: other names still reach them.
-  "shell_environment_policy.ignore_default_excludes=false",
   // A login shell loads the person's profile, which can export those variables again.
   "allow_login_shell=false",
   ...OFF.map((feature) => `features.${feature}=false`),
@@ -73,8 +70,8 @@ export function startCodex(start: AgentStart): AgentCommand {
   for (const flag of ["--json", "--ignore-user-config", "--ignore-rules"]) if (!given.has(flag)) args.push(flag);
   if (!given.has("--sandbox")) args.push("--sandbox", sandbox);
   if (!given.has("--model")) args.push("-m", start.model);
-  const env = codexEnvSetting({ ...process.env, ...start.env });
-  for (const setting of [...SETTINGS, env, untrusted(start.cwd)]) args.push("-c", setting);
+  const env = codexEnvSettings(process.env, start.env);
+  for (const setting of [...SETTINGS, ...env, untrusted(start.cwd)]) args.push("-c", setting);
   return {
     argv: [...args, "-"],
     input: start.role === "reviewer" ? input : AGENTS + input,

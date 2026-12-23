@@ -23,7 +23,6 @@ const SETTINGS = [
   "sandbox_workspace_write.exclude_slash_tmp=true",
   'web_search="disabled"',
   "notify=[]",
-  "shell_environment_policy.ignore_default_excludes=false",
   "allow_login_shell=false",
   ...[...OFF, "in_app_browser", "image_generation", "shell_snapshot", "skill_mcp_dependency_install"].map(
     (f) => `features.${f}=false`,
@@ -41,9 +40,7 @@ test("the README's entry starts a sandboxed run with the prompt on stdin and its
   expect(input).toEndWith("\n\ngo");
   expect(input).toContain("AGENTS.md");
   expect(emptyFolders).toEqual(["TEMP", "TMP", "TMPDIR"]);
-  expect(settings(argv).filter((setting) => !/^(projects|shell_environment_policy\.set)=/.test(setting))).toEqual(
-    SETTINGS,
-  );
+  expect(settings(argv).filter((setting) => !/^(projects|shell_environment_policy\.)/.test(setting))).toEqual(SETTINGS);
 });
 
 test("the role sets the sandbox, whatever the entry says", () => {
