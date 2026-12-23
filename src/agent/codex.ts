@@ -1,5 +1,6 @@
+import { codexProgress, readCodex } from "@/agent/codex-output.ts";
+import { startCodex } from "@/agent/codex-start.ts";
 import type { AgentAdapter, HookPayload } from "@/agent/contract.ts";
-import { plainAgent } from "@/agent/plain.ts";
 
 /**
  * sentHook tells a Codex hook apart. Codex hooks use Claude Code's event names, so one is known by its `turn_id` or its
@@ -11,8 +12,17 @@ function sentHook(payload: HookPayload): boolean {
   return /(^|[\\/])rollout-[^\\/]*\.jsonl$/.test(transcript);
 }
 
-/** codex is Codex's presence. Its runs are still any other command's; #399 gives them their own reading. */
+/**
+ * codex is the adapter for Codex CLI, run with `codex exec --json`. Its sandbox refuses a commit, so the host delivers
+ * its work. It runs no factory role until a real run has passed (#399), and no output proves who pays.
+ */
 export const codex: AgentAdapter = {
-  ...plainAgent("codex"),
+  id: "codex",
+  agent: "codex",
+  capabilities: { reportsUsage: true, reportsCost: false, runsRoles: false, delivers: false },
   presence: { ownsClient: (name) => name.includes("codex"), sentHook },
+  startRun: startCodex,
+  billing: () => "unknown",
+  readResult: readCodex,
+  progress: codexProgress,
 };

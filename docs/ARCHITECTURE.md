@@ -366,6 +366,14 @@ can promise, and knows its own hooks and MCP client name. No code that runs a ho
 checks for an agent by name. Factory files still accept only `claude-code` (`src/factory/worker-file.ts`, #401),
 and cloud runs, which are Claude-only, are labelled `claude`.
 
+An adapter also says whether its runs deliver their own work (`capabilities.delivers`, #399). Claude Code's do: they
+commit, push and open the pull request. Codex's do not, since its sandbox refuses a commit, so the host does it
+(`src/host/deliver*.ts`). Such a writer or fixer gets the issue in its prompt and no GitHub sign-in in its environment
+(`src/host/no-credentials.ts`, `src/host/withheld.ts`), and its `WBOARD: DONE` is not believed: it asks with
+`WBOARD: DELIVER`, and the host reports done with the pull request it delivered to. Codex filters its commands'
+environment by name, so its adapter sets everything the host adds for the run again. `runsRoles` stays false
+for Codex until a real run has passed.
+
 The adapter also says who pays for a run (#397): `api_key` when the run's own output proves it, else `unknown`.
 
 To add an adapter, implement `AgentAdapter` (`src/agent/contract.ts`), list it in `src/agent/registry.ts`, and add

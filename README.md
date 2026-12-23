@@ -688,7 +688,39 @@ host:
 that: a reviewer's prompt holds the issue and the diff, and Windows refuses a command line past 32,767 characters. The
 host refuses a run whose filled command line would pass 30,000. The allowlist lets a writer or fixer read and edit the worktree and run git, `gh` and
 bun, and nothing else, without `--dangerously-skip-permissions`. A command for another harness must print the run's
-final message and exit.
+final message and exit. A `codex`
+entry must run `codex exec`; wboard sets the model and the sandbox itself, and refuses flags it does not know. The
+program before `exec` may be a wrapper of any name: you vouch for what it does.
+
+Codex runs are not fully supported yet: none has been run through wboard from start to end. Entries that relied on full
+access are refused now, and so are flags that load other settings. Your own `config.toml` is no longer read.
+
+Codex's sandbox refuses a commit, so for a `codex` writer or fixer the host delivers the work. It puts the issue in the
+prompt, and Codex only edits files and ends with `WBOARD: DELIVER`, a title and a description. The host then commits to
+`wboard-<number>` as you, pushes it with your own git sign-in and, for a writer, opens the pull request with your
+GitHub token. It delivers nothing from a run that failed, and refuses links, very large files and new files named like
+secrets; the card says why, and the work stays in the worktree. If a push fails and a new Start then finds nothing new,
+push `wboard-<number>` by hand. Codex gets the placeholders and empty git settings that a reviewer gets, so it cannot
+push with your sign-in by mistake.
+
+A Codex run is limited only as far as Codex limits it:
+
+- Its commands can read every file you can read, and on Windows such a file could also be sent out.
+
+- Its commands get no network on macOS and Linux. On Windows the sandbox only sets proxy variables and command stubs,
+  which a program can ignore, so treat the network as open there.
+- Variables named `*KEY*`, `*SECRET*` or `*TOKEN*` are filtered out of its commands' environment, and login shells are
+  off, so your profile is not loaded. This is partial: secrets under other names still reach them, and a shell may read
+  other startup files, such as `.zshenv`, that export them again.
+- In a Codex command, `GH_TOKEN` and the other GitHub token variables hold a placeholder, so `gh` does not use your
+  saved sign-in. wboard sets them, and the rest of what it adds for the run, again after Codex's filter. This stops mistakes, not
+  a program that asks your system keyring itself.
+- A system Codex config that narrows `inherit` or lists an `exclude` keeps that choice. Its `include_only` is replaced,
+  because Codex applies it last and it would drop what wboard sets. So are its `filters`, the newer way to write both
+  lists, excludes included, as Codex cannot mix the two forms.
+- Without a login shell, tools whose `PATH` comes only from a shell profile, such as nvm or Homebrew, may be missing.
+- A run that shows no work for 10 minutes is ended, even if Codex is still retrying its connection.
+- Codex's system and managed config still load, their MCP servers too. Managed config also overrides wboard's own flags.
 
 With a `runs:` entry, Start on that host sends it a run instead of opening the terminal. The run is billed to you, and
 the board records its token counts at $0, also when an API key pays. The round cap, not the budget, ends the loop. The

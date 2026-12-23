@@ -11,18 +11,19 @@ import { claudeJson, hostWorld } from "./fixtures/host-world.ts";
 /** A whole run on the host with an adapter that has `progress` (#399), on a real program that hangs. */
 
 const AGENT = join(import.meta.dir, "fixtures", "hanging-agent.ts");
-const codex = agentFor("codex");
-const original: AgentAdapter["progress"] = codex.progress;
+// An adapter that reads plain output, given a `progress` of the test's own.
+const adapter = agentFor("claude-code");
+const original: AgentAdapter["progress"] = adapter.progress;
 const DONE = "WBOARD: DONE https://github.com/acme/app/pull/9";
 
 beforeEach(() => {
-  codex.progress = (stdout) => {
+  adapter.progress = (stdout) => {
     if (stdout.includes("FINAL") || stdout.includes('"type":"result"')) return "finished";
     return stdout.includes("WORKING") ? "started" : undefined;
   };
 });
 afterEach(() => {
-  codex.progress = original;
+  adapter.progress = original;
 });
 
 /** world runs one writer whose program is the hanging agent printing `lines`. */
@@ -33,7 +34,7 @@ function world(lines: string[], limits: WatchLimits) {
   const host = hostWorld(
     () => "",
     {},
-    { codex: ["codex", "exec", "{model}"] },
+    { "claude-code": ["claude", "-p"] },
     () => ({
       running,
       limits,
@@ -42,7 +43,7 @@ function world(lines: string[], limits: WatchLimits) {
       process: () => (program = runProcess([process.execPath, AGENT, ...lines], process.cwd(), {})),
     }),
   );
-  const run = { type: "run", id: "hr_1", task: "acme/app#7", harness: "codex", by: "ada" } as const;
+  const run = { type: "run", id: "hr_1", task: "acme/app#7", harness: "claude-code", by: "ada" } as const;
   host.deliver({ ...run, role: { kind: "writer" }, model: "gpt-6-luna", budgetCents: 500 });
   const end = async () => {
     await host.settle();
@@ -87,7 +88,7 @@ test("a finished program's report is read after wboard ends it", async () => {
 test("ending a finished program does not hide that the run failed", async () => {
   const failed = claudeJson("boom").replace('"is_error":false', '"is_error":true');
   const { end } = world([failed], quick);
-  expect(await end()).toMatchObject({ failed: true, reason: "codex ended in an error (exit code 0)" });
+  expect(await end()).toMatchObject({ failed: true, reason: "claude-code ended in an error (exit code 0)" });
 }, 20_000);
 
 test("a Stop during the grace time still stops the run", async () => {
