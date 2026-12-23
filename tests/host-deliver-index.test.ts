@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { COMMIT_FAILED, UNSUPPORTED_FILE } from "@/core/scm/host-failures.ts";
+import { COMMIT_FAILED, HIDDEN_CHANGE, HIDDEN_FILE, UNSUPPORTED_FILE } from "@/core/scm/host-failures.ts";
+import { hiddenSaid } from "@/host/deliver-index.ts";
 import { ensureWorktree, execSync } from "@/host/launch.ts";
+import { REASON_MAX } from "@/presence/run-wire.ts";
+import { shownReason } from "@/worker/run-failure.ts";
 import { deliveryWorld } from "./fixtures/delivery-world.ts";
 import { git } from "./fixtures/reviewer-repo.ts";
 import { refused, stage, tracked } from "./fixtures/stage.ts";
@@ -33,11 +36,46 @@ describe("files the worktree is told to leave alone", () => {
     expect(await stage(world)).toEqual(["M\tsrc/two.txt"]);
   });
 
-  test("a local edit that was hidden is not published", async () => {
+  const hidden = () => refused(hiddenSaid("gone.txt"));
+
+  test("a file changed and hidden before the run is refused, and delivered once it is unhidden", async () => {
     wt("update-index", "--skip-worktree", "gone.txt");
     world.write("gone.txt", "my own settings\n");
     world.write("a.txt", "two\n");
+    await expect(stage(world)).rejects.toEqual(hidden());
+    wt("update-index", "--no-skip-worktree", "gone.txt");
+    expect(await stage(world)).toEqual(["M\ta.txt", "M\tgone.txt"]);
+  });
+
+  test("a sparse file that the run wrote is refused, and one that stays absent is fine", async () => {
+    sparse();
+    world.write("src/two.txt", "3\n");
+    expect(await stage(world)).toEqual(["M\tsrc/two.txt"]);
+    world.write("big/one.txt", "the run's\n");
+    await expect(stage(world)).rejects.toEqual(refused(hiddenSaid("big/one.txt")));
+    // Restored, as the refusal says.
+    world.write("big/one.txt", "1\n");
+    expect(await stage(world)).toEqual(["M\tsrc/two.txt"]);
+  });
+
+  test("a hidden file that differs only in line endings or time is not refused", async () => {
+    git(world.repoDir, "config", "core.autocrlf", "true");
+    wt("update-index", "--skip-worktree", "gone.txt");
+    world.write("gone.txt", "gone\r\n");
+    utimesSync(at("gone.txt"), new Date(0), new Date(0));
+    world.write("a.txt", "two\n");
     expect(await stage(world)).toEqual(["M\ta.txt"]);
+  });
+
+  test("the board shows the path, the end of a long one, and no other text in its place", () => {
+    for (const path of ["gone.txt", "app/(site)/[id]/page.tsx", `${"d/".repeat(200)}name.txt`]) {
+      const said = hiddenSaid(path);
+      expect(said).toContain(path.slice(-20));
+      expect(shownReason(said, "desk")).toBe(said);
+      expect(said.length).toBeLessThanOrEqual(REASON_MAX);
+    }
+    for (const path of ["my notes.txt", "@ada", "a\u202e.txt"]) expect(hiddenSaid(path)).toBe(HIDDEN_FILE);
+    expect(shownReason(`C:\\Users\\ada ${HIDDEN_CHANGE}`, "desk")).not.toContain("ada");
   });
 
   test("new work that would take the place of one is refused", async () => {

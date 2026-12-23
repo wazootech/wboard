@@ -18,7 +18,8 @@ export function fakeChanges() {
   const state = { fail: false, remote: true };
   const changes: ChangeOpener = {
     directory: { resolve: async () => ({ repo: "repo_1" }) as unknown as RepoRef, locatorOf: () => "acme/app" },
-    pushUrl: (_, configured) => (state.remote ? configured : undefined),
+    // A URL named for another repository is not this one.
+    pushUrl: (_, configured) => (state.remote && configured && !/private/.test(configured) ? configured : undefined),
     findFrom: async () => [...links],
     openFrom: async (_, text) => {
       if (state.fail) throw new Error("GitHub returned HTTP 500 for /pulls");
@@ -69,6 +70,7 @@ export function deliveryWorld() {
       agent: "codex",
       asked: { title: "Fix the thing", description: "It works now." },
       changes: fake.changes,
+      log: () => {},
       stopped: () => false,
       ...extra,
     });

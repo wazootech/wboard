@@ -42,6 +42,8 @@ const SHAPES = [
   /^this host has no headless command for ([\w.-]+); add host\.runs\.\1 to wboard\.yml$/,
   /^this host runs only [\w-]+'s runs$/,
   /^the (run|session) did not start(; try Start again)?$/,
+  // A path in the repository, which holds no space, then HIDDEN_CHANGE.
+  new RegExp(`^…?[\\w.()[\\]+/-]{1,90} ${hostFailures.HIDDEN_CHANGE.replace(/[().]/g, "\\$&")}$`),
 ];
 
 // A usage limit's sentence names the day it ends, so any day stands for the same sentence.

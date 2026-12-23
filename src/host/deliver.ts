@@ -3,7 +3,7 @@ import * as said from "@/core/scm/host-failures.ts";
 import type { ChangeLink, ChangeOpener } from "@/core/scm/provider.ts";
 import type { RepoRef } from "@/core/scm/types.ts";
 import { checkUnpushed } from "@/host/deliver-check.ts";
-import { type DeliveryGit, deliveryGit, pushRemote } from "@/host/deliver-git.ts";
+import { type DeliveryGit, deliveryGit, originUrl } from "@/host/deliver-git.ts";
 import { stageWork } from "@/host/deliver-stage.ts";
 import { type Asked, changeBody, changeTitle, commitMessage, delivered } from "@/host/deliver-text.ts";
 import { type OwnWorktree, ownWorktree } from "@/host/deliver-worktree.ts";
@@ -24,6 +24,8 @@ export interface Delivery {
   pullRequest?: string;
   asked: Asked;
   changes: ChangeOpener;
+  /** log writes a line in the host's log. */
+  log: (line: string) => void;
   /** stopped says whether the server asked the run to stop; it is read before each step that others can see. */
   stopped: () => boolean;
 }
@@ -53,20 +55,30 @@ async function commit(d: Delivery, git: DeliveryGit, own: OwnWorktree, head: str
   const message = commitMessage(title, d.agent, d.run);
   const sha = (await git.run(["commit-tree", tree, "-p", head, "-F", "-"], message)).trim();
   await text(git.repo(["update-ref", `refs/heads/${d.place.branch}`, sha, head]), said.COMMIT_FAILED);
-  await git.keepIndex(sha);
+  // The commit is made: an index left behind only shows it as changes, so it does not stop the push.
+  await git.keepIndex(sha).catch((error: unknown) => d.log(`wboard: run ${d.run} left its index behind: ${error}`));
   return sha;
 }
 
+/** Target is where a delivery pushes, and whether what `origin` was fetched from is that same repository. */
+interface Target {
+  url: string;
+  tracked: boolean;
+}
+
 /** push commits and pushes what is new, and answers once the branch on the remote holds it. */
-async function push(d: Delivery, own: OwnWorktree, url: string, links: ChangeLink[]): Promise<void> {
+async function push(d: Delivery, own: OwnWorktree, { url, tracked }: Target, links: ChangeLink[]): Promise<void> {
   const ref = `refs/heads/${d.place.branch}`;
   const git = await deliveryGit(own);
   try {
     const head = await text(git.repo(["rev-parse", "--verify", `${ref}^{commit}`]), said.COMMIT_FAILED);
-    const listed = await git.remote(["ls-remote", url, ref]);
+    // HEAD too: it tells which of the default branch's commits the target holds.
+    const listed = await git.remote(["ls-remote", url, "HEAD", ref]);
     if (listed.code !== 0) throw new PlanError(`could not read the remote: ${listed.stderr}`, said.PUSH_REJECTED);
-    const there = listed.stdout.split("\t")[0];
-    await checkUnpushed(git, head, there ?? "");
+    const tips = listed.stdout.split("\n").map((line) => line.split("\t"));
+    const there = tips.find(([, name]) => name === ref)?.[0] ?? "";
+    const held = tips.flatMap(([sha]) => (sha ? [sha] : []));
+    await checkUnpushed(git, head, held, tracked);
     let sha = await commit(d, git, own, head);
     if (!sha) {
       // This run's delivery may have committed and then failed to push, or to open the pull request.
@@ -106,14 +118,16 @@ export async function deliver(d: Delivery): Promise<string> {
   const own = ownWorktree(d.place);
   const locator = `${task.split("/")[0]}/${name}`;
   const repo: RepoRef | undefined = await reading(d.changes.directory.resolve(locator), said.PULL_UNREAD);
-  const remote = await reading(pushRemote(own), said.NOT_OUR_REMOTE);
+  const remote = await reading(originUrl(own, "push"), said.NOT_OUR_REMOTE);
   const url = repo && d.changes.pushUrl(repo, remote);
   if (!repo || !url) throw new PlanError(`origin is not ${locator}`, said.NOT_OUR_REMOTE);
   const links = await reading(d.changes.findFrom(repo, branch), said.PULL_UNREAD);
   const open = links.find((link) => link.open);
   if (d.pullRequest !== undefined && (!open || pullIn(task, d.pullRequest) !== Number(open.id)))
     throw new PlanError(`${d.pullRequest} is not the open pull request of ${branch}`, said.WRONG_PULL);
-  await push(d, own, url, links);
+  // A fetch URL that cannot be read is not trusted.
+  const fetched = await originUrl(own, "fetch").catch(() => "");
+  await push(d, own, { url, tracked: d.changes.pushUrl(repo, fetched) !== undefined }, links);
   if (open) return open.url;
   goOn(d, "pull request");
   const title = changeTitle(d.asked.title, `${d.agent}: work on ${task}`);

@@ -1,4 +1,4 @@
-import { COMMIT_FAILED } from "@/core/scm/host-failures.ts";
+import { COMMIT_FAILED, HIDDEN_CHANGE, HIDDEN_FILE } from "@/core/scm/host-failures.ts";
 import { statWork } from "@/host/deliver-files.ts";
 import type { DeliveryGit } from "@/host/deliver-git.ts";
 import { PlanError } from "@/host/plan.ts";
@@ -70,4 +70,33 @@ export async function asCheckedOut(
       return now.size === BigInt(size) && now.mtimeNs === BigInt(seconds) * 1_000_000_000n + BigInt(nanos);
     }),
   );
+}
+
+/** hiddenSaid names the file where the board can show its path, the end of it where that is long. */
+export function hiddenSaid(path: string): string {
+  // The server shows only these characters, so that no other text gets onto the board.
+  if (!/^[\w.()[\]+/-]+$/.test(path)) return HIDDEN_FILE;
+  const named = path.length > 90 ? `…${path.slice(-89)}` : path;
+  return `${named} ${HIDDEN_CHANGE}`;
+}
+
+/**
+ * refuseHidden refuses a file that is there, is to be left alone and is not as the head has it, as git would compare
+ * them: it would be left out without a word. It reads the delivery's own index, so it runs before that index is told
+ * to leave any file alone.
+ */
+export async function refuseHidden(
+  git: DeliveryGit,
+  worktree: string,
+  index: Map<string, Entry>,
+  head: Map<string, Entry>,
+  skipped: string[],
+): Promise<void> {
+  const present = skipped.filter((path) => statWork(worktree, path));
+  if (present.length === 0) return;
+  const differs = new Set(split(await git.run(["ls-files", "-z", "--modified"])));
+  // A filtered file cannot be compared by content here.
+  const same = await asCheckedOut(git, worktree, index, head, present);
+  const changed = present.find((path) => (!head.has(path) || differs.has(path)) && !same.has(path));
+  if (changed !== undefined) throw new PlanError(`${changed} is changed and skip-worktree`, hiddenSaid(changed));
 }

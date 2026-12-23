@@ -1,19 +1,15 @@
 /**
- * Hooks that a repository's settings define (#399), which git 2.54 and later run whatever `core.hooksPath` says. The
- * person's own, from their global or system settings, stay on.
+ * Hooks that settings name (#399), which git 2.54 and later run whatever `core.hooksPath` says. A person's own would
+ * run among files the agent wrote, so none stays on for a delivery's local commands.
  */
 
-/** HOOKS are the arguments that list every defined hook with the settings file it comes from. */
-export const HOOKS = ["config", "-z", "--show-scope", "--name-only", "--get-regexp", "^hook\\..+\\.(command|event)$"];
+/** HOOKS are the arguments that list every named hook. */
+export const HOOKS = ["config", "-z", "--name-only", "--get-regexp", "^hook\\..+\\.(command|event)$"];
 
-/** hooksOff is the environment that switches off each listed hook the repository or a worktree has a say in. */
+/** hooksOff is the environment that switches off each listed hook. */
 export function hooksOff(listed: string): Record<string, string> {
-  const parts = listed.split("\0");
-  const names = new Set<string>();
-  for (let i = 0; i + 1 < parts.length; i += 2) {
-    const [scope, key = ""] = [parts[i], parts[i + 1]];
-    if (scope === "local" || scope === "worktree") names.add(key.slice("hook.".length, key.lastIndexOf(".")));
-  }
+  const keys = listed.split("\0").filter(Boolean);
+  const names = new Set(keys.map((key) => key.slice("hook.".length, key.lastIndexOf("."))));
   const first = Number(process.env.GIT_CONFIG_COUNT) || 0;
   // As variables, not `-c`, which would cut a name at its first `=`.
   const set = [...names].flatMap((name) => [

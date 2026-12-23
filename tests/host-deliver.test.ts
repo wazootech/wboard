@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { appendFileSync, chmodSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import * as said from "@/core/scm/host-failures.ts";
+import { UNPUSHED_MAX } from "@/host/deliver-check.ts";
 import { deliveryWorld, PULLS } from "./fixtures/delivery-world.ts";
 import { git } from "./fixtures/reviewer-repo.ts";
 
@@ -256,6 +257,54 @@ describe("delivering a run's work (#399)", () => {
     world.write("a.txt", "three\n");
     await world.run({ run: "hr_2" });
     expect(git(world.origin, "show", "wboard-7:a.txt")).toBe("three");
+  });
+
+  test("an index that cannot be moved after the commit is logged, and the work is still pushed", async () => {
+    world.write("a.txt", "two\n");
+    const lock = join(world.repoDir, ".git", "worktrees", "wboard-7", "index.lock");
+    writeFileSync(lock, "");
+    const lines: string[] = [];
+    expect(await world.run({ log: (line) => void lines.push(line) })).toBe(`${PULLS}/9`);
+    expect(world.pushed()).toBe(git(world.repoDir, "rev-parse", "wboard-7"));
+    expect(lines.join()).toContain("index.lock");
+  });
+
+  test("commits fetched from another repository than the one pushed to do not count as pushed", async () => {
+    const other = join(world.root, "private.git");
+    git(world.root, "clone", "--quiet", "--bare", world.origin, other);
+    git(world.repoDir, "remote", "set-url", "--push", "origin", world.origin);
+    git(world.repoDir, "remote", "set-url", "origin", other);
+    world.write(".env", "K=1\n");
+    git(world.place.worktree, "add", "-f", ".env");
+    git(world.place.worktree, "commit", "--quiet", "-m", "secret");
+    git(world.place.worktree, "push", "--quiet", other, "HEAD:wboard-7");
+    git(world.repoDir, "fetch", "--quiet", "origin");
+    world.write("a.txt", "two\n");
+    await expect(world.run()).rejects.toEqual(refused(said.CREDENTIAL_FILE));
+    expect(world.pushed()).toBe("");
+  });
+
+  test("what the target's default branch holds is not checked again, whatever origin was fetched from", async () => {
+    const seed = join(world.root, "seed");
+    writeFileSync(join(seed, ".env"), "K=1\n");
+    git(seed, "add", "-f", ".env");
+    git(seed, "commit", "--quiet", "-m", "long ago");
+    git(seed, "push", "--quiet", world.origin, "main");
+    git(world.repoDir, "fetch", "--quiet", "origin");
+    git(world.place.worktree, "merge", "--quiet", "--ff-only", "origin/main");
+    git(world.repoDir, "remote", "set-url", "--push", "origin", world.origin);
+    git(world.repoDir, "remote", "set-url", "origin", join(world.root, "private.git"));
+    world.write("a.txt", "two\n");
+    expect(await world.run()).toBe(`${PULLS}/9`);
+  });
+
+  test("more unpushed commits than can be checked are refused", async () => {
+    let parent = local();
+    const tree = `${parent}^{tree}`;
+    for (let i = 0; i <= UNPUSHED_MAX; i++) parent = git(world.repoDir, "commit-tree", tree, "-p", parent, "-m", "x");
+    git(world.repoDir, "update-ref", "refs/heads/wboard-7", parent);
+    await expect(world.run()).rejects.toEqual(refused(said.TOO_MANY_COMMITS));
+    expect(world.pushed()).toBe("");
   });
 
   test("another repository's origin is never pushed to", async () => {

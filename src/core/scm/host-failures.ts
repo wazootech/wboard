@@ -41,6 +41,19 @@ export const LINK_IN_WORK = "the work holds a link, so nothing was delivered; th
 /** TOO_LARGE is said when the work holds a very large file, or very many files. */
 export const TOO_LARGE = "the work holds a very large file or too many files; the host's log says which";
 
+/** TOO_MANY_COMMITS is said when the branch holds more commits of unknown origin than a delivery checks. */
+export const TOO_MANY_COMMITS = "the branch holds too many commits that may not be pushed; push it yourself";
+
+/**
+ * HIDDEN_CHANGE ends what is said of a changed file that git is told to leave alone, which a delivery would leave out.
+ * The file's path in the repository goes before it; `a file` does where the path cannot be shown.
+ */
+export const HIDDEN_CHANGE =
+  "is changed but hidden from git (skip-worktree). Unhide it or restore it, then start again.";
+
+/** HIDDEN_FILE is HIDDEN_CHANGE for a file whose path cannot be shown on the board; the host's log names it. */
+export const HIDDEN_FILE = `a file ${HIDDEN_CHANGE}`;
+
 /** CREDENTIAL_FILE is said when a new file is named like one that holds a secret. */
 export const CREDENTIAL_FILE = "the work adds a file that may hold a secret; the host's log names it";
 

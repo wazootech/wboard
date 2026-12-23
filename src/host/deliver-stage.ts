@@ -4,7 +4,7 @@ import { COMMIT_FAILED, TOO_LARGE, UNSUPPORTED_FILE } from "@/core/scm/host-fail
 import { checkCommit, filteredPaths } from "@/host/deliver-check.ts";
 import { FILES_MAX, readWorkFile, statWork } from "@/host/deliver-files.ts";
 import type { DeliveryGit } from "@/host/deliver-git.ts";
-import { asCheckedOut, type Entry, entriesOf, split, theirIndex } from "@/host/deliver-index.ts";
+import { asCheckedOut, type Entry, entriesOf, refuseHidden, split, theirIndex } from "@/host/deliver-index.ts";
 import { PlanError } from "@/host/plan.ts";
 
 /**
@@ -17,6 +17,7 @@ const nul = (paths: string[]) => paths.map((path) => `${path}\0`).join("");
 /** changes sorts what differs from the head into paths to remove and paths to add. */
 async function changes(git: DeliveryGit, worktree: string, head: Map<string, Entry>) {
   const { skipped, index, kept } = await theirIndex(git, head);
+  await refuseHidden(git, worktree, index, head, skipped);
   // Git then treats them as the worktree's own git does: not looked for, so not missing either.
   const known = skipped.filter((path) => head.has(path));
   if (known.length > 0) await git.run(["update-index", "--skip-worktree", "-z", "--stdin"], nul(known));
