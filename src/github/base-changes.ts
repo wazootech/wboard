@@ -1,6 +1,8 @@
 import type { TaskRef } from "@/backend/managed-agents-map.ts";
 import { type GitHubRead, githubGet } from "@/github/rest.ts";
 import type { BaseChanges } from "@/core/verdict/staleness.ts";
+import { Said } from "@/core/scm/transient.ts";
+import { fromGitHub } from "@/core/scm/note.ts";
 
 /** The most files GitHub lists for one comparison. */
 const LISTED_MAX = 300;
@@ -47,11 +49,15 @@ export async function readBaseChanges(
 ): Promise<BaseChanges> {
   if (syncBase === baseTip) return { paths: [], cut: false };
   const path = `/compare/${encodeURIComponent(syncBase)}...${encodeURIComponent(baseTip)}?per_page=1&page=1`;
-  const json = (await (await githubGet(read, ref, path, "application/vnd.github+json")).json()) as CompareJson | null;
-  if (!Array.isArray(json?.files)) throw new Error("GitHub gave no comparison");
+  const json = await githubGet(read, ref, path, "application/vnd.github+json")
+    .then((response) => response.json() as Promise<CompareJson | null>)
+    .catch((error: unknown) => {
+      throw fromGitHub(error);
+    });
+  if (!Array.isArray(json?.files)) throw new Said("GitHub gave no comparison");
   const paths = new Set<string>();
   for (const file of json.files as (FileJson | null)[]) {
-    if (typeof file?.filename !== "string") throw new Error("GitHub listed a file without a name");
+    if (typeof file?.filename !== "string") throw new Said("GitHub listed a file without a name");
     paths.add(file.filename);
     if (typeof file.previous_filename === "string") paths.add(file.previous_filename);
   }

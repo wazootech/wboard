@@ -6,12 +6,13 @@ import type { Task } from "@/core/task.ts";
 import { readChanged } from "@/github/project.ts";
 import { readSource } from "@/github/sources.ts";
 import { repoOf, views, type ListDeps } from "@/github/view.ts";
+import { Said } from "@/core/scm/transient.ts";
 
 export type { ListDeps };
 
 /** count parses a cursor or scope that must be a plain non-negative integer. */
 function count(text: string, what: string): number {
-  if (!/^\d+$/.test(text)) throw new Error(`${what} is not a number: ${JSON.stringify(text)}`);
+  if (!/^\d+$/.test(text)) throw new Said(`${what} is not a number: ${JSON.stringify(text)}`);
   return Number(text);
 }
 
@@ -32,7 +33,7 @@ export function githubListWorkItems(deps: ListDeps): SourceReader["listWorkItems
   return async (query, after) => {
     const offset = after === null ? 0 : count(after, "the list cursor");
     const source = deps.config.sources[count(query.scope, "the scope")];
-    if (!source) throw new Error(`no source ${query.scope} in the config`);
+    if (!source) throw new Said(`no source ${query.scope} in the config`);
     const since = query.changedSince;
     const fresh: Task[] = [];
     let gone: Task[] = [];

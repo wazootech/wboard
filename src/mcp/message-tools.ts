@@ -1,3 +1,4 @@
+import { Said } from "@/core/scm/transient.ts";
 import { addressKey, addressText, HUMAN_KIND, isHumanKind, type MessageRecord, parseAddress } from "@/core/message.ts";
 import { delegationTool } from "@/mcp/delegation-tool.ts";
 import { runTools } from "@/mcp/run-tool.ts";
@@ -71,9 +72,9 @@ export function createMessageTools(deps: MessageDeps): Tool[] {
       async run(args) {
         const to = parseAddress(text(args.to) ?? "");
         if (!to)
-          throw new Error("name the recipient as run:<id> (or session:<id>), task:owner/repo#123, or person:<login>");
+          throw new Said("name the recipient as run:<id> (or session:<id>), task:owner/repo#123, or person:<login>");
         const kind = text(args.kind) ?? "note";
-        if (isHumanKind(kind)) throw new Error(`the ${HUMAN_KIND} kind is reserved for a person's message from a card`);
+        if (isHumanKind(kind)) throw new Said(`the ${HUMAN_KIND} kind is reserved for a person's message from a card`);
         const { created, message } = await deps.messages().send({
           to,
           body: text(args.body) ?? "",
@@ -108,7 +109,7 @@ export function createMessageTools(deps: MessageDeps): Tool[] {
       inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
       async run(args) {
         const id = text(args.id);
-        if (!id) throw new Error("name the message to acknowledge by its ID");
+        if (!id) throw new Said("name the message to acknowledge by its ID");
         return `acknowledged ${(await deps.messages().ack(id)).id}`;
       },
     },

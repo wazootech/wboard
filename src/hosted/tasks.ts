@@ -1,3 +1,4 @@
+import { Said } from "@/core/scm/transient.ts";
 import type { Config } from "@/config/types.ts";
 import type { Snapshot } from "@/core/task-cache.ts";
 import { readLines } from "@/web/ndjson.ts";
@@ -13,7 +14,7 @@ export function requestTasks(board: PresenceStub, token: string, config: Config)
 export async function readSnapshots(response: Response, onSnapshot: (snapshot: Snapshot) => void): Promise<void> {
   if (!response.ok) {
     const body = (await response.json().catch(() => ({}))) as { error?: string };
-    throw new Error(body.error ?? `board cache answered ${response.status}`);
+    throw new Said(body.error ?? `board cache answered ${response.status}`);
   }
   let done = false;
   await readLines(response, (value) => {
@@ -21,7 +22,7 @@ export async function readSnapshots(response: Response, onSnapshot: (snapshot: S
     done = snapshot.done;
     onSnapshot(snapshot);
   });
-  if (!done) throw new Error("board cache stream ended early");
+  if (!done) throw new Said("board cache stream ended early");
 }
 
 /** lastSnapshot reads a BoardObject's stream to its done snapshot. */

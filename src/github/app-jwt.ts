@@ -1,3 +1,4 @@
+import { Said } from "@/core/scm/transient.ts";
 /**
  * Signing as a GitHub App (#183), with WebCrypto only, so it runs on Workers. GitHub hands out PKCS#1 keys ("BEGIN RSA
  * PRIVATE KEY"), which WebCrypto cannot import, so this wraps them in PKCS#8 itself. No error here ever carries the key.
@@ -37,12 +38,12 @@ export function wrapPkcs1(pkcs1: Uint8Array): Uint8Array {
 export function pkcs8FromPem(secret: string): Uint8Array {
   const text = secret.replaceAll("\\n", "\n").replaceAll("\r", "");
   const match = PEM.exec(text);
-  if (!match) throw new Error("GITHUB_APP_PRIVATE_KEY is not a PEM private key");
+  if (!match) throw new Said("GITHUB_APP_PRIVATE_KEY is not a PEM private key");
   let bytes: Uint8Array;
   try {
     bytes = Uint8Array.from(atob((match[2] ?? "").replace(/\s+/g, "")), (c) => c.charCodeAt(0));
   } catch {
-    throw new Error("GITHUB_APP_PRIVATE_KEY is not valid base64 inside its PEM lines");
+    throw new Said("GITHUB_APP_PRIVATE_KEY is not valid base64 inside its PEM lines");
   }
   return match[1] ? wrapPkcs1(bytes) : bytes;
 }
@@ -54,7 +55,7 @@ export async function importAppKey(secret: string): Promise<CryptoKey> {
     const algorithm = { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" };
     return await crypto.subtle.importKey("pkcs8", pkcs8, algorithm, false, ["sign"]);
   } catch {
-    throw new Error("GITHUB_APP_PRIVATE_KEY is not an RSA private key WebCrypto can import");
+    throw new Said("GITHUB_APP_PRIVATE_KEY is not an RSA private key WebCrypto can import");
   }
 }
 

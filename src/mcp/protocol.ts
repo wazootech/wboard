@@ -43,6 +43,8 @@ export class McpHandler {
   constructor(
     private readonly tools: Tool[],
     private readonly version: string,
+    /** words is what a failed tool says. A local server says the error itself: it is the caller's own machine. */
+    private readonly words = (error: unknown) => (error instanceof Error ? error.message : String(error)),
   ) {}
 
   private async call(params: Record<string, unknown> = {}) {
@@ -52,10 +54,7 @@ export class McpHandler {
     try {
       return { content: [{ type: "text", text: await tool.run(args as Record<string, unknown>) }] };
     } catch (error) {
-      return {
-        content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }],
-        isError: true,
-      };
+      return { content: [{ type: "text", text: this.words(error) }], isError: true };
     }
   }
 

@@ -1,3 +1,4 @@
+import { NO_CHECKOUT } from "@/core/scm/host-failures.ts";
 import { join } from "node:path";
 import { agentFor } from "@/agent/registry.ts";
 import { fillCommand } from "@/agent/start.ts";
@@ -17,7 +18,15 @@ export interface Launch {
 }
 
 /** PlanError is a start the host refuses. */
-export class PlanError extends Error {}
+export class PlanError extends Error {
+  constructor(
+    message: string,
+    /** said is what the server is told, when the message holds git's output or a local path. */
+    readonly said = message,
+  ) {
+    super(message);
+  }
+}
 
 /** startPrompt is the fixed prompt a session starts with. It is built here, never taken from the server. */
 export function startPrompt(task: string): string {
@@ -49,7 +58,7 @@ export function placeTask(
   if (!parsed) throw new PlanError(`not a work item ID: ${task}`);
   if (parsed.owner !== config.org.toLowerCase()) throw new PlanError(`${parsed.id} is outside ${config.org}`);
   const repoDir = join(config.host.root, "repos", parsed.repo);
-  if (!exists(join(repoDir, ".git"))) throw new PlanError(`no checkout of ${parsed.repo} at ${repoDir}`);
+  if (!exists(join(repoDir, ".git"))) throw new PlanError(`no checkout of ${parsed.repo} at ${repoDir}`, NO_CHECKOUT);
   const branch = `wboard-${parsed.number}`;
   const worktree = join(config.host.root, "worktrees", parsed.repo, branch);
   return { task: parsed.id, repo: parsed.repo, number: parsed.number, repoDir, worktree, branch };

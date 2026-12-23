@@ -21,6 +21,7 @@ import type { PresenceClient } from "@/presence/client.ts";
 import type { PresenceInput } from "@/presence/types.ts";
 import type { ChangedTerms, StartRequest } from "@/web/actions.ts";
 import type { Internal } from "@/worker/internal.ts";
+import { ourWords } from "@/backend/our-words.ts";
 
 /** HOST_MODEL is the model a writer on a person's host runs on (#256). */
 export const HOST_MODEL = "claude-sonnet-5-5";
@@ -114,7 +115,7 @@ export async function hostStart(
     if (await stopIfEnded(adapter, internal, updated, started.nativeId)) return;
     await internal.recordSpend(openingSpend(record, started.nativeId));
   } catch (error) {
-    const reason = error instanceof Error ? error.message.slice(0, 200) : "the run did not start";
+    const reason = ourWords(error, "the run did not start; try Start again").slice(0, 200);
     await internal.update(record.id, { move: { state: "failed", endedBy: "adapter", reason } });
     // Only a lease this run holds: by name it could be another run's.
     await internal.lease("release", { task, session: record.id }).catch(() => {});

@@ -1,3 +1,5 @@
+import { Said } from "@/core/scm/transient.ts";
+import { githubWords } from "@/core/scm/note.ts";
 import { parseTask } from "@/backend/managed-agents-map.ts";
 import { binaryShasOf } from "@/backend/review-policy/binary-shas.ts";
 import { MAX_PATHS } from "@/backend/review-policy/gate.ts";
@@ -39,10 +41,10 @@ export async function livePatch(
     const view = await read.reader.readChange(change);
     ownChange(view, run.task, mergedToo);
     const { merge } = view;
-    if (view.status === "merged" && !merge) throw new Error("GitHub named no merge commit");
+    if (view.status === "merged" && !merge) throw new Said("GitHub named no merge commit");
     const head = view.pin.head.id;
     const count = view.changedCount.state === "present" ? view.changedCount.value : undefined;
-    if (count === undefined || count < 1 || count > MAX_PATHS) throw new Error("its changed files cannot be listed");
+    if (count === undefined || count < 1 || count > MAX_PATHS) throw new Said("its changed files cannot be listed");
     const [{ files }, diff] = await Promise.all([
       read.reader.readChangedFiles(view.pin, count).then(known),
       read.reader.readDiff(view.pin),
@@ -50,9 +52,9 @@ export async function livePatch(
     const modes = await headModesOf(read, view.pin.head, movedTo(diff));
     const input = { diff, changedFiles: count, maxFiles: MAX_PATHS, binaryShas: binaryShasOf(files), modes };
     const patchIdentity = patchIdentityOf(input);
-    if (!patchIdentity) throw new Error("its diff cannot be hashed");
+    if (!patchIdentity) throw new Said("its diff cannot be hashed");
     return { pullRequest, headSha: head, patchIdentity, ...(merge && { merged: merge }) };
   } catch (error) {
-    throw noIdentity(error instanceof Error ? error.message : String(error));
+    throw noIdentity(githubWords(error));
   }
 }

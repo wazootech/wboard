@@ -13,6 +13,7 @@ import { parseTask, sessionUrl, statusOf, usageOf } from "@/backend/managed-agen
 import { readFindings, readStatus } from "@/backend/managed-agents-read.ts";
 import { createSessionVault, rotateVaultGitHub } from "@/backend/managed-agents-vault.ts";
 import type { Fetch } from "@/core/fetch.ts";
+import { Said } from "@/core/scm/transient.ts";
 
 /** ManagedAgentsConfig is the paying account's key and the agent and environment it runs sessions in. */
 export interface ManagedAgentsConfig {
@@ -54,7 +55,7 @@ export class ManagedAgentsAdapter implements BackendAdapter {
 
   async start(spec: StartSpec): Promise<StartedSession> {
     const ref = parseTask(spec.task);
-    if (!ref) throw new Error(`not a work item: ${spec.task}`);
+    if (!ref) throw new Said(`not a work item: ${spec.task}`);
     const beta = this.client.beta;
     const vault = { id: await createSessionVault(beta, spec) };
     let session: Awaited<ReturnType<typeof beta.sessions.create>>;
