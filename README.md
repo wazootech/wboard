@@ -409,8 +409,8 @@ The model picker lists the models the paying key can use, narrowed by `models` i
 
 ```yaml
 models:
-  allow: [claude-sonnet-5-5, claude-opus-5-5] # empty or absent: every model the key can use
-  default: claude-sonnet-5-5
+  allow: [claude-sonnet-5-6, claude-opus-5-6] # empty or absent: every model the key can use
+  default: claude-sonnet-5-6
 ```
 
 The model you pick in Settings is saved with your account, sealed in the same vault as the key, so it follows you to
