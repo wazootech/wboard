@@ -130,7 +130,6 @@ describe("readOutput", () => {
         cacheReadTokens: 5,
         cacheWriteTokens: 3,
         activeSeconds: 4,
-        cents: 0,
       },
       listCents: 42,
     });

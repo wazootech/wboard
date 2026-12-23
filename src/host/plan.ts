@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { fillCommand } from "@/agent/start.ts";
 import type { HostConfig } from "@/config/types.ts";
 import { parseTaskId } from "@/core/task.ts";
 
@@ -51,17 +52,6 @@ export function placeTask(
   const branch = `wboard-${parsed.number}`;
   const worktree = join(config.host.root, "worktrees", parsed.repo, branch);
   return { task: parsed.id, repo: parsed.repo, number: parsed.number, repoDir, worktree, branch };
-}
-
-/** fillCommand replaces `{prompt}`, `{cwd}`, `{task}`, and `{model}` in each argument of a configured command. */
-export function fillCommand(command: string[], values: { prompt: string; cwd: string; task: string; model?: string }) {
-  const fill = (part: string) =>
-    part
-      .replaceAll("{prompt}", values.prompt)
-      .replaceAll("{cwd}", values.cwd)
-      .replaceAll("{task}", values.task)
-      .replaceAll("{model}", values.model ?? "");
-  return command.map(fill);
 }
 
 /**
