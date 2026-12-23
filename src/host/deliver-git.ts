@@ -1,7 +1,8 @@
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, utimesSync } from "node:fs";
-import { join } from "node:path";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, utimesSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { exitCode, start } from "@/core/proc/spawn.ts";
 import { COMMIT_FAILED } from "@/core/scm/host-failures.ts";
+import { HOOKS, hooksOff } from "@/host/deliver-hooks.ts";
 import type { OwnWorktree } from "@/host/deliver-worktree.ts";
 import type { GitRan } from "@/host/host-git.ts";
 import { releaseOutput } from "@/host/output.ts";
@@ -18,12 +19,14 @@ const GIT_LIMIT_MS = 5 * 60_000;
 
 /** KEPT are the repository's settings that say how files are read and who commits. None names a program. */
 const KEPT = ["core.autocrlf", "core.eol", "core.safecrlf", "core.filemode", "core.symlinks", "core.ignorecase"];
-const KEPT_PATHS = ["core.precomposeunicode", "core.excludesfile"];
+const KEPT_MORE = ["core.precomposeunicode"];
 
-const INHERITED = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_COMMON_DIR"];
+/** PASSED are the only `GIT_` variables the host's own environment hands on: how to reach and sign in to a remote. */
+const PASSED =
+  /^GIT_(SSH|SSH_COMMAND|SSH_VARIANT|ASKPASS|SSL_\w+|HTTP_\w+|CONFIG_(GLOBAL|SYSTEM|NOSYSTEM|COUNT|(KEY|VALUE)_\d+))$/;
 
-async function git(args: string[], cwd: string, env: Record<string, string>, input?: string): Promise<GitRan> {
-  const parent = Object.entries(process.env).filter(([key]) => !INHERITED.includes(key));
+async function git(args: string[], cwd: string, env: Record<string, string>, input?: string | Buffer): Promise<GitRan> {
+  const parent = Object.entries(process.env).filter(([key]) => !/^GIT_/i.test(key) || PASSED.test(key.toUpperCase()));
   // Nothing waits for a person: a missing credential fails the push.
   const quiet = { GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "never" };
   const child = start(["git", ...args], { cwd, env: { ...Object.fromEntries(parent), ...quiet, ...env } });
@@ -42,7 +45,9 @@ async function git(args: string[], cwd: string, env: Record<string, string>, inp
 /** DeliveryGit runs git for one delivery. */
 export interface DeliveryGit {
   /** run works on the worktree's files through a private index; it throws `said` when git fails. */
-  run(args: string[], input?: string, said?: string): Promise<string>;
+  run(args: string[], input?: string | Buffer, said?: string): Promise<string>;
+  /** theirs reads a copy of the worktree's own index, to tell which files nobody has touched. */
+  theirs(args: string[]): Promise<GitRan>;
   /** remote runs away from the worktree, for the commands that reach the remote. */
   remote(args: string[]): Promise<GitRan>;
   /** repo reads or moves refs in the main checkout, with no hooks. */
@@ -76,24 +81,35 @@ export async function deliveryGit({ worktree, commonDir, adminDir }: OwnWorktree
   const remove = () => rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
   const dotGit = join(dir, ".git");
   const index = join(dotGit, "index");
+  const seen = join(dotGit, "theirs");
   // With hooks in a folder that is not there, a relative `core.hooksPath` cannot reach the branch's own.
-  const safe = ["-c", `core.hooksPath=${join(dir, "no-hooks")}`, "-c", "core.fsmonitor=false"];
-  const main = (args: string[]) => git([...safe, ...args], dir, { GIT_DIR: commonDir });
+  const off = ["-c", `core.hooksPath=${join(dir, "no-hooks")}`, "-c", "core.fsmonitor=false"];
+  // An index split in two would leave the worktree's needing a file that is removed with this folder.
+  const safe = [...off, "-c", "core.splitIndex=false"];
+  let quiet: Record<string, string> = {};
+  const main = (args: string[]) => git([...safe, ...args], dir, { GIT_DIR: commonDir, ...quiet });
   const env = { GIT_DIR: dotGit, GIT_OBJECT_DIRECTORY: join(commonDir, "objects") };
   const set = async (key: string) =>
     (await git([...safe, "config", "--get", key], dir, { GIT_DIR: adminDir, GIT_COMMON_DIR: commonDir })).stdout.trim();
   try {
     const made = await git(["init", "--quiet", "--template=", dir], dir, {});
     if (made.code !== 0) throw new PlanError(`could not prepare to commit: ${made.stderr}`, COMMIT_FAILED);
-    copy(join(adminDir, "index"), index);
+    quiet = hooksOff((await main(HOOKS)).stdout);
+    copy(join(adminDir, "index"), seen);
+    for (const name of readdirSync(adminDir))
+      if (name.startsWith("sharedindex.")) copy(join(adminDir, name), join(dotGit, name));
     copy(join(commonDir, "shallow"), join(dotGit, "shallow"));
     mkdirSync(join(dotGit, "info"), { recursive: true });
     for (const name of ["exclude", "attributes"]) copy(join(commonDir, "info", name), join(dotGit, "info", name));
     const kept = ["-c", "core.longpaths=true"];
-    for (const key of [...KEPT, ...KEPT_PATHS]) {
+    for (const key of [...KEPT, ...KEPT_MORE]) {
       const value = await set(key);
       if (value) kept.push("-c", `${key}=${value}`);
     }
+    // A relative path is the worktree's, which git would not know from outside it.
+    const excludes = await set("core.excludesfile");
+    if (excludes)
+      kept.push("-c", `core.excludesfile=${excludes.startsWith("~") ? excludes : resolve(worktree, excludes)}`);
     const [name, email] = [await set("user.name"), await set("user.email")];
     const who = {
       ...(name && { GIT_AUTHOR_NAME: name, GIT_COMMITTER_NAME: name }),
@@ -108,6 +124,7 @@ export async function deliveryGit({ worktree, commonDir, adminDir }: OwnWorktree
         if (ran.code !== 0) throw new PlanError(`git ${args[0]} failed: ${ran.stderr.trim()}`, said);
         return ran.stdout;
       },
+      theirs: (args) => git([...flags, ...args], dir, { ...tree, GIT_INDEX_FILE: seen }),
       remote: (args) => git([...flags, ...args], dir, env),
       repo: main,
       keepIndex: () => copy(index, join(adminDir, "index")),

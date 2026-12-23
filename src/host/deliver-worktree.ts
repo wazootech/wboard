@@ -27,15 +27,13 @@ export function ownWorktree({ repoDir, worktree, branch }: Place): OwnWorktree {
     const root = dirname(dirname(repoDir));
     const commonDir = join(repoDir, ".git");
     const expected = fold(join(realpathSync.native(root), relative(root, worktree)));
-    if (!lstatSync(worktree).isDirectory() || real(worktree) !== expected) throw wrong("is a link, or behind one");
-    const dotGit = join(worktree, ".git");
-    if (!lstatSync(dotGit).isFile()) throw wrong("has no `.git` file of a worktree");
-    const named = /^gitdir: (.+?)\r?\n?$/.exec(readFileSync(dotGit, "utf8"))?.[1];
-    if (!named) throw wrong("has a `.git` file that names no folder");
+    // A `.git` that is a folder, or names nothing, fails here or at the next check.
+    const named = /^gitdir: (.+?)\r?\n?$/.exec(readFileSync(join(worktree, ".git"), "utf8"))?.[1] ?? "";
     const adminDir = resolve(worktree, named);
     if (fold(dirname(realpathSync.native(adminDir))) !== real(join(commonDir, "worktrees")))
       throw wrong("points at another repository");
     const back = resolve(adminDir, readFileSync(join(adminDir, "gitdir"), "utf8").trim());
+    // Also catches a worktree, or a folder above it, that became a link: nothing resolves to a link's own path.
     if (real(dirname(back)) !== expected) throw wrong("is not the folder its repository knows");
     const head = readFileSync(join(adminDir, "HEAD"), "utf8").trim();
     if (head !== `ref: refs/heads/${branch}`) throw wrong(`is not on ${branch}`);

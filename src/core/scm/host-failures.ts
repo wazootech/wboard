@@ -41,8 +41,9 @@ export const TOO_LARGE = "the work holds a very large file or too many files; th
 /** CREDENTIAL_FILE is said when a new file is named like one that holds a secret. */
 export const CREDENTIAL_FILE = "the work adds a file that may hold a secret; the host's log names it";
 
-/** UNSUPPORTED_FILE is said for a nested repository or a file git would filter, such as one stored in Git LFS. */
-export const UNSUPPORTED_FILE = "the work holds a nested repository or a filtered file, such as Git LFS; see the log";
+/** UNSUPPORTED_FILE is said for a file git would filter, such as one in Git LFS, a nested repository or a bad name. */
+export const UNSUPPORTED_FILE =
+  "the work holds a file wboard cannot deliver, such as one in Git LFS or a nested repository; see the host's log";
 
 /** COMMIT_FAILED is said when git could not commit; the work stays in the worktree. */
 export const COMMIT_FAILED = "git could not commit the work, which stays in the worktree; see the host's log";
