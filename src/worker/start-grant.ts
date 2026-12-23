@@ -19,6 +19,7 @@ import { continueUnder } from "@/worker/start-continue.ts";
 import type { RunStore } from "@/worker/runs.ts";
 import { profileFor } from "@/worker/profile.ts";
 import type { VaultStorage } from "@/worker/vault.ts";
+import { Said } from "@/core/scm/transient.ts";
 
 /** START_GRANT_PATH is where a Start asks the org's PresenceObject to grant its delegation and reserve its run in one step. */
 export const START_GRANT_PATH = "/internal/delegations/start";
@@ -79,7 +80,7 @@ class Undo extends Error {
  */
 export function startGrant(deps: StartGrantDeps, request: StartGrantRequest): StartResult {
   const bad = checked(request);
-  if (bad) throw new Error(bad);
+  if (bad) throw new Said(bad);
   // Starting with new terms is its own intent, so it is not mistaken for the Start it replaces.
   const run = request.supersedes
     ? { ...request.run, intentKey: `${request.run.intentKey}|${request.supersedes}` }
@@ -92,7 +93,7 @@ export function startGrant(deps: StartGrantDeps, request: StartGrantRequest): St
   if (holder && !request.preview) return { kind: "conflict", holder, stopping };
   // A preview offers no new terms that would then meet the run under the other name (#250).
   if (holder && renamed(holder.task, run.task))
-    throw new Error(liveRefusal(run.task, holder, "run", !!request.repo, stopping));
+    throw new Said(liveRefusal(run.task, holder, "run", !!request.repo, stopping));
   // Refused before anything is granted or reserved: the claim would be, and its cleanup must not touch that lease.
   // A lease of this repository under another name holds the item; another repository's under this name does not (#250).
   const lease = deps.held?.().find((r) => sameTask(r.task, r.repo, run.task, request.repo));
@@ -128,7 +129,7 @@ export function startGrant(deps: StartGrantDeps, request: StartGrantRequest): St
     definition: request.definition,
   };
   const shown = shownTerms(input, item, request.termsHash);
-  if (!shown.ok) throw new Error(`org policy refuses ${shown.refusal.term}: ${shown.refusal.reason}`);
+  if (!shown.ok) throw new Said(`org policy refuses ${shown.refusal.term}: ${shown.refusal.reason}`);
   const view = { ...shown.view, ...(id && { ends: endsOf(all, id, run.task) }) };
   if (request.preview) return { kind: "terms", ...view };
   if (request.termsHash !== undefined && request.termsHash !== view.termsHash)
@@ -142,7 +143,7 @@ function grantAndReserve(
   view: StartTermsView,
   profile: ProfileId,
 ): StartResult {
-  if (!deps.key) throw new Error("delegations need SESSION_SECRET, which is not set");
+  if (!deps.key) throw new Said("delegations need SESSION_SECRET, which is not set");
   const { run } = request;
   const base = { org: deps.org, id: `dlg_${crypto.randomUUID()}` as DelegationId, delegator: profile };
   const delegation: Delegation = {

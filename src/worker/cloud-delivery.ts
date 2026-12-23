@@ -5,6 +5,7 @@ import type { ProfileId } from "@/core/profile.ts";
 import { FENCE_NOTE, fenceBody, headerField } from "@/core/message-text.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { MessageAccess } from "@/worker/message-access.ts";
+import { INSIDE, ourWords } from "@/backend/our-words.ts";
 
 /** MAX_PUSH_ATTEMPTS is how many times wboard pushes one message to a backend before it gives up on it. */
 export const MAX_PUSH_ATTEMPTS = 3;
@@ -106,7 +107,7 @@ async function pushOne(pusher: Pusher, message: MessageRecord): Promise<Outcome>
     await pusher.send(deliveryText(await named(messages, claimed), pusher.pilot));
     return "pushed";
   } catch (error) {
-    const reason = `${backend} refused it: ${errorText(error)}`;
+    const reason = `${backend} refused it: ${ourWords(error, INSIDE)}`;
     if (claimed.attempts >= MAX_PUSH_ATTEMPTS) {
       await messages.move(message.id, "failed", `${reason} (after ${claimed.attempts} attempts)`);
     } else await messages.move(message.id, "queued", reason);

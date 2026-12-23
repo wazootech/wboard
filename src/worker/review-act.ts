@@ -17,6 +17,7 @@ import { named } from "@/worker/verdict-gate.ts";
 import { writeFinal } from "@/worker/review-write.ts";
 import { ungrantedMerge, withGaps } from "@/worker/review-gaps.ts";
 import { settleRecord } from "@/worker/verdict-retry.ts";
+import { INSIDE, ourWords } from "@/backend/our-words.ts";
 
 /**
  * Acting on a reviewer's verdict (#158). wboard reads the pull request's facts fresh from GitHub, asks the gate, and
@@ -71,7 +72,7 @@ function repoOf(settings: ReviewSettings, task: string) {
 
 /** iterate starts a fixer with the findings read again from the reviewer's last message, never from storage. */
 async function iterate(deps: SyncDeps, reviewer: RunRecord, decision: GateResult, fix: FixAccess): Promise<ActResult> {
-  if ("error" in fix) return human(`wboard could not get a fix credential: ${errorText(fix.error)}`);
+  if ("error" in fix) return human(`wboard could not get a fix credential: ${ourWords(fix.error, INSIDE)}`);
   const access = fix.access;
   if (!access) return human("the reviewer asked for changes, but wboard has no fix credential for this org");
   let kind = "no findings";
@@ -175,7 +176,7 @@ export async function actOnReview(deps: SyncDeps, reviewer: RunRecord): Promise<
   const won = await claimReview(deps.internal, reviewer.id, action);
   if (!won) return;
   const result = await carryOut(deps, won.claimed, won.decision, fix, head).catch((error: unknown) =>
-    human(`acting on the review failed: ${errorText(error)}`),
+    human(`acting on the review failed: ${ourWords(error, INSIDE)}`),
   );
   // The waiver ID names the waiver a merge relied on: a refused merge ends as `human` and drops it.
   const { waiverId: used, ...rest } = won.held;

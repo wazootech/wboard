@@ -12,6 +12,7 @@ import { createSealTables, loadAllSeals, loadSeals, saveSeal, sealsSince, supers
 import { lastAttemptId, latestSeal, providerEndOf, sameScopes } from "@/worker/seal-run.ts";
 import { createRunTables, readRuns } from "@/worker/run-tables.ts";
 import type { SpendSql } from "@/worker/spend.ts";
+import { Said } from "@/core/scm/transient.ts";
 
 const ENDED = "('completed', 'failed', 'stopped', 'lost')";
 const LATEST_MISSING = `EXISTS (SELECT 1 FROM seals x WHERE x.run_id = sessions.id
@@ -64,13 +65,13 @@ export class SealStore {
    */
   capture(seal: CheckpointSeal, force = false): CheckpointSeal {
     const problem = sealProblem(seal);
-    if (problem) throw new Error(`seal refused: ${problem}`);
-    if (seal.scopes.length > 1) throw new Error("seal refused: v1 writes one scope per seal");
-    if (seal.contentHash !== contentHashOf(seal)) throw new Error("seal refused: its content hash does not match");
+    if (problem) throw new Said(`seal refused: ${problem}`);
+    if (seal.scopes.length > 1) throw new Said("seal refused: v1 writes one scope per seal");
+    if (seal.contentHash !== contentHashOf(seal)) throw new Said("seal refused: its content hash does not match");
     const run = this.run(seal.runId);
-    if (!run) throw new Error(`seal refused: no run ${seal.runId}`);
-    if (seal.org !== this.events.org()) throw new Error("seal refused: its org is not the log's");
-    if (seal.delegationId !== run.delegation) throw new Error("seal refused: its delegation is not the run's");
+    if (!run) throw new Said(`seal refused: no run ${seal.runId}`);
+    if (seal.org !== this.events.org()) throw new Said("seal refused: its org is not the log's");
+    if (seal.delegationId !== run.delegation) throw new Said("seal refused: its delegation is not the run's");
     const prior = this.forRun(seal.runId);
     const latest = latestSeal(prior);
     const scopes = referredScopes(this.sql, seal.scopes, latest, run.id);

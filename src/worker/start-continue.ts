@@ -7,6 +7,7 @@ import type { ProfileId } from "@/core/profile.ts";
 import { renamed } from "@/core/scm/github.ts";
 import { reserveStart } from "@/worker/reserve.ts";
 import type { StartGrantDeps, StartGrantRequest, StartResult } from "@/worker/start-grant.ts";
+import { Said } from "@/core/scm/transient.ts";
 
 /** NOT_YOURS is the refusal when someone other than the delegator starts on an open delegation. */
 const NOT_YOURS = "the work item's open delegation belongs to someone else; ask them";
@@ -25,7 +26,7 @@ export function continueUnder(
   profile: ProfileId,
 ): StartResult {
   const { run } = request;
-  if (open.delegator !== profile) throw new Error(NOT_YOURS);
+  if (open.delegator !== profile) throw new Said(NOT_YOURS);
   const { effective } = open;
   // Counted by delegation, not by work item: its runs may be stored under an earlier name (#250).
   const { writeRuns, remainingCents } = deps.sessions.spendFor(open.id, effective.budgetCeilingCents.value);
@@ -49,7 +50,7 @@ export function continueUnder(
     return { kind: "changed", changed: ["status"], reason: "needs a superseding delegation", ...view };
   // A preview during a live run says so, instead of blaming the budget its reserved cap uses up.
   const live = deps.sessions.liveOn(run.task, open.id, request.repo);
-  if (live && request.preview) throw new Error(`${run.task} already has a run (${live.state})`);
+  if (live && request.preview) throw new Said(`${run.task} already has a run (${live.state})`);
   const check = retryWithin(effective, { ...run, remainingCents, host: run.adapter === HOST_ADAPTER });
   if (!check.ok) return { kind: "changed", changed: [check.term], reason: check.reason, ...view };
   // Only a writer's Start is checked: the cron's reviewers and fixers reserve elsewhere, with no board config in

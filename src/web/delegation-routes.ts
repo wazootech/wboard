@@ -3,6 +3,7 @@ import { GitHubUnavailable, unavailable } from "@/presence/unavailable.ts";
 import type { DelegationView } from "@/core/delegation/view.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { SettlementView } from "@/core/seal/types.ts";
+import { INSIDE, ourWords } from "@/backend/our-words.ts";
 
 /** Refused is a refusal that carries the HTTP status to answer with: 403 not allowed, 404 unknown, 409 not legal now. */
 export class Refused extends Said {
@@ -79,6 +80,6 @@ export async function handleDelegationApi(
   } catch (error) {
     if (error instanceof Refused) return json(error.status, { error: error.message });
     if (error instanceof GitHubUnavailable) return unavailable(error);
-    return json(502, { error: error instanceof Error ? error.message : String(error) });
+    return json(502, { error: ourWords(error, INSIDE) });
   }
 }

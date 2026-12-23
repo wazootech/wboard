@@ -7,6 +7,7 @@ import { RunStore } from "@/worker/runs.ts";
 import type { SpendSql } from "@/worker/spend.ts";
 import type { DelegationStore } from "@/worker/delegations.ts";
 import type { DelegationGuard } from "@/worker/run-tables.ts";
+import { Said } from "@/core/scm/transient.ts";
 
 /** openRuns opens the org's run registry with the guard that checks each new run's delegation (#265). */
 export function openRuns(
@@ -26,7 +27,7 @@ export function openRuns(
 export function guardFor(delegations: () => DelegationStore): DelegationGuard {
   return (id, task) => {
     const d = delegations().guard(id as DelegationId);
-    if (d.granted.workItem !== task) throw new Error("the delegation is for another work item");
+    if (d.granted.workItem !== task) throw new Said("the delegation is for another work item");
     return d.effective.bits.value;
   };
 }

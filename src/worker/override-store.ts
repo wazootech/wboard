@@ -13,6 +13,7 @@ import type { RunRecord } from "@/core/run.ts";
 import type { EventLog } from "@/worker/event-log.ts";
 import { markDetail, mergeRefusal, problemWith } from "@/worker/override-checks.ts";
 import { joinSensitive } from "@/worker/redact.ts";
+import { Said } from "@/core/scm/transient.ts";
 
 /** RunsRead is the part of the run registry an override is checked against. */
 export interface RunsRead {
@@ -72,13 +73,13 @@ const eventsOf = (log: EventLog, kind: string, runId: string): LogEvent[] =>
  */
 export function decisionOf(log: EventLog, runs: RunsRead, runId: string): Decision {
   const run = runs.get(runId);
-  if (!run?.review) throw new Error("nothing to override: no such review");
+  if (!run?.review) throw new Said("nothing to override: no such review");
   const event = eventsOf(log, "gate_decided", run.id).at(-1);
-  if (!event) throw new Error("nothing to override: the gate has not decided this review");
+  if (!event) throw new Said("nothing to override: the gate has not decided this review");
   const outcome = String(event.detail.outcome);
-  if (outcome === "merge") throw new Error("nothing to override: the gate allowed the merge");
+  if (outcome === "merge") throw new Said("nothing to override: the gate allowed the merge");
   const { action } = run.review;
-  if (action && !objected(action)) throw new Error(nothingToOverride(action.reason));
+  if (action && !objected(action)) throw new Said(nothingToOverride(action.reason));
   const { pullRequest } = run.review;
   const newer = runs.surelyOfItem(run).some(
     (r) =>
@@ -88,7 +89,7 @@ export function decisionOf(log: EventLog, runs: RunsRead, runId: string): Decisi
       // One that ended without a verdict replaces nothing, and a person may still have to decide.
       (!isFinal(r.state) || r.review.verdict),
   );
-  if (newer) throw new Error("a newer review replaced this decision");
+  if (newer) throw new Said("a newer review replaced this decision");
   const read = run.review.head ? [run.review.head] : [];
   const reviewedHeads = [...new Set([...read, ...runs.verdictHeads(run)])];
   const id = event.subject.verdict_id;
@@ -124,12 +125,12 @@ export const overridesOf = (log: EventLog, runId: string): GateOverride[] =>
 export function recordOverride(log: EventLog, decision: Decision, asked: Signing): GateOverride {
   return log.transactionSync(() => {
     const problem = problemWith(asked);
-    if (problem) throw new Error(`override refused: ${problem}`);
+    if (problem) throw new Said(`override refused: ${problem}`);
     const { run, event, reviewedHeads } = decision;
-    if (asked.decisionSeq !== event.seq) throw new Error("the gate decision changed since the preview");
+    if (asked.decisionSeq !== event.seq) throw new Said("the gate decision changed since the preview");
     const { headSha, patchIdentity, merge } = asked;
     const refusal = merge && mergeRefusal(log, decision, { headSha, patchIdentity, mergeSha: merge.sha });
-    if (refusal) throw new Error(`override refused: ${refusal}`);
+    if (refusal) throw new Said(`override refused: ${refusal}`);
     const held = eventsOf(log, "gate_overridden", run.id).find((e) => {
       const v = viewOf(e);
       const here = v.decisionSeq === event.seq && v.headSha === asked.headSha;
@@ -139,7 +140,7 @@ export function recordOverride(log: EventLog, decision: Decision, asked: Signing
     if (held) {
       const same = viewOf(held).reasonCategory === asked.reasonCategory && held.sensitive?.why === asked.why;
       if (same) return viewOf(held);
-      throw new Error("your override of this decision is already recorded; nothing new was recorded");
+      throw new Said("your override of this decision is already recorded; nothing new was recorded");
     }
     const added = log.append({
       kind: "gate_overridden",

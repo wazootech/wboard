@@ -5,6 +5,7 @@ import type { SyncDeps } from "@/worker/cloud-sync.ts";
 import { objectionElsewhere } from "@/worker/other-names.ts";
 import type { Reading } from "@/worker/review-seals.ts";
 import { type Judged, judgeVerdict } from "@/worker/verdict-gate.ts";
+import { INSIDE, ourWords } from "@/backend/our-words.ts";
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const human = (reason: string): GateResult => ({ outcome: "human", reason: reason.slice(0, 200) });
@@ -45,7 +46,7 @@ async function judge(
   const due = state?.verdictRecord === "due";
   if (young && stamped && (!state || (due && !state.firstRead))) return undefined;
   if ("error" in reading)
-    return { decision: human(`wboard could not read the pull request: ${errorText(reading.error)}`), head: "" };
+    return { decision: human(`wboard could not read the pull request: ${ourWords(reading.error, INSIDE)}`), head: "" };
   const { facts } = reading;
   if (!stamped) {
     if (facts.head !== review.head) return { decision: human("the pull request changed after its review"), head: "" };
@@ -58,6 +59,8 @@ async function judge(
     return judged && { ...judged, head: facts.head };
   } catch (error) {
     console.error("wboard verdict gate:", reviewer.id, errorText(error));
-    return young ? undefined : { decision: human(`wboard could not check the verdict: ${errorText(error)}`), head: "" };
+    return young
+      ? undefined
+      : { decision: human(`wboard could not check the verdict: ${ourWords(error, INSIDE)}`), head: "" };
   }
 }

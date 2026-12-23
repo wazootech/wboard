@@ -3,6 +3,8 @@ import { profileHas, profileOfAccount } from "@/worker/profile.ts";
 import { SEALS_PATH } from "@/worker/seal-route.ts";
 import type { VaultStorage } from "@/worker/vault.ts";
 import type { WaiverStore } from "@/worker/waiver-store.ts";
+import { INSIDE, ourWords } from "@/backend/our-words.ts";
+import { Said } from "@/core/scm/transient.ts";
 
 /** WaiverRequest is what the Worker asks the object to sign, after it has authenticated and checked the person. */
 export interface WaiverRequest {
@@ -44,7 +46,7 @@ export async function handleWaiverSign(request: Request, store: WaiverStore, kv:
     const runId = decodeURIComponent(path.slice(SEALS_PATH.length, path.lastIndexOf("/")));
     const asked = (await request.json()) as WaiverRequest & WithdrawRequest;
     const person = profileOfAccount(kv, asked.userId);
-    if (!person || !profileHas(kv, person)) throw new Error("waiver refused: no person profile signs it");
+    if (!person || !profileHas(kv, person)) throw new Said("waiver refused: no person profile signs it");
     if (path.endsWith("/withdraw-waiver")) return Response.json(store.withdraw(runId, asked.waiverId, person));
     const now = Date.now();
     const waiver: Omit<UnsignedWaiver, "org" | "supersedes"> = {
@@ -63,6 +65,6 @@ export async function handleWaiverSign(request: Request, store: WaiverStore, kv:
     };
     return Response.json(store.sign(waiver, asked.userId, asked.withdrawn ?? []));
   } catch (error) {
-    return Response.json({ error: error instanceof Error ? error.message : String(error) }, { status: 409 });
+    return Response.json({ error: ourWords(error, INSIDE) }, { status: 409 });
   }
 }

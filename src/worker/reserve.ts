@@ -7,6 +7,7 @@ import { renamed } from "@/core/scm/github.ts";
 import type { DelegationStore } from "@/worker/delegations.ts";
 import type { RunStore } from "@/worker/runs.ts";
 import { predecessorOf, writeRunRefusal } from "@/worker/write-runs.ts";
+import { INSIDE, ourWords } from "@/backend/our-words.ts";
 
 /**
  * Reservation is what reserving a start found (#91):
@@ -54,7 +55,7 @@ export function reserveStart(
   try {
     session = withBits(session, store.admit(session));
   } catch (error) {
-    return { kind: "refused", reason: error instanceof Error ? error.message : String(error) };
+    return { kind: "refused", reason: ourWords(error, INSIDE) };
   }
   // A reviewer or fixer also meets the live runs of the repository it follows. That only adds to what blocks (#250).
   const followed = store.followed(session);
