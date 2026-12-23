@@ -149,6 +149,9 @@
       .panel {
         overflow-wrap: anywhere;
       }
+      .bound summary {
+        cursor: pointer;
+      }
       #off-board h2 {
         font-size: var(--wz-text-body);
       }
@@ -1396,15 +1399,15 @@
       }
       // overrideEnd
       // A review the page cannot read costs its own line, never the board.
-      function reviewLine(review, waiver) {
+      function reviewLine(review, waiver, card) {
         try {
-          return reviewMeta(review, waiver);
+          return reviewMeta(review, waiver, card);
         } catch (error) {
           console.error("wboard review line:", error);
           return undefined;
         }
       }
-      function reviewMeta(review, waiver) {
+      function reviewMeta(review, waiver, card) {
         if (!review) return undefined;
         const merged =
           review.waiverId &&
@@ -1434,21 +1437,38 @@
           : [];
         const recordText = marks.length ? ` · ${marks.join(" · ")}` : "";
         const reason = why ? ` — ${why}` : "";
-        return el("div", { className: "meta review", title }, label, merged, recordText, reason, boundLine(rec?.bound));
+        return el(
+          "div",
+          { className: "meta review", title },
+          label,
+          merged,
+          recordText,
+          reason,
+          boundLine(rec?.bound, card),
+        );
       }
-      // What the verdict was given on (#140): each value shortened, and in full on hover.
-      function boundLine(bound) {
+      // What the verdict was given on (#140): each value shortened, and in full once opened (#531). A line is kept
+      // across refreshes, one per card, so it stays open and keeps the keyboard's focus. It is
+      // replaced when the values change.
+      const boundLines = new Map();
+      function boundLine(bound, card) {
         if (!bound) return undefined;
         const parts = [
           ["head commit", bound.head],
           ["base commit", bound.base],
           ["diff hash", bound.diff],
           ["agent definition hash", bound.definition],
-        ];
-        const short = (value) => (value ? value.slice(value.lastIndexOf(":") + 1).slice(0, 7) : "not recorded");
-        const title = parts.map(([name, value]) => `${name}: ${value || "not recorded"}`).join("\n");
+        ].map(([name, value]) => [name, value || "not recorded"]);
+        const key = JSON.stringify(parts);
+        const held = boundLines.get(card);
+        if (held && held.key === key) return held.node;
+        const short = (value) =>
+          value === "not recorded" ? value : value.slice(value.lastIndexOf(":") + 1).slice(0, 7);
         const text = parts.map(([name, value]) => `${name.replace(" hash", "")} ${short(value)}`).join(", ");
-        return el("div", { className: "bound", title }, `Judged on ${text}`);
+        const full = parts.map(([name, value]) => el("div", {}, `${name}: ${value}`));
+        const node = el("details", { className: "bound" }, el("summary", {}, `Judged on ${text}`), ...full);
+        boundLines.set(card, { key, node });
+        return node;
       }
 
       const out = (href, text) => el("a", { href, target: "_blank", rel: "noopener" }, text);
@@ -1494,7 +1514,7 @@
           holding,
           sessions(task),
           spend(rest),
-          reviewLine(rest.review, rest.evidence && rest.evidence.waiver),
+          reviewLine(rest.review, rest.evidence && rest.evidence.waiver, task.id),
           evidenceControl(rest.evidence),
           signOut ? waiverControl(rest.evidence, task.pull && task.pull.head) : undefined,
           signOut ? overrideControl(rest.review, task.pull && task.pull.head) : undefined,
@@ -1556,7 +1576,11 @@
         const { review, evidence, head } = item;
         return [
           el("div", { className: "meta" }, item.note),
-          reviewLine(review, item.waiver || (evidence && evidence.waiver)),
+          reviewLine(
+            review,
+            item.waiver || (evidence && evidence.waiver),
+            `off:${item.task}:${review && review.runId}`,
+          ),
           evidenceControl(evidence),
           signOut ? waiverControl(evidence, head) : undefined,
           signOut ? overrideControl(review, head) : undefined,
