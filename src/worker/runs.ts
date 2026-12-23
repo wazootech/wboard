@@ -1,4 +1,3 @@
-import { runFacts } from "@/core/spend.ts";
 import { endAttempt, withNative } from "@/core/attempt.ts";
 import { type EndedBy, isFinal, nextState } from "@/core/lifecycle.ts";
 import { type CardReview, reviewsByTask } from "@/backend/review-policy/card.ts";
@@ -13,7 +12,7 @@ import { followedRepository, ofAnotherRepository } from "@/worker/repository-run
 import { runsForWriter } from "@/worker/writer-runs.ts";
 import { applyStored, type MergeCheck, storable } from "@/worker/merge-grant.ts";
 import { missedReview } from "@/worker/missed-review.ts";
-import type { RunUpdate } from "@/worker/run-update.ts";
+import { liveReadings, type RunUpdate } from "@/worker/run-update.ts";
 import { LIVE, REVIEW_CARD_MS, REVIEW_SWEEP_MAX, REVIEW_SWEEP_MS, holdsLease } from "@/worker/run-windows.ts";
 import { quietLog, type RunLog } from "@/worker/run-log.ts";
 import type { VaultStorage } from "@/worker/vault.ts";
@@ -171,8 +170,7 @@ export class RunStore {
     const acted = claimed && change.recording ? applyRecording(claimed, change.recording) : claimed;
     const next: RunRecord = {
       ...record,
-      ...(change.usage && !isFinal(record.state) && { usage: change.usage }),
-      ...(!isFinal(record.state) && runFacts(change)),
+      ...liveReadings(record, change),
       ...(change.url && { url: change.url }),
       ...(change.nativeId && !record.nativeId && { nativeId: change.nativeId }),
       ...(change.meta && { meta: change.meta }),

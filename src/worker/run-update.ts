@@ -1,4 +1,5 @@
-import type { RunFacts } from "@/core/spend.ts";
+import { isFinal } from "@/core/lifecycle.ts";
+import { type RunFacts, runFacts } from "@/core/spend.ts";
 import type { Usage } from "@/backend/contract.ts";
 import type { RecordingChange } from "@/backend/review-policy/recording.ts";
 import type { Waiting } from "@/backend/review-policy/waiting.ts";
@@ -27,3 +28,7 @@ export interface RunUpdate extends RunFacts {
   /** When the run's new GitHub token expires, once wboard rotated it (#183). Ignored once the run ended. */
   githubExpiresAt?: number;
 }
+
+/** liveReadings is a change's usage and what the run proved, taken only while the run is live. */
+export const liveReadings = (record: RunRecord, { usage, ...change }: RunUpdate) =>
+  isFinal(record.state) ? {} : { ...(usage && { usage }), ...runFacts(change) };

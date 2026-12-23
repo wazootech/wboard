@@ -25,6 +25,12 @@ export function runFacts(value: object): RunFacts {
   };
 }
 
+/** provedDetail is the facts as the log names them: a key only for what a run proved, so others log as before. */
+export const provedDetail = ({ billing, ranModel }: RunFacts) => ({
+  ...(billing && { billing }),
+  ...(ranModel && { ran_model: ranModel }),
+});
+
 /**
  * SessionSpend is what one coding session cost. It holds counts and a model name only, never transcript text.
  * Costs are at list price, not the billed amount.
