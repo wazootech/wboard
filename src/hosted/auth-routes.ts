@@ -19,6 +19,8 @@ export interface AuthDeps {
   now: () => number;
   /** spendCode marks an MCP authorization code spent, so each one is redeemed at most once. */
   spendCode: SpendCode;
+  /** waitUntil keeps a sign-in renewal running after its request has ended. */
+  waitUntil?: (work: Promise<unknown>) => void;
 }
 
 /** OAuthState is what the short-lived sign-in cookie holds between /auth/login and /auth/callback. */

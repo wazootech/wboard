@@ -1,3 +1,4 @@
+import { Said } from "@/core/scm/transient.ts";
 import type { BackendAdapter } from "@/backend/contract.ts";
 import { liveRefusal } from "@/worker/reserve.ts";
 import { goalFor } from "@/backend/goal.ts";
@@ -74,10 +75,10 @@ export async function cloudStart(
   shown?: ShownTerms,
 ): Promise<void> {
   const { session, adapter, internal } = deps;
-  if (session.userId === undefined) throw new Error("sign out and in again to start cloud runs");
-  if (!parseTask(task)) throw new Error(`not a work item: ${task}`);
+  if (session.userId === undefined) throw new Said("sign out and in again to start cloud runs");
+  if (!parseTask(task)) throw new Said(`not a work item: ${task}`);
   const { models } = await deps.models();
-  if (!models.some((choice) => choice.id === model)) throw new Error(`${model} is not allowed`);
+  if (!models.some((choice) => choice.id === model)) throw new Said(`${model} is not allowed`);
   const pilot = { userId: session.userId, login: session.login };
   const bare = newRecord({ pilot, task, model, payer }, adapter, deps.now());
   const allowed = models.map((choice) => choice.id);
@@ -86,9 +87,9 @@ export async function cloudStart(
   const repo = await reads.repo();
   const reservation = await reserveRun(internal, bare, allowed, delegation, { ...stamped, repo });
   if (reservation.kind === "existing") return;
-  if (reservation.kind === "refused") throw new Error(`not started: ${reservation.reason}`);
+  if (reservation.kind === "refused") throw new Said(`not started: ${reservation.reason}`);
   if (reservation.kind === "conflict")
-    throw new Error(liveRefusal(task, reservation.holder, "cloud run", repo !== undefined));
+    throw new Said(liveRefusal(task, reservation.holder, "cloud run", repo !== undefined));
   const record = reservation.session;
   const fail = async (reason: string) => {
     await internal.update(record.id, { move: { state: "failed", endedBy: "adapter", reason } });

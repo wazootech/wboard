@@ -3,7 +3,8 @@ import { ConfigError } from "@/config/parse.ts";
 import { cloudTerms } from "@/hosted/cloud-terms.ts";
 import type { CloudDeps } from "@/hosted/cloud-start.ts";
 import { showTerms } from "@/web/terms-route.ts";
-import type { Actions } from "@/web/actions.ts";
+import { type Actions, handleAction } from "@/web/actions.ts";
+import { Said } from "@/core/scm/transient.ts";
 
 const RUNTIME = "This promise was created by a request that has since ended";
 const SHORT = "Could not read the terms. Click Start to try again.";
@@ -27,5 +28,18 @@ test("a card never says a runtime's own text, and still says what wboard wrote",
   const url = "https://x.test/api/start-terms?runner=cloud&task=acme%2Fapp%237&harness=m";
   const response = await showTerms(new Request(url), actions);
   expect([response.status, await response.json()]).toEqual([502, { error: SHORT }]);
+  expect(logged).toHaveBeenLastCalledWith("wboard terms:", new TypeError(RUNTIME));
+  const init = {
+    method: "POST",
+    headers: { "x-wboard-token": "t", origin: "http://x.test", "content-type": "application/json" },
+    body: JSON.stringify({ runner: "h1", task: "acme/app#7", harness: "m" }),
+  };
+  const start = (error: Error) => ({ token: "t", start: () => Promise.reject(error) }) as unknown as Actions;
+  const answer = async (error: Error) =>
+    (await handleAction(new Request("http://x.test/api/start", init), start(error)))!.json();
+  expect(await answer(new TypeError(RUNTIME))).toEqual({ error: "Could not start. Try again in a minute." });
+  expect(await answer(new Said("this host cannot run a role headless"))).toEqual({
+    error: "this host cannot run a role headless",
+  });
   logged.mockRestore();
 });

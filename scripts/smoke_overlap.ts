@@ -120,9 +120,9 @@ export async function driveOverlap(outdir: string) {
       const body = await second.text();
       const ended = (await first).status;
       if (ended !== 599) throw new Error(`overlap: the first request was not ended: ${ended}`);
-      // The first request's renewal died with it, so the next one is told to try again, not signed out.
-      const fine = lives === 1 ? second.status === 503 : second.status === 200;
-      if (!fine || /promise|compatibility/i.test(body))
+      // The renewal outlives the request that began it, so the next one gets its grant and the token is spent once.
+      const renewals = seen.splice(0).filter((call) => call === "renewal").length;
+      if (second.status !== 200 || renewals !== (lives === 1 ? 1 : 0) || /promise|compatibility/i.test(body))
         throw new Error(`overlap: after ${what} was ended the next request got ${second.status} ${body.slice(0, 300)}`);
     }
   } finally {
