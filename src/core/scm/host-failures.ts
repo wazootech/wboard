@@ -27,3 +27,23 @@ export const NOT_STARTED = "the run could not finish on this host; the host's lo
 /** NEVER_BEGAN is said when wboard ended an agent that started but showed no work within its start limit. */
 export const NEVER_BEGAN =
   "the agent did no work in 10 minutes and was ended; check it runs commands on this host, then start again";
+
+/** NOT_OWN_WORKTREE is said when the work folder is no longer the one wboard made, so nothing is delivered. */
+export const NOT_OWN_WORKTREE =
+  "the work folder is not as wboard made it, so nothing was delivered; see the host's log";
+
+/** LINK_IN_WORK is said when a changed file is a link, or is reached through one. */
+export const LINK_IN_WORK = "the work holds a link, so nothing was delivered; the host's log names it";
+
+/** TOO_LARGE is said when the work holds a very large file, or very many files. */
+export const TOO_LARGE = "the work holds a very large file or too many files; the host's log says which";
+
+/** CREDENTIAL_FILE is said when a new file is named like one that holds a secret. */
+export const CREDENTIAL_FILE = "the work adds a file that may hold a secret; the host's log names it";
+
+/** UNSUPPORTED_FILE is said for a file git would filter, such as one in Git LFS, a nested repository or a bad name. */
+export const UNSUPPORTED_FILE =
+  "the work holds a file wboard cannot deliver, such as one in Git LFS or a nested repository; see the host's log";
+
+/** COMMIT_FAILED is said when git could not commit; the work stays in the worktree. */
+export const COMMIT_FAILED = "git could not commit the work, which stays in the worktree; see the host's log";
