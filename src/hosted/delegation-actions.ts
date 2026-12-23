@@ -35,13 +35,12 @@ async function refusal(response: Response): Promise<Refused> {
   return new Refused(status, message);
 }
 
-/** stopLiveRuns ends each live run under a retracted delegation; one whose stop failed stays live for the next sync. */
+/** stopLiveRuns ends each live run under a retracted delegation; one it could not stop stays live for the next sync. */
 async function stopLiveRuns(deps: DelegationActionDeps, internal: Internal, d: Delegation): Promise<void> {
   const runs = (await internal.forTask(d.granted.workItem)).filter((r) => r.delegation === d.id && !isFinal(r.state));
   for (const run of runs) {
     const adapter = deps.adapters.find((a) => a.id === run.adapter);
-    if (!(await endRetracted(adapter, internal, run, Date.now())))
-      console.warn("wboard retract: could not stop", run.id);
+    await endRetracted(adapter, internal, run, Date.now(), d.retracted?.at ?? Date.now());
   }
 }
 

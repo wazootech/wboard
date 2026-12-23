@@ -29,11 +29,15 @@ async function send(request: Request, deps: HostRunsDeps): Promise<Response> {
 
 function stop(id: string, deps: HostRunsDeps): Response {
   const entry = deps.runs.entry(id);
+  // Read before `forget`, which keeps the stop of a run not yet over.
+  const over = !entry || deps.runs.read(id, true)?.status.state === "ended";
   const socket = entry && hostSocket(deps.sockets(), entry.login, entry.machine);
   const message: StopMessage = { type: "stop", id };
   socket?.send(JSON.stringify(message));
   deps.runs.forget(id);
-  return new Response(null, { status: 204 });
+  if (over || socket) return new Response(null, { status: 204 });
+  // Nothing was stopped yet, and nobody may say it was: the caller's run stays as it is.
+  return json(409, { error: `the host ${entry.machine} is offline; it is told to stop when it reconnects` });
 }
 
 /**
@@ -92,11 +96,13 @@ export function hostSocketMessage(socket: HubSocket, text: string, runs: () => H
   return true;
 }
 
-/** sendUnstarted sends a host that just registered every run it was sent and never reported on (#259). */
+/** sendUnstarted sends a host that just registered the runs it never reported on (#259) and the stops it has to hear. */
 export function sendUnstarted(socket: HubSocket, runs: HostRuns): void {
   const tag = socket.tag();
   if (tag?.kind !== "runner" || !tag.runner) return;
   for (const run of runs.sendAgain(tag.login, tag.runner.machine)) socket.send(JSON.stringify(run));
+  for (const id of runs.stops(tag.login, tag.runner.machine))
+    socket.send(JSON.stringify({ type: "stop", id } satisfies StopMessage));
 }
 
 /**

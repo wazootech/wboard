@@ -167,7 +167,7 @@ test("a session that starts after its retraction is stopped, and nothing new sta
   expect((await internal.get(record.id))?.state).toBe("stopped");
   // The start finishes late and writes its native ID on the ended record: that session is stopped.
   const late = await internal.update(record.id, { nativeId: "late" });
-  expect(await stopIfEnded(adapter, late, "late")).toBe(true);
+  expect(await stopIfEnded(adapter, internal, late, "late")).toBe(true);
   expect(stops).toContain("late");
   // No new run may be reserved under the retracted delegation, and the earlier runs stay readable.
   const next = { ...record, id: "ws_l3", intentKey: "intent-l3", nativeId: "", state: "starting" as const };

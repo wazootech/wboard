@@ -84,7 +84,8 @@ export async function hostStart(
   const reservation = await reserveRun(internal, wanted, [model], delegation, { ...shown, repo });
   if (reservation.kind === "existing") return;
   if (reservation.kind === "refused") throw new Said(`not started: ${reservation.reason}`);
-  if (reservation.kind === "conflict") throw new Said(liveRefusal(task, reservation.holder, "run", repo !== undefined));
+  if (reservation.kind === "conflict")
+    throw new Said(liveRefusal(task, reservation.holder, "run", repo !== undefined, reservation.stopping));
   const record = reservation.session;
   try {
     await deps.presence.put(lease(record, place));
@@ -103,7 +104,7 @@ export async function hostStart(
     const move = { state: stateFromNative(started.status) };
     const updated = await internal.update(record.id, { nativeId: started.nativeId, meta: started.meta, move });
     // A retraction that landed while the run was starting already ended the record: stop the run.
-    if (await stopIfEnded(adapter, updated, started.nativeId)) return;
+    if (await stopIfEnded(adapter, internal, updated, started.nativeId)) return;
     await internal.recordSpend(openingSpend(record, started.nativeId));
   } catch (error) {
     const reason = error instanceof Error ? error.message.slice(0, 200) : "the run did not start";
