@@ -22,17 +22,17 @@ const SOURCES = "sources:\n  - search: org:acme is:open\n";
 
 describe("the reviewer model must be on the org's allowlist (#150)", () => {
   test("a model the org allows, or any model when it lists none, starts", async () => {
-    for (const allow of [[], ["claude-opus-5-5"], [" Claude-Opus-5-5 "]]) {
+    for (const allow of [[], ["claude-opus-5-6"], [" Claude-Opus-5-6 "]]) {
       const { deps, finish, reviewers } = world({}, { allowedModels: async () => allow });
       finish();
       await syncOrg(deps);
-      expect(reviewers()).toMatchObject([{ model: "claude-opus-5-5", state: "running" }]);
+      expect(reviewers()).toMatchObject([{ model: "claude-opus-5-6", state: "running" }]);
     }
   });
 
   test("a model the org does not allow, or an allowlist that cannot be read, fails the review and pays nothing", async () => {
     const cases: [() => Promise<readonly string[]>, string][] = [
-      [async () => ["claude-sonnet-5-5"], "claude-opus-5-5 is not in the org's model allowlist"],
+      [async () => ["claude-sonnet-5-5"], "claude-opus-5-6 is not in the org's model allowlist"],
       [() => Promise.reject(new Error("HTTP 502")), "could not read the org's model allowlist: HTTP 502"],
       [async () => "claude-fable-5-2" as never, "the org's model allowlist is not a list"],
     ];

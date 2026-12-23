@@ -21,7 +21,7 @@ describe("starting a reviewer", () => {
     await syncOrg(deps);
     const [reviewer] = reviewers();
     expect(reviewer).toMatchObject({
-      model: "claude-opus-5-5",
+      model: "claude-opus-5-6",
       payer: "org",
       budgetCents: 380,
       state: "running",
@@ -29,7 +29,7 @@ describe("starting a reviewer", () => {
     });
     const spec = adapter.sessions.get(reviewer!.nativeId)!.spec;
     expect(spec).toMatchObject({
-      model: "claude-opus-5-5",
+      model: "claude-opus-5-6",
       budgetCents: 380,
       idempotencyKey: "review|acme/app/pull/9|1",
     });
@@ -42,7 +42,7 @@ describe("starting a reviewer", () => {
     expect(github.calls.map((call) => call.method)).toEqual(["GET", "GET", "GET", "GET", "GET", "GET"]);
     expect(github.calls.every((call) => call.timed)).toBe(true);
     expect(github.calls.some((call) => "authorization" in call.headers)).toBe(false);
-    expect(spend.at(-1)).toMatchObject({ session: reviewer!.nativeId, capCents: 380, model: "claude-opus-5-5" });
+    expect(spend.at(-1)).toMatchObject({ session: reviewer!.nativeId, capCents: 380, model: "claude-opus-5-6" });
   });
 
   test("a normal run stores the patch identity, base, sync hash and sync base on the reviewer", async () => {

@@ -12,9 +12,9 @@ import { WBOARD_ALWAYS_HUMAN } from "@/core/definition/wboard-paths.ts";
  */
 export const DEFAULT_PAIRING: Readonly<Record<string, string>> = Object.freeze({
   opus: "claude-sonnet-5-6",
-  sonnet: "claude-opus-5-5",
-  fable: "claude-opus-5-5",
-  haiku: "claude-opus-5-5",
+  sonnet: "claude-opus-5-6",
+  fable: "claude-opus-5-6",
+  haiku: "claude-opus-5-6",
 });
 
 /**
