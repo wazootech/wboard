@@ -126,6 +126,24 @@ describe("what the card says a verdict was given on, and what it cost (#140)", (
     // A verdict given on something else is a new line, closed.
     page.render(columns({ ...bound, head: "9".repeat(40) }, "acme/app#7"));
     expect(drawn().map((d) => Boolean(d.open))).toEqual([false]);
+    // It replaced the old line, which is let go: the earlier values again draw a closed one.
+    page.render(columns(bound, "acme/app#7"));
+    expect(drawn().map((d) => Boolean(d.open))).toEqual([false]);
+  });
+
+  test("two off-board runs of one task each keep their own opened line (#531)", () => {
+    const page = waiverPage(() => new Response());
+    const rows = ["run_1", "run_2"].map((runId, i) => ({
+      task: "acme/app#7",
+      url: "u",
+      note: "n",
+      review: { ...review({ ...bound, head: String(i).repeat(40) }), runId },
+    }));
+    const drawn = () => page.section.querySelectorAll("details") as (Node & { open?: boolean })[];
+    page.render([], false, rows);
+    drawn()[0]!.open = true;
+    page.render([], false, rows);
+    expect(drawn().map((d) => Boolean(d.open))).toEqual([true, false]);
   });
 
   test("the card shows the spend, with the verdict's grade and producer", () => {

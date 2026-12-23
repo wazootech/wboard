@@ -1448,7 +1448,8 @@
         );
       }
       // What the verdict was given on (#140): each value shortened, and in full once opened (#531). A line is kept
-      // across refreshes, per card and values, so it stays open and keeps the keyboard's focus.
+      // across refreshes, one per card, so it stays open and keeps the keyboard's focus. It is
+      // replaced when the values change.
       const boundLines = new Map();
       function boundLine(bound, card) {
         if (!bound) return undefined;
@@ -1458,15 +1459,15 @@
           ["diff hash", bound.diff],
           ["agent definition hash", bound.definition],
         ].map(([name, value]) => [name, value || "not recorded"]);
-        const key = JSON.stringify([card, parts]);
-        const held = boundLines.get(key);
-        if (held) return held;
+        const key = JSON.stringify(parts);
+        const held = boundLines.get(card);
+        if (held && held.key === key) return held.node;
         const short = (value) =>
           value === "not recorded" ? value : value.slice(value.lastIndexOf(":") + 1).slice(0, 7);
         const text = parts.map(([name, value]) => `${name.replace(" hash", "")} ${short(value)}`).join(", ");
         const full = parts.map(([name, value]) => el("div", {}, `${name}: ${value}`));
         const node = el("details", { className: "bound" }, el("summary", {}, `Judged on ${text}`), ...full);
-        boundLines.set(key, node);
+        boundLines.set(card, { key, node });
         return node;
       }
 
@@ -1575,7 +1576,11 @@
         const { review, evidence, head } = item;
         return [
           el("div", { className: "meta" }, item.note),
-          reviewLine(review, item.waiver || (evidence && evidence.waiver), `off:${item.task}`),
+          reviewLine(
+            review,
+            item.waiver || (evidence && evidence.waiver),
+            `off:${item.task}:${review && review.runId}`,
+          ),
           evidenceControl(evidence),
           signOut ? waiverControl(evidence, head) : undefined,
           signOut ? overrideControl(review, head) : undefined,
