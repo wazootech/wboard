@@ -30,6 +30,8 @@ export function cloudActions(
   // A Start on a host that can run headless enters the review loop (#256); otherwise it opens the harness as before.
   const stamp = hostedStamp(deps);
   const found = hostedRoles(deps);
+  // Looks at terms and role lists reuse a failed factory read for a moment; a Start reads for itself.
+  const looks = { stamp: hostedStamp(deps, true), role: hostedRoles(deps, true) };
   const note = repositoryNoter(org, deps.readRepositoryId, deps.presence);
   const hosts: HostStartDeps = {
     session,
@@ -47,8 +49,9 @@ export function cloudActions(
   const local = {
     runners: () => presence.runners(),
     start: (request: StartRequest) => startOnHost(hosts, request, plain),
-    terms: (request: TermsRequest) => hostTerms({ ...hosts, note: previewed() }, request),
-    ...(found && { roles: found.roles }),
+    terms: (request: TermsRequest) =>
+      hostTerms({ ...hosts, stamp: looks.stamp, role: looks.role?.role, note: previewed() }, request),
+    ...(looks.role && { roles: looks.role.roles }),
   };
   if (!cloud) return local;
   const models = async () => cloud.models(await boardConfig(org, session.accessToken, deps.fetch));
@@ -65,6 +68,6 @@ export function cloudActions(
     terms: (request) =>
       request.runner !== CLOUD_RUNNER
         ? local.terms(request)
-        : cloudTerms({ ...cloudDeps, note: previewed() }, deps.bindings, request),
+        : cloudTerms({ ...cloudDeps, stamp: looks.stamp, note: previewed() }, deps.bindings, request),
   };
 }

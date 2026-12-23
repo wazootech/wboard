@@ -11,6 +11,7 @@ import { stateFromNative } from "@/core/lifecycle.ts";
 import type { DefinitionStamp } from "@/core/definition/types.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { RolePick, RoleResolver } from "@/hosted/factory-role.ts";
+import { forRole, grantHash } from "@/hosted/role-terms.ts";
 import { type NoteRepository, startReads } from "@/hosted/note-repository.ts";
 import type { Session } from "@/hosted/session.ts";
 import { FactoryRefused, type OwnRead } from "@/hosted/factory-stamp.ts";
@@ -157,12 +158,15 @@ export async function startOnHost(
       : undefined;
     if (deps.look) return void (await deps.look(place, pick));
     if (deps.held && !request.termsHash) throw new Said("read the terms first: reload the page");
-    await hostStart(deps, place, request.task, undefined, request.supersedes, pick, request.termsHash);
+    const shown = request.termsHash === undefined ? undefined : grantHash(request.termsHash, request.role);
+    await hostStart(deps, place, request.task, undefined, request.supersedes, pick, shown);
     return undefined;
   } catch (error) {
     // The open delegation refused this host run: name the term, so the page can offer to start with new terms.
-    if (error instanceof TermsChanged)
-      return { ...error.view, changed: error.changed ?? ["terms"], reason: error.reason };
+    if (error instanceof TermsChanged) {
+      const termsHash = forRole(error.view.termsHash, request.role);
+      return { ...error.view, termsHash, changed: error.changed ?? ["terms"], reason: error.reason };
+    }
     throw error;
   }
 }

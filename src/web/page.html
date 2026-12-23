@@ -367,13 +367,16 @@
       const SUBSCRIPTION = "Runs headless on your own subscription: a self-delegation at $0, recorded";
       const hostLine = (shown, role, now = Date.now()) => {
         if (!shown.terms) return termsLine(shown, now);
-        const { terms } = shown;
+        const { terms, labels } = shown;
         return [
           SUBSCRIPTION,
           ...changes(shown),
           ...(role ? [`role ${role}`] : []),
           `model ${terms.model.value.chosen}`,
+          // Nothing on the person's computer stops a run at the ceiling: wboard only tells the run its budget.
+          `$${(terms.budgetCeilingCents.value / 100).toFixed(2)} ceiling, not enforced on your computer`,
           ...lasts(terms, now),
+          labels.bits,
           ...stamped(shown),
         ].join(" · ");
       };

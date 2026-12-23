@@ -2,6 +2,7 @@ import { newRecord } from "@/backend/records.ts";
 import { Said } from "@/core/scm/transient.ts";
 import { HOST_MODEL, type HostStartDeps, startOnHost } from "@/hosted/host-start.ts";
 import { startReads } from "@/hosted/note-repository.ts";
+import { forRole } from "@/hosted/role-terms.ts";
 import type { TermsReply, TermsRequest } from "@/web/actions.ts";
 
 const UNREAD = "Could not read the terms. Click Start to try again.";
@@ -30,7 +31,7 @@ export async function hostTerms(deps: HostStartDeps, request: TermsRequest): Pro
     else if (result.kind !== "terms" && result.kind !== "changed") reply = { fix: "The terms could not be read." };
     else {
       const { kind: _, ...view } = result;
-      reply = view;
+      reply = { ...view, termsHash: forRole(view.termsHash, request.role) };
     }
   };
   try {
