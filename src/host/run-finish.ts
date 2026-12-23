@@ -3,7 +3,7 @@ import { agentFor } from "@/agent/registry.ts";
 import { dollars, readReport } from "@/backend/goal.ts";
 import { readReview } from "@/backend/review-policy/read-review.ts";
 import { blockersOf, findingsOf, refusalOf } from "@/backend/review-policy/verdict.ts";
-import type { Billing } from "@/core/spend.ts";
+import { type Billing, runFacts } from "@/core/spend.ts";
 import type { RunResult } from "@/host/headless.ts";
 import type { Place } from "@/host/plan.ts";
 import type { RunDeps } from "@/host/run.ts";
@@ -12,7 +12,7 @@ import { type HostStatus, REASON_MAX, type RunMessage } from "@/presence/run-wir
 
 /** How a headless run ended (#256): what it printed, read into the status the host reports. */
 
-type Extra = Pick<HostStatus, "failed" | "report" | "review" | "blockers" | "usage">;
+type Extra = Pick<HostStatus, "failed" | "report" | "review" | "blockers" | "usage" | "billing" | "ranModel">;
 
 /** PAID is what a person reads about who pays for a run. */
 const PAID: Record<Billing, string> = {
@@ -44,7 +44,9 @@ export function finish(
   const price = out.listCents === undefined ? "" : `${dollars(out.listCents)} at list price, `;
   if (price || billing !== "unknown") deps.log(`${id} on ${place.task} ended: ${price}${PAID[billing]}`);
   // Every host run still costs wboard nothing: counting API key spend is a later part of #397.
-  const usage = out.usage ? { usage: { activeSeconds: seconds, ...out.usage, cents: 0 } } : {};
+  const counted = out.usage ? { usage: { activeSeconds: seconds, ...out.usage, cents: 0 } } : {};
+  // What every ending of this run tells the server: its counts, who pays, and the model that ran.
+  const usage = { ...counted, ...runFacts({ billing, ranModel: out.model }) };
   // A reviewer that changed its clone is not read at all: no verdict, and no findings for a fixer (#396).
   if (changed) {
     deps.log(`${id} on ${place.task}: ${changed}`);

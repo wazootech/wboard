@@ -1,3 +1,4 @@
+import { type RunFacts, runFacts } from "@/core/spend.ts";
 import type { NativeState, RunRole, Usage } from "@/backend/contract.ts";
 import { readReport, type SessionReport } from "@/backend/goal.ts";
 import { type ReviewReport, SUMMARY_MAX } from "@/backend/review-policy/verdict.ts";
@@ -34,7 +35,7 @@ export interface StopMessage {
 }
 
 /** HostStatus is one run's state as its host reports it: the last line's reading and counts, never text. */
-export interface HostStatus {
+export interface HostStatus extends RunFacts {
   type: "status";
   id: string;
   state: NativeState;
@@ -171,6 +172,7 @@ export function parseStatus(text: string): HostStatus | undefined {
     ...(report && { report }),
     ...(review && { review }),
     ...(counted && { usage: counted }),
+    ...runFacts(v),
     ...(v.preparing === true && { preparing: true }),
   };
 }

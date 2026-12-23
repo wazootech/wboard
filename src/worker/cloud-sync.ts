@@ -1,3 +1,4 @@
+import { runFacts } from "@/core/spend.ts";
 import type { BackendAdapter } from "@/backend/contract.ts";
 import { endRetracted } from "@/backend/review-policy/retract.ts";
 import { readFixer, readReviewer } from "@/backend/review-policy/record.ts";
@@ -49,9 +50,11 @@ export async function syncSession(deps: SyncDeps, record: RunRecord): Promise<bo
     ? readReviewer(record.review, status)
     : { move: record.fixes ? readFixer(status) : transitionFor(status) };
   const done = status.report?.kind === "done" && !record.review ? status.report.detail : undefined;
-  const updated = await internal.update(record.id, { ...reading, ...(usage && { usage }), ...(done && { done }) });
+  const facts = runFacts(status);
+  const change = { ...reading, ...facts, ...(usage && { usage }), ...(done && { done }) };
+  const updated = await internal.update(record.id, change);
   const ended = updated !== undefined && isFinal(updated.state);
-  if (usage) await internal.recordSpend(spendFrom(record, usage, ended ? deps.now() : undefined));
+  if (usage) await internal.recordSpend(spendFrom({ ...record, ...facts }, usage, ended ? deps.now() : undefined));
   if (!ended) {
     await internal.lease("renew", lease);
     if (updated?.fixes)

@@ -1,3 +1,4 @@
+import type { RunFacts } from "@/core/spend.ts";
 import type { SessionReport } from "@/backend/goal.ts";
 import type { ReviewReport } from "@/backend/review-policy/verdict.ts";
 
@@ -93,7 +94,7 @@ export interface StartSpec {
 export type NativeState = "starting" | "running" | "idle" | "paused" | "ended";
 
 /** NativeStatus is one reading of a session's state at its backend. */
-export interface NativeStatus {
+export interface NativeStatus extends RunFacts {
   state: NativeState;
   /** Why the session is idle, paused, or ended, in the backend's words, such as `end_turn` or `budget_reached`. */
   reason?: string;
