@@ -22,7 +22,7 @@ test("a command under another name that prints Claude Code's JSON is still read"
 
 test("an error result carries its reason, even with no final message", () => {
   const stdout = JSON.stringify({ type: "result", subtype: "error_max_turns", is_error: true });
-  expect(agentFor("claude-code").readResult(stdout)).toEqual({ text: stdout, reason: "error_max_turns" });
+  expect(agentFor("claude-code").readResult(stdout)).toEqual({ text: stdout, reason: "error_max_turns", failed: true });
 });
 
 test("spoiled output gives no text to read a report from", () => {
