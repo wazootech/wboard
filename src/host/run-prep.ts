@@ -84,11 +84,14 @@ export async function prepareRole(message: RunMessage, place: Place, deps: PrepD
   const hostDelivers = role.kind !== "reviewer" && !agentFor(message.harness).capabilities.delivers;
   if (hostDelivers && deps.exists(worktree)) ownWorktree(place);
   const issue = hostDelivers ? await issueFor(place, deps) : undefined;
+  // The host pushes for it, so it gets the person's GitHub credentials no more than a reviewer does: its sandbox may
+  // not hold the network back, and its commands inherit this environment.
+  const held = hostDelivers ? { env: deps.isolate(place.repoDir) } : {};
   if (role.kind === "writer") {
     ensureWorktree(place, deps.exec, deps.exists);
     const warning = await deps.assign(task);
     if (warning) deps.log(warning);
-    return { cwd: worktree, prompt: writerPrompt(task, budgetCents, worktree, text, issue) };
+    return { cwd: worktree, prompt: writerPrompt(task, budgetCents, worktree, text, issue), ...held };
   }
   if (role.kind === "fixer") {
     const findings = deps.findings.load(place.repoDir, role.reviewerRun)?.trim() || role.summary?.trim();
@@ -100,7 +103,7 @@ export async function prepareRole(message: RunMessage, place: Place, deps: PrepD
     // Best effort: the branch may have moved since the writer ran here; the fixer pulls again if it must.
     exec(["git", "-C", worktree, "pull", "--ff-only", "origin", place.branch]);
     const ask = { task, pullRequest: role.pullRequest, round: role.round, budgetCents };
-    return { cwd: worktree, prompt: fixerPrompt(ask, findings, worktree, text, issue) };
+    return { cwd: worktree, prompt: fixerPrompt(ask, findings, worktree, text, issue), ...held };
   }
   const pull = pullIn(task, role.pullRequest);
   if (pull === undefined) throw new PlanError("the pull request is not in the work item's repository");
