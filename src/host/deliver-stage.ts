@@ -16,7 +16,7 @@ interface Entry {
 
 const split = (listed: string) => listed.split("\0").filter(Boolean);
 
-/** entriesOf reads `mode [type] sha [stage]<tab>path` lines, as git lists a tree or an index. */
+/** entriesOf reads `mode [type] sha [number]<tab>path` lines, as git lists a tree or an index. */
 function entriesOf(listed: string): Map<string, Entry> {
   return new Map(
     split(listed).map((line) => {
