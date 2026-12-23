@@ -1,0 +1,967 @@
+{
+  "org": "acme",
+  "schema": [
+    "CREATE TABLE delegations (\n    id TEXT PRIMARY KEY, work_item TEXT NOT NULL, status TEXT NOT NULL, delegator TEXT NOT NULL,\n    supersedes TEXT, superseded_by TEXT, expires_at INTEGER NOT NULL, granted_at INTEGER,\n    intent_key TEXT UNIQUE, detail TEXT NOT NULL)",
+    "CREATE TABLE event_sensitive (seq INTEGER PRIMARY KEY, salt TEXT NOT NULL, fields TEXT NOT NULL)",
+    "CREATE TABLE events (\n    seq INTEGER PRIMARY KEY, kind TEXT NOT NULL, run_id TEXT, run_seq INTEGER, work_item TEXT,\n    recorded_at INTEGER NOT NULL, prev_hash TEXT NOT NULL, event_hash TEXT NOT NULL, envelope TEXT NOT NULL)",
+    "CREATE TABLE message_salts (id TEXT PRIMARY KEY, salt TEXT NOT NULL)",
+    "CREATE TABLE messages (\n      id TEXT PRIMARY KEY, sender TEXT NOT NULL, recipient TEXT NOT NULL, state TEXT NOT NULL,\n      idempotency_key TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,\n      expires_at INTEGER NOT NULL, detail TEXT NOT NULL, UNIQUE (sender, idempotency_key))",
+    "CREATE TABLE repositories (\n    id TEXT PRIMARY KEY, created_at INTEGER NOT NULL, provider_created_at INTEGER)",
+    "CREATE TABLE repository_bindings (\n    kind TEXT NOT NULL, instance TEXT NOT NULL, binding_id TEXT NOT NULL, repo_id TEXT NOT NULL,\n    bound_at INTEGER NOT NULL, PRIMARY KEY (kind, instance, binding_id))",
+    "CREATE TABLE repository_names (\n    seq INTEGER PRIMARY KEY, kind TEXT NOT NULL, instance TEXT NOT NULL, name TEXT NOT NULL, name_key TEXT NOT NULL,\n    repo_id TEXT NOT NULL, first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL)",
+    "CREATE TABLE repository_runs (\n    run_id TEXT PRIMARY KEY, repo_id TEXT NOT NULL, asked_name TEXT NOT NULL, at INTEGER NOT NULL)",
+    "CREATE TABLE seal_meta (id INTEGER PRIMARY KEY CHECK (id = 1), since INTEGER NOT NULL)",
+    "CREATE TABLE seal_waiver_revocations (\n    waiver_id TEXT PRIMARY KEY, detail TEXT NOT NULL)",
+    "CREATE TABLE seal_waivers (\n    id TEXT PRIMARY KEY, run_id TEXT NOT NULL, signed_at INTEGER NOT NULL, detail TEXT NOT NULL)",
+    "CREATE TABLE seals (\n    id TEXT PRIMARY KEY, content_hash TEXT NOT NULL UNIQUE, run_id TEXT NOT NULL, delegation_id TEXT NOT NULL,\n    supersedes_seal_id TEXT, captured_at INTEGER NOT NULL, detail TEXT NOT NULL)",
+    "CREATE TABLE sessions (\n    id TEXT PRIMARY KEY, task TEXT NOT NULL, user_id INTEGER NOT NULL, state TEXT NOT NULL,\n    intent_key TEXT NOT NULL UNIQUE, started_at INTEGER NOT NULL, detail TEXT NOT NULL,\n    delegation TEXT, legacy INTEGER NOT NULL DEFAULT 0, profile TEXT)",
+    "CREATE TABLE spend (\n      session TEXT PRIMARY KEY, task TEXT NOT NULL, user_id INTEGER NOT NULL, payer TEXT NOT NULL,\n      cents INTEGER NOT NULL, cap_cents INTEGER, started_at INTEGER NOT NULL, ended_at INTEGER, detail TEXT NOT NULL)",
+    "CREATE TABLE verdicts (\n    id TEXT PRIMARY KEY, content_hash TEXT NOT NULL UNIQUE, work_item TEXT NOT NULL, pull_request TEXT NOT NULL,\n    supersedes_id TEXT, recorded_at INTEGER NOT NULL, detail TEXT NOT NULL)",
+    "CREATE INDEX delegations_supersedes ON delegations (supersedes)",
+    "CREATE INDEX delegations_task ON delegations (work_item, status)",
+    "CREATE INDEX events_kind ON events (kind, seq)",
+    "CREATE TRIGGER events_no_delete BEFORE DELETE ON events\n      BEGIN SELECT RAISE(ABORT, 'append-only'); END",
+    "CREATE TRIGGER events_no_replace BEFORE INSERT ON events\n    WHEN EXISTS (SELECT 1 FROM events WHERE seq = NEW.seq) BEGIN SELECT RAISE(ABORT, 'append-only'); END",
+    "CREATE TRIGGER events_no_update BEFORE UPDATE ON events\n      BEGIN SELECT RAISE(ABORT, 'append-only'); END",
+    "CREATE INDEX events_run ON events (run_id, run_seq)",
+    "CREATE INDEX events_time ON events (recorded_at)",
+    "CREATE INDEX messages_inbox ON messages (recipient, state)",
+    "CREATE INDEX repository_names_key ON repository_names (kind, instance, name_key)",
+    "CREATE INDEX repository_names_repo ON repository_names (repo_id)",
+    "CREATE TRIGGER seal_waiver_revocations_no_delete\n      BEFORE DELETE ON seal_waiver_revocations BEGIN SELECT RAISE(ABORT, 'append-only'); END",
+    "CREATE TRIGGER seal_waiver_revocations_no_replace BEFORE INSERT ON seal_waiver_revocations\n    WHEN EXISTS (SELECT 1 FROM seal_waiver_revocations WHERE waiver_id = NEW.waiver_id)\n    BEGIN SELECT RAISE(ABORT, 'append-only'); END",
+    "CREATE TRIGGER seal_waiver_revocations_no_update\n      BEFORE UPDATE ON seal_waiver_revocations BEGIN SELECT RAISE(ABORT, 'append-only'); END",
+    "CREATE TRIGGER seal_waivers_no_delete BEFORE DELETE ON seal_waivers\n      BEGIN SELECT RAISE(ABORT, 'append-only'); END",
+    "CREATE TRIGGER seal_waivers_no_replace BEFORE INSERT ON seal_waivers\n    WHEN EXISTS (SELECT 1 FROM seal_waivers WHERE id = NEW.id)\n    BEGIN SELECT RAISE(ABORT, 'append-only'); END",
+    "CREATE TRIGGER seal_waivers_no_update BEFORE UPDATE ON seal_waivers\n      BEGIN SELECT RAISE(ABORT, 'append-only'); END",
+    "CREATE INDEX seal_waivers_run ON seal_waivers (run_id)",
+    "CREATE TRIGGER seals_no_delete BEFORE DELETE ON seals\n      BEGIN SELECT RAISE(ABORT, 'append-only'); END",
+    "CREATE TRIGGER seals_no_update BEFORE UPDATE ON seals\n      BEGIN SELECT RAISE(ABORT, 'append-only'); END",
+    "CREATE INDEX seals_run ON seals (run_id)",
+    "CREATE INDEX seals_supersedes ON seals (supersedes_seal_id)",
+    "CREATE INDEX sessions_delegation ON sessions (delegation)",
+    "CREATE INDEX sessions_item ON sessions (substr(task, instr(task, '#')))",
+    "CREATE INDEX sessions_native ON sessions (json_extract(detail, '$.nativeId'))",
+    "CREATE TRIGGER sessions_orphan BEFORE INSERT ON sessions\n    WHEN NEW.legacy = 0 AND (NEW.delegation IS NULL\n      OR NOT EXISTS (SELECT 1 FROM delegations WHERE id = NEW.delegation))\n    BEGIN SELECT RAISE(ABORT, 'orphan run'); END",
+    "CREATE INDEX sessions_task ON sessions (task, state)",
+    "CREATE INDEX spend_started ON spend (started_at)",
+    "CREATE TRIGGER verdicts_no_delete BEFORE DELETE ON verdicts\n      BEGIN SELECT RAISE(ABORT, 'append-only'); END",
+    "CREATE TRIGGER verdicts_no_replace BEFORE INSERT ON verdicts\n    WHEN EXISTS (SELECT 1 FROM verdicts WHERE id = NEW.id OR content_hash = NEW.content_hash)\n    BEGIN SELECT RAISE(ABORT, 'append-only'); END",
+    "CREATE TRIGGER verdicts_no_update BEFORE UPDATE ON verdicts\n      BEGIN SELECT RAISE(ABORT, 'append-only'); END",
+    "CREATE INDEX verdicts_supersedes ON verdicts (supersedes_id)",
+    "CREATE INDEX verdicts_work_item ON verdicts (work_item, pull_request)"
+  ],
+  "rows": [
+    [
+      "delegations",
+      {
+        "id": "dlg_5c899f3a-206e-4cb9-b9c4-e2d06f17b1d7",
+        "work_item": "acme/app#7",
+        "status": "superseded",
+        "delegator": "prof_f8a53b67-6953-43be-87e4-7cba0fe479eb",
+        "supersedes": null,
+        "superseded_by": "dlg_next",
+        "expires_at": 1798066800000,
+        "granted_at": 1797983972882,
+        "intent_key": "42|acme/app#7|org|claude-sonnet-5-5|29966399",
+        "detail": "{\"org\":\"acme\",\"id\":\"dlg_5c899f3a-206e-4cb9-b9c4-e2d06f17b1d7\",\"delegator\":\"prof_f8a53b67-6953-43be-87e4-7cba0fe479eb\",\"termsHash\":\"8438a3dc1cb242748f2dd0f0639345f6d00a1084dd208da46bf599ed6097d715\",\"status\":\"superseded\",\"kind\":\"self\",\"granted\":{\"workItem\":\"acme/app#7\",\"repo\":\"acme/app\",\"workItemRef\":{\"repo\":{\"repo\":\"repo_d0fa0d61-d361-4ab2-9a04-26e9e86b81c1\",\"binding\":{\"provider\":{\"kind\":\"github\",\"instance\":\"github.com\"},\"id\":\"7\"}},\"kind\":\"issue\",\"id\":\"7\"},\"payer\":{\"value\":{\"payer\":\"org\",\"owner\":\"org\"},\"layer\":\"one-run\"},\"budgetCeilingCents\":{\"value\":500,\"layer\":\"shipped-default\"},\"expiresAt\":{\"value\":1798066800000,\"layer\":\"one-run\"},\"maxWriteRuns\":{\"value\":3,\"layer\":\"shipped-default\"},\"bits\":{\"value\":{\"edit\":true,\"shell\":false,\"network\":false,\"externalWrite\":true,\"merge\":false},\"layer\":\"shipped-default\"},\"model\":{\"value\":{\"allow\":[\"claude-sonnet-5-5\"],\"chosen\":\"claude-sonnet-5-5\"},\"layer\":\"one-run\"},\"definitionHash\":\"456de9d91eff01f763f0424b26ee3f74b556cb6f434748415cf09ecb7107d7b3\",\"sourceHashes\":[\".github/wboard.yml:8a91a734a80eec975f83e131b8de2ca5e543e22a9176fef0aad318b0e75cfe91\"],\"envelopeHash\":\"d94943db120a4005f38f3002e9c5155c1a3878efaa112da4fa469da5b8c56413\",\"fallbackPayers\":[],\"secretNames\":[],\"exitPredicate\":null},\"effective\":{\"workItem\":\"acme/app#7\",\"repo\":\"acme/app\",\"workItemRef\":{\"repo\":{\"repo\":\"repo_d0fa0d61-d361-4ab2-9a04-26e9e86b81c1\",\"binding\":{\"provider\":{\"kind\":\"github\",\"instance\":\"github.com\"},\"id\":\"7\"}},\"kind\":\"issue\",\"id\":\"7\"},\"payer\":{\"value\":{\"payer\":\"org\",\"owner\":\"org\"},\"layer\":\"one-run\"},\"budgetCeilingCents\":{\"value\":400,\"layer\":\"shipped-default\"},\"expiresAt\":{\"value\":1798066800000,\"layer\":\"one-run\"},\"maxWriteRuns\":{\"value\":3,\"layer\":\"shipped-default\"},\"bits\":{\"value\":{\"edit\":true,\"shell\":false,\"network\":false,\"externalWrite\":true,\"merge\":false},\"layer\":\"shipped-default\"},\"model\":{\"value\":{\"allow\":[\"claude-sonnet-5-5\"],\"chosen\":\"claude-sonnet-5-5\"},\"layer\":\"one-run\"},\"definitionHash\":\"456de9d91eff01f763f0424b26ee3f74b556cb6f434748415cf09ecb7107d7b3\",\"sourceHashes\":[\".github/wboard.yml:8a91a734a80eec975f83e131b8de2ca5e543e22a9176fef0aad318b0e75cfe91\"],\"envelopeHash\":\"d94943db120a4005f38f3002e9c5155c1a3878efaa112da4fa469da5b8c56413\",\"fallbackPayers\":[],\"secretNames\":[],\"exitPredicate\":null},\"signature\":\"669d6affc9332345089367f04d5ae0e2b99bcaf7cb345bc7b04302fd6a27d145\",\"parent\":null,\"intentKey\":\"42|acme/app#7|org|claude-sonnet-5-5|29966399\",\"grantedAt\":1797983972882,\"grantedBy\":\"prof_f8a53b67-6953-43be-87e4-7cba0fe479eb\",\"supersededBy\":\"dlg_next\"}"
+      }
+    ],
+    [
+      "delegations",
+      {
+        "id": "dlg_af8baa98-c7d6-49b3-9752-a625977ac42d",
+        "work_item": "acme/app#8",
+        "status": "granted",
+        "delegator": "prof_f8a53b67-6953-43be-87e4-7cba0fe479eb",
+        "supersedes": null,
+        "superseded_by": null,
+        "expires_at": 1798066800000,
+        "granted_at": 1797983972951,
+        "intent_key": "42|acme/app#8|org|claude-sonnet-5-5|29966399",
+        "detail": "{\"org\":\"acme\",\"id\":\"dlg_af8baa98-c7d6-49b3-9752-a625977ac42d\",\"delegator\":\"prof_f8a53b67-6953-43be-87e4-7cba0fe479eb\",\"termsHash\":\"7c934a257f2c257d324329739a6d4ca492877ae997c58d387ec1e41b3f234c38\",\"status\":\"granted\",\"kind\":\"self\",\"granted\":{\"workItem\":\"acme/app#8\",\"repo\":\"acme/app\",\"payer\":{\"value\":{\"payer\":\"org\",\"owner\":\"org\"},\"layer\":\"one-run\"},\"budgetCeilingCents\":{\"value\":500,\"layer\":\"shipped-default\"},\"expiresAt\":{\"value\":1798066800000,\"layer\":\"one-run\"},\"maxWriteRuns\":{\"value\":3,\"layer\":\"shipped-default\"},\"bits\":{\"value\":{\"edit\":true,\"shell\":false,\"network\":false,\"externalWrite\":true,\"merge\":false},\"layer\":\"shipped-default\"},\"model\":{\"value\":{\"allow\":[\"claude-sonnet-5-5\"],\"chosen\":\"claude-sonnet-5-5\"},\"layer\":\"one-run\"},\"definitionHash\":\"456de9d91eff01f763f0424b26ee3f74b556cb6f434748415cf09ecb7107d7b3\",\"sourceHashes\":[\".github/wboard.yml:8a91a734a80eec975f83e131b8de2ca5e543e22a9176fef0aad318b0e75cfe91\"],\"envelopeHash\":\"d94943db120a4005f38f3002e9c5155c1a3878efaa112da4fa469da5b8c56413\",\"fallbackPayers\":[],\"secretNames\":[],\"exitPredicate\":null},\"effective\":{\"workItem\":\"acme/app#8\",\"repo\":\"acme/app\",\"payer\":{\"value\":{\"payer\":\"org\",\"owner\":\"org\"},\"layer\":\"one-run\"},\"budgetCeilingCents\":{\"value\":400,\"layer\":\"shipped-default\"},\"expiresAt\":{\"value\":1798066800000,\"layer\":\"one-run\"},\"maxWriteRuns\":{\"value\":3,\"layer\":\"shipped-default\"},\"bits\":{\"value\":{\"edit\":true,\"shell\":false,\"network\":false,\"externalWrite\":true,\"merge\":false},\"layer\":\"shipped-default\"},\"model\":{\"value\":{\"allow\":[\"claude-sonnet-5-5\"],\"chosen\":\"claude-sonnet-5-5\"},\"layer\":\"one-run\"},\"definitionHash\":\"456de9d91eff01f763f0424b26ee3f74b556cb6f434748415cf09ecb7107d7b3\",\"sourceHashes\":[\".github/wboard.yml:8a91a734a80eec975f83e131b8de2ca5e543e22a9176fef0aad318b0e75cfe91\"],\"envelopeHash\":\"d94943db120a4005f38f3002e9c5155c1a3878efaa112da4fa469da5b8c56413\",\"fallbackPayers\":[],\"secretNames\":[],\"exitPredicate\":null},\"signature\":\"f04629af5a8d258cfcb0fd1cdb7476e77d1dd47c067b816aa55090bd2959e727\",\"parent\":null,\"intentKey\":\"42|acme/app#8|org|claude-sonnet-5-5|29966399\",\"grantedAt\":1797983972951,\"grantedBy\":\"prof_f8a53b67-6953-43be-87e4-7cba0fe479eb\"}"
+      }
+    ],
+    [
+      "delegations",
+      {
+        "id": "dlg_next",
+        "work_item": "acme/app#7",
+        "status": "granted",
+        "delegator": "prof_00000000-0000-4000-8000-000000000042",
+        "supersedes": "dlg_5c899f3a-206e-4cb9-b9c4-e2d06f17b1d7",
+        "superseded_by": null,
+        "expires_at": 1797987572967,
+        "granted_at": 1797983972967,
+        "intent_key": "intent-dlg_next",
+        "detail": "{\"org\":\"acme\",\"id\":\"dlg_next\",\"delegator\":\"prof_00000000-0000-4000-8000-000000000042\",\"termsHash\":\"6ecfc1a910b96336f995a33388efe3b28bc383d33a86125ad39647666b6a50fe\",\"status\":\"granted\",\"kind\":\"self\",\"granted\":{\"workItem\":\"acme/app#7\",\"repo\":\"acme/app\",\"payer\":{\"value\":{\"payer\":\"org\",\"owner\":\"org\"},\"layer\":\"shipped-default\"},\"budgetCeilingCents\":{\"value\":500,\"layer\":\"shipped-default\"},\"expiresAt\":{\"value\":1797987572967,\"layer\":\"shipped-default\"},\"maxWriteRuns\":{\"value\":3,\"layer\":\"shipped-default\"},\"bits\":{\"value\":{\"edit\":true,\"shell\":false,\"network\":false,\"externalWrite\":true,\"merge\":false},\"layer\":\"shipped-default\"},\"model\":{\"value\":{\"allow\":[\"model-a\"],\"chosen\":\"model-a\"},\"layer\":\"shipped-default\"},\"definitionHash\":null,\"sourceHashes\":null,\"envelopeHash\":null,\"fallbackPayers\":[],\"secretNames\":[],\"exitPredicate\":null,\"workItemRef\":{\"repo\":{\"repo\":\"repo_d0fa0d61-d361-4ab2-9a04-26e9e86b81c1\",\"binding\":{\"provider\":{\"kind\":\"github\",\"instance\":\"github.com\"},\"id\":\"7\"}},\"kind\":\"issue\",\"id\":\"7\"}},\"effective\":{\"workItem\":\"acme/app#7\",\"repo\":\"acme/app\",\"payer\":{\"value\":{\"payer\":\"org\",\"owner\":\"org\"},\"layer\":\"shipped-default\"},\"budgetCeilingCents\":{\"value\":500,\"layer\":\"shipped-default\"},\"expiresAt\":{\"value\":1797987572967,\"layer\":\"shipped-default\"},\"maxWriteRuns\":{\"value\":3,\"layer\":\"shipped-default\"},\"bits\":{\"value\":{\"edit\":true,\"shell\":false,\"network\":false,\"externalWrite\":true,\"merge\":false},\"layer\":\"shipped-default\"},\"model\":{\"value\":{\"allow\":[\"model-a\"],\"chosen\":\"model-a\"},\"layer\":\"shipped-default\"},\"definitionHash\":null,\"sourceHashes\":null,\"envelopeHash\":null,\"fallbackPayers\":[],\"secretNames\":[],\"exitPredicate\":null,\"workItemRef\":{\"repo\":{\"repo\":\"repo_d0fa0d61-d361-4ab2-9a04-26e9e86b81c1\",\"binding\":{\"provider\":{\"kind\":\"github\",\"instance\":\"github.com\"},\"id\":\"7\"}},\"kind\":\"issue\",\"id\":\"7\"}},\"signature\":\"18d1324e65e0754a79e3c8faf779b2144acac14bba20c769196c0c36b5952231\",\"parent\":null,\"intentKey\":\"intent-dlg_next\",\"supersedes\":\"dlg_5c899f3a-206e-4cb9-b9c4-e2d06f17b1d7\",\"grantedAt\":1797983972967,\"grantedBy\":\"prof_00000000-0000-4000-8000-000000000042\"}"
+      }
+    ],
+    [
+      "event_sensitive",
+      {
+        "seq": 9,
+        "salt": "9d6813dda4a8ce1e1117246310b4960a5c1d62127d471e0bc5e3199aa6d73736",
+        "fields": "{\"why\":\"because\",\"labels\":{\"why_salt\":\"d1b0aa777bc7be326d6fccb690789d24\"}}"
+      }
+    ],
+    [
+      "event_sensitive",
+      {
+        "seq": 23,
+        "salt": "03134e26b07001286e239bd2a7d6e2d98708ade539648c8f1caa1b39a7b3c626",
+        "fields": "{\"why\":\"because\",\"labels\":{\"why_salt\":\"802e84afc47f0cd1aac8b5bcda38f25c\"}}"
+      }
+    ],
+    [
+      "events",
+      {
+        "seq": 1,
+        "kind": "delegation_granted",
+        "run_id": null,
+        "run_seq": null,
+        "work_item": "acme/app#7",
+        "recorded_at": 1797983972883,
+        "prev_hash": "b818aea642b683b4f283f642bb55497c338b79c987e09148f3d285e488ea9c50",
+        "event_hash": "a8c89ed353e71ed788560d16822ff45320c05bd62c7e15022a4adeeaaaf270ae",
+        "envelope": "{\"kind\":\"delegation_granted\",\"actor\":{\"kind\":\"human\",\"profile_id\":\"prof_f8a53b67-6953-43be-87e4-7cba0fe479eb\",\"agent_profile_id\":null},\"subject\":{\"work_item\":\"acme/app#7\",\"repo_id\":\"repo_d0fa0d61-d361-4ab2-9a04-26e9e86b81c1\",\"repo_binding\":\"[\\\"github\\\",\\\"github.com\\\",\\\"7\\\"]\",\"item_kind\":\"issue\",\"item_id\":\"7\",\"run_id\":null,\"attempt_id\":null,\"delegation_id\":\"dlg_5c899f3a-206e-4cb9-b9c4-e2d06f17b1d7\",\"message_id\":null,\"verdict_id\":null,\"checkpoint_id\":null,\"target_run_id\":null,\"supersedes_seq\":null},\"terminal_code\":null,\"failure_reason\":null,\"activity\":null,\"definition_hash\":\"456de9d91eff01f763f0424b26ee3f74b556cb6f434748415cf09ecb7107d7b3\",\"observed_at\":1797983972882,\"detail\":{\"delegation_kind\":\"self\",\"terms_hash\":\"8438a3dc1cb242748f2dd0f0639345f6d00a1084dd208da46bf599ed6097d715\",\"delegator\":\"prof_f8a53b67-6953-43be-87e4-7cba0fe479eb\",\"repo\":\"acme/app\",\"payer\":\"org\",\"budget_cents\":500,\"expires_at\":1798066800000,\"max_write_runs\":3,\"bits\":\"{\\\"edit\\\":true,\\\"shell\\\":false,\\\"network\\\":false,\\\"externalWrite\\\":true,\\\"merge\\\":false}\",\"model\":\"claude-sonnet-5-5\",\"models\":\"claude-sonnet-5-5\",\"envelope_hash\":\"d94943db120a4005f38f3002e9c5155c1a3878efaa112da4fa469da5b8c56413\",\"sources\":\".github/wboard.yml:8a91a734a80eec975f83e131b8de2ca5e543e22a9176fef0aad318b0e75cfe91\"},\"content_hashes\":[],\"schema_version\":1,\"org\":\"acme\",\"seq\":1,\"id\":\"evt_1\",\"run_seq\":null,\"recorded_at\":1797983972883,\"sensitive_digest\":null,\"prev_hash\":\"b818aea642b683b4f283f642bb55497c338b79c987e09148f3d285e488ea9c50\",\"event_hash\":\"a8c89ed353e71ed788560d16822ff45320c05bd62c7e15022a4adeeaaaf270ae\"}"
+      }
+    ],
+    [
+      "events",
+      {
+        "seq": 2,
+        "kind": "run_claimed",
+        "run_id": "ws_493ad718-7288-4d5b-a020-e4c83ddc97ce",
+        "run_seq": 1,
+        "work_item": "acme/app#7",
+        "recorded_at": 1797983972895,
+        "prev_hash": "a8c89ed353e71ed788560d16822ff45320c05bd62c7e15022a4adeeaaaf270ae",
+        "event_hash": "544be520f29358198d9189daa2eb4fd145225e74020ea23a3901a3a2e3301623",
+        "envelope": "{\"kind\":\"run_claimed\",\"actor\":{\"kind\":\"human\",\"profile_id\":\"prof_f8a53b67-6953-43be-87e4-7cba0fe479eb\",\"agent_profile_id\":null},\"terminal_code\":null,\"failure_reason\":null,\"activity\":null,\"definition_hash\":\"456de9d91eff01f763f0424b26ee3f74b556cb6f434748415cf09ecb7107d7b3\",\"observed_at\":1797983972870,\"detail\":{\"adapter\":\"fake\",\"kind\":\"cloud\"},\"content_hashes\":[],\"subject\":{\"work_item\":\"acme/app#7\",\"run_id\":\"ws_493ad718-7288-4d5b-a020-e4c83ddc97ce\",\"attempt_id\":null,\"delegation_id\":\"dlg_5c899f3a-206e-4cb9-b9c4-e2d06f17b1d7\",\"message_id\":null,\"verdict_id\":null,\"checkpoint_id\":null,\"target_run_id\":null,\"supersedes_seq\":null,\"repo_id\":\"repo_d0fa0d61-d361-4ab2-9a04-26e9e86b81c1\",\"repo_binding\":\"[\\\"github\\\",\\\"github.com\\\",\\\"7\\\"]\",\"item_kind\":\"issue\",\"item_id\":\"7\"},\"schema_version\":1,\"org\":\"acme\",\"seq\":2,\"id\":\"evt_2\",\"run_seq\":1,\"recorded_at\":1797983972895,\"sensitive_digest\":null,\"prev_hash\":\"a8c89ed353e71ed788560d16822ff45320c05bd62c7e15022a4adeeaaaf270ae\",\"event_hash\":\"544be520f29358198d9189daa2eb4fd145225e74020ea23a3901a3a2e3301623\"}"
+      }
+    ],
+    [
+      "events",
+      {
+        "seq": 3,
+        "kind": "budget_reserved",
+        "run_id": "ws_493ad718-7288-4d5b-a020-e4c83ddc97ce",
+        "run_seq": 2,
+        "work_item": "acme/app#7",
+        "recorded_at": 1797983972896,
+        "prev_hash": "544be520f29358198d9189daa2eb4fd145225e74020ea23a3901a3a2e3301623",
+        "event_hash": "aeacd8aa66b9bc14c3f09eb5d920542d661519f2560d94dabf8af1c24c4b474f",
+        "envelope": "{\"kind\":\"budget_reserved\",\"actor\":{\"kind\":\"human\",\"profile_id\":\"prof_f8a53b67-6953-43be-87e4-7cba0fe479eb\",\"agent_profile_id\":null},\"terminal_code\":null,\"failure_reason\":null,\"activity\":null,\"definition_hash\":\"456de9d91eff01f763f0424b26ee3f74b556cb6f434748415cf09ecb7107d7b3\",\"observed_at\":1797983972870,\"detail\":{\"cents\":500,\"payer\":\"org\"},\"content_hashes\":[],\"subject\":{\"work_item\":\"acme/app#7\",\"run_id\":\"ws_493ad718-7288-4d5b-a020-e4c83ddc97ce\",\"attempt_id\":null,\"delegation_id\":\"dlg_5c899f3a-206e-4cb9-b9c4-e2d06f17b1d7\",\"message_id\":null,\"verdict_id\":null,\"checkpoint_id\":null,\"target_run_id\":null,\"supersedes_seq\":null,\"repo_id\":\"repo_d0fa0d61-d361-4ab2-9a04-26e9e86b81c1\",\"repo_binding\":\"[\\\"github\\\",\\\"github.com\\\",\\\"7\\\"]\",\"item_kind\":\"issue\",\"item_id\":\"7\"},\"schema_version\":1,\"org\":\"acme\",\"seq\":3,\"id\":\"evt_3\",\"run_seq\":2,\"recorded_at\":1797983972896,\"sensitive_digest\":null,\"prev_hash\":\"544be520f29358198d9189daa2eb4fd145225e74020ea23a3901a3a2e3301623\",\"event_hash\":\"aeacd8aa66b9bc14c3f09eb5d920542d661519f2560d94dabf8af1c24c4b474f\"}"
+      }
+    ],
+    [
+      "events",
+      {
+        "seq": 4,
+        "kind": "attempt_started",
+        "run_id": "ws_493ad718-7288-4d5b-a020-e4c83ddc97ce",
+        "run_seq": 3,
+        "work_item": "acme/app#7",
+        "recorded_at": 1797983972898,
+        "prev_hash": "aeacd8aa66b9bc14c3f09eb5d920542d661519f2560d94dabf8af1c24c4b474f",
+        "event_hash": "cf0d3751a41333a37f7f7856fdf8030109c87ac680855f59d01812b11ead0be9",
+        "envelope": "{\"kind\":\"attempt_started\",\"actor\":{\"kind\":\"human\",\"profile_id\":\"prof_f8a53b67-6953-43be-87e4-7cba0fe479eb\",\"agent_profile_id\":null},\"terminal_code\":null,\"failure_reason\":null,\"activity\":null,\"definition_hash\":\"456de9d91eff01f763f0424b26ee3f74b556cb6f434748415cf09ecb7107d7b3\",\"observed_at\":1797983972870,\"detail\":{\"ordinal\":1,\"start_reason\":\"initial\"},\"content_hashes\":[],\"subject\":{\"work_item\":\"acme/app#7\",\"run_id\":\"ws_493ad718-7288-4d5b-a020-e4c83ddc97ce\",\"attempt_id\":\"ws_493ad718-7288-4d5b-a020-e4c83ddc97ce.1\",\"delegation_id\":\"dlg_5c899f3a-206e-4cb9-b9c4-e2d06f17b1d7\",\"message_id\":null,\"verdict_id\":null,\"checkpoint_id\":null,\"target_run_id\":null,\"supersedes_seq\":null,\"repo_id\":\"repo_d0fa0d61-d361-4ab2-9a04-26e9e86b81c1\",\"repo_binding\":\"[\\\"github\\\",\\\"github.com\\\",\\\"7\\\"]\",\"item_kind\":\"issue\",\"item_id\":\"7\"},\"schema_version\":1,\"org\":\"acme\",\"seq\":4,\"id\":\"evt_4\",\"run_seq\":3,\"recorded_at\":1797983972898,\"sensitive_digest\":null,\"prev_hash\":\"aeacd8aa66b9bc14c3f09eb5d920542d661519f2560d94dabf8af1c24c4b474f\",\"event_hash\":\"cf0d3751a41333a37f7f7856fdf8030109c87ac680855f59d01812b11ead0be9\"}"
+      }
+    ],
+    [
+      "events",
+      {
+        "seq": 5,
+        "kind": "run_started",
+        "run_id": "ws_493ad718-7288-4d5b-a020-e4c83ddc97ce",
+        "run_seq": 4,
+        "work_item": "acme/app#7",
+        "recorded_at": 1797983972905,
+        "prev_hash": "cf0d3751a41333a37f7f7856fdf8030109c87ac680855f59d01812b11ead0be9",
+        "event_hash": "9f65fe6e839bf2fbd48c9f1d794df58ef5da13abb59503f4bce0068eb44ce7f5",
+        "envelope": "{\"kind\":\"run_started\",\"actor\":{\"kind\":\"system\",\"profile_id\":null,\"agent_profile_id\":null},\"terminal_code\":null,\"failure_reason\":null,\"activity\":null,\"definition_hash\":\"456de9d91eff01f763f0424b26ee3f74b556cb6f434748415cf09ecb7107d7b3\",\"observed_at\":1797983972904,\"detail\":{\"state\":\"running\"},\"content_hashes\":[],\"subject\":{\"work_item\":\"acme/app#7\",\"run_id\":\"ws_493ad718-7288-4d5b-a020-e4c83ddc97ce\",\"attempt_id\":null,\"delegation_id\":\"dlg_5c899f3a-206e-4cb9-b9c4-e2d06f17b1d7\",\"message_id\":null,\"verdict_id\":null,\"checkpoint_id\":null,\"target_run_id\":null,\"supersedes_seq\":null,\"repo_id\":\"repo_d0fa0d61-d361-4ab2-9a04-26e9e86b81c1\",\"repo_binding\":\"[\\\"github\\\",\\\"github.com\\\",\\\"7\\\"]\",\"item_kind\":\"issue\",\"item_id\":\"7\"},\"schema_version\":1,\"org\":\"acme\",\"seq\":5,\"id\":\"evt_5\",\"run_seq\":4,\"recorded_at\":1797983972905,\"sensitive_digest\":null,\"prev_hash\":\"cf0d3751a41333a37f7f7856fdf8030109c87ac680855f59d01812b11ead0be9\",\"event_hash\":\"9f65fe6e839bf2fbd48c9f1d794df58ef5da13abb59503f4bce0068eb44ce7f5\"}"
+      }
+    ],
+    [
+      "events",
+      {
+        "seq": 6,
+        "kind": "checkpoint_created",
+        "run_id": "ws_493ad718-7288-4d5b-a020-e4c83ddc97ce",
+        "run_seq": 5,
+        "work_item": "acme/app#7",
+        "recorded_at": 1797983972913,
+        "prev_hash": "9f65fe6e839bf2fbd48c9f1d794df58ef5da13abb59503f4bce0068eb44ce7f5",
+        "event_hash": "2f6d3363cca669128ad543f5101511eb7013c6c92b01878773811706ec27a53e",
+        "envelope": "{\"kind\":\"checkpoint_created\",\"actor\":{\"kind\":\"system\",\"profile_id\":null,\"agent_profile_id\":null},\"subject\":{\"work_item\":\"acme/app#7\",\"repo_id\":\"repo_d0fa0d61-d361-4ab2-9a04-26e9e86b81c1\",\"repo_binding\":\"[\\\"github\\\",\\\"github.com\\\",\\\"7\\\"]\",\"item_kind\":\"issue\",\"item_id\":\"7\",\"run_id\":\"ws_493ad718-7288-4d5b-a020-e4c83ddc97ce\",\"attempt_id\":\"ws_493ad718-7288-4d5b-a020-e4c83ddc97ce.1\",\"delegation_id\":\"dlg_5c899f3a-206e-4cb9-b9c4-e2d06f17b1d7\",\"message_id\":null,\"verdict_id\":null,\"checkpoint_id\":\"seal_1\",\"target_run_id\":null,\"supersedes_seq\":null},\"terminal_code\":null,\"failure_reason\":null,\"activity\":null,\"definition_hash\":null,\"observed_at\":1797983972909,\"detail\":{\"content_hash\":\"4ed32f0c152c904be73c7294bf92697b848de81d7e2afcdca4d236ef93a741c5\",\"scope_count\":1,\"repository\":\"acme/app\",\"end_ref\":null,\"patch_identity\":null,\"authored_paths_hash\":\"84da628c309b7d747130f56b7d4a4798da9e507911215404b7566724a6121473\",\"path_count\":1,\"scope_status\":\"error\",\"capture_failure\":\"diff_incomplete\",\"provider_end\":\"reported\",\"supersedes\":null,\"parent_seal\":null},\"content_hashes\":[],\"schema_version\":1,\"org\":\"acme\",\"seq\":6,\"id\":\"evt_6\",\"run_seq\":5,\"recorded_at\":1797983972913,\"sensitive_digest\":null,\"prev_hash\":\"9f65fe6e839bf2fbd48c9f1d794df58ef5da13abb59503f4bce0068eb44ce7f5\",\"event_hash\":\"2f6d3363cca669128ad543f5101511eb7013c6c92b01878773811706ec27a53e\"}"
+      }
+    ],
+    [
+      "events",
+      {
+        "seq": 7,
+        "kind": "checkpoint_sealed",
+        "run_id": "ws_493ad718-7288-4d5b-a020-e4c83ddc97ce",
+        "run_seq": 6,
+        "work_item": "acme/app#7",
+        "recorded_at": 1797983972913,
+        "prev_hash": "2f6d3363cca669128ad543f5101511eb7013c6c92b01878773811706ec27a53e",
+        "event_hash": "46908e941203421503eb56d6e11880e059c991b1a832c8372c289468affc9666",
+        "envelope": "{\"kind\":\"checkpoint_sealed\",\"actor\":{\"kind\":\"system\",\"profile_id\":null,\"agent_profile_id\":null},\"subject\":{\"work_item\":\"acme/app#7\",\"repo_id\":\"repo_d0fa0d61-d361-4ab2-9a04-26e9e86b81c1\",\"repo_binding\":\"[\\\"github\\\",\\\"github.com\\\",\\\"7\\\"]\",\"item_kind\":\"issue\",\"item_id\":\"7\",\"run_id\":\"ws_493ad718-7288-4d5b-a020-e4c83ddc97ce\",\"attempt_id\":\"ws_493ad718-7288-4d5b-a020-e4c83ddc97ce.1\",\"delegation_id\":\"dlg_5c899f3a-206e-4cb9-b9c4-e2d06f17b1d7\",\"message_id\":null,\"verdict_id\":null,\"checkpoint_id\":\"seal_1\",\"target_run_id\":null,\"supersedes_seq\":null},\"terminal_code\":null,\"failure_reason\":null,\"activity\":null,\"definition_hash\":null,\"observed_at\":1797983972909,\"detail\":{\"content_hash\":\"4ed32f0c152c904be73c7294bf92697b848de81d7e2afcdca4d236ef93a741c5\",\"scope_count\":1,\"repository\":\"acme/app\",\"end_ref\":null,\"patch_identity\":null,\"authored_paths_hash\":\"84da628c309b7d747130f56b7d4a4798da9e507911215404b7566724a6121473\",\"path_count\":1,\"scope_status\":\"error\",\"capture_failure\":\"diff_incomplete\",\"provider_end\":\"reported\",\"supersedes\":null,\"parent_seal\":null},\"content_hashes\":[],\"schema_version\":1,\"org\":\"acme\",\"seq\":7,\"id\":\"evt_7\",\"run_seq\":6,\"recorded_at\":1797983972913,\"sensitive_digest\":null,\"prev_hash\":\"2f6d3363cca669128ad543f5101511eb7013c6c92b01878773811706ec27a53e\",\"event_hash\":\"46908e941203421503eb56d6e11880e059c991b1a832c8372c289468affc9666\"}"
+      }
+    ],
+    [
+      "events",
+      {
+        "seq": 8,
+        "kind": "checkpoint_settlement_recorded",
+        "run_id": "ws_493ad718-7288-4d5b-a020-e4c83ddc97ce",
+        "run_seq": 7,
+        "work_item": "acme/app#7",
+        "recorded_at": 1797983972914,
+        "prev_hash": "46908e941203421503eb56d6e11880e059c991b1a832c8372c289468affc9666",
+        "event_hash": "35d9ef43337c6999544110708798570678fc9c58b860ddcf782ccb4c1e7fb1db",
+        "envelope": "{\"kind\":\"checkpoint_settlement_recorded\",\"actor\":{\"kind\":\"system\",\"profile_id\":null,\"agent_profile_id\":null},\"subject\":{\"work_item\":\"acme/app#7\",\"repo_id\":\"repo_d0fa0d61-d361-4ab2-9a04-26e9e86b81c1\",\"repo_binding\":\"[\\\"github\\\",\\\"github.com\\\",\\\"7\\\"]\",\"item_kind\":\"issue\",\"item_id\":\"7\",\"run_id\":\"ws_493ad718-7288-4d5b-a020-e4c83ddc97ce\",\"attempt_id\":\"ws_493ad718-7288-4d5b-a020-e4c83ddc97ce.1\",\"delegation_id\":\"dlg_5c899f3a-206e-4cb9-b9c4-e2d06f17b1d7\",\"message_id\":null,\"verdict_id\":null,\"checkpoint_id\":\"seal_1\",\"target_run_id\":null,\"supersedes_seq\":null},\"terminal_code\":\"failed\",\"failure_reason\":\"evidence_unsettled\",\"activity\":null,\"definition_hash\":null,\"observed_at\":1797983972909,\"detail\":{\"state\":\"settlement_failed\",\"partial\":false,\"ready_count\":0,\"scope_count\":1},\"content_hashes\":[],\"schema_version\":1,\"org\":\"acme\",\"seq\":8,\"id\":\"evt_8\",\"run_seq\":7,\"recorded_at\":1797983972914,\"sensitive_digest\":null,\"prev_hash\":\"46908e941203421503eb56d6e11880e059c991b1a832c8372c289468affc9666\",\"event_hash\":\"35d9ef43337c6999544110708798570678fc9c58b860ddcf782ccb4c1e7fb1db\"}"
+      }
+    ],
+    [
+      "events",
+      {
+        "seq": 9,
+        "kind": "verdict_waiver_recorded",
+        "run_id": "ws_493ad718-7288-4d5b-a020-e4c83ddc97ce",
+        "run_seq": 8,
+        "work_item": "acme/app#7",
+        "recorded_at": 1797983972918,
+        "prev_hash": "35d9ef43337c6999544110708798570678fc9c58b860ddcf782ccb4c1e7fb1db",
+        "event_hash": "a0a83478c31ff58d4dd30f80d5ee8038c68a8c780512fdc89a7f0e0659dde0ff",
+        "envelope": "{\"kind\":\"verdict_waiver_recorded\",\"actor\":{\"kind\":\"human\",\"profile_id\":\"prof_f8a53b67-6953-43be-87e4-7cba0fe479eb\",\"agent_profile_id\":null},\"subject\":{\"work_item\":\"acme/app#7\",\"repo_id\":\"repo_d0fa0d61-d361-4ab2-9a04-26e9e86b81c1\",\"repo_binding\":\"[\\\"github\\\",\\\"github.com\\\",\\\"7\\\"]\",\"item_kind\":\"issue\",\"item_id\":\"7\",\"run_id\":\"ws_493ad718-7288-4d5b-a020-e4c83ddc97ce\",\"attempt_id\":null,\"delegation_id\":\"dlg_5c899f3a-206e-4cb9-b9c4-e2d06f17b1d7\",\"message_id\":null,\"verdict_id\":null,\"checkpoint_id\":\"seal_1\",\"target_run_id\":null,\"supersedes_seq\":8},\"terminal_code\":null,\"failure_reason\":null,\"activity\":null,\"definition_hash\":null,\"observed_at\":1797983972915,\"detail\":{\"waiver_kind\":\"settlement\",\"waiver_id\":\"waiver_075e43f7-60c3-412f-b02f-e9fe0714a0e9\",\"patch_identity\":\"wbdiff-v1:sha256:aa\",\"scopes\":1,\"reason_category\":\"other\",\"waived_by\":\"prof_f8a53b67-6953-43be-87e4-7cba0fe479eb\",\"own_run\":true},\"content_hashes\":[],\"schema_version\":1,\"org\":\"acme\",\"seq\":9,\"id\":\"evt_9\",\"run_seq\":8,\"recorded_at\":1797983972918,\"sensitive_digest\":\"4aefc629484457edea750f7d005eb2bb78978bb3b4f996ac572e6c3c95548daa\",\"prev_hash\":\"35d9ef43337c6999544110708798570678fc9c58b860ddcf782ccb4c1e7fb1db\",\"event_hash\":\"a0a83478c31ff58d4dd30f80d5ee8038c68a8c780512fdc89a7f0e0659dde0ff\"}"
+      }
+    ],
+    [
+      "events",
+      {
+        "seq": 10,
+        "kind": "verdict_recorded",
+        "run_id": "ws_rev",
+        "run_seq": 1,
+        "work_item": "acme/app#7",
+        "recorded_at": 1797983972921,
+        "prev_hash": "a0a83478c31ff58d4dd30f80d5ee8038c68a8c780512fdc89a7f0e0659dde0ff",
+        "event_hash": "c58aa880dd29a4889bc57e019a1ce922c8edf0ea55b4e7e8f21c475a50cc119a",
+        "envelope": "{\"kind\":\"verdict_recorded\",\"actor\":{\"kind\":\"system\",\"profile_id\":null,\"agent_profile_id\":null},\"subject\":{\"work_item\":\"acme/app#7\",\"repo_id\":\"repo_d0fa0d61-d361-4ab2-9a04-26e9e86b81c1\",\"repo_binding\":\"[\\\"github\\\",\\\"github.com\\\",\\\"7\\\"]\",\"item_kind\":\"issue\",\"item_id\":\"7\",\"run_id\":\"ws_rev\",\"attempt_id\":null,\"delegation_id\":null,\"message_id\":null,\"verdict_id\":\"vrd_1441fa5e28e36036343c61a6ae4d445b25d517dd7f3bdeb0ebe996677de9d1c7\",\"checkpoint_id\":null,\"target_run_id\":null,\"supersedes_seq\":null},\"terminal_code\":null,\"failure_reason\":null,\"activity\":null,\"definition_hash\":null,\"observed_at\":1,\"detail\":{\"status\":\"pass\",\"patch_identity\":\"wbdiff-v1:sha256:abc\",\"content_hash\":\"1441fa5e28e36036343c61a6ae4d445b25d517dd7f3bdeb0ebe996677de9d1c7\",\"producer_kind\":\"reviewer_run\",\"placement\":\"cloud\",\"agent_profile\":\"reviewer:anthropic:claude:opus:cc\",\"author_agent_profile\":\"writer:anthropic:claude:opus:cc\",\"same_family\":true,\"grade\":2,\"finding_blocking\":0,\"finding_minor\":0,\"finding_nit\":0,\"head_sha\":\"h\"},\"content_hashes\":[],\"schema_version\":1,\"org\":\"acme\",\"seq\":10,\"id\":\"evt_10\",\"run_seq\":1,\"recorded_at\":1797983972921,\"sensitive_digest\":null,\"prev_hash\":\"a0a83478c31ff58d4dd30f80d5ee8038c68a8c780512fdc89a7f0e0659dde0ff\",\"event_hash\":\"c58aa880dd29a4889bc57e019a1ce922c8edf0ea55b4e7e8f21c475a50cc119a\"}"
+      }
+    ],
+    [
+      "events",
+      {
+        "seq": 11,
+        "kind": "verdict_recorded",
+        "run_id": "ws_rev",
+        "run_seq": 2,
+        "work_item": "acme/app#7",
+        "recorded_at": 1797983972923,
+        "prev_hash": "c58aa880dd29a4889bc57e019a1ce922c8edf0ea55b4e7e8f21c475a50cc119a",
+        "event_hash": "7555b829519dc1feb96e95c7304e4fcb6fef60d03a864062254d613c061deaf7",
+        "envelope": "{\"kind\":\"verdict_recorded\",\"actor\":{\"kind\":\"system\",\"profile_id\":null,\"agent_profile_id\":null},\"subject\":{\"work_item\":\"acme/app#7\",\"repo_id\":\"repo_d0fa0d61-d361-4ab2-9a04-26e9e86b81c1\",\"repo_binding\":\"[\\\"github\\\",\\\"github.com\\\",\\\"7\\\"]\",\"item_kind\":\"issue\",\"item_id\":\"7\",\"run_id\":\"ws_rev\",\"attempt_id\":null,\"delegation_id\":null,\"message_id\":null,\"verdict_id\":\"vrd_5e36199b968d27108e85511abb2b75688059eaa04f832c7d7ff0a6669880c0d3\",\"checkpoint_id\":null,\"target_run_id\":null,\"supersedes_seq\":null},\"terminal_code\":null,\"failure_reason\":null,\"activity\":null,\"definition_hash\":null,\"observed_at\":1,\"detail\":{\"status\":\"pass\",\"patch_identity\":\"wbdiff-v1:sha256:abc\",\"content_hash\":\"5e36199b968d27108e85511abb2b75688059eaa04f832c7d7ff0a6669880c0d3\",\"producer_kind\":\"reviewer_run\",\"placement\":\"cloud\",\"agent_profile\":\"reviewer:anthropic:claude:opus:cc\",\"author_agent_profile\":\"writer:anthropic:claude:opus:cc\",\"same_family\":true,\"grade\":2,\"finding_blocking\":0,\"finding_minor\":0,\"finding_nit\":0,\"head_sha\":\"cccccccccccccccccccccccccccccccccccccccc\",\"old_head\":\"h\",\"new_head\":\"cccccccccccccccccccccccccccccccccccccccc\",\"old_base\":\"b\",\"new_base\":\"dddddddddddddddddddddddddddddddddddddddd\"},\"content_hashes\":[],\"schema_version\":1,\"org\":\"acme\",\"seq\":11,\"id\":\"evt_11\",\"run_seq\":2,\"recorded_at\":1797983972923,\"sensitive_digest\":null,\"prev_hash\":\"c58aa880dd29a4889bc57e019a1ce922c8edf0ea55b4e7e8f21c475a50cc119a\",\"event_hash\":\"7555b829519dc1feb96e95c7304e4fcb6fef60d03a864062254d613c061deaf7\"}"
+      }
+    ],
+    [
+      "events",
+      {
+        "seq": 12,
+        "kind": "verdict_superseded",
+        "run_id": null,
+        "run_seq": null,
+        "work_item": "acme/app#7",
+        "recorded_at": 1797983972927,
+        "prev_hash": "7555b829519dc1feb96e95c7304e4fcb6fef60d03a864062254d613c061deaf7",
+        "event_hash": "ea33ebc04b38df021179b4db2a9cc05fcecae05ab480e49cfbff7e3978ec75d4",
+        "envelope": "{\"kind\":\"verdict_superseded\",\"actor\":{\"kind\":\"system\",\"profile_id\":null,\"agent_profile_id\":null},\"subject\":{\"work_item\":\"acme/app#7\",\"repo_id\":\"repo_d0fa0d61-d361-4ab2-9a04-26e9e86b81c1\",\"repo_binding\":\"[\\\"github\\\",\\\"github.com\\\",\\\"7\\\"]\",\"item_kind\":\"issue\",\"item_id\":\"7\",\"run_id\":null,\"attempt_id\":null,\"delegation_id\":null,\"message_id\":null,\"verdict_id\":\"vrd_1441fa5e28e36036343c61a6ae4d445b25d517dd7f3bdeb0ebe996677de9d1c7\",\"checkpoint_id\":null,\"target_run_id\":null,\"supersedes_seq\":10},\"terminal_code\":\"superseded\",\"failure_reason\":null,\"activity\":null,\"definition_hash\":null,\"observed_at\":1,\"detail\":{\"superseded_by\":\"vrd_5e36199b968d27108e85511abb2b75688059eaa04f832c7d7ff0a6669880c0d3\"},\"content_hashes\":[],\"schema_version\":1,\"org\":\"acme\",\"seq\":12,\"id\":\"evt_12\",\"run_seq\":null,\"recorded_at\":1797983972927,\"sensitive_digest\":null,\"prev_hash\":\"7555b829519dc1feb96e95c7304e4fcb6fef60d03a864062254d613c061deaf7\",\"event_hash\":\"ea33ebc04b38df021179b4db2a9cc05fcecae05ab480e49cfbff7e3978ec75d4\"}"
+      }
+    ],
+    [
+      "events",
+      {
+        "seq": 13,
+        "kind": "run_segment_started",
+        "run_id": "ws_493ad718-7288-4d5b-a020-e4c83ddc97ce",
+        "run_seq": 9,
+        "work_item": "acme/app#7",
+        "recorded_at": 1797983972950,
+        "prev_hash": "ea33ebc04b38df021179b4db2a9cc05fcecae05ab480e49cfbff7e3978ec75d4",
+        "event_hash": "f1e20faae366c0eaf52adfab6a1afff26979fa3b254c3a5015ab4180a2fcaece",
+        "envelope": "{\"kind\":\"run_segment_started\",\"actor\":{\"kind\":\"system\",\"profile_id\":null,\"agent_profile_id\":null},\"subject\":{\"work_item\":\"acme/app#7\",\"repo_id\":\"repo_d0fa0d61-d361-4ab2-9a04-26e9e86b81c1\",\"repo_binding\":\"[\\\"github\\\",\\\"github.com\\\",\\\"7\\\"]\",\"item_kind\":\"issue\",\"item_id\":\"7\",\"run_id\":\"ws_493ad718-7288-4d5b-a020-e4c83ddc97ce\",\"attempt_id\":null,\"delegation_id\":null,\"message_id\":null,\"verdict_id\":null,\"checkpoint_id\":null,\"target_run_id\":null,\"supersedes_seq\":null},\"terminal_code\":null,\"failure_reason\":null,\"activity\":null,\"definition_hash\":null,\"observed_at\":1797983972935,\"detail\":{\"from_seq\":10,\"to_seq\":12},\"content_hashes\":[],\"schema_version\":1,\"org\":\"acme\",\"seq\":13,\"id\":\"evt_13\",\"run_seq\":9,\"recorded_at\":1797983972950,\"sensitive_digest\":null,\"prev_hash\":\"ea33ebc04b38df021179b4db2a9cc05fcecae05ab480e49cfbff7e3978ec75d4\",\"event_hash\":\"f1e20faae366c0eaf52adfab6a1afff26979fa3b254c3a5015ab4180a2fcaece\"}"
+      }
+    ],
+    [
+      "events",
+      {
+        "seq": 14,
+        "kind": "verdict_waiver_recorded",
+        "run_id": "ws_493ad718-7288-4d5b-a020-e4c83ddc97ce",
+        "run_seq": 10,
+        "work_item": "acme/app#7",
+        "recorded_at": 1797983972950,
+        "prev_hash": "f1e20faae366c0eaf52adfab6a1afff26979fa3b254c3a5015ab4180a2fcaece",
+        "event_hash": "9f3aa06fd406e36a7cc609a874d383e7c4ba0efc1a3d41e8373d599cf4eeb0d9",
+        "envelope": "{\"kind\":\"verdict_waiver_recorded\",\"actor\":{\"kind\":\"human\",\"profile_id\":\"prof_f8a53b67-6953-43be-87e4-7cba0fe479eb\",\"agent_profile_id\":null},\"subject\":{\"work_item\":\"acme/app#7\",\"repo_id\":\"repo_d0fa0d61-d361-4ab2-9a04-26e9e86b81c1\",\"repo_binding\":\"[\\\"github\\\",\\\"github.com\\\",\\\"7\\\"]\",\"item_kind\":\"issue\",\"item_id\":\"7\",\"run_id\":\"ws_493ad718-7288-4d5b-a020-e4c83ddc97ce\",\"attempt_id\":null,\"delegation_id\":\"dlg_5c899f3a-206e-4cb9-b9c4-e2d06f17b1d7\",\"message_id\":null,\"verdict_id\":null,\"checkpoint_id\":\"seal_1\",\"target_run_id\":null,\"supersedes_seq\":9},\"terminal_code\":null,\"failure_reason\":null,\"activity\":null,\"definition_hash\":null,\"observed_at\":1797983972935,\"detail\":{\"waiver_kind\":\"settlement_withdrawn\",\"waiver_id\":\"waiver_075e43f7-60c3-412f-b02f-e9fe0714a0e9\"},\"content_hashes\":[],\"schema_version\":1,\"org\":\"acme\",\"seq\":14,\"id\":\"evt_14\",\"run_seq\":10,\"recorded_at\":1797983972950,\"sensitive_digest\":null,\"prev_hash\":\"f1e20faae366c0eaf52adfab6a1afff26979fa3b254c3a5015ab4180a2fcaece\",\"event_hash\":\"9f3aa06fd406e36a7cc609a874d383e7c4ba0efc1a3d41e8373d599cf4eeb0d9\"}"
+      }
+    ],
+    [
+      "events",
+      {
+        "seq": 15,
+        "kind": "delegation_granted",
+        "run_id": null,
+        "run_seq": null,
+        "work_item": "acme/app#8",
+        "recorded_at": 1797983972951,
+        "prev_hash": "9f3aa06fd406e36a7cc609a874d383e7c4ba0efc1a3d41e8373d599cf4eeb0d9",
+        "event_hash": "dc7c4fffebce6931209ff7c096574ae195c5b624ba6290ce690cd5c283856e16",
+        "envelope": "{\"kind\":\"delegation_granted\",\"actor\":{\"kind\":\"human\",\"profile_id\":\"prof_f8a53b67-6953-43be-87e4-7cba0fe479eb\",\"agent_profile_id\":null},\"subject\":{\"work_item\":\"acme/app#8\",\"run_id\":null,\"attempt_id\":null,\"delegation_id\":\"dlg_af8baa98-c7d6-49b3-9752-a625977ac42d\",\"message_id\":null,\"verdict_id\":null,\"checkpoint_id\":null,\"target_run_id\":null,\"supersedes_seq\":null},\"terminal_code\":null,\"failure_reason\":null,\"activity\":null,\"definition_hash\":\"456de9d91eff01f763f0424b26ee3f74b556cb6f434748415cf09ecb7107d7b3\",\"observed_at\":1797983972951,\"detail\":{\"delegation_kind\":\"self\",\"terms_hash\":\"7c934a257f2c257d324329739a6d4ca492877ae997c58d387ec1e41b3f234c38\",\"delegator\":\"prof_f8a53b67-6953-43be-87e4-7cba0fe479eb\",\"repo\":\"acme/app\",\"payer\":\"org\",\"budget_cents\":500,\"expires_at\":1798066800000,\"max_write_runs\":3,\"bits\":\"{\\\"edit\\\":true,\\\"shell\\\":false,\\\"network\\\":false,\\\"externalWrite\\\":true,\\\"merge\\\":false}\",\"model\":\"claude-sonnet-5-5\",\"models\":\"claude-sonnet-5-5\",\"envelope_hash\":\"d94943db120a4005f38f3002e9c5155c1a3878efaa112da4fa469da5b8c56413\",\"sources\":\".github/wboard.yml:8a91a734a80eec975f83e131b8de2ca5e543e22a9176fef0aad318b0e75cfe91\"},\"content_hashes\":[],\"schema_version\":1,\"org\":\"acme\",\"seq\":15,\"id\":\"evt_15\",\"run_seq\":null,\"recorded_at\":1797983972951,\"sensitive_digest\":null,\"prev_hash\":\"9f3aa06fd406e36a7cc609a874d383e7c4ba0efc1a3d41e8373d599cf4eeb0d9\",\"event_hash\":\"dc7c4fffebce6931209ff7c096574ae195c5b624ba6290ce690cd5c283856e16\"}"
+      }
+    ],
+    [
+      "events",
+      {
+        "seq": 16,
+        "kind": "run_claimed",
+        "run_id": "ws_2259d08a-6de7-430f-9487-94af55c228fd",
+        "run_seq": 1,
+        "work_item": "acme/app#8",
+        "recorded_at": 1797983972954,
+        "prev_hash": "dc7c4fffebce6931209ff7c096574ae195c5b624ba6290ce690cd5c283856e16",
+        "event_hash": "84adfe33c2073273e22951ae5410285ca5aa3a23a07d441a1bf6803f779f47a6",
+        "envelope": "{\"kind\":\"run_claimed\",\"actor\":{\"kind\":\"human\",\"profile_id\":\"prof_f8a53b67-6953-43be-87e4-7cba0fe479eb\",\"agent_profile_id\":null},\"terminal_code\":null,\"failure_reason\":null,\"activity\":null,\"definition_hash\":\"456de9d91eff01f763f0424b26ee3f74b556cb6f434748415cf09ecb7107d7b3\",\"observed_at\":1797983972950,\"detail\":{\"adapter\":\"fake\",\"kind\":\"cloud\"},\"content_hashes\":[],\"subject\":{\"work_item\":\"acme/app#8\",\"run_id\":\"ws_2259d08a-6de7-430f-9487-94af55c228fd\",\"attempt_id\":null,\"delegation_id\":\"dlg_af8baa98-c7d6-49b3-9752-a625977ac42d\",\"message_id\":null,\"verdict_id\":null,\"checkpoint_id\":null,\"target_run_id\":null,\"supersedes_seq\":null},\"schema_version\":1,\"org\":\"acme\",\"seq\":16,\"id\":\"evt_16\",\"run_seq\":1,\"recorded_at\":1797983972954,\"sensitive_digest\":null,\"prev_hash\":\"dc7c4fffebce6931209ff7c096574ae195c5b624ba6290ce690cd5c283856e16\",\"event_hash\":\"84adfe33c2073273e22951ae5410285ca5aa3a23a07d441a1bf6803f779f47a6\"}"
+      }
+    ],
+    [
+      "events",
+      {
+        "seq": 17,
+        "kind": "budget_reserved",
+        "run_id": "ws_2259d08a-6de7-430f-9487-94af55c228fd",
+        "run_seq": 2,
+        "work_item": "acme/app#8",
+        "recorded_at": 1797983972954,
+        "prev_hash": "84adfe33c2073273e22951ae5410285ca5aa3a23a07d441a1bf6803f779f47a6",
+        "event_hash": "9777bb7a9cfdf78291e9473de4475f65ddf7c7541daac2b6c637535abc486206",
+        "envelope": "{\"kind\":\"budget_reserved\",\"actor\":{\"kind\":\"human\",\"profile_id\":\"prof_f8a53b67-6953-43be-87e4-7cba0fe479eb\",\"agent_profile_id\":null},\"terminal_code\":null,\"failure_reason\":null,\"activity\":null,\"definition_hash\":\"456de9d91eff01f763f0424b26ee3f74b556cb6f434748415cf09ecb7107d7b3\",\"observed_at\":1797983972950,\"detail\":{\"cents\":500,\"payer\":\"org\"},\"content_hashes\":[],\"subject\":{\"work_item\":\"acme/app#8\",\"run_id\":\"ws_2259d08a-6de7-430f-9487-94af55c228fd\",\"attempt_id\":null,\"delegation_id\":\"dlg_af8baa98-c7d6-49b3-9752-a625977ac42d\",\"message_id\":null,\"verdict_id\":null,\"checkpoint_id\":null,\"target_run_id\":null,\"supersedes_seq\":null},\"schema_version\":1,\"org\":\"acme\",\"seq\":17,\"id\":\"evt_17\",\"run_seq\":2,\"recorded_at\":1797983972954,\"sensitive_digest\":null,\"prev_hash\":\"84adfe33c2073273e22951ae5410285ca5aa3a23a07d441a1bf6803f779f47a6\",\"event_hash\":\"9777bb7a9cfdf78291e9473de4475f65ddf7c7541daac2b6c637535abc486206\"}"
+      }
+    ],
+    [
+      "events",
+      {
+        "seq": 18,
+        "kind": "attempt_started",
+        "run_id": "ws_2259d08a-6de7-430f-9487-94af55c228fd",
+        "run_seq": 3,
+        "work_item": "acme/app#8",
+        "recorded_at": 1797983972954,
+        "prev_hash": "9777bb7a9cfdf78291e9473de4475f65ddf7c7541daac2b6c637535abc486206",
+        "event_hash": "2217da521d043edbec02d8563c4afa33ad550cdb998ea2ea837b31d1a7660d2e",
+        "envelope": "{\"kind\":\"attempt_started\",\"actor\":{\"kind\":\"human\",\"profile_id\":\"prof_f8a53b67-6953-43be-87e4-7cba0fe479eb\",\"agent_profile_id\":null},\"terminal_code\":null,\"failure_reason\":null,\"activity\":null,\"definition_hash\":\"456de9d91eff01f763f0424b26ee3f74b556cb6f434748415cf09ecb7107d7b3\",\"observed_at\":1797983972950,\"detail\":{\"ordinal\":1,\"start_reason\":\"initial\"},\"content_hashes\":[],\"subject\":{\"work_item\":\"acme/app#8\",\"run_id\":\"ws_2259d08a-6de7-430f-9487-94af55c228fd\",\"attempt_id\":\"ws_2259d08a-6de7-430f-9487-94af55c228fd.1\",\"delegation_id\":\"dlg_af8baa98-c7d6-49b3-9752-a625977ac42d\",\"message_id\":null,\"verdict_id\":null,\"checkpoint_id\":null,\"target_run_id\":null,\"supersedes_seq\":null},\"schema_version\":1,\"org\":\"acme\",\"seq\":18,\"id\":\"evt_18\",\"run_seq\":3,\"recorded_at\":1797983972954,\"sensitive_digest\":null,\"prev_hash\":\"9777bb7a9cfdf78291e9473de4475f65ddf7c7541daac2b6c637535abc486206\",\"event_hash\":\"2217da521d043edbec02d8563c4afa33ad550cdb998ea2ea837b31d1a7660d2e\"}"
+      }
+    ],
+    [
+      "events",
+      {
+        "seq": 19,
+        "kind": "run_started",
+        "run_id": "ws_2259d08a-6de7-430f-9487-94af55c228fd",
+        "run_seq": 4,
+        "work_item": "acme/app#8",
+        "recorded_at": 1797983972956,
+        "prev_hash": "2217da521d043edbec02d8563c4afa33ad550cdb998ea2ea837b31d1a7660d2e",
+        "event_hash": "9de9f451e343f73b17a69ab452ee9c18bb2294b1289b65529c9ce5e3a6136224",
+        "envelope": "{\"kind\":\"run_started\",\"actor\":{\"kind\":\"system\",\"profile_id\":null,\"agent_profile_id\":null},\"terminal_code\":null,\"failure_reason\":null,\"activity\":null,\"definition_hash\":\"456de9d91eff01f763f0424b26ee3f74b556cb6f434748415cf09ecb7107d7b3\",\"observed_at\":1797983972956,\"detail\":{\"state\":\"running\"},\"content_hashes\":[],\"subject\":{\"work_item\":\"acme/app#8\",\"run_id\":\"ws_2259d08a-6de7-430f-9487-94af55c228fd\",\"attempt_id\":null,\"delegation_id\":\"dlg_af8baa98-c7d6-49b3-9752-a625977ac42d\",\"message_id\":null,\"verdict_id\":null,\"checkpoint_id\":null,\"target_run_id\":null,\"supersedes_seq\":null},\"schema_version\":1,\"org\":\"acme\",\"seq\":19,\"id\":\"evt_19\",\"run_seq\":4,\"recorded_at\":1797983972956,\"sensitive_digest\":null,\"prev_hash\":\"2217da521d043edbec02d8563c4afa33ad550cdb998ea2ea837b31d1a7660d2e\",\"event_hash\":\"9de9f451e343f73b17a69ab452ee9c18bb2294b1289b65529c9ce5e3a6136224\"}"
+      }
+    ],
+    [
+      "events",
+      {
+        "seq": 20,
+        "kind": "checkpoint_created",
+        "run_id": "ws_2259d08a-6de7-430f-9487-94af55c228fd",
+        "run_seq": 5,
+        "work_item": "acme/app#8",
+        "recorded_at": 1797983972958,
+        "prev_hash": "9de9f451e343f73b17a69ab452ee9c18bb2294b1289b65529c9ce5e3a6136224",
+        "event_hash": "c5f93362dc6068a0d0cabfa349f5616b88446ed3be6763555375df3d644d7d39",
+        "envelope": "{\"kind\":\"checkpoint_created\",\"actor\":{\"kind\":\"system\",\"profile_id\":null,\"agent_profile_id\":null},\"subject\":{\"work_item\":\"acme/app#8\",\"run_id\":\"ws_2259d08a-6de7-430f-9487-94af55c228fd\",\"attempt_id\":\"ws_2259d08a-6de7-430f-9487-94af55c228fd.1\",\"delegation_id\":\"dlg_af8baa98-c7d6-49b3-9752-a625977ac42d\",\"message_id\":null,\"verdict_id\":null,\"checkpoint_id\":\"seal_2\",\"target_run_id\":null,\"supersedes_seq\":null},\"terminal_code\":null,\"failure_reason\":null,\"activity\":null,\"definition_hash\":null,\"observed_at\":1797983972957,\"detail\":{\"content_hash\":\"8ff9bd02f60f8261be1a52226e4c4db78e3b09dbbbc32fe0747bb89ee59c95b2\",\"scope_count\":1,\"repository\":\"acme/app\",\"end_ref\":null,\"patch_identity\":null,\"authored_paths_hash\":\"84da628c309b7d747130f56b7d4a4798da9e507911215404b7566724a6121473\",\"path_count\":1,\"scope_status\":\"error\",\"capture_failure\":\"diff_incomplete\",\"provider_end\":\"reported\",\"supersedes\":null,\"parent_seal\":null},\"content_hashes\":[],\"schema_version\":1,\"org\":\"acme\",\"seq\":20,\"id\":\"evt_20\",\"run_seq\":5,\"recorded_at\":1797983972958,\"sensitive_digest\":null,\"prev_hash\":\"9de9f451e343f73b17a69ab452ee9c18bb2294b1289b65529c9ce5e3a6136224\",\"event_hash\":\"c5f93362dc6068a0d0cabfa349f5616b88446ed3be6763555375df3d644d7d39\"}"
+      }
+    ],
+    [
+      "events",
+      {
+        "seq": 21,
+        "kind": "checkpoint_sealed",
+        "run_id": "ws_2259d08a-6de7-430f-9487-94af55c228fd",
+        "run_seq": 6,
+        "work_item": "acme/app#8",
+        "recorded_at": 1797983972958,
+        "prev_hash": "c5f93362dc6068a0d0cabfa349f5616b88446ed3be6763555375df3d644d7d39",
+        "event_hash": "1c97ce541191fcff461fb56b5000818465b8dedf7b10d947fa2e7a38ef004460",
+        "envelope": "{\"kind\":\"checkpoint_sealed\",\"actor\":{\"kind\":\"system\",\"profile_id\":null,\"agent_profile_id\":null},\"subject\":{\"work_item\":\"acme/app#8\",\"run_id\":\"ws_2259d08a-6de7-430f-9487-94af55c228fd\",\"attempt_id\":\"ws_2259d08a-6de7-430f-9487-94af55c228fd.1\",\"delegation_id\":\"dlg_af8baa98-c7d6-49b3-9752-a625977ac42d\",\"message_id\":null,\"verdict_id\":null,\"checkpoint_id\":\"seal_2\",\"target_run_id\":null,\"supersedes_seq\":null},\"terminal_code\":null,\"failure_reason\":null,\"activity\":null,\"definition_hash\":null,\"observed_at\":1797983972957,\"detail\":{\"content_hash\":\"8ff9bd02f60f8261be1a52226e4c4db78e3b09dbbbc32fe0747bb89ee59c95b2\",\"scope_count\":1,\"repository\":\"acme/app\",\"end_ref\":null,\"patch_identity\":null,\"authored_paths_hash\":\"84da628c309b7d747130f56b7d4a4798da9e507911215404b7566724a6121473\",\"path_count\":1,\"scope_status\":\"error\",\"capture_failure\":\"diff_incomplete\",\"provider_end\":\"reported\",\"supersedes\":null,\"parent_seal\":null},\"content_hashes\":[],\"schema_version\":1,\"org\":\"acme\",\"seq\":21,\"id\":\"evt_21\",\"run_seq\":6,\"recorded_at\":1797983972958,\"sensitive_digest\":null,\"prev_hash\":\"c5f93362dc6068a0d0cabfa349f5616b88446ed3be6763555375df3d644d7d39\",\"event_hash\":\"1c97ce541191fcff461fb56b5000818465b8dedf7b10d947fa2e7a38ef004460\"}"
+      }
+    ],
+    [
+      "events",
+      {
+        "seq": 22,
+        "kind": "checkpoint_settlement_recorded",
+        "run_id": "ws_2259d08a-6de7-430f-9487-94af55c228fd",
+        "run_seq": 7,
+        "work_item": "acme/app#8",
+        "recorded_at": 1797983972959,
+        "prev_hash": "1c97ce541191fcff461fb56b5000818465b8dedf7b10d947fa2e7a38ef004460",
+        "event_hash": "ac3a19eea5a54891422711b7e44732fccbb4a259b02271254c50e91f63dcd228",
+        "envelope": "{\"kind\":\"checkpoint_settlement_recorded\",\"actor\":{\"kind\":\"system\",\"profile_id\":null,\"agent_profile_id\":null},\"subject\":{\"work_item\":\"acme/app#8\",\"run_id\":\"ws_2259d08a-6de7-430f-9487-94af55c228fd\",\"attempt_id\":\"ws_2259d08a-6de7-430f-9487-94af55c228fd.1\",\"delegation_id\":\"dlg_af8baa98-c7d6-49b3-9752-a625977ac42d\",\"message_id\":null,\"verdict_id\":null,\"checkpoint_id\":\"seal_2\",\"target_run_id\":null,\"supersedes_seq\":null},\"terminal_code\":\"failed\",\"failure_reason\":\"evidence_unsettled\",\"activity\":null,\"definition_hash\":null,\"observed_at\":1797983972957,\"detail\":{\"state\":\"settlement_failed\",\"partial\":false,\"ready_count\":0,\"scope_count\":1},\"content_hashes\":[],\"schema_version\":1,\"org\":\"acme\",\"seq\":22,\"id\":\"evt_22\",\"run_seq\":7,\"recorded_at\":1797983972959,\"sensitive_digest\":null,\"prev_hash\":\"1c97ce541191fcff461fb56b5000818465b8dedf7b10d947fa2e7a38ef004460\",\"event_hash\":\"ac3a19eea5a54891422711b7e44732fccbb4a259b02271254c50e91f63dcd228\"}"
+      }
+    ],
+    [
+      "events",
+      {
+        "seq": 23,
+        "kind": "verdict_waiver_recorded",
+        "run_id": "ws_2259d08a-6de7-430f-9487-94af55c228fd",
+        "run_seq": 8,
+        "work_item": "acme/app#8",
+        "recorded_at": 1797983972960,
+        "prev_hash": "ac3a19eea5a54891422711b7e44732fccbb4a259b02271254c50e91f63dcd228",
+        "event_hash": "ebf13d96716e19a79e525f6be34895d9943fd952c3b9a34125a6c7837f1314a2",
+        "envelope": "{\"kind\":\"verdict_waiver_recorded\",\"actor\":{\"kind\":\"human\",\"profile_id\":\"prof_f8a53b67-6953-43be-87e4-7cba0fe479eb\",\"agent_profile_id\":null},\"subject\":{\"work_item\":\"acme/app#8\",\"run_id\":\"ws_2259d08a-6de7-430f-9487-94af55c228fd\",\"attempt_id\":null,\"delegation_id\":\"dlg_af8baa98-c7d6-49b3-9752-a625977ac42d\",\"message_id\":null,\"verdict_id\":null,\"checkpoint_id\":\"seal_2\",\"target_run_id\":null,\"supersedes_seq\":22},\"terminal_code\":null,\"failure_reason\":null,\"activity\":null,\"definition_hash\":null,\"observed_at\":1797983972959,\"detail\":{\"waiver_kind\":\"settlement\",\"waiver_id\":\"waiver_9668c46e-b44f-43b4-80b6-4a3a3cced6e8\",\"patch_identity\":\"wbdiff-v1:sha256:aa\",\"scopes\":1,\"reason_category\":\"other\",\"waived_by\":\"prof_f8a53b67-6953-43be-87e4-7cba0fe479eb\",\"own_run\":true},\"content_hashes\":[],\"schema_version\":1,\"org\":\"acme\",\"seq\":23,\"id\":\"evt_23\",\"run_seq\":8,\"recorded_at\":1797983972960,\"sensitive_digest\":\"4edf32e27c638de8abe4186754115d85234380250c1d4f257afa0c1a00c30bf4\",\"prev_hash\":\"ac3a19eea5a54891422711b7e44732fccbb4a259b02271254c50e91f63dcd228\",\"event_hash\":\"ebf13d96716e19a79e525f6be34895d9943fd952c3b9a34125a6c7837f1314a2\"}"
+      }
+    ],
+    [
+      "events",
+      {
+        "seq": 24,
+        "kind": "run_segment_started",
+        "run_id": "ws_rev",
+        "run_seq": 3,
+        "work_item": "acme/app#8",
+        "recorded_at": 1797983972962,
+        "prev_hash": "ebf13d96716e19a79e525f6be34895d9943fd952c3b9a34125a6c7837f1314a2",
+        "event_hash": "032458cace01185c0311a390ff6de009cf2ed6e2d1d058db8dbc60383ed08c9a",
+        "envelope": "{\"kind\":\"run_segment_started\",\"actor\":{\"kind\":\"system\",\"profile_id\":null,\"agent_profile_id\":null},\"subject\":{\"work_item\":\"acme/app#8\",\"run_id\":\"ws_rev\",\"attempt_id\":null,\"delegation_id\":null,\"message_id\":null,\"verdict_id\":null,\"checkpoint_id\":null,\"target_run_id\":null,\"supersedes_seq\":null},\"terminal_code\":null,\"failure_reason\":null,\"activity\":null,\"definition_hash\":null,\"observed_at\":1,\"detail\":{\"from_seq\":12,\"to_seq\":23},\"content_hashes\":[],\"schema_version\":1,\"org\":\"acme\",\"seq\":24,\"id\":\"evt_24\",\"run_seq\":3,\"recorded_at\":1797983972962,\"sensitive_digest\":null,\"prev_hash\":\"ebf13d96716e19a79e525f6be34895d9943fd952c3b9a34125a6c7837f1314a2\",\"event_hash\":\"032458cace01185c0311a390ff6de009cf2ed6e2d1d058db8dbc60383ed08c9a\"}"
+      }
+    ],
+    [
+      "events",
+      {
+        "seq": 25,
+        "kind": "verdict_recorded",
+        "run_id": "ws_rev",
+        "run_seq": 4,
+        "work_item": "acme/app#8",
+        "recorded_at": 1797983972962,
+        "prev_hash": "032458cace01185c0311a390ff6de009cf2ed6e2d1d058db8dbc60383ed08c9a",
+        "event_hash": "c68935184bb464cd9c18e5e4e65737df3ac7fdf496f99a554ccc0ff2fe69660b",
+        "envelope": "{\"kind\":\"verdict_recorded\",\"actor\":{\"kind\":\"system\",\"profile_id\":null,\"agent_profile_id\":null},\"subject\":{\"work_item\":\"acme/app#8\",\"run_id\":\"ws_rev\",\"attempt_id\":null,\"delegation_id\":null,\"message_id\":null,\"verdict_id\":\"vrd_6748816a6b203b95763b8e2ad7c037ffe5e99486685ead0efc126e05b96c2361\",\"checkpoint_id\":null,\"target_run_id\":null,\"supersedes_seq\":null},\"terminal_code\":null,\"failure_reason\":null,\"activity\":null,\"definition_hash\":null,\"observed_at\":1,\"detail\":{\"status\":\"pass\",\"patch_identity\":\"wbdiff-v1:sha256:abc\",\"content_hash\":\"6748816a6b203b95763b8e2ad7c037ffe5e99486685ead0efc126e05b96c2361\",\"producer_kind\":\"reviewer_run\",\"placement\":\"cloud\",\"agent_profile\":\"reviewer:anthropic:claude:opus:cc\",\"author_agent_profile\":\"writer:anthropic:claude:opus:cc\",\"same_family\":true,\"grade\":2,\"finding_blocking\":0,\"finding_minor\":0,\"finding_nit\":0,\"head_sha\":\"h\"},\"content_hashes\":[],\"schema_version\":1,\"org\":\"acme\",\"seq\":25,\"id\":\"evt_25\",\"run_seq\":4,\"recorded_at\":1797983972962,\"sensitive_digest\":null,\"prev_hash\":\"032458cace01185c0311a390ff6de009cf2ed6e2d1d058db8dbc60383ed08c9a\",\"event_hash\":\"c68935184bb464cd9c18e5e4e65737df3ac7fdf496f99a554ccc0ff2fe69660b\"}"
+      }
+    ],
+    [
+      "events",
+      {
+        "seq": 26,
+        "kind": "verdict_recorded",
+        "run_id": "ws_rev",
+        "run_seq": 5,
+        "work_item": "acme/app#8",
+        "recorded_at": 1797983972963,
+        "prev_hash": "c68935184bb464cd9c18e5e4e65737df3ac7fdf496f99a554ccc0ff2fe69660b",
+        "event_hash": "a0da49b110421de67049a25e2c2a980e33446bedd0cd4cac5f3ab8120d893299",
+        "envelope": "{\"kind\":\"verdict_recorded\",\"actor\":{\"kind\":\"system\",\"profile_id\":null,\"agent_profile_id\":null},\"subject\":{\"work_item\":\"acme/app#8\",\"run_id\":\"ws_rev\",\"attempt_id\":null,\"delegation_id\":null,\"message_id\":null,\"verdict_id\":\"vrd_0ece3cb7763b91548f0a0894fe41ca793563f3d126deb33ecb7d531cec04cd4c\",\"checkpoint_id\":null,\"target_run_id\":null,\"supersedes_seq\":null},\"terminal_code\":null,\"failure_reason\":null,\"activity\":null,\"definition_hash\":null,\"observed_at\":1,\"detail\":{\"status\":\"pass\",\"patch_identity\":\"wbdiff-v1:sha256:abc\",\"content_hash\":\"0ece3cb7763b91548f0a0894fe41ca793563f3d126deb33ecb7d531cec04cd4c\",\"producer_kind\":\"reviewer_run\",\"placement\":\"cloud\",\"agent_profile\":\"reviewer:anthropic:claude:opus:cc\",\"author_agent_profile\":\"writer:anthropic:claude:opus:cc\",\"same_family\":true,\"grade\":2,\"finding_blocking\":0,\"finding_minor\":0,\"finding_nit\":0,\"head_sha\":\"cccccccccccccccccccccccccccccccccccccccc\",\"old_head\":\"h\",\"new_head\":\"cccccccccccccccccccccccccccccccccccccccc\",\"old_base\":\"b\",\"new_base\":\"dddddddddddddddddddddddddddddddddddddddd\"},\"content_hashes\":[],\"schema_version\":1,\"org\":\"acme\",\"seq\":26,\"id\":\"evt_26\",\"run_seq\":5,\"recorded_at\":1797983972963,\"sensitive_digest\":null,\"prev_hash\":\"c68935184bb464cd9c18e5e4e65737df3ac7fdf496f99a554ccc0ff2fe69660b\",\"event_hash\":\"a0da49b110421de67049a25e2c2a980e33446bedd0cd4cac5f3ab8120d893299\"}"
+      }
+    ],
+    [
+      "events",
+      {
+        "seq": 27,
+        "kind": "verdict_superseded",
+        "run_id": null,
+        "run_seq": null,
+        "work_item": "acme/app#8",
+        "recorded_at": 1797983972963,
+        "prev_hash": "a0da49b110421de67049a25e2c2a980e33446bedd0cd4cac5f3ab8120d893299",
+        "event_hash": "142a8ee1bb43a4e2c50ecac34fcbbc14b668b5a2546b24a9038807bad73540f8",
+        "envelope": "{\"kind\":\"verdict_superseded\",\"actor\":{\"kind\":\"system\",\"profile_id\":null,\"agent_profile_id\":null},\"subject\":{\"work_item\":\"acme/app#8\",\"run_id\":null,\"attempt_id\":null,\"delegation_id\":null,\"message_id\":null,\"verdict_id\":\"vrd_6748816a6b203b95763b8e2ad7c037ffe5e99486685ead0efc126e05b96c2361\",\"checkpoint_id\":null,\"target_run_id\":null,\"supersedes_seq\":25},\"terminal_code\":\"superseded\",\"failure_reason\":null,\"activity\":null,\"definition_hash\":null,\"observed_at\":1,\"detail\":{\"superseded_by\":\"vrd_0ece3cb7763b91548f0a0894fe41ca793563f3d126deb33ecb7d531cec04cd4c\"},\"content_hashes\":[],\"schema_version\":1,\"org\":\"acme\",\"seq\":27,\"id\":\"evt_27\",\"run_seq\":null,\"recorded_at\":1797983972963,\"sensitive_digest\":null,\"prev_hash\":\"a0da49b110421de67049a25e2c2a980e33446bedd0cd4cac5f3ab8120d893299\",\"event_hash\":\"142a8ee1bb43a4e2c50ecac34fcbbc14b668b5a2546b24a9038807bad73540f8\"}"
+      }
+    ],
+    [
+      "events",
+      {
+        "seq": 28,
+        "kind": "run_segment_started",
+        "run_id": "ws_2259d08a-6de7-430f-9487-94af55c228fd",
+        "run_seq": 9,
+        "work_item": "acme/app#8",
+        "recorded_at": 1797983972964,
+        "prev_hash": "142a8ee1bb43a4e2c50ecac34fcbbc14b668b5a2546b24a9038807bad73540f8",
+        "event_hash": "0159efbbb06d2f483910111e091a59a6536271017ba59e6eb06e484b19026bfc",
+        "envelope": "{\"kind\":\"run_segment_started\",\"actor\":{\"kind\":\"system\",\"profile_id\":null,\"agent_profile_id\":null},\"subject\":{\"work_item\":\"acme/app#8\",\"run_id\":\"ws_2259d08a-6de7-430f-9487-94af55c228fd\",\"attempt_id\":null,\"delegation_id\":null,\"message_id\":null,\"verdict_id\":null,\"checkpoint_id\":null,\"target_run_id\":null,\"supersedes_seq\":null},\"terminal_code\":null,\"failure_reason\":null,\"activity\":null,\"definition_hash\":null,\"observed_at\":1797983972964,\"detail\":{\"from_seq\":24,\"to_seq\":27},\"content_hashes\":[],\"schema_version\":1,\"org\":\"acme\",\"seq\":28,\"id\":\"evt_28\",\"run_seq\":9,\"recorded_at\":1797983972964,\"sensitive_digest\":null,\"prev_hash\":\"142a8ee1bb43a4e2c50ecac34fcbbc14b668b5a2546b24a9038807bad73540f8\",\"event_hash\":\"0159efbbb06d2f483910111e091a59a6536271017ba59e6eb06e484b19026bfc\"}"
+      }
+    ],
+    [
+      "events",
+      {
+        "seq": 29,
+        "kind": "verdict_waiver_recorded",
+        "run_id": "ws_2259d08a-6de7-430f-9487-94af55c228fd",
+        "run_seq": 10,
+        "work_item": "acme/app#8",
+        "recorded_at": 1797983972965,
+        "prev_hash": "0159efbbb06d2f483910111e091a59a6536271017ba59e6eb06e484b19026bfc",
+        "event_hash": "5de82dba3d8ae27f5a397d5b3936f5f25a4dd28293f94d6c0784ce0e1cdf8782",
+        "envelope": "{\"kind\":\"verdict_waiver_recorded\",\"actor\":{\"kind\":\"human\",\"profile_id\":\"prof_f8a53b67-6953-43be-87e4-7cba0fe479eb\",\"agent_profile_id\":null},\"subject\":{\"work_item\":\"acme/app#8\",\"run_id\":\"ws_2259d08a-6de7-430f-9487-94af55c228fd\",\"attempt_id\":null,\"delegation_id\":\"dlg_af8baa98-c7d6-49b3-9752-a625977ac42d\",\"message_id\":null,\"verdict_id\":null,\"checkpoint_id\":\"seal_2\",\"target_run_id\":null,\"supersedes_seq\":23},\"terminal_code\":null,\"failure_reason\":null,\"activity\":null,\"definition_hash\":null,\"observed_at\":1797983972964,\"detail\":{\"waiver_kind\":\"settlement_withdrawn\",\"waiver_id\":\"waiver_9668c46e-b44f-43b4-80b6-4a3a3cced6e8\"},\"content_hashes\":[],\"schema_version\":1,\"org\":\"acme\",\"seq\":29,\"id\":\"evt_29\",\"run_seq\":10,\"recorded_at\":1797983972965,\"sensitive_digest\":null,\"prev_hash\":\"0159efbbb06d2f483910111e091a59a6536271017ba59e6eb06e484b19026bfc\",\"event_hash\":\"5de82dba3d8ae27f5a397d5b3936f5f25a4dd28293f94d6c0784ce0e1cdf8782\"}"
+      }
+    ],
+    [
+      "events",
+      {
+        "seq": 30,
+        "kind": "delegation_narrowed",
+        "run_id": null,
+        "run_seq": null,
+        "work_item": "acme/app#7",
+        "recorded_at": 1797983972966,
+        "prev_hash": "5de82dba3d8ae27f5a397d5b3936f5f25a4dd28293f94d6c0784ce0e1cdf8782",
+        "event_hash": "dcff7cbf58ffb16443efa623664cd5095ab0572d9db9cf1b63ff5c060f1d3a0c",
+        "envelope": "{\"kind\":\"delegation_narrowed\",\"actor\":{\"kind\":\"human\",\"profile_id\":\"prof_00000000-0000-4000-8000-000000000042\",\"agent_profile_id\":null},\"subject\":{\"work_item\":\"acme/app#7\",\"repo_id\":\"repo_d0fa0d61-d361-4ab2-9a04-26e9e86b81c1\",\"repo_binding\":\"[\\\"github\\\",\\\"github.com\\\",\\\"7\\\"]\",\"item_kind\":\"issue\",\"item_id\":\"7\",\"run_id\":null,\"attempt_id\":null,\"delegation_id\":\"dlg_5c899f3a-206e-4cb9-b9c4-e2d06f17b1d7\",\"message_id\":null,\"verdict_id\":null,\"checkpoint_id\":null,\"target_run_id\":null,\"supersedes_seq\":null},\"terminal_code\":null,\"failure_reason\":null,\"activity\":null,\"definition_hash\":null,\"observed_at\":1797983972965,\"detail\":{\"term\":\"budgetCeilingCents\",\"value\":400},\"content_hashes\":[],\"schema_version\":1,\"org\":\"acme\",\"seq\":30,\"id\":\"evt_30\",\"run_seq\":null,\"recorded_at\":1797983972966,\"sensitive_digest\":null,\"prev_hash\":\"5de82dba3d8ae27f5a397d5b3936f5f25a4dd28293f94d6c0784ce0e1cdf8782\",\"event_hash\":\"dcff7cbf58ffb16443efa623664cd5095ab0572d9db9cf1b63ff5c060f1d3a0c\"}"
+      }
+    ],
+    [
+      "events",
+      {
+        "seq": 31,
+        "kind": "delegation_narrowed",
+        "run_id": null,
+        "run_seq": null,
+        "work_item": "acme/app#8",
+        "recorded_at": 1797983972967,
+        "prev_hash": "dcff7cbf58ffb16443efa623664cd5095ab0572d9db9cf1b63ff5c060f1d3a0c",
+        "event_hash": "4b621741040159dc00bc00f019c14f66f6afbbe39eb935d834be0186f009cdb8",
+        "envelope": "{\"kind\":\"delegation_narrowed\",\"actor\":{\"kind\":\"human\",\"profile_id\":\"prof_00000000-0000-4000-8000-000000000042\",\"agent_profile_id\":null},\"subject\":{\"work_item\":\"acme/app#8\",\"run_id\":null,\"attempt_id\":null,\"delegation_id\":\"dlg_af8baa98-c7d6-49b3-9752-a625977ac42d\",\"message_id\":null,\"verdict_id\":null,\"checkpoint_id\":null,\"target_run_id\":null,\"supersedes_seq\":null},\"terminal_code\":null,\"failure_reason\":null,\"activity\":null,\"definition_hash\":null,\"observed_at\":1797983972966,\"detail\":{\"term\":\"budgetCeilingCents\",\"value\":400},\"content_hashes\":[],\"schema_version\":1,\"org\":\"acme\",\"seq\":31,\"id\":\"evt_31\",\"run_seq\":null,\"recorded_at\":1797983972967,\"sensitive_digest\":null,\"prev_hash\":\"dcff7cbf58ffb16443efa623664cd5095ab0572d9db9cf1b63ff5c060f1d3a0c\",\"event_hash\":\"4b621741040159dc00bc00f019c14f66f6afbbe39eb935d834be0186f009cdb8\"}"
+      }
+    ],
+    [
+      "events",
+      {
+        "seq": 32,
+        "kind": "delegation_superseded",
+        "run_id": null,
+        "run_seq": null,
+        "work_item": "acme/app#7",
+        "recorded_at": 1797983972969,
+        "prev_hash": "4b621741040159dc00bc00f019c14f66f6afbbe39eb935d834be0186f009cdb8",
+        "event_hash": "676121020f4ad73cb190163f7cb4cfb831cc184f375597538fa49aa8af873137",
+        "envelope": "{\"kind\":\"delegation_superseded\",\"actor\":{\"kind\":\"human\",\"profile_id\":\"prof_00000000-0000-4000-8000-000000000042\",\"agent_profile_id\":null},\"subject\":{\"work_item\":\"acme/app#7\",\"repo_id\":\"repo_d0fa0d61-d361-4ab2-9a04-26e9e86b81c1\",\"repo_binding\":\"[\\\"github\\\",\\\"github.com\\\",\\\"7\\\"]\",\"item_kind\":\"issue\",\"item_id\":\"7\",\"run_id\":null,\"attempt_id\":null,\"delegation_id\":\"dlg_5c899f3a-206e-4cb9-b9c4-e2d06f17b1d7\",\"message_id\":null,\"verdict_id\":null,\"checkpoint_id\":null,\"target_run_id\":null,\"supersedes_seq\":null},\"terminal_code\":\"superseded\",\"failure_reason\":null,\"activity\":null,\"definition_hash\":null,\"observed_at\":1797983972967,\"detail\":{\"superseded_by\":\"dlg_next\"},\"content_hashes\":[],\"schema_version\":1,\"org\":\"acme\",\"seq\":32,\"id\":\"evt_32\",\"run_seq\":null,\"recorded_at\":1797983972969,\"sensitive_digest\":null,\"prev_hash\":\"4b621741040159dc00bc00f019c14f66f6afbbe39eb935d834be0186f009cdb8\",\"event_hash\":\"676121020f4ad73cb190163f7cb4cfb831cc184f375597538fa49aa8af873137\"}"
+      }
+    ],
+    [
+      "events",
+      {
+        "seq": 33,
+        "kind": "delegation_granted",
+        "run_id": null,
+        "run_seq": null,
+        "work_item": "acme/app#7",
+        "recorded_at": 1797983972970,
+        "prev_hash": "676121020f4ad73cb190163f7cb4cfb831cc184f375597538fa49aa8af873137",
+        "event_hash": "a3dd2e66325a9488842c66d9532737ad0af8311fa03f2f61e22d3f9d4ff12d02",
+        "envelope": "{\"kind\":\"delegation_granted\",\"actor\":{\"kind\":\"human\",\"profile_id\":\"prof_00000000-0000-4000-8000-000000000042\",\"agent_profile_id\":null},\"subject\":{\"work_item\":\"acme/app#7\",\"repo_id\":\"repo_d0fa0d61-d361-4ab2-9a04-26e9e86b81c1\",\"repo_binding\":\"[\\\"github\\\",\\\"github.com\\\",\\\"7\\\"]\",\"item_kind\":\"issue\",\"item_id\":\"7\",\"run_id\":null,\"attempt_id\":null,\"delegation_id\":\"dlg_next\",\"message_id\":null,\"verdict_id\":null,\"checkpoint_id\":null,\"target_run_id\":null,\"supersedes_seq\":null},\"terminal_code\":null,\"failure_reason\":null,\"activity\":null,\"definition_hash\":null,\"observed_at\":1797983972967,\"detail\":{\"delegation_kind\":\"self\",\"terms_hash\":\"6ecfc1a910b96336f995a33388efe3b28bc383d33a86125ad39647666b6a50fe\",\"delegator\":\"prof_00000000-0000-4000-8000-000000000042\",\"repo\":\"acme/app\",\"payer\":\"org\",\"budget_cents\":500,\"expires_at\":1797987572967,\"max_write_runs\":3,\"bits\":\"{\\\"edit\\\":true,\\\"shell\\\":false,\\\"network\\\":false,\\\"externalWrite\\\":true,\\\"merge\\\":false}\",\"model\":\"model-a\",\"models\":\"model-a\",\"supersedes\":\"dlg_5c899f3a-206e-4cb9-b9c4-e2d06f17b1d7\",\"envelope_hash\":null,\"sources\":null},\"content_hashes\":[],\"schema_version\":1,\"org\":\"acme\",\"seq\":33,\"id\":\"evt_33\",\"run_seq\":null,\"recorded_at\":1797983972970,\"sensitive_digest\":null,\"prev_hash\":\"676121020f4ad73cb190163f7cb4cfb831cc184f375597538fa49aa8af873137\",\"event_hash\":\"a3dd2e66325a9488842c66d9532737ad0af8311fa03f2f61e22d3f9d4ff12d02\"}"
+      }
+    ],
+    [
+      "repositories",
+      { "id": "repo_d0fa0d61-d361-4ab2-9a04-26e9e86b81c1", "created_at": 1797983972875, "provider_created_at": null }
+    ],
+    [
+      "repository_bindings",
+      {
+        "kind": "github",
+        "instance": "github.com",
+        "binding_id": "7",
+        "repo_id": "repo_d0fa0d61-d361-4ab2-9a04-26e9e86b81c1",
+        "bound_at": 1797983972875
+      }
+    ],
+    [
+      "repository_names",
+      {
+        "seq": 1,
+        "kind": "github",
+        "instance": "github.com",
+        "name": "acme/app",
+        "name_key": "acme/app",
+        "repo_id": "repo_d0fa0d61-d361-4ab2-9a04-26e9e86b81c1",
+        "first_seen": 1797983972873,
+        "last_seen": 1797983972873
+      }
+    ],
+    [
+      "repository_runs",
+      {
+        "run_id": "ws_493ad718-7288-4d5b-a020-e4c83ddc97ce",
+        "repo_id": "repo_d0fa0d61-d361-4ab2-9a04-26e9e86b81c1",
+        "asked_name": "acme/app",
+        "at": 1797983972870
+      }
+    ],
+    ["seal_meta", { "id": 1, "since": 1797983972878 }],
+    [
+      "seal_waiver_revocations",
+      {
+        "waiver_id": "waiver_075e43f7-60c3-412f-b02f-e9fe0714a0e9",
+        "detail": "{\"id\":\"revocation_90ea7a53-a20b-4e49-8d5b-8e850b268281\",\"org\":\"acme\",\"runId\":\"ws_493ad718-7288-4d5b-a020-e4c83ddc97ce\",\"waiverId\":\"waiver_075e43f7-60c3-412f-b02f-e9fe0714a0e9\",\"withdrawnBy\":\"prof_f8a53b67-6953-43be-87e4-7cba0fe479eb\",\"signedAt\":1797983972935,\"signature\":\"3f116bc99d164eb9f4d8bad6d57f10ad419c0118169bd0eb964cb58731f19988\"}"
+      }
+    ],
+    [
+      "seal_waiver_revocations",
+      {
+        "waiver_id": "waiver_9668c46e-b44f-43b4-80b6-4a3a3cced6e8",
+        "detail": "{\"id\":\"revocation_cd80f6bb-31fd-4a20-a328-f1a1af20bdbe\",\"org\":\"acme\",\"runId\":\"ws_2259d08a-6de7-430f-9487-94af55c228fd\",\"waiverId\":\"waiver_9668c46e-b44f-43b4-80b6-4a3a3cced6e8\",\"withdrawnBy\":\"prof_f8a53b67-6953-43be-87e4-7cba0fe479eb\",\"signedAt\":1797983972964,\"signature\":\"8bde35e7bbf85f75010c6b4f225e4ab15c95101259953d0b6ffd7a3a930ae01e\"}"
+      }
+    ],
+    [
+      "seal_waivers",
+      {
+        "id": "waiver_075e43f7-60c3-412f-b02f-e9fe0714a0e9",
+        "run_id": "ws_493ad718-7288-4d5b-a020-e4c83ddc97ce",
+        "signed_at": 1797983972915,
+        "detail": "{\"id\":\"waiver_075e43f7-60c3-412f-b02f-e9fe0714a0e9\",\"runId\":\"ws_493ad718-7288-4d5b-a020-e4c83ddc97ce\",\"sealId\":\"seal_1\",\"patchIdentity\":\"wbdiff-v1:sha256:aa\",\"headSha\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"scopes\":[\"acme/app\"],\"waivedBy\":\"prof_f8a53b67-6953-43be-87e4-7cba0fe479eb\",\"reasonCategory\":\"other\",\"signedAt\":1797983972915,\"expiresAt\":1798588772915,\"scopeRefs\":[{\"repo\":\"repo_d0fa0d61-d361-4ab2-9a04-26e9e86b81c1\",\"binding\":{\"provider\":{\"kind\":\"github\",\"instance\":\"github.com\"},\"id\":\"7\"}}],\"org\":\"acme\",\"supersedes\":8,\"whyDigest\":\"a6dfc911785834128043c3c03a874a925ac3e4f00dd8a0862cac209e760a3952\",\"signature\":\"ad868c0c38d846f040d57b1c4a3ab2475a9df11dac85b6b678fceb716b19ae45\"}"
+      }
+    ],
+    [
+      "seal_waivers",
+      {
+        "id": "waiver_9668c46e-b44f-43b4-80b6-4a3a3cced6e8",
+        "run_id": "ws_2259d08a-6de7-430f-9487-94af55c228fd",
+        "signed_at": 1797983972959,
+        "detail": "{\"id\":\"waiver_9668c46e-b44f-43b4-80b6-4a3a3cced6e8\",\"runId\":\"ws_2259d08a-6de7-430f-9487-94af55c228fd\",\"sealId\":\"seal_2\",\"patchIdentity\":\"wbdiff-v1:sha256:aa\",\"headSha\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"scopes\":[\"acme/app\"],\"waivedBy\":\"prof_f8a53b67-6953-43be-87e4-7cba0fe479eb\",\"reasonCategory\":\"other\",\"signedAt\":1797983972959,\"expiresAt\":1798588772959,\"org\":\"acme\",\"supersedes\":22,\"whyDigest\":\"392a08c1ee08e43a51134d36d9f3d03aaa9b1694e654df84aa6d8e6051be4c3d\",\"signature\":\"2c195b8f02b45c35554c27e20fb7bbdc0a518bcb17dd4659e48c7c003b516454\"}"
+      }
+    ],
+    [
+      "seals",
+      {
+        "id": "seal_1",
+        "content_hash": "4ed32f0c152c904be73c7294bf92697b848de81d7e2afcdca4d236ef93a741c5",
+        "run_id": "ws_493ad718-7288-4d5b-a020-e4c83ddc97ce",
+        "delegation_id": "dlg_5c899f3a-206e-4cb9-b9c4-e2d06f17b1d7",
+        "supersedes_seal_id": null,
+        "captured_at": 1797983972909,
+        "detail": "{\"id\":\"seal_1\",\"org\":\"acme\",\"delegationId\":\"dlg_5c899f3a-206e-4cb9-b9c4-e2d06f17b1d7\",\"runId\":\"ws_493ad718-7288-4d5b-a020-e4c83ddc97ce\",\"attemptId\":\"ws_493ad718-7288-4d5b-a020-e4c83ddc97ce.1\",\"parentSealId\":null,\"supersedesSealId\":null,\"definitionHash\":null,\"providerEnd\":\"reported\",\"scopes\":[{\"repository\":\"acme/app\",\"branch\":\"wboard-1\",\"baselineRef\":null,\"diffBase\":\"base\",\"endRef\":null,\"patchIdentity\":null,\"authoredPaths\":[\"a.ts\"],\"authoredPathsHash\":\"84da628c309b7d747130f56b7d4a4798da9e507911215404b7566724a6121473\",\"attribution\":\"three_dot_compare\",\"observed\":\"pushed_refs_only\",\"status\":\"error\",\"failure\":\"diff_incomplete\",\"repositoryRef\":{\"repo\":\"repo_d0fa0d61-d361-4ab2-9a04-26e9e86b81c1\",\"binding\":{\"provider\":{\"kind\":\"github\",\"instance\":\"github.com\"},\"id\":\"7\"}}}],\"noScopeReason\":null,\"capturedAt\":1797983972909,\"contentHash\":\"4ed32f0c152c904be73c7294bf92697b848de81d7e2afcdca4d236ef93a741c5\"}"
+      }
+    ],
+    [
+      "seals",
+      {
+        "id": "seal_2",
+        "content_hash": "8ff9bd02f60f8261be1a52226e4c4db78e3b09dbbbc32fe0747bb89ee59c95b2",
+        "run_id": "ws_2259d08a-6de7-430f-9487-94af55c228fd",
+        "delegation_id": "dlg_af8baa98-c7d6-49b3-9752-a625977ac42d",
+        "supersedes_seal_id": null,
+        "captured_at": 1797983972957,
+        "detail": "{\"id\":\"seal_2\",\"org\":\"acme\",\"delegationId\":\"dlg_af8baa98-c7d6-49b3-9752-a625977ac42d\",\"runId\":\"ws_2259d08a-6de7-430f-9487-94af55c228fd\",\"attemptId\":\"ws_2259d08a-6de7-430f-9487-94af55c228fd.1\",\"parentSealId\":null,\"supersedesSealId\":null,\"definitionHash\":null,\"providerEnd\":\"reported\",\"scopes\":[{\"repository\":\"acme/app\",\"branch\":\"wboard-1\",\"baselineRef\":null,\"diffBase\":\"base\",\"endRef\":null,\"patchIdentity\":null,\"authoredPaths\":[\"a.ts\"],\"authoredPathsHash\":\"84da628c309b7d747130f56b7d4a4798da9e507911215404b7566724a6121473\",\"attribution\":\"three_dot_compare\",\"observed\":\"pushed_refs_only\",\"status\":\"error\",\"failure\":\"diff_incomplete\"}],\"noScopeReason\":null,\"capturedAt\":1797983972957,\"contentHash\":\"8ff9bd02f60f8261be1a52226e4c4db78e3b09dbbbc32fe0747bb89ee59c95b2\"}"
+      }
+    ],
+    [
+      "sessions",
+      {
+        "id": "ws_493ad718-7288-4d5b-a020-e4c83ddc97ce",
+        "task": "acme/app#7",
+        "user_id": 42,
+        "state": "completed",
+        "intent_key": "42|acme/app#7|org|claude-sonnet-5-5|29966399",
+        "started_at": 1797983972870,
+        "detail": "{\"id\":\"ws_493ad718-7288-4d5b-a020-e4c83ddc97ce\",\"task\":\"acme/app#7\",\"userId\":42,\"pilot\":\"ada\",\"githubActor\":\"ada\",\"adapter\":\"fake\",\"kind\":\"cloud\",\"harness\":\"claude\",\"model\":\"claude-sonnet-5-5\",\"payer\":\"org\",\"nativeId\":\"fake_1\",\"state\":\"completed\",\"capabilities\":{\"canPushMessage\":true,\"canPollInbox\":false,\"canInterrupt\":true,\"canResume\":true,\"reportsUsage\":true,\"reportsCost\":false,\"deliveryLatencyMs\":0},\"budgetCents\":500,\"intentKey\":\"42|acme/app#7|org|claude-sonnet-5-5|29966399\",\"startedAt\":1797983972870,\"heartbeatAt\":1797983972904,\"attempts\":[{\"id\":\"ws_493ad718-7288-4d5b-a020-e4c83ddc97ce.1\",\"runId\":\"ws_493ad718-7288-4d5b-a020-e4c83ddc97ce\",\"ordinal\":1,\"reason\":\"initial\",\"status\":\"running\",\"startedAt\":1797983972870,\"started\":{\"adapter\":\"fake\",\"harness\":\"claude\",\"model\":\"claude-sonnet-5-5\",\"ceiling\":{\"edit\":true,\"shell\":false,\"network\":false,\"externalWrite\":true,\"merge\":false},\"effective\":{\"edit\":true,\"shell\":false,\"network\":false,\"externalWrite\":true,\"merge\":false}},\"native\":{\"instance\":\"fake\",\"session\":\"fake_1\",\"strength\":\"strong\"}}],\"delegation\":\"dlg_5c899f3a-206e-4cb9-b9c4-e2d06f17b1d7\",\"profile\":\"prof_f8a53b67-6953-43be-87e4-7cba0fe479eb\",\"definition\":{\"hash\":\"456de9d91eff01f763f0424b26ee3f74b556cb6f434748415cf09ecb7107d7b3\",\"envelope\":\"d94943db120a4005f38f3002e9c5155c1a3878efaa112da4fa469da5b8c56413\"},\"meta\":{\"fake\":{\"key\":\"42|acme/app#7|org|claude-sonnet-5-5|29966399\"}},\"endedAt\":1797983973957}",
+        "delegation": "dlg_5c899f3a-206e-4cb9-b9c4-e2d06f17b1d7",
+        "legacy": 0,
+        "profile": "prof_f8a53b67-6953-43be-87e4-7cba0fe479eb"
+      }
+    ],
+    [
+      "sessions",
+      {
+        "id": "ws_2259d08a-6de7-430f-9487-94af55c228fd",
+        "task": "acme/app#8",
+        "user_id": 42,
+        "state": "completed",
+        "intent_key": "42|acme/app#8|org|claude-sonnet-5-5|29966399",
+        "started_at": 1797983972950,
+        "detail": "{\"id\":\"ws_2259d08a-6de7-430f-9487-94af55c228fd\",\"task\":\"acme/app#8\",\"userId\":42,\"pilot\":\"ada\",\"githubActor\":\"ada\",\"adapter\":\"fake\",\"kind\":\"cloud\",\"harness\":\"claude\",\"model\":\"claude-sonnet-5-5\",\"payer\":\"org\",\"nativeId\":\"fake_2\",\"state\":\"completed\",\"capabilities\":{\"canPushMessage\":true,\"canPollInbox\":false,\"canInterrupt\":true,\"canResume\":true,\"reportsUsage\":true,\"reportsCost\":false,\"deliveryLatencyMs\":0},\"budgetCents\":500,\"intentKey\":\"42|acme/app#8|org|claude-sonnet-5-5|29966399\",\"startedAt\":1797983972950,\"heartbeatAt\":1797983972956,\"attempts\":[{\"id\":\"ws_2259d08a-6de7-430f-9487-94af55c228fd.1\",\"runId\":\"ws_2259d08a-6de7-430f-9487-94af55c228fd\",\"ordinal\":1,\"reason\":\"initial\",\"status\":\"running\",\"startedAt\":1797983972950,\"started\":{\"adapter\":\"fake\",\"harness\":\"claude\",\"model\":\"claude-sonnet-5-5\",\"ceiling\":{\"edit\":true,\"shell\":false,\"network\":false,\"externalWrite\":true,\"merge\":false},\"effective\":{\"edit\":true,\"shell\":false,\"network\":false,\"externalWrite\":true,\"merge\":false}},\"native\":{\"instance\":\"fake\",\"session\":\"fake_2\",\"strength\":\"strong\"}}],\"delegation\":\"dlg_af8baa98-c7d6-49b3-9752-a625977ac42d\",\"profile\":\"prof_f8a53b67-6953-43be-87e4-7cba0fe479eb\",\"definition\":{\"hash\":\"456de9d91eff01f763f0424b26ee3f74b556cb6f434748415cf09ecb7107d7b3\",\"envelope\":\"d94943db120a4005f38f3002e9c5155c1a3878efaa112da4fa469da5b8c56413\"},\"meta\":{\"fake\":{\"key\":\"42|acme/app#8|org|claude-sonnet-5-5|29966399\"}},\"endedAt\":1797983973957}",
+        "delegation": "dlg_af8baa98-c7d6-49b3-9752-a625977ac42d",
+        "legacy": 0,
+        "profile": "prof_f8a53b67-6953-43be-87e4-7cba0fe479eb"
+      }
+    ],
+    [
+      "spend",
+      {
+        "session": "fake_1",
+        "task": "acme/app#7",
+        "user_id": 42,
+        "payer": "org",
+        "cents": 0,
+        "cap_cents": 500,
+        "started_at": 1797983972870,
+        "ended_at": null,
+        "detail": "{\"session\":\"fake_1\",\"task\":\"acme/app#7\",\"userId\":42,\"login\":\"ada\",\"payer\":\"org\",\"model\":\"claude-sonnet-5-5\",\"harness\":\"claude-managed\",\"startedAt\":1797983972870,\"capCents\":500,\"delegation\":\"dlg_5c899f3a-206e-4cb9-b9c4-e2d06f17b1d7\",\"inputTokens\":0,\"outputTokens\":0,\"cacheReadTokens\":0,\"cacheWriteTokens\":0,\"activeSeconds\":0,\"cents\":0}"
+      }
+    ],
+    [
+      "spend",
+      {
+        "session": "fake_2",
+        "task": "acme/app#8",
+        "user_id": 42,
+        "payer": "org",
+        "cents": 0,
+        "cap_cents": 500,
+        "started_at": 1797983972950,
+        "ended_at": null,
+        "detail": "{\"session\":\"fake_2\",\"task\":\"acme/app#8\",\"userId\":42,\"login\":\"ada\",\"payer\":\"org\",\"model\":\"claude-sonnet-5-5\",\"harness\":\"claude-managed\",\"startedAt\":1797983972950,\"capCents\":500,\"delegation\":\"dlg_af8baa98-c7d6-49b3-9752-a625977ac42d\",\"inputTokens\":0,\"outputTokens\":0,\"cacheReadTokens\":0,\"cacheWriteTokens\":0,\"activeSeconds\":0,\"cents\":0}"
+      }
+    ],
+    [
+      "verdicts",
+      {
+        "id": "vrd_1441fa5e28e36036343c61a6ae4d445b25d517dd7f3bdeb0ebe996677de9d1c7",
+        "content_hash": "1441fa5e28e36036343c61a6ae4d445b25d517dd7f3bdeb0ebe996677de9d1c7",
+        "work_item": "acme/app#7",
+        "pull_request": "acme/app#9",
+        "supersedes_id": null,
+        "recorded_at": 1,
+        "detail": "{\"id\":\"vrd_1441fa5e28e36036343c61a6ae4d445b25d517dd7f3bdeb0ebe996677de9d1c7\",\"org\":\"acme\",\"workItem\":\"acme/app#7\",\"pullRequest\":\"acme/app#9\",\"workItemRef\":{\"repo\":{\"repo\":\"repo_d0fa0d61-d361-4ab2-9a04-26e9e86b81c1\",\"binding\":{\"provider\":{\"kind\":\"github\",\"instance\":\"github.com\"},\"id\":\"7\"}},\"kind\":\"issue\",\"id\":\"7\"},\"changeRef\":{\"repo\":{\"repo\":\"repo_d0fa0d61-d361-4ab2-9a04-26e9e86b81c1\",\"binding\":{\"provider\":{\"kind\":\"github\",\"instance\":\"github.com\"},\"id\":\"7\"}},\"id\":\"9\"},\"delegationId\":null,\"patchIdentity\":\"wbdiff-v1:sha256:abc\",\"headSha\":\"h\",\"baseSha\":\"b\",\"definitionHash\":null,\"checkpointId\":null,\"authorRunId\":\"ws_493ad718-7288-4d5b-a020-e4c83ddc97ce\",\"authorAgentProfile\":\"writer:anthropic:claude:opus:cc\",\"authorPersonProfile\":\"prof_a\",\"verifier\":{\"kind\":\"reviewer_run\",\"agentProfile\":\"reviewer:anthropic:claude:opus:cc\",\"personProfile\":\"prof_a\",\"runId\":\"ws_rev\",\"placement\":\"cloud\",\"family\":\"claude\",\"harness\":\"cc\",\"outputHash\":\"oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo\"},\"sameFamily\":true,\"status\":\"pass\",\"findings\":[],\"findingTotals\":{\"blocking\":0,\"minor\":0,\"nit\":0},\"checks\":[{\"name\":\"ci\",\"status\":\"holds\"}],\"coverage\":{\"covers\":[\"a.ts\"],\"syncHash\":\"s\",\"syncBase\":\"b\"},\"evidence\":[{\"kind\":\"review\",\"pointer\":\"ws_rev\",\"grade\":2,\"stoppedAt\":\"read the diff\",\"checks\":[\"ci\"]}],\"requirement\":{\"minGrade\":2,\"coverage\":\"every_changed_path\",\"negativeControlFor\":[]},\"recordedAt\":1}"
+      }
+    ],
+    [
+      "verdicts",
+      {
+        "id": "vrd_5e36199b968d27108e85511abb2b75688059eaa04f832c7d7ff0a6669880c0d3",
+        "content_hash": "5e36199b968d27108e85511abb2b75688059eaa04f832c7d7ff0a6669880c0d3",
+        "work_item": "acme/app#7",
+        "pull_request": "acme/app#9",
+        "supersedes_id": "vrd_1441fa5e28e36036343c61a6ae4d445b25d517dd7f3bdeb0ebe996677de9d1c7",
+        "recorded_at": 1,
+        "detail": "{\"id\":\"vrd_5e36199b968d27108e85511abb2b75688059eaa04f832c7d7ff0a6669880c0d3\",\"org\":\"acme\",\"workItem\":\"acme/app#7\",\"pullRequest\":\"acme/app#9\",\"workItemRef\":{\"repo\":{\"repo\":\"repo_d0fa0d61-d361-4ab2-9a04-26e9e86b81c1\",\"binding\":{\"provider\":{\"kind\":\"github\",\"instance\":\"github.com\"},\"id\":\"7\"}},\"kind\":\"issue\",\"id\":\"7\"},\"changeRef\":{\"repo\":{\"repo\":\"repo_d0fa0d61-d361-4ab2-9a04-26e9e86b81c1\",\"binding\":{\"provider\":{\"kind\":\"github\",\"instance\":\"github.com\"},\"id\":\"7\"}},\"id\":\"9\"},\"delegationId\":null,\"patchIdentity\":\"wbdiff-v1:sha256:abc\",\"headSha\":\"cccccccccccccccccccccccccccccccccccccccc\",\"baseSha\":\"dddddddddddddddddddddddddddddddddddddddd\",\"definitionHash\":null,\"checkpointId\":null,\"supersedes\":\"vrd_1441fa5e28e36036343c61a6ae4d445b25d517dd7f3bdeb0ebe996677de9d1c7\",\"carry\":{\"fromVerdict\":\"vrd_1441fa5e28e36036343c61a6ae4d445b25d517dd7f3bdeb0ebe996677de9d1c7\",\"oldHead\":\"h\",\"newHead\":\"cccccccccccccccccccccccccccccccccccccccc\",\"oldBase\":\"b\",\"newBase\":\"dddddddddddddddddddddddddddddddddddddddd\"},\"authorRunId\":\"ws_493ad718-7288-4d5b-a020-e4c83ddc97ce\",\"authorAgentProfile\":\"writer:anthropic:claude:opus:cc\",\"authorPersonProfile\":\"prof_a\",\"verifier\":{\"kind\":\"reviewer_run\",\"agentProfile\":\"reviewer:anthropic:claude:opus:cc\",\"personProfile\":\"prof_a\",\"runId\":\"ws_rev\",\"placement\":\"cloud\",\"family\":\"claude\",\"harness\":\"cc\",\"outputHash\":\"oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo\"},\"sameFamily\":true,\"status\":\"pass\",\"findings\":[],\"findingTotals\":{\"blocking\":0,\"minor\":0,\"nit\":0},\"checks\":[{\"name\":\"ci\",\"status\":\"holds\"}],\"coverage\":{\"covers\":[\"a.ts\"],\"syncHash\":\"s\",\"syncBase\":\"b\"},\"evidence\":[{\"kind\":\"review\",\"pointer\":\"ws_rev\",\"grade\":2,\"stoppedAt\":\"read the diff\",\"checks\":[\"ci\"]}],\"requirement\":{\"minGrade\":2,\"coverage\":\"every_changed_path\",\"negativeControlFor\":[]},\"recordedAt\":1}"
+      }
+    ],
+    [
+      "verdicts",
+      {
+        "id": "vrd_6748816a6b203b95763b8e2ad7c037ffe5e99486685ead0efc126e05b96c2361",
+        "content_hash": "6748816a6b203b95763b8e2ad7c037ffe5e99486685ead0efc126e05b96c2361",
+        "work_item": "acme/app#8",
+        "pull_request": "acme/app#9",
+        "supersedes_id": null,
+        "recorded_at": 1,
+        "detail": "{\"id\":\"vrd_6748816a6b203b95763b8e2ad7c037ffe5e99486685ead0efc126e05b96c2361\",\"org\":\"acme\",\"workItem\":\"acme/app#8\",\"pullRequest\":\"acme/app#9\",\"delegationId\":null,\"patchIdentity\":\"wbdiff-v1:sha256:abc\",\"headSha\":\"h\",\"baseSha\":\"b\",\"definitionHash\":null,\"checkpointId\":null,\"authorRunId\":\"ws_2259d08a-6de7-430f-9487-94af55c228fd\",\"authorAgentProfile\":\"writer:anthropic:claude:opus:cc\",\"authorPersonProfile\":\"prof_a\",\"verifier\":{\"kind\":\"reviewer_run\",\"agentProfile\":\"reviewer:anthropic:claude:opus:cc\",\"personProfile\":\"prof_a\",\"runId\":\"ws_rev\",\"placement\":\"cloud\",\"family\":\"claude\",\"harness\":\"cc\",\"outputHash\":\"oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo\"},\"sameFamily\":true,\"status\":\"pass\",\"findings\":[],\"findingTotals\":{\"blocking\":0,\"minor\":0,\"nit\":0},\"checks\":[{\"name\":\"ci\",\"status\":\"holds\"}],\"coverage\":{\"covers\":[\"a.ts\"],\"syncHash\":\"s\",\"syncBase\":\"b\"},\"evidence\":[{\"kind\":\"review\",\"pointer\":\"ws_rev\",\"grade\":2,\"stoppedAt\":\"read the diff\",\"checks\":[\"ci\"]}],\"requirement\":{\"minGrade\":2,\"coverage\":\"every_changed_path\",\"negativeControlFor\":[]},\"recordedAt\":1}"
+      }
+    ],
+    [
+      "verdicts",
+      {
+        "id": "vrd_0ece3cb7763b91548f0a0894fe41ca793563f3d126deb33ecb7d531cec04cd4c",
+        "content_hash": "0ece3cb7763b91548f0a0894fe41ca793563f3d126deb33ecb7d531cec04cd4c",
+        "work_item": "acme/app#8",
+        "pull_request": "acme/app#9",
+        "supersedes_id": "vrd_6748816a6b203b95763b8e2ad7c037ffe5e99486685ead0efc126e05b96c2361",
+        "recorded_at": 1,
+        "detail": "{\"id\":\"vrd_0ece3cb7763b91548f0a0894fe41ca793563f3d126deb33ecb7d531cec04cd4c\",\"org\":\"acme\",\"workItem\":\"acme/app#8\",\"pullRequest\":\"acme/app#9\",\"delegationId\":null,\"patchIdentity\":\"wbdiff-v1:sha256:abc\",\"headSha\":\"cccccccccccccccccccccccccccccccccccccccc\",\"baseSha\":\"dddddddddddddddddddddddddddddddddddddddd\",\"definitionHash\":null,\"checkpointId\":null,\"supersedes\":\"vrd_6748816a6b203b95763b8e2ad7c037ffe5e99486685ead0efc126e05b96c2361\",\"carry\":{\"fromVerdict\":\"vrd_6748816a6b203b95763b8e2ad7c037ffe5e99486685ead0efc126e05b96c2361\",\"oldHead\":\"h\",\"newHead\":\"cccccccccccccccccccccccccccccccccccccccc\",\"oldBase\":\"b\",\"newBase\":\"dddddddddddddddddddddddddddddddddddddddd\"},\"authorRunId\":\"ws_2259d08a-6de7-430f-9487-94af55c228fd\",\"authorAgentProfile\":\"writer:anthropic:claude:opus:cc\",\"authorPersonProfile\":\"prof_a\",\"verifier\":{\"kind\":\"reviewer_run\",\"agentProfile\":\"reviewer:anthropic:claude:opus:cc\",\"personProfile\":\"prof_a\",\"runId\":\"ws_rev\",\"placement\":\"cloud\",\"family\":\"claude\",\"harness\":\"cc\",\"outputHash\":\"oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo\"},\"sameFamily\":true,\"status\":\"pass\",\"findings\":[],\"findingTotals\":{\"blocking\":0,\"minor\":0,\"nit\":0},\"checks\":[{\"name\":\"ci\",\"status\":\"holds\"}],\"coverage\":{\"covers\":[\"a.ts\"],\"syncHash\":\"s\",\"syncBase\":\"b\"},\"evidence\":[{\"kind\":\"review\",\"pointer\":\"ws_rev\",\"grade\":2,\"stoppedAt\":\"read the diff\",\"checks\":[\"ci\"]}],\"requirement\":{\"minGrade\":2,\"coverage\":\"every_changed_path\",\"negativeControlFor\":[]},\"recordedAt\":1}"
+      }
+    ]
+  ],
+  "rebuilt": {
+    "delegations": {
+      "dlg_5c899f3a-206e-4cb9-b9c4-e2d06f17b1d7": {
+        "status": "superseded",
+        "kind": "self",
+        "delegator": "prof_f8a53b67-6953-43be-87e4-7cba0fe479eb",
+        "workItem": "acme/app#7",
+        "repo": "acme/app",
+        "payer": "org",
+        "termsHash": "8438a3dc1cb242748f2dd0f0639345f6d00a1084dd208da46bf599ed6097d715",
+        "budgetCeilingCents": 400,
+        "expiresAt": 1798066800000,
+        "maxWriteRuns": 3,
+        "bits": { "edit": true, "shell": false, "network": false, "externalWrite": true, "merge": false },
+        "model": { "allow": ["claude-sonnet-5-5"], "chosen": "claude-sonnet-5-5" },
+        "item": {
+          "repo_id": "repo_d0fa0d61-d361-4ab2-9a04-26e9e86b81c1",
+          "repo_binding": "[\"github\",\"github.com\",\"7\"]",
+          "item_kind": "issue",
+          "item_id": "7"
+        },
+        "grantedAt": 1797983972882,
+        "grantedBy": "prof_f8a53b67-6953-43be-87e4-7cba0fe479eb",
+        "supersededBy": "dlg_next"
+      },
+      "dlg_af8baa98-c7d6-49b3-9752-a625977ac42d": {
+        "status": "granted",
+        "kind": "self",
+        "delegator": "prof_f8a53b67-6953-43be-87e4-7cba0fe479eb",
+        "workItem": "acme/app#8",
+        "repo": "acme/app",
+        "payer": "org",
+        "termsHash": "7c934a257f2c257d324329739a6d4ca492877ae997c58d387ec1e41b3f234c38",
+        "budgetCeilingCents": 400,
+        "expiresAt": 1798066800000,
+        "maxWriteRuns": 3,
+        "bits": { "edit": true, "shell": false, "network": false, "externalWrite": true, "merge": false },
+        "model": { "allow": ["claude-sonnet-5-5"], "chosen": "claude-sonnet-5-5" },
+        "grantedAt": 1797983972951,
+        "grantedBy": "prof_f8a53b67-6953-43be-87e4-7cba0fe479eb"
+      },
+      "dlg_next": {
+        "status": "granted",
+        "kind": "self",
+        "delegator": "prof_00000000-0000-4000-8000-000000000042",
+        "workItem": "acme/app#7",
+        "repo": "acme/app",
+        "payer": "org",
+        "termsHash": "6ecfc1a910b96336f995a33388efe3b28bc383d33a86125ad39647666b6a50fe",
+        "budgetCeilingCents": 500,
+        "expiresAt": 1797987572967,
+        "maxWriteRuns": 3,
+        "bits": { "edit": true, "shell": false, "network": false, "externalWrite": true, "merge": false },
+        "model": { "allow": ["model-a"], "chosen": "model-a" },
+        "item": {
+          "repo_id": "repo_d0fa0d61-d361-4ab2-9a04-26e9e86b81c1",
+          "repo_binding": "[\"github\",\"github.com\",\"7\"]",
+          "item_kind": "issue",
+          "item_id": "7"
+        },
+        "supersedes": "dlg_5c899f3a-206e-4cb9-b9c4-e2d06f17b1d7",
+        "grantedAt": 1797983972967,
+        "grantedBy": "prof_00000000-0000-4000-8000-000000000042"
+      }
+    },
+    "seals": {
+      "ws_493ad718-7288-4d5b-a020-e4c83ddc97ce": {
+        "runId": "ws_493ad718-7288-4d5b-a020-e4c83ddc97ce",
+        "sealId": "seal_1",
+        "state": "settlement_failed",
+        "scopes": [{ "repository": "acme/app", "state": "error", "failure": "diff_incomplete" }],
+        "partial": false,
+        "waiverId": null
+      },
+      "ws_2259d08a-6de7-430f-9487-94af55c228fd": {
+        "runId": "ws_2259d08a-6de7-430f-9487-94af55c228fd",
+        "sealId": "seal_2",
+        "state": "settlement_failed",
+        "scopes": [{ "repository": "acme/app", "state": "error", "failure": "diff_incomplete" }],
+        "partial": false,
+        "waiverId": null
+      }
+    },
+    "verdicts": {
+      "acme/app#7": {
+        "id": "vrd_5e36199b968d27108e85511abb2b75688059eaa04f832c7d7ff0a6669880c0d3",
+        "org": "acme",
+        "workItem": "acme/app#7",
+        "pullRequest": "acme/app#9",
+        "workItemRef": {
+          "repo": {
+            "repo": "repo_d0fa0d61-d361-4ab2-9a04-26e9e86b81c1",
+            "binding": { "provider": { "kind": "github", "instance": "github.com" }, "id": "7" }
+          },
+          "kind": "issue",
+          "id": "7"
+        },
+        "changeRef": {
+          "repo": {
+            "repo": "repo_d0fa0d61-d361-4ab2-9a04-26e9e86b81c1",
+            "binding": { "provider": { "kind": "github", "instance": "github.com" }, "id": "7" }
+          },
+          "id": "9"
+        },
+        "delegationId": null,
+        "patchIdentity": "wbdiff-v1:sha256:abc",
+        "headSha": "cccccccccccccccccccccccccccccccccccccccc",
+        "baseSha": "dddddddddddddddddddddddddddddddddddddddd",
+        "definitionHash": null,
+        "checkpointId": null,
+        "supersedes": "vrd_1441fa5e28e36036343c61a6ae4d445b25d517dd7f3bdeb0ebe996677de9d1c7",
+        "carry": {
+          "fromVerdict": "vrd_1441fa5e28e36036343c61a6ae4d445b25d517dd7f3bdeb0ebe996677de9d1c7",
+          "oldHead": "h",
+          "newHead": "cccccccccccccccccccccccccccccccccccccccc",
+          "oldBase": "b",
+          "newBase": "dddddddddddddddddddddddddddddddddddddddd"
+        },
+        "authorRunId": "ws_493ad718-7288-4d5b-a020-e4c83ddc97ce",
+        "authorAgentProfile": "writer:anthropic:claude:opus:cc",
+        "authorPersonProfile": "prof_a",
+        "verifier": {
+          "kind": "reviewer_run",
+          "agentProfile": "reviewer:anthropic:claude:opus:cc",
+          "personProfile": "prof_a",
+          "runId": "ws_rev",
+          "placement": "cloud",
+          "family": "claude",
+          "harness": "cc",
+          "outputHash": "oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo"
+        },
+        "sameFamily": true,
+        "status": "pass",
+        "findings": [],
+        "findingTotals": { "blocking": 0, "minor": 0, "nit": 0 },
+        "checks": [{ "name": "ci", "status": "holds" }],
+        "coverage": { "covers": ["a.ts"], "syncHash": "s", "syncBase": "b" },
+        "evidence": [
+          { "kind": "review", "pointer": "ws_rev", "grade": 2, "stoppedAt": "read the diff", "checks": ["ci"] }
+        ],
+        "requirement": { "minGrade": 2, "coverage": "every_changed_path", "negativeControlFor": [] },
+        "recordedAt": 1
+      },
+      "acme/app#8": {
+        "id": "vrd_0ece3cb7763b91548f0a0894fe41ca793563f3d126deb33ecb7d531cec04cd4c",
+        "org": "acme",
+        "workItem": "acme/app#8",
+        "pullRequest": "acme/app#9",
+        "delegationId": null,
+        "patchIdentity": "wbdiff-v1:sha256:abc",
+        "headSha": "cccccccccccccccccccccccccccccccccccccccc",
+        "baseSha": "dddddddddddddddddddddddddddddddddddddddd",
+        "definitionHash": null,
+        "checkpointId": null,
+        "supersedes": "vrd_6748816a6b203b95763b8e2ad7c037ffe5e99486685ead0efc126e05b96c2361",
+        "carry": {
+          "fromVerdict": "vrd_6748816a6b203b95763b8e2ad7c037ffe5e99486685ead0efc126e05b96c2361",
+          "oldHead": "h",
+          "newHead": "cccccccccccccccccccccccccccccccccccccccc",
+          "oldBase": "b",
+          "newBase": "dddddddddddddddddddddddddddddddddddddddd"
+        },
+        "authorRunId": "ws_2259d08a-6de7-430f-9487-94af55c228fd",
+        "authorAgentProfile": "writer:anthropic:claude:opus:cc",
+        "authorPersonProfile": "prof_a",
+        "verifier": {
+          "kind": "reviewer_run",
+          "agentProfile": "reviewer:anthropic:claude:opus:cc",
+          "personProfile": "prof_a",
+          "runId": "ws_rev",
+          "placement": "cloud",
+          "family": "claude",
+          "harness": "cc",
+          "outputHash": "oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo"
+        },
+        "sameFamily": true,
+        "status": "pass",
+        "findings": [],
+        "findingTotals": { "blocking": 0, "minor": 0, "nit": 0 },
+        "checks": [{ "name": "ci", "status": "holds" }],
+        "coverage": { "covers": ["a.ts"], "syncHash": "s", "syncBase": "b" },
+        "evidence": [
+          { "kind": "review", "pointer": "ws_rev", "grade": 2, "stoppedAt": "read the diff", "checks": ["ci"] }
+        ],
+        "requirement": { "minGrade": 2, "coverage": "every_changed_path", "negativeControlFor": [] },
+        "recordedAt": 1
+      }
+    }
+  }
+}
