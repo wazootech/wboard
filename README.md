@@ -104,7 +104,7 @@ deno install -g --minimum-dependency-age=0 --name wboard --allow-env --allow-rea
 
 For `wb`, use `--name wb` and end with `npm:@wazootech/wboard/wb`. Reading the board needs only `--allow-env`,
 `--allow-read`, `--allow-net` and `--allow-sys=homedir`, plus `--allow-run=gh` if `gh` supplies the token. Keep
-`--minimum-dependency-age=0` for now: without it Deno waits a day for a new version and picks 0.1.1, which does not run.
+`--minimum-dependency-age=0`: without it Deno waits a day for a new version and picks an older one.
 
 To work on it, clone it, then set up, check, and test with one command (`bun run build && bun link` puts your checkout on your
 `PATH` as `wboard`; rebuild after edits, or run `bun src/cli.ts`):
@@ -116,13 +116,16 @@ bun install --frozen-lockfile && bun run ci
 
 ### Upgrading from 0.1.2
 
-Nothing in `wboard.yml` or the commands changes. Stop `wboard host`, upgrade, and start it again. On that computer:
+Nothing in `wboard.yml` or the commands changes. Let live runs finish, because 0.1.2 kept no list of them. Then stop
+`wboard host`, upgrade, and start it again. On that computer:
 
 - Start creates the worktree without running your checkout hooks. If `post-checkout` installs dependencies, run that by
   hand or let the agent do it.
-- A review runs in its own clone, which is deleted afterwards, and the reviewer has no Git over SSH.
-- A restarted host tells the board which runs it lost, on Windows only. Elsewhere the board notices after 30 minutes.
-- The computer stays awake while a run is live.
+- A review runs in its own clone, without installed dependencies, which is deleted afterwards. The reviewer has no Git
+  over SSH. You can remove `-review` worktrees that 0.1.2 left behind.
+- After a restart, a host on Windows tells the board at once which runs it lost. Elsewhere the board notices after about
+  40 minutes.
+- The computer does not go to sleep on its own while a run is live. Closing the lid still puts it to sleep.
 - Git's own error text and local paths stay in the host's log. The board gets a short reason instead.
 
 ### Upgrading from 0.1.1
