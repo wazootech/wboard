@@ -117,12 +117,14 @@ bun install --frozen-lockfile && bun run ci
 ### Upgrading from 0.1.3
 
 Upgrade every computer that runs `wboard host`: until then, a reviewer there can get your GitHub token from `gh`, when
-`gh` keeps it in the system's keyring. Nothing in `wboard.yml` or the commands changes. Stop `wboard host`, upgrade, and
-start it again. On that computer:
+`gh` keeps it in the system's keyring. Nothing in `wboard.yml` or the commands changes. Let live runs finish, because
+stopping the host can lose them. Then stop `wboard host`, upgrade, and start it again. On that computer:
 
 - `gh` in a review gets a placeholder instead of your token, and Git gets no credential helper from the checkout. This
   stops mistakes, not a program that asks the keyring itself.
-- Claude Code output that ends without a result counts as a failed run.
+- When a run's output proves them, the host also sends the board which model ran and that an API key paid. The board's
+  permanent log keeps both. The key itself is never sent.
+- Claude Code event output (`--output-format json` or `stream-json`) that ends without a result counts as a failed run.
 - The board says when a computer has no Git.
 
 ### Upgrading from 0.1.2
@@ -703,8 +705,9 @@ host's log says who pays, but a run's payer is known only when its command print
   and the card says why. New files are only logged. An old `-review` worktree is left in place: remove it with
   `git worktree remove`;
 - keeps a reviewer's findings in the checkout's `.git/wboard/` folder for the fixer, and sends the board the last
-  line's reading, token counts, each finding's severity, path and line number, and a hash of the output. Transcripts
-  and finding text never leave the machine.
+  line's reading, token counts, the model that ran and that an API key paid (when the output proves them), each
+  finding's severity, path and line number, and a hash of the output. Transcripts and finding text never leave the
+  machine.
 
 While a run is live, from its preparation on, the host keeps the computer from sleeping when idle, with `caffeinate` on
 macOS, `systemd-inhibit` on Linux and PowerShell on Windows, and says so in its log. If that fails, it logs that the
