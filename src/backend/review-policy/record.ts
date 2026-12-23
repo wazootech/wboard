@@ -1,6 +1,6 @@
 import type { NativeStatus } from "@/backend/contract.ts";
 import type { GateOutcome } from "@/backend/review-policy/gate.ts";
-import type { Verdict } from "@/backend/review-policy/verdict.ts";
+import { REFUSED, type Verdict } from "@/backend/review-policy/verdict.ts";
 import type { FirstRead } from "@/backend/review-policy/recording.ts";
 import type { MergeRefusal } from "@/core/delegation/types.ts";
 import type { FailureReason } from "@/core/log/enums.ts";
@@ -197,7 +197,9 @@ export function readReviewer(review: ReviewRecord, status: NativeStatus): Review
   const verdict = status.review;
   if (!verdict) {
     const stopped = status.reason && status.reason !== "end_turn";
-    const reason = stopped ? `the review stopped: ${status.reason}` : "the review ended without a verdict line";
+    const why = stopped ? `the review stopped: ${status.reason}` : "the review ended without a verdict line";
+    // A cloud reading gives the refusal apart; a host sends it as its status reason.
+    const reason = status.refused ?? (status.reason?.startsWith(REFUSED) ? status.reason : why);
     const cause = causeOf(status);
     return { move: { state: "failed", endedBy: "adapter", reason, ...(cause && { cause }) } };
   }

@@ -379,7 +379,7 @@ again (an open socket is no proof, as a sleeping computer's stays half-open), un
 Until it launches, a reviewer's status says `preparing`; one quiet for 10 minutes in that state, or that the host gave up
 on because the server never answered, counts as never taken (#388). Before it launches, the host sends its status and then a ping that the runtime
 cannot answer on its own, and waits for the pong, across reconnects, for up to 10 minutes: a stop for an ended run
-arrives first. The server stops any live status for a run it has ended, stopped or forgotten (#374). Hosts up to 0.1.2
+arrives first. The server stops any live status for a run it has ended, stopped or forgotten (#374). A stop for a host that is offline is refused, so the run is not recorded as stopped, and it is sent at the host's next hello or status until the host reports the run ended (#285). Hosts up to 0.1.2
 send no `preparing` and do not wait; every server since #259 answers the ping.
 
 Patch identity is the diff hash over the canonical diff: changed paths, change types, file modes,
@@ -655,7 +655,10 @@ Start reads the factory behind `WBOARD_FACTORY` (`on`; default `off`, so a flag-
 every hash is as before). `stamp(task)` reads only the work item's own repository, as the starting person, through
 `readFactory` with a 10-second limit per request. With no factory the stamp is unchanged, after at most two calls. With
 one, its resolved input joins the definition hash, its name, spec version and ignored sections ride on the stamp, and
-one `factory:<hash>` source entry names the file set it read, not one file. An invalid factory or a
+one `factory:<hash>` source entry names the file set it read, not one file. Beside the hashed input, the
+stamp, terms and run also keep the bare foreman's name and each `spawnableBy` list as written
+(over 4,096 characters of JSON, only a count of the entries); a read that found no
+factory sets `noFactory`, and with neither key nothing was read. `wboard_delegation` shows these. An invalid factory or a
 role model outside `models.allow` throws `FactoryRefused`, and a failed read throws `GitHubError`: the preview returns
 `{fix}`, and a Start creates no delegation and no run. A run copies the factory stamp at reserve (#380, #33). `FactoryRefused` carries the
 repository, the commit, each refused section (at most 20, then one line counting the rest) and each ignored section

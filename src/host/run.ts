@@ -1,6 +1,6 @@
 import { dollars, readReport } from "@/backend/goal.ts";
 import { readReview } from "@/backend/review-policy/read-review.ts";
-import { blockersOf, findingsOf } from "@/backend/review-policy/verdict.ts";
+import { blockersOf, findingsOf, refusalOf } from "@/backend/review-policy/verdict.ts";
 import type { Config } from "@/config/types.ts";
 import { failureReason, isSpoiled, SPOILED } from "@/host/failure-reason.ts";
 import { ARGV_MAX, HEARTBEAT_MS, readOutput, type RunProcess, type Running } from "@/host/headless.ts";
@@ -70,7 +70,8 @@ function finish(
     const report = readReport(text);
     if (report) return ended(id, "end_turn", { report, ...usage });
   }
-  if (code === 0 && !out.failed && !spoiled) return ended(id, "end_turn", usage);
+  const refused = role.kind === "reviewer" ? refusalOf(text) : undefined;
+  if (code === 0 && !out.failed && !spoiled) return ended(id, refused ?? "end_turn", usage);
   const exit = signal ? `exit code ${code}, signal ${signal}` : `exit code ${code}`;
   // Claude Code prints its errors on stdout, so stderr alone may say nothing.
   const reason = spoiled ? SPOILED : failureReason(stdout);
