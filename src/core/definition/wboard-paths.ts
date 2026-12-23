@@ -4,6 +4,7 @@
  */
 export const WBOARD_ALWAYS_HUMAN: readonly string[] = Object.freeze([
   // Whole folders, so a new or moved file is covered from the start (#427).
+  "src/agent/**",
   "src/backend/**",
   "src/factory/**",
   "src/github/**",

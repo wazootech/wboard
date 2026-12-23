@@ -1,9 +1,10 @@
+import { SPOILED } from "@/agent/reason.ts";
+import { agentFor } from "@/agent/registry.ts";
 import { dollars, readReport } from "@/backend/goal.ts";
 import { readReview } from "@/backend/review-policy/read-review.ts";
 import { blockersOf, findingsOf, refusalOf } from "@/backend/review-policy/verdict.ts";
 import type { Config } from "@/config/types.ts";
-import { failureReason, isSpoiled, SPOILED } from "@/host/failure-reason.ts";
-import { ARGV_MAX, HEARTBEAT_MS, readOutput, type RunProcess, type Running } from "@/host/headless.ts";
+import { ARGV_MAX, HEARTBEAT_MS, type RunProcess, type Running } from "@/host/headless.ts";
 import { fillCommand, type Place, placeTask } from "@/host/plan.ts";
 import type { ReviewCheckout } from "@/host/review-clone.ts";
 import { discard, readying, unanswered } from "@/host/reviewer-run.ts";
@@ -57,7 +58,7 @@ function finish(
   changed: string | undefined,
 ): HostStatus {
   const { id, harness, role } = message;
-  const out = readOutput(stdout);
+  const out = agentFor(harness).readResult(stdout);
   if (out.listCents !== undefined)
     deps.log(`${id} on ${place.task} ended: ${dollars(out.listCents)} at list price, paid by your subscription`);
   const usage = out.usage ? { usage: out.usage } : {};
@@ -66,9 +67,7 @@ function finish(
     deps.log(`${id} on ${place.task}: ${changed}`);
     return ended(id, changed, usage);
   }
-  // Spoiled output is read for nothing: part of a report or verdict must not pass for the whole.
-  const spoiled = isSpoiled(stdout);
-  const text = spoiled ? "" : out.text;
+  const { text, spoiled } = out;
   if (role.kind === "reviewer") {
     const review = readReview(text);
     if (review?.verdict === "iterate") deps.findings.save(place.repoDir, id, findingsOf(text));
@@ -81,8 +80,8 @@ function finish(
   const refused = role.kind === "reviewer" ? refusalOf(text) : undefined;
   if (code === 0 && !out.failed && !spoiled) return ended(id, refused ?? "end_turn", usage);
   const exit = signal ? `exit code ${code}, signal ${signal}` : `exit code ${code}`;
-  // Claude Code prints its errors on stdout, so stderr alone may say nothing.
-  const reason = spoiled ? SPOILED : failureReason(stdout);
+  // An agent may print its errors on stdout, so stderr alone may say nothing.
+  const reason = spoiled ? SPOILED : out.reason;
   const said = loggable(stderr.trim());
   const why = [reason && `reason: ${reason}`, said && `stderr: ${said}`].filter(Boolean).join("; ");
   deps.log(`${id} on ${place.task} failed (${exit}); ${why || "stderr: none"}`);
