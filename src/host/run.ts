@@ -1,6 +1,6 @@
 import { dollars, readReport } from "@/backend/goal.ts";
 import { readReview } from "@/backend/review-policy/read-review.ts";
-import { blockersOf, findingsOf } from "@/backend/review-policy/verdict.ts";
+import { blockersOf, findingsOf, refusalOf } from "@/backend/review-policy/verdict.ts";
 import type { Config } from "@/config/types.ts";
 import { ARGV_MAX, HEARTBEAT_MS, readOutput, type RunProcess, type Running } from "@/host/headless.ts";
 import { fillCommand, type Place, placeTask } from "@/host/plan.ts";
@@ -66,7 +66,8 @@ function finish(
     const report = readReport(out.text);
     if (report) return ended(id, "end_turn", { report, ...usage });
   }
-  if (code === 0 && !out.failed) return ended(id, "end_turn", usage);
+  const refused = role.kind === "reviewer" ? refusalOf(out.text) : undefined;
+  if (code === 0 && !out.failed) return ended(id, refused ?? "end_turn", usage);
   const exit = signal ? `exit code ${code}, signal ${signal}` : `exit code ${code}`;
   deps.log(`${id} on ${place.task} failed (${exit}); stderr: ${loggable(stderr.trim()) || "none"}`);
   return ended(id, `${harness} ended in an error (exit code ${code})`, { failed: true, ...usage });

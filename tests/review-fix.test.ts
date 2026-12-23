@@ -249,4 +249,10 @@ describe("a new commit clears needs-you (#158)", () => {
     const other = { url: "another", head: "e".repeat(40) };
     expect(current(review, other)).toBe(review);
   });
+
+  test("the same pull request's link in another case still clears needs-you (#170)", () => {
+    const link = { ...review, pullRequest: "https://github.com/Acme/App/pull/9" };
+    const live = { url: "https://github.com/acme/app/pull/9", head: "e".repeat(40) };
+    expect(current(link, live)).toMatchObject({ status: "updated" });
+  });
 });
