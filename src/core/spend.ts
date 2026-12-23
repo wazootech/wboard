@@ -1,4 +1,4 @@
-import { knownModel } from "@/core/model-names.ts";
+import { knownModel } from "@/core/spend-models.ts";
 import type { LinkedIdentityRef } from "@/core/scm/types.ts";
 
 /** Payer is whose Anthropic key paid for a session: the org's, or the person's own. */
