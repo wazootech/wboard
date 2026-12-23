@@ -13,16 +13,18 @@ function reader(repo: string | undefined = "repo_1") {
 }
 
 describe("previews share a repository read (#250)", () => {
-  test("twenty cards of one repository make one read, until the time is up", async () => {
+  test("twenty cards of one repository reuse a read that is back, until the time is up", async () => {
     const { asked, note } = reader();
     const now = { at: 0 };
     const previews = () =>
       Promise.all(Array.from({ length: 20 }, (_, i) => previewNoter(note, "a", () => now.at)(`acme/one#${i + 1}`)));
+    await previewNoter(note, "a", () => now.at)("acme/one#1");
     expect(new Set(await previews())).toEqual(new Set(["repo_1" as RepoId]));
     now.at = PREVIEW_READ_MS - 1;
     await previews();
     expect(asked).toHaveLength(1);
     now.at = PREVIEW_READ_MS;
+    await previewNoter(note, "a", () => now.at)("acme/one#1");
     await previews();
     expect(asked).toHaveLength(2);
   });
@@ -35,13 +37,12 @@ describe("previews share a repository read (#250)", () => {
     expect(asked).toHaveLength(3);
   });
 
-  test("a read that never settles is dropped once a preview gives up on it", async () => {
+  test("no preview waits on a read another one has in flight", async () => {
     let asked = 0;
-    const stuck = () => (asked++, new Promise<RepoId | undefined>(() => {}));
-    const preview = () => previewNoter(stuck, "e", Date.now, 5)("acme/four#1");
-    expect(await preview()).toBeUndefined();
-    expect(await preview()).toBeUndefined();
-    expect(asked).toBe(2);
+    // The first read never settles, as one does when the request that made it has ended.
+    const note = () => (asked++ ? Promise.resolve("repo_4" as RepoId) : new Promise<RepoId | undefined>(() => {}));
+    void previewNoter(note, "e")("acme/four#1");
+    expect(await previewNoter(note, "e")("acme/four#1")).toBe("repo_4" as RepoId);
   });
 
   test("a read that gave nothing is not kept", async () => {

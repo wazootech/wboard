@@ -81,6 +81,19 @@ describe("minting installation tokens (#183)", () => {
   const appWith = (fake: ReturnType<typeof fakeApp>, key = testKeys().pkcs1) =>
     new GitHubApp({ appId: APP_ID, privateKey: key, fetch: fake.fetcher, now: () => clock }, newAppCache());
 
+  test("no call waits on one still in flight, which on Workers may belong to a request that has ended", async () => {
+    const fake = fakeApp({ now: () => clock });
+    let calls = 0;
+    // The first call to GitHub never settles.
+    const fetcher: typeof fake.fetcher = (url, init) =>
+      calls++ ? fake.fetcher(url, init) : new Promise<Response>(() => {});
+    const app = appWith({ ...fake, fetcher });
+    const read = () => app.token({ org: "acme", repo: "app", permissions: READ });
+    void read();
+    await Bun.sleep(20);
+    expect((await read()).token).toBe("ghs_1");
+  });
+
   test("finds the org's installation with the JWT, then mints for one repository with only the asked permissions", async () => {
     const fake = fakeApp({ now: () => clock });
     const access = await appWith(fake).token({ org: "Acme", repo: "app", permissions: READ });
@@ -100,7 +113,7 @@ describe("minting installation tokens (#183)", () => {
     const app = appWith(fake);
     const read = (repo = "app", permissions: Record<string, "read" | "write"> = READ) =>
       app.token({ org: "acme", repo, permissions });
-    expect((await Promise.all([read(), read()])).map((a) => a.token)).toEqual(["ghs_1", "ghs_1"]);
+    expect([await read(), await read()].map((a) => a.token)).toEqual(["ghs_1", "ghs_1"]);
     expect((await read("app", { pull_requests: "read", contents: "read" })).token).toBe("ghs_1");
     expect((await read("other")).token).toBe("ghs_2");
     expect((await read("app", { contents: "write" })).token).toBe("ghs_3");

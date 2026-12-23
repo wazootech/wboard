@@ -37,25 +37,28 @@ export function cloudAdapter(env: HostedEnv): ManagedAgentsAdapter | undefined {
   return apiKey && agentId && environmentId ? new ManagedAgentsAdapter({ apiKey, agentId, environmentId }) : undefined;
 }
 
-const keys = new Map<string, Promise<CryptoKey | undefined>>();
-const vaultKeys = new Map<string, Promise<CryptoKey | undefined>>();
-const mcpKeys = new Map<string, Promise<CryptoKey | undefined>>();
-const sessionKeys = new Map<string, Promise<CryptoKey | undefined>>();
-const listKeys = new Map<string, Promise<CryptoKey | undefined>>();
 const verifiers = new Map<string, Verify>();
 const fetcher: Fetch = (input, init) => fetch(input, init);
+
+// A key is kept once it is made, never while it is being made: a request can't wait on another's promise.
+const keys = new Map<string, CryptoKey | undefined>();
+
+async function keyFor(use: string, secret: string, make: () => Promise<CryptoKey | undefined>) {
+  const name = `${use}\n${secret}`;
+  if (!keys.has(name)) keys.set(name, await make());
+  return keys.get(name);
+}
 
 async function oauthApp(env: HostedEnv): Promise<OAuthApp | string> {
   const { GITHUB_CLIENT_ID: clientId, GITHUB_CLIENT_SECRET: clientSecret, SESSION_SECRET: secret } = env;
   if (!clientId || !clientSecret || !secret) return "set GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, and SESSION_SECRET.";
-  if (!keys.has(secret)) keys.set(secret, importKey(secret));
-  if (!vaultKeys.has(secret)) vaultKeys.set(secret, deriveKey(secret, "wboard credentials"));
-  if (!mcpKeys.has(secret)) mcpKeys.set(secret, deriveKey(secret, "wboard mcp"));
-  if (!sessionKeys.has(secret)) sessionKeys.set(secret, sessionTokenKey(secret));
-  if (!listKeys.has(secret)) listKeys.set(secret, deriveKey(secret, "wboard backfill list"));
-  const [key, vaultKey, mcpKey, sessionKey, listKey] = await Promise.all(
-    [keys, vaultKeys, mcpKeys, sessionKeys, listKeys].map((cache) => cache.get(secret)),
-  );
+  const [key, vaultKey, mcpKey, sessionKey, listKey] = await Promise.all([
+    keyFor("cookie", secret, () => importKey(secret)),
+    keyFor("vault", secret, () => deriveKey(secret, "wboard credentials")),
+    keyFor("mcp", secret, () => deriveKey(secret, "wboard mcp")),
+    keyFor("session", secret, () => sessionTokenKey(secret)),
+    keyFor("list", secret, () => deriveKey(secret, "wboard backfill list")),
+  ]);
   if (!key || !vaultKey || !mcpKey || !sessionKey || !listKey)
     return "SESSION_SECRET must be 32 bytes, as 64 hex digits or base64.";
   return { clientId, clientSecret, key, vaultKey, mcpKey, sessionKey, listKey };

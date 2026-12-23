@@ -26,7 +26,8 @@ export async function showTerms(request: Request, actions: Actions | undefined):
     const paying = payer === "org" || payer === "personal" ? payer : undefined;
     return json(200, await actions.terms({ runner, task, harness, ...extra, ...(paying && { payer: paying }) }));
   } catch (error) {
-    return json(502, { error: error instanceof Error ? error.message : String(error) });
+    console.error("wboard terms:", error);
+    return json(502, { error: "Could not read the terms. Click Start to try again." });
   }
 }
 

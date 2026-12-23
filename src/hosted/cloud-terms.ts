@@ -1,3 +1,4 @@
+import { Said } from "@/core/scm/transient.ts";
 import { newRecord } from "@/backend/records.ts";
 import { type PayerChoice, resolvePayer } from "@/backend/payer.ts";
 import type { Payer } from "@/core/spend.ts";
@@ -17,8 +18,18 @@ interface PayerPick {
 /** pickPayer says who would pay, or throws the reason nobody can. A payer that must change is named with its reason. */
 function pickPayer(choice: PayerChoice): PayerPick {
   const resolved = resolvePayer(choice);
-  if (resolved.kind === "refuse") throw new Error(resolved.reason);
+  if (resolved.kind === "refuse") throw new Said(resolved.reason);
   return resolved.kind === "pay" ? { payer: resolved.payer } : { payer: resolved.instead, reason: resolved.reason };
+}
+
+/**
+ * ourWords is what a card may say of a failure: its message when wboard wrote it, else a short one of wboard's, with
+ * the cause logged. A runtime's own text never reaches the page.
+ */
+function ourWords(error: unknown): string {
+  if (error instanceof Said) return error.message;
+  console.error("wboard terms:", error);
+  return "Could not read the terms. Click Start to try again.";
 }
 
 /** cloudTerms shows the terms a cloud Start would grant, without granting or reserving anything. */
@@ -61,7 +72,7 @@ export async function cloudTerms(
       ...(reason && { switched: reason }),
     };
   } catch (error) {
-    return { fix: error instanceof Error ? error.message : String(error) };
+    return { fix: ourWords(error) };
   }
 }
 
