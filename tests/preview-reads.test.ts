@@ -82,7 +82,7 @@ describe("why a claimed work item refuses a Start (#250)", () => {
     const run = session({ id: "ws_live", state: "running", url });
     const said = leaseRefusal([lease({ session: "ws_live" })], ask, () => run);
     expect(said).toContain("another repository that had this name");
-    expect(said).toContain(`stop it in the Claude Console (${url})`);
+    expect(said).toContain(`the person who started it or an org admin can use Stop on its card (${url})`);
     expect(said).not.toContain("release");
     expect(said).not.toContain("retract");
   });
@@ -91,7 +91,7 @@ describe("why a claimed work item refuses a Start (#250)", () => {
     const run = session({ id: "ws_host", state: "running", kind: "local" });
     const said = leaseRefusal([{ ...lease({ session: "ws_host" }), sameRepository: true }], ask, () => run);
     expect(said).not.toContain("another repository");
-    expect(said).toContain("stop its process on its host, then start again");
+    expect(said).toContain("the person who started it or an org admin can use Stop on its card, then start again");
   });
 
   test("someone else's own claim names who to ask", () => {

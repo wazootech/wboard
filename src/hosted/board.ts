@@ -20,6 +20,7 @@ import { placeReads } from "@/hosted/card-place.ts";
 import { cardReviews, offBoard } from "@/hosted/off-board.ts";
 import type { Session } from "@/hosted/session.ts";
 import { provenance, readTaskEvidence, readTaskReviews, readTaskSpend } from "@/hosted/spend.ts";
+import { readStoppable, withStops } from "@/hosted/stoppable.ts";
 import { readSnapshots, requestTasks } from "@/hosted/tasks.ts";
 import { humanMessage } from "@/web/human-message.ts";
 import { createMessageClient } from "@/presence/messages.ts";
@@ -105,12 +106,13 @@ export function hostedBoard(deps: BoardDeps): WebDeps {
   const presence = createPresenceClient(INTERNAL, session.accessToken, toPresence(deps));
   const stream: BoardStream = async (emit) => {
     const config = await boardConfig(org, session.accessToken, deps.fetch);
-    const [response, [records, evaluatedAt], spend, reviews, evidence] = await Promise.all([
+    const [response, [records, evaluatedAt], spend, reviews, evidence, stops] = await Promise.all([
       requestTasks(deps.board, session.accessToken, config),
       presence.list().then((list) => [list, Date.now()] as const),
       readTaskSpend(org, deps.presence),
       readTaskReviews(org, deps.presence),
       readTaskEvidence(org, deps.presence),
+      readStoppable(deps),
     ]);
     const mirror = new PresenceMirror();
     mirror.apply({ type: "snapshot", records });
@@ -119,7 +121,7 @@ export function hostedBoard(deps: BoardDeps): WebDeps {
       // Which card a record goes on depends on what this view's tasks say their repositories are.
       const placed = placeReads({ spend, reviews, evidence }, buildBoard(tasks, holders));
       const onCards = cardReviews(placed.reviews.data);
-      const columns = buildBoard(tasks, holders, placed.spend, onCards, placed.evidence.data);
+      const columns = withStops(buildBoard(tasks, holders, placed.spend, onCards, placed.evidence.data), stops);
       // Only a whole view says which work items have no card; a failed read leaves the page's list as it was.
       const listed = done && !reviews.failed;
       emit({

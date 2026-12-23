@@ -114,6 +114,7 @@ export function hostWorld(
   const host = { asleep: false };
   const hostRunning = new Map<string, Running>();
   const stopped = new Map<string, boolean>();
+  // The host pings like a real one, so it is seen awake at the world's clock.
   const socket: HubSocket = fakeSocket("ada", "box", (text) => {
     toHost.push(text);
     if (host.asleep) return;
@@ -122,6 +123,7 @@ export function hostWorld(
     const run = parseRun(text);
     if (run) pending.push(handleRun(run, hostDeps(run)).then(report));
   });
+  socket.pingedAt = () => (host.asleep ? 0 : now.at);
   const report = (status: HostStatus) => {
     const text = JSON.stringify(status);
     toServer.push(text);

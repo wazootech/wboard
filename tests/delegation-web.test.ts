@@ -5,6 +5,7 @@ import { handleDelegationApi } from "@/web/delegation-routes.ts";
 import { PresenceObject } from "@/worker/durable-object.ts";
 import { profileFor } from "@/worker/profile.ts";
 import { AS_SESSION_PATH, CLAIM_HEADER, handleSessionAccess } from "@/worker/session-access.ts";
+import { internalFor } from "@/worker/internal.ts";
 import { grantThrough } from "./fixtures/delegation-fixture.ts";
 import { memorySql } from "./fixtures/memory-sql.ts";
 import { session } from "./fixtures/run-world.ts";
@@ -53,6 +54,8 @@ test("the web refuses a widening, a foreign page, another person, an unknown ID 
   expect(await post(...narrow("dlg_web", 100), { userId: 7, role: "member" })).toBe(403);
   expect(await post(...narrow("dlg_none", 100))).toBe(404);
   expect(await post("/api/delegations/dlg_web/retract", { reason: "  " })).toBe(400);
+  // Stop from a card (#537) is this retraction: another member may not.
+  expect(await post("/api/delegations/dlg_web/retract", { reason: "stop" }, { userId: 7, role: "member" })).toBe(403);
   expect(await post(...narrow("dlg_web", 100))).toBe(200);
 });
 
@@ -72,4 +75,27 @@ test("a session token reads its own delegation only, by ID and through a work it
   expect((await read("?id=dlg_theirs")).status).toBe(403);
   expect((await read("?task=acme/app%238")).status).toBe(403);
   expect((await read(`?task=${encodeURIComponent(record.task)}`)).body).toEqual([{ id: "dlg_mine" }]);
+});
+
+test("the answer to a retraction carries how many runs ended and why one is still live", async () => {
+  const actions = delegationActions({
+    org: "acme",
+    presence,
+    session: { login: "ada", userId: 42, accessToken: "t" },
+    fetch: async () => Response.json({ role: "admin", state: "active" }),
+    adapters: [],
+  });
+  await grantThrough(presence, "acme", SECRET, "dlg_stop", "acme/app#8");
+  const run = session({
+    id: "ws_stop",
+    task: "acme/app#8",
+    delegation: "dlg_stop",
+    nativeId: "n_1",
+    state: "starting",
+  });
+  expect((await internalFor("acme", presence).reserve(run)).kind).toBe("new");
+  expect(await actions.retract("dlg_stop", "stop")).toMatchObject({
+    ended: 0,
+    unstopped: ["no backend configured here can stop it"],
+  });
 });

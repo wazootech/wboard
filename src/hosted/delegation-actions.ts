@@ -1,16 +1,15 @@
 import type { BackendAdapter } from "@/backend/contract.ts";
 import { hostAdapter } from "@/backend/host-adapter.ts";
-import { endRetracted } from "@/backend/review-policy/retract.ts";
 import type { Delegation } from "@/core/delegation/types.ts";
 import { type DelegationView, viewOf } from "@/core/delegation/view.ts";
-import { isFinal } from "@/core/lifecycle.ts";
 import { withSettlement } from "@/hosted/run-settlement.ts";
+import { stopLiveRuns } from "@/hosted/stop-runs.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { Fetch } from "@/core/fetch.ts";
 import { isOrgOwner } from "@/hosted/org-role.ts";
 import { type DelegationActions, type DelegationDetail, Refused } from "@/web/delegation-routes.ts";
 import { DELEGATIONS_PATH } from "@/worker/delegations-route.ts";
-import { type Internal, internalFor } from "@/worker/internal.ts";
+import { internalFor } from "@/worker/internal.ts";
 import { hostLinkFor } from "@/worker/host-link.ts";
 import { PROFILE_PATH } from "@/worker/profile.ts";
 import { ORG_HEADER, type PresenceStub } from "@/worker/route.ts";
@@ -29,19 +28,12 @@ export interface DelegationActionDeps {
 const BASE = "https://presence.internal";
 
 async function refusal(response: Response): Promise<Refused> {
-  const { error } = (await response.json().catch(() => ({}))) as { error?: string };
+  const { error } = (await response.json().catch(() => ({}))) as {
+    error?: string;
+  };
   const message = error ?? `HTTP ${response.status}`;
   const status = response.status === 404 ? 404 : message.startsWith("only the delegator") ? 403 : 409;
   return new Refused(status, message);
-}
-
-/** stopLiveRuns ends each live run under a retracted delegation; one it could not stop stays live for the next sync. */
-async function stopLiveRuns(deps: DelegationActionDeps, internal: Internal, d: Delegation): Promise<void> {
-  const runs = (await internal.forTask(d.granted.workItem)).filter((r) => r.delegation === d.id && !isFinal(r.state));
-  for (const run of runs) {
-    const adapter = deps.adapters.find((a) => a.id === run.adapter);
-    await endRetracted(adapter, internal, run, Date.now(), d.retracted?.at ?? Date.now());
-  }
 }
 
 const runLine = (r: RunRecord): DelegationDetail["runs"][number] => ({
@@ -57,7 +49,9 @@ const runLine = (r: RunRecord): DelegationDetail["runs"][number] => ({
 
 /** boardDelegations is a hosted board's delegation actions, stopping a retracted run on its host or in the cloud. */
 export function boardDelegations(
-  deps: Omit<DelegationActionDeps, "adapters"> & { cloud?: { adapter: BackendAdapter } },
+  deps: Omit<DelegationActionDeps, "adapters"> & {
+    cloud?: { adapter: BackendAdapter };
+  },
 ) {
   const { cloud, ...rest } = deps;
   const host = hostAdapter(hostLinkFor(deps.org, deps.presence));
@@ -109,8 +103,8 @@ export function delegationActions(deps: DelegationActionDeps): DelegationActions
     },
     async retract(id, reason) {
       const d = await change(id, (who) => ({ retract: { reason, ...who } }));
-      await stopLiveRuns(deps, internal, d);
-      return view(d);
+      const stopped = await stopLiveRuns(deps.adapters, internal, d);
+      return { ...(await view(d)), ...stopped };
     },
   };
 }

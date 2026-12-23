@@ -12,8 +12,8 @@ import type { RepoId } from "@/core/scm/types.ts";
 import { sameTask } from "@/core/task.ts";
 import type { DelegationStore } from "@/worker/delegations.ts";
 import { endsOf, supersedeRefusal } from "@/worker/delegation-supersede.ts";
-import { leaseRefusal } from "@/worker/lease-refusal.ts";
-import { liveRefusal, type Reservation, reserveStart } from "@/worker/reserve.ts";
+import { claimOf, leaseRefusal } from "@/worker/lease-refusal.ts";
+import { afterWithdrawn, liveRefusal, type Reservation, reserveStart } from "@/worker/reserve.ts";
 import { shownTerms } from "@/worker/start-refs.ts";
 import { continueUnder } from "@/worker/start-continue.ts";
 import type { RunStore } from "@/worker/runs.ts";
@@ -81,9 +81,11 @@ export function startGrant(deps: StartGrantDeps, request: StartGrantRequest): St
   const bad = checked(request);
   if (bad) throw new Error(bad);
   // Starting with new terms is its own intent, so it is not mistaken for the Start it replaces.
-  const run = request.supersedes
-    ? { ...request.run, intentKey: `${request.run.intentKey}|${request.supersedes}` }
-    : request.run;
+  const asked = request.supersedes ? `${request.run.intentKey}|${request.supersedes}` : request.run.intentKey;
+  const run = {
+    ...request.run,
+    intentKey: afterWithdrawn(deps.sessions, deps.delegations, asked),
+  };
   const same = deps.sessions.byIntent(run.intentKey);
   if (same && !request.preview) return { kind: "existing", session: same };
   const holder = deps.sessions.liveOn(run.task, undefined, request.repo);
@@ -99,10 +101,8 @@ export function startGrant(deps: StartGrantDeps, request: StartGrantRequest): St
   // The lease's own name is the one a release of it takes. Its repository comes from its run's row.
   const taken =
     lease &&
-    leaseRefusal(
-      [{ ...lease, sameRepository: request.repo !== undefined && lease.repo === request.repo }],
-      { task: lease.task, pilot: run.pilot },
-      (id) => deps.sessions.get(id),
+    leaseRefusal([claimOf(lease, run.task, request.repo)], { task: lease.task, pilot: run.pilot }, (id) =>
+      deps.sessions.get(id),
     );
   if (taken) return { kind: "refused", reason: taken };
   const profile = profileFor(deps.kv, { login: run.pilot, userId: run.userId }, deps.now, { refreshLogin: false }).id;

@@ -16,7 +16,11 @@ export interface HostRunsDeps {
 const json = (status: number, body: unknown) => Response.json(body, { status });
 
 async function send(request: Request, deps: HostRunsDeps): Promise<Response> {
-  const body = (await request.json().catch(() => null)) as { login?: unknown; machine?: unknown; run?: unknown } | null;
+  const body = (await request.json().catch(() => null)) as {
+    login?: unknown;
+    machine?: unknown;
+    run?: unknown;
+  } | null;
   const run = parseRun(JSON.stringify(body?.run ?? null));
   const { login, machine } = body ?? {};
   if (!run || typeof login !== "string" || typeof machine !== "string" || run.by !== login)
@@ -36,9 +40,13 @@ function stop(id: string, deps: HostRunsDeps): Response {
   const message: StopMessage = { type: "stop", id };
   socket?.send(JSON.stringify(message));
   deps.runs.forget(id);
-  if (over || socket) return new Response(null, { status: 204 });
+  // A host not seen awake may be asleep with its socket open: it has not heard the stop (#537).
+  if (over || (socket && deps.runs.awake(heardFrom(socket)))) return new Response(null, { status: 204 });
   // Nothing was stopped yet, and nobody may say it was: the caller's run stays as it is.
-  return json(409, { error: `the host ${entry.machine} is offline; it is told to stop when it reconnects` });
+  const offline = `the host ${entry.machine} is offline and has not confirmed the stop`;
+  return json(409, {
+    error: `${offline}; it is told to stop when it reconnects`,
+  });
 }
 
 /**
@@ -101,9 +109,10 @@ export function hostSocketMessage(socket: HubSocket, text: string, runs: () => H
 export function sendUnstarted(socket: HubSocket, runs: HostRuns): void {
   const tag = socket.tag();
   if (tag?.kind !== "runner" || !tag.runner) return;
-  for (const run of runs.sendAgain(tag.login, tag.runner.machine)) socket.send(JSON.stringify(run));
+  // Stops go first, so a host never has a new run beside a stopped one in the same worktree (#537).
   for (const id of runs.stops(tag.login, tag.runner.machine))
     socket.send(JSON.stringify({ type: "stop", id } satisfies StopMessage));
+  for (const run of runs.sendAgain(tag.login, tag.runner.machine)) socket.send(JSON.stringify(run));
 }
 
 /**
