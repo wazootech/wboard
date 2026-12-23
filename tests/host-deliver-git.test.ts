@@ -121,7 +121,7 @@ test("moving the worktree's index keeps what it knew of the files that stayed", 
   expect(git(world.place.worktree, "ls-files", "-t", "gone.txt")).toBe("S gone.txt");
 });
 
-test("no hook that the repository's own settings define is left on for its refs", async () => {
+test("no hook that a setting names is left on for local commands, and the push keeps the person's", async () => {
   const ran = join(world.root, "ran");
   appendFileSync(world.settings, '[hook "mine"]\n\tevent = pre-push\n\tcommand = true\n');
   for (const [key, value] of [
@@ -131,9 +131,13 @@ test("no hook that the repository's own settings define is left on for its refs"
     git(world.repoDir, "config", `hook.a=b.${key}`, value as string);
   await using(async (work) => {
     const get = async (...args: string[]) => (await work.repo(["config", ...args])).stdout.trim();
-    expect(await get("--get", "hook.a=b.event")).toBe("");
-    expect(await get("--type=bool", "--get", "hook.a=b.enabled")).toBe("false");
-    expect(await get("--get", "hook.mine.event")).toBe("pre-push");
+    for (const name of ["a=b", "mine"]) {
+      expect(await get("--get", `hook.${name}.event`)).toBe("");
+      expect(await get("--type=bool", "--get", `hook.${name}.enabled`)).toBe("false");
+    }
+    expect(await work.run(["config", "--get", "hook.mine.event"])).toBe("\n");
+    expect((await work.theirs(["config", "--get", "hook.mine.event"])).stdout).toBe("\n");
+    expect((await work.remote(["config", "--get", "hook.mine.event"])).stdout).toBe("pre-push\n");
     expect((await work.repo(["update-ref", "refs/heads/x", head()])).code).toBe(0);
   });
   // Only git 2.54 and later would have run it.
