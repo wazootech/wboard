@@ -39,6 +39,7 @@ export async function deliverRun(
       ...(role.kind === "fixer" && { pullRequest: role.pullRequest }),
       asked,
       changes,
+      log: deps.log,
       stopped: () => stopped,
     });
     return { url };

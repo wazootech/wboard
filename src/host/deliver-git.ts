@@ -60,9 +60,10 @@ export interface DeliveryGit {
   remove(): void;
 }
 
-/** pushRemote is where the main checkout pushes to; it reads settings and runs nothing from them. */
-export async function pushRemote({ commonDir }: OwnWorktree): Promise<string> {
-  const ran = await git(["remote", "get-url", "--push", "origin"], commonDir, { GIT_DIR: commonDir });
+/** originUrl is where the main checkout pushes to or fetches from; it reads settings and runs nothing from them. */
+export async function originUrl({ commonDir }: OwnWorktree, use: "push" | "fetch"): Promise<string> {
+  const flags = use === "push" ? ["--push"] : [];
+  const ran = await git(["remote", "get-url", ...flags, "origin"], commonDir, { GIT_DIR: commonDir });
   if (ran.code !== 0) throw new Error(`could not read origin: ${ran.stderr.trim()}`);
   return ran.stdout.trim();
 }
@@ -97,6 +98,7 @@ export async function deliveryGit({ worktree, commonDir, adminDir }: OwnWorktree
   // An index split in two would leave the worktree's needing a file that is removed with this folder.
   const safe = [...off, "-c", "core.splitIndex=false"];
   let quiet: Record<string, string> = {};
+  // Local commands run no hook that a setting names; the push alone keeps the person's own.
   const main = (args: string[]) => git([...safe, ...args], dir, { GIT_DIR: commonDir, ...quiet });
   const env = { GIT_DIR: dotGit, GIT_OBJECT_DIRECTORY: join(commonDir, "objects") };
   const set = async (key: string) =>
@@ -127,7 +129,7 @@ export async function deliveryGit({ worktree, commonDir, adminDir }: OwnWorktree
     };
     const listed = await git(["config", "--name-only", "--get-regexp", "^filter\\."], dir, env);
     const flags = [...safe, ...kept, ...filtersOff(listed.stdout)];
-    const tree = { ...env, ...who, GIT_WORK_TREE: worktree, GIT_INDEX_FILE: index };
+    const tree = { ...env, ...who, ...quiet, GIT_WORK_TREE: worktree, GIT_INDEX_FILE: index };
     return {
       async run(args, input, said = COMMIT_FAILED) {
         const ran = await git([...flags, ...args], dir, tree, input);
