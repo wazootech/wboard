@@ -224,9 +224,9 @@ describe("reviewerFor", () => {
     const p = DEFAULT_REVIEW_POLICY;
     expect(["opus-5-5", "sonnet-5-5", "haiku-5-5", "fable-5-2"].map((m) => reviewerFor(`claude-${m}`, p))).toEqual([
       "claude-sonnet-5-6",
-      "claude-opus-5-5",
-      "claude-opus-5-5",
-      "claude-opus-5-5",
+      "claude-opus-5-6",
+      "claude-opus-5-6",
+      "claude-opus-5-6",
     ]);
     expect(reviewerFor("CLAUDE-OPUS-5", p)).toBe("claude-sonnet-5-6");
   });
