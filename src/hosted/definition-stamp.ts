@@ -1,3 +1,4 @@
+import { Said } from "@/core/scm/transient.ts";
 import { IMPLICIT_POLICY, policyOf } from "@/backend/org-policy.ts";
 import type { OrgPolicy } from "@/backend/payer.ts";
 import type { PersonBindings } from "@/hosted/person-bindings.ts";
@@ -47,7 +48,7 @@ export async function currentStamp(
   // Only the work item's own repository governs; with the switch off, the stamp is as before.
   if (sources.factory && !task) throw new Error("a factory stamp needs a work item");
   const pin = sources.factory && task ? await factoryPin(sources.factory, task, allow, own) : undefined;
-  if (commit && pin?.sha !== commit) throw new Error("the factory changed while this Start was read: start again");
+  if (commit && pin?.sha !== commit) throw new Said("the factory changed while this Start was read: start again");
   if (!pin) return stampOf({ definition: base, envelope }, [sourceHash]);
   const definition = { ...base, factory: pin.input };
   return stampOf({ definition, envelope, factory: pin.stamp }, [sourceHash, pin.source]);

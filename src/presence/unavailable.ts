@@ -1,3 +1,5 @@
+import { Said } from "@/core/scm/transient.ts";
+
 /** TRY_AGAIN is what a person or a client is told when GitHub did not say whether they are a member. */
 export const TRY_AGAIN = "GitHub did not answer the membership check. Try again in a minute.";
 
@@ -14,7 +16,7 @@ const forbidden = (org: string) =>
  * GitHubUnavailable is a membership check with no answer: a limit, a server error, a timeout (503), or a refusal of
  * the check itself (403). Nobody is let in on it, and nobody is taken for a non-member or signed out.
  */
-export class GitHubUnavailable extends Error {
+export class GitHubUnavailable extends Said {
   constructor(
     message = TRY_AGAIN,
     readonly status: 403 | 503 = 503,

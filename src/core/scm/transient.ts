@@ -1,3 +1,6 @@
+/** Said is a failure whose message wboard wrote for the person, so a page may show it as it is. */
+export class Said extends Error {}
+
 /** TransientError is a provider failure worth retrying later: a rate limit, a 5xx, a timeout or a network error. */
 export class TransientError extends Error {
   constructor(message: string, options?: { cause?: unknown }) {

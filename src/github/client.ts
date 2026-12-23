@@ -1,9 +1,10 @@
+import { Said } from "@/core/scm/transient.ts";
 import { spawnSync } from "node:child_process";
 import type { Fetch } from "@/core/fetch.ts";
 import { which } from "@/core/proc/which.ts";
 
 /** GitHubError is a failed GitHub API call. It never includes the token. */
-export class GitHubError extends Error {}
+export class GitHubError extends Said {}
 
 /** githubToken returns GITHUB_TOKEN or GH_TOKEN, or asks the gh CLI for the signed-in token. */
 export function githubToken(): string {
