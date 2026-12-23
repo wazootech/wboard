@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { exitCode, start } from "@/core/proc/spawn.ts";
 import { type RunResult, runProcess } from "@/host/headless.ts";
-import { loggable, STDERR_GRACE_MS, STDERR_LINES, STDERR_MAX, stderrTail } from "@/host/stderr.ts";
+import { OUTPUT_IDLE_MS } from "@/host/output.ts";
+import { loggable, STDERR_LINES, STDERR_MAX, stderrTail } from "@/host/stderr.ts";
 
 /** HOLDER is a script whose child inherits only stderr and outlives it. */
 const HOLDER = join(import.meta.dir, "fixtures", "stderr-holder.cjs");
@@ -81,7 +82,7 @@ describe("a process that inherits stderr and outlives the run", () => {
     child.stderr?.resume();
     const close = once(child, "close").then(() => (closed = true));
     await once(child, "exit");
-    await new Promise((resolve) => setTimeout(resolve, STDERR_GRACE_MS));
+    await new Promise((resolve) => setTimeout(resolve, OUTPUT_IDLE_MS));
     expect(closed).toBe(false);
     process.kill(heldPid(pid));
     await close;
