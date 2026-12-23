@@ -1,5 +1,6 @@
 import type { Fact } from "@/core/scm/fact.ts";
 import type { BaseChanges } from "@/core/verdict/staleness.ts";
+import type { RepoDirectory } from "@/core/scm/directory.ts";
 import type { ProviderProfile, WriteCapability } from "@/core/scm/capability.ts";
 import type {
   AccountView,
@@ -93,4 +94,35 @@ export interface SourceProvider {
   profile: ProviderProfile;
   read: SourceReader;
   write: SourceWriter;
+}
+
+/** ChangeLink is one change request made from a branch. */
+export interface ChangeLink {
+  /** id is the provider-scoped change ID, as in ChangeRef. */
+  id: string;
+  url: string;
+  open: boolean;
+  /** head is the revision it ends at. */
+  head: string;
+}
+
+/** ChangeText is the branch a change request is opened from, and its words. */
+export interface ChangeText {
+  branch: string;
+  title: string;
+  body: string;
+}
+
+/**
+ * ChangeOpener is what delivering a run's work asks of a provider (#399), with the person's own credential: whether a
+ * remote is the task's repository, and the change request of a branch. A request that fails throws.
+ */
+export interface ChangeOpener {
+  directory: Pick<RepoDirectory, "resolve" | "locatorOf">;
+  /** pushUrl returns `configured`, a git remote's URL, when it names `repo` at this provider, and nothing otherwise. */
+  pushUrl(repo: RepoRef, configured: string): string | undefined;
+  /** findFrom lists the change requests made from `branch` of `repo` itself, open or not. */
+  findFrom(repo: RepoRef, branch: string): Promise<ChangeLink[]>;
+  /** openFrom opens a change request into the default branch, or answers the one that is already open for the branch. */
+  openFrom(repo: RepoRef, text: ChangeText): Promise<ChangeLink>;
 }
