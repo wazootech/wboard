@@ -42,9 +42,64 @@ export const CONFLICT_LINES: string[] = [
   "the checks again and push. Never rebase or force-push.",
 ];
 
+/** DELIVER_LINE is the line an agent ends with when the host is to deliver its work (#399). */
+export const DELIVER_LINE = "WBOARD: DELIVER";
+
+/** HOST_DELIVERS_LINES tell an agent that only edits files who commits, pushes and opens the pull request. */
+export const HOST_DELIVERS_LINES: string[] = [
+  "wboard commits, pushes and opens the pull request for you after you end. Leave your changes in that folder. Do not",
+  "commit, push or call `gh`; you have no network.",
+];
+
+/** DELIVERY_ENDING is how such an agent ends: its title and description, or what blocks it. */
+export const DELIVERY_ENDING: string[] = [
+  "When the work is done, end your final message with this line, then a title and a short description of the change",
+  "for the pull request:",
+  DELIVER_LINE,
+  "TITLE: <one line>",
+  "<what changed and why>",
+  "If you cannot finish, end instead with exactly this line:",
+  "WBOARD: BLOCKED <one line on what you need from a person>",
+];
+
+/** cloudFixLines are the end of the goal of a fixer that pushes its own work. */
+export const cloudFixLines = (budgetCents: number): string[] => [
+  ...budgetLines(budgetCents),
+  "",
+  "Done when: every BLOCKING finding is fixed, the branch is pushed, and its CI is green.",
+  ...CONFLICT_LINES,
+  "End your final message with exactly one of these lines:",
+  "WBOARD: DONE <the pull request URL>",
+  "WBOARD: BLOCKED <one line on what you need from a person>",
+];
+
+/** hostFixLines are the end of a fixer's goal when the host delivers its work. */
+export const hostFixLines = (budgetCents: number): string[] => [
+  `Your budget is ${dollars(budgetCents)}.`,
+  "",
+  "Done when: every BLOCKING finding is fixed, and the checks you can run here pass.",
+  ...HOST_DELIVERS_LINES,
+  ...DELIVERY_ENDING,
+];
+
+/** hostGoal is goalFor for an agent whose work the host delivers. */
+function hostGoal(repo: string, number: string, budgetCents: number): string {
+  return [
+    `Resolve GitHub issue ${repo}#${number}. The repository is checked out at /workspace/repo.`,
+    "",
+    `Done when: the change that resolves #${number} is made in that folder, and the checks you can run here pass.`,
+    "Read the issue below and the repository's AGENTS.md or README.md first, and follow them.",
+    ...HOST_DELIVERS_LINES,
+    "",
+    `Your budget is ${dollars(budgetCents)}. Spend it on the change, not on polishing notes.`,
+    ...DELIVERY_ENDING,
+  ].join("\n");
+}
+
 /** goalFor is the goal for one task: the outcome and how to report it, never step-by-step instructions. */
-export function goalFor(task: string, branch: string, budgetCents: number): string {
-  const [repo, number] = task.split("#");
+export function goalFor(task: string, branch: string, budgetCents: number, hostDelivers = false): string {
+  const [repo = "", number = ""] = task.split("#");
+  if (hostDelivers) return hostGoal(repo, number, budgetCents);
   return [
     `Resolve GitHub issue ${repo}#${number}. The repository is checked out at /workspace/repo.`,
     "",

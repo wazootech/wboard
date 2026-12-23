@@ -27,3 +27,44 @@ export const NOT_STARTED = "the run could not finish on this host; the host's lo
 /** NEVER_BEGAN is said when wboard ended an agent that started but showed no work within its start limit. */
 export const NEVER_BEGAN =
   "the agent did no work in 10 minutes and was ended; check it runs commands on this host, then start again";
+
+/** NOT_OWN_WORKTREE is said when the work folder is no longer the one wboard made, so nothing is delivered. */
+export const NOT_OWN_WORKTREE =
+  "the work folder is not as wboard made it, so nothing was delivered; see the host's log";
+
+/** NO_CHANGES is said when the agent ended as done and there is nothing new to deliver. */
+export const NO_CHANGES = "the agent said it was done but there is nothing new to deliver";
+
+/** LINK_IN_WORK is said when a changed file is a link, or is reached through one. */
+export const LINK_IN_WORK = "the work holds a link, so nothing was delivered; the host's log names it";
+
+/** TOO_LARGE is said when the work holds a very large file, or very many files. */
+export const TOO_LARGE = "the work holds a very large file or too many files; the host's log says which";
+
+/** CREDENTIAL_FILE is said when a new file is named like one that holds a secret. */
+export const CREDENTIAL_FILE = "the work adds a file that may hold a secret; the host's log names it";
+
+/** UNSUPPORTED_FILE is said for a file git would filter, such as one in Git LFS, a nested repository or a bad name. */
+export const UNSUPPORTED_FILE =
+  "the work holds a file wboard cannot deliver, such as one in Git LFS or a nested repository; see the host's log";
+
+/** NOT_OUR_REMOTE is said when the checkout's origin is not the task's repository, so nothing is pushed. */
+export const NOT_OUR_REMOTE = "this checkout's origin is not the work item's repository; nothing was pushed";
+
+/** COMMIT_FAILED is said when git could not commit; the work stays in the worktree. */
+export const COMMIT_FAILED = "git could not commit the work, which stays in the worktree; see the host's log";
+
+/** PUSH_REJECTED is said when the branch could not be pushed. */
+export const PUSH_REJECTED = "the push was rejected or failed; the work stays in the worktree; see the host's log";
+
+/** PULL_FAILED is said when the branch is pushed and the pull request could not be opened. */
+export const PULL_FAILED = "the branch is pushed but no pull request could be opened; start again to open it";
+
+/** PULL_UNREAD is said when the pull requests of the branch could not be read, so nothing is delivered. */
+export const PULL_UNREAD = "the pull request could not be read; the work stays in the worktree; see the log";
+
+/** WRONG_PULL is said when the pull request a fixer answers is not open from the task's branch. */
+export const WRONG_PULL = "the pull request is not open from wboard's branch; the work stays in the worktree";
+
+/** LEFT_BEHIND is said when a process the agent started may still be changing the work. */
+export const LEFT_BEHIND = "a process the agent started may still be running, so nothing was delivered";
