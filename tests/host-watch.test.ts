@@ -52,8 +52,8 @@ function world(lines: string[], limits: WatchLimits) {
 }
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-const quick = { startMs: 30_000, graceMs: 200, lookMs: 20 };
-const impatient = { startMs: 1500, graceMs: 200, lookMs: 20 };
+const quick = { startMs: 30_000, graceMs: 200, retryMs: 5000, lookMs: 20 };
+const impatient = { ...quick, startMs: 1500 };
 
 test("a run that never begins is ended and says what to do", async () => {
   const { end, logs, program } = world(["launched"], impatient);
@@ -95,4 +95,12 @@ test("a Stop during the grace time still stops the run", async () => {
   while (!program()?.output!().includes("FINAL")) await wait(20);
   stopRun("hr_1", running);
   expect(await end()).toMatchObject({ reason: "stopped", failed: true });
+}, 20_000);
+
+test("a forced kill ends a program that ignores being asked", async () => {
+  const running = runProcess([process.execPath, AGENT, "WORKING"], process.cwd(), {});
+  while (!running.output!().includes("WORKING")) await wait(20);
+  running.kill();
+  running.kill(true);
+  expect((await running.done).code).not.toBe(0);
 }, 20_000);

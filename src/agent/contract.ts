@@ -107,7 +107,8 @@ export interface AgentAdapter {
    * progress says how far a run got, from its stdout so far. `started`: the agent has shown that it works, beyond
    * printing that it was launched. `finished`: the output holds the event that ends the run, failed or not, and nothing
    * after it. The host ends a run that never starts, or that outlives its end; without progress it does neither. It is
-   * called again as output arrives, so it stays cheap on long output, and it never throws.
+   * called each second that output arrived, and output can be tens of megabytes, so it must read only the end of it.
+   * `started` only has to be right until it has been said once: the host remembers it. It should not throw.
    */
   progress?(stdout: string): "started" | "finished" | undefined;
 }

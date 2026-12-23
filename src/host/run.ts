@@ -107,7 +107,7 @@ export async function handleRun(message: RunMessage, deps: RunDeps): Promise<Hos
     });
     const seconds = Math.max(0, Math.round((Date.now() - began) / 1000));
     if (result.heldOpen) said(LEFT_RUNNING);
-    const stopped = deps.running.get(id) !== running;
+    const stopped = deps.running.get(id) !== running || watched.stopped();
     deps.running.delete(id);
     if (stopped) return ended(id, "stopped", { failed: true });
     const settled = watched.settle(result);
@@ -126,6 +126,8 @@ export function stopRun(id: string, running: Map<string, Running>, stopped?: Map
   const run = running.get(id);
   // A run whose program has ended is finished: it keeps its report while the last of its output is read.
   if (run?.exited?.()) return;
+  // A watched run stays held until it ends, so a Stop after a kill that failed tries again (#399).
+  if (run?.stop) return run.stop();
   running.delete(id);
   // A stop for a run still being prepared is remembered, so handleRun never launches it (#374).
   if (stopped?.has(id)) stopped.set(id, true);
