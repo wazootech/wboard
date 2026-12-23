@@ -52,8 +52,11 @@ export interface DeliveryGit {
   remote(args: string[]): Promise<GitRan>;
   /** repo reads or moves refs in the main checkout, with no hooks. */
   repo(args: string[]): Promise<GitRan>;
-  /** keepIndex gives the worktree the private index, so it shows a delivered commit as clean. */
-  keepIndex(): void;
+  /**
+   * keepIndex moves the worktree's own index to a delivered commit, so it shows as clean. What the index knew about
+   * each file that stayed as it was is kept: its times, and whether git is to leave it alone.
+   */
+  keepIndex(commit: string): Promise<void>;
   remove(): void;
 }
 
@@ -127,7 +130,11 @@ export async function deliveryGit({ worktree, commonDir, adminDir }: OwnWorktree
       theirs: (args) => git([...flags, ...args], dir, { ...tree, GIT_INDEX_FILE: seen }),
       remote: (args) => git([...flags, ...args], dir, env),
       repo: main,
-      keepIndex: () => copy(index, join(adminDir, "index")),
+      async keepIndex(commit) {
+        const theirs = { ...tree, GIT_INDEX_FILE: join(adminDir, "index") };
+        const ran = await git([...flags, "read-tree", "--reset", commit], dir, theirs);
+        if (ran.code !== 0) throw new PlanError(`could not update the index: ${ran.stderr.trim()}`, COMMIT_FAILED);
+      },
       remove,
     };
   } catch (error) {
