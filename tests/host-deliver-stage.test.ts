@@ -61,6 +61,16 @@ test("no hook, filter or monitor the repository names runs while its files are r
   expect(existsSync(ran)).toBe(false);
 });
 
+test("a filter of the person's own never runs on the work", async () => {
+  const ran = join(world.root, "ran");
+  appendFileSync(world.settings, `[filter "own"]\n\tclean = "echo x >> '${slashed(ran)}'; cat"\n`);
+  tracked(world, { ".gitattributes": "*.txt filter=own\n" });
+  rmSync(ran, { force: true });
+  world.write("a.txt", "two\n");
+  await expect(stage(world)).rejects.toEqual(refused(said.UNSUPPORTED_FILE));
+  expect(existsSync(ran)).toBe(false);
+});
+
 describe("a file git would filter", () => {
   // Set only in the repository, as git-crypt and `git lfs install --local` do.
   const local = () => git(world.repoDir, "config", "filter.crypt.clean", "false");
