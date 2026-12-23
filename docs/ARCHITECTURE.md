@@ -361,8 +361,8 @@ owns that record (#140,
 #199, #192).
 
 Which program does a host's run is an agent adapter's (`src/agent/`, #396), picked by harness name. It builds the
-command, reads the run's output into its final message, error, counts, list price and model, and says which of those it
-can promise.
+command, reads the run's output into its final message, error, counts, list price and model, says which of those it
+can promise, and knows its own hooks and MCP client name. No code outside the adapters checks for an agent by name.
 
 A role runs where the writer ran unless the delegation names another runner (#256). Placement is a backend adapter,
 not a second loop: the same sync, reviewer start, gate, and fixer start drive cloud runs through the Managed Agents

@@ -74,11 +74,31 @@ export interface AgentCommand {
 /** PaidBy says what pays for a run's model calls. */
 export type PaidBy = "subscription" | "api-key" | "unknown";
 
+/** HookPayload is a hook's JSON: a hook event on stdin, or a notification as the last argument. */
+export type HookPayload = Record<string, unknown>;
+
+/** AgentPresence is how a program's own sessions, not only its headless runs, reach the board. */
+export interface AgentPresence {
+  /** ownsClient says whether an MCP client's name, in lower case, is this program. */
+  ownsClient?(name: string): boolean;
+  /** sentHook says whether a `wboard hook` payload came from this program. */
+  sentHook?(payload: HookPayload): boolean;
+  /** takesHookOutput is true when the program reads what a hook prints, so unread messages can be told to it. */
+  takesHookOutput?: boolean;
+  /** sessionUrl is a link to watch the session a hook runs in, when there is one. */
+  sessionUrl?(env: Record<string, string | undefined>): string | undefined;
+  /** sessionEnv names the variables that tie a process to one session, which a started run must not inherit. */
+  sessionEnv?: readonly string[];
+}
+
 /** AgentAdapter is one program that does the work of a run. */
 export interface AgentAdapter {
   /** id is the harness name, as `host.runs` and a run name it. */
   readonly id: string;
+  /** agent is the name the board shows for who acts, as in "claude via ada". */
+  readonly agent: string;
   readonly capabilities: AgentCapabilities;
+  readonly presence: AgentPresence;
   startRun(start: AgentStart): AgentCommand;
   /** readResult reads everything a headless run printed on stdout. */
   readResult(stdout: string): AgentResult;

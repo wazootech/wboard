@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { agentFor, DEFAULT_AGENT } from "@/agent/registry.ts";
 import { assignIfFree, type HoldOptions, holdInput, presenceFor } from "@/commands/claim.ts";
 import { ConfigError } from "@/config/parse.ts";
 
@@ -54,8 +55,8 @@ export async function attach(task: string | undefined, options: AttachOptions): 
   }
   if (!task) throw new ConfigError("name a work item: owner/repo#123");
   const { client, token } = presenceFor(options.config);
-  const harness = options.harness ?? process.env.WBOARD_HARNESS ?? "claude-code";
-  const agent = options.agent ?? process.env.WBOARD_AGENT ?? "claude";
+  const harness = options.harness ?? process.env.WBOARD_HARNESS ?? DEFAULT_AGENT.id;
+  const agent = options.agent ?? process.env.WBOARD_AGENT ?? agentFor(harness).agent;
   const record = await client.put(holdInput(task, { ...options, harness, agent, session: hookSession(id) }, "coding"));
   writeSession(id, record.task);
   process.stdout.write(

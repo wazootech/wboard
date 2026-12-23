@@ -1,3 +1,4 @@
+import { clientAgent } from "@/agent/registry.ts";
 import type { Suggestion } from "@/core/next.ts";
 import { holdBody, type HoldFields } from "@/core/hold.ts";
 import { createMessageTools, waitingHint } from "@/mcp/message-tools.ts";
@@ -34,10 +35,8 @@ export interface ToolDeps {
 
 /** identify maps the connecting client to a harness and agent name, unless `names` gives them. */
 export function identify(client: ClientInfo, names: Names = {}): { harness: string; agent: string } {
-  const name = (client.name ?? "").toLowerCase();
-  const known = name.includes("claude") ? "claude" : name.includes("codex") ? "codex" : undefined;
-  const harness = names.harness ?? (known === "claude" ? "claude-code" : (known ?? "mcp"));
-  return { harness, agent: names.agent ?? known ?? "agent" };
+  const known = clientAgent(client.name ?? "");
+  return { harness: names.harness ?? known?.id ?? "mcp", agent: names.agent ?? known?.agent ?? "agent" };
 }
 
 const TASK = { type: "string", description: "The work item, as owner/repo#123" };

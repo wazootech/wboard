@@ -50,7 +50,7 @@ const lease = (record: RunRecord, place: HostPlace): PresenceInput => ({
   task: record.task,
   session: record.id,
   harness: place.harness,
-  agent: "claude",
+  agent: agentFor(place.harness).agent,
   machine: place.machine,
   activity: "coding",
   note: `${place.machine} · ${record.model}`,
