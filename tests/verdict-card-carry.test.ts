@@ -9,6 +9,7 @@ import { CREDENTIALS, MERGING } from "./fixtures/review-acting.ts";
 import { PR, TASK } from "./fixtures/review-world.ts";
 import { AT_NEW_HEAD, NEW_HEAD, ready } from "./fixtures/verdict-gate-world.ts";
 import { waiverPage } from "./fixtures/waiver-card.ts";
+import type { Node } from "./fixtures/waiver-dom.ts";
 
 /** carried is a rebased pull request the gate carried its verdict over, then left to a person: auto-merge is off. */
 async function carried() {
@@ -80,20 +81,69 @@ describe("what the card says a verdict was given on, and what it cost (#140)", (
     definition: "sha256:0000111122223333",
   };
 
-  test("each value shows shortened, with the full one on hover", () => {
-    const review = { round: 1, status: "merged", record: { status: "pass", grade: 2, producer: "p", bound } };
-    const drawn = waiverPage(() => new Response()).reviewLine(review);
-    expect(drawn.textContent).toContain(
+  const review = (shown: object) => ({
+    round: 1,
+    status: "merged",
+    record: { status: "pass", grade: 2, producer: "p", bound: shown },
+  });
+  /** columns is a board of one card per task, each with a verdict given on `shown`. */
+  const columns = (shown: object, ...tasks: string[]) => [
+    {
+      name: "review",
+      cards: tasks.map((id) => ({
+        task: { id, title: "t", url: "u", assignees: [] },
+        column: "review",
+        review: review(shown),
+      })),
+    },
+  ];
+
+  test("each value shows shortened, and in full as text once opened (#531)", () => {
+    const drawn = waiverPage(() => new Response()).reviewLine(review(bound));
+    const details = drawn.querySelectorAll("details")[0]!;
+    expect(details.find("summary").textContent).toBe(
       "Judged on head commit 1234567, base commit fedcba0, diff aaaabbb, agent definition 0000111",
     );
-    const title = (drawn.querySelectorAll(".bound")[0] as unknown as { title: string }).title;
-    for (const full of Object.values(bound)) expect(title).toContain(full);
+    for (const full of Object.values(bound)) expect(details.textContent).toContain(full);
   });
 
-  test("a value the verdict has none of says so", () => {
-    const record = { status: "pass", grade: 2, producer: "p", bound: { ...bound, diff: null, definition: null } };
-    const text = line("merged", record);
-    expect(text).toContain("diff not recorded, agent definition not recorded");
+  test("a value the verdict has none of says so, short and in full", () => {
+    const drawn = line("merged", { bound: { ...bound, diff: null, definition: null } });
+    expect(drawn).toContain("diff not recorded, agent definition not recorded");
+    expect(drawn).toContain("diff hash: not recorded");
+    expect(drawn).toContain("agent definition hash: not recorded");
+  });
+
+  test("a refresh keeps an opened line open and focused, on its own card only (#531)", () => {
+    const page = waiverPage(() => new Response());
+    const drawn = () => page.board.querySelectorAll("details") as (Node & { open?: boolean })[];
+    page.render(columns(bound, "acme/app#7", "acme/app#8"));
+    drawn()[0]!.open = true;
+    drawn()[0]!.find("summary").focus();
+    page.render(columns(bound, "acme/app#7", "acme/app#8"));
+    expect(drawn().map((d) => Boolean(d.open))).toEqual([true, false]);
+    expect(page.focus.node).toBe(drawn()[0]!.find("summary"));
+    // A verdict given on something else is a new line, closed.
+    page.render(columns({ ...bound, head: "9".repeat(40) }, "acme/app#7"));
+    expect(drawn().map((d) => Boolean(d.open))).toEqual([false]);
+    // It replaced the old line, which is let go: the earlier values again draw a closed one.
+    page.render(columns(bound, "acme/app#7"));
+    expect(drawn().map((d) => Boolean(d.open))).toEqual([false]);
+  });
+
+  test("two off-board runs of one task each keep their own opened line (#531)", () => {
+    const page = waiverPage(() => new Response());
+    const rows = ["run_1", "run_2"].map((runId, i) => ({
+      task: "acme/app#7",
+      url: "u",
+      note: "n",
+      review: { ...review({ ...bound, head: String(i).repeat(40) }), runId },
+    }));
+    const drawn = () => page.section.querySelectorAll("details") as (Node & { open?: boolean })[];
+    page.render([], false, rows);
+    drawn()[0]!.open = true;
+    page.render([], false, rows);
+    expect(drawn().map((d) => Boolean(d.open))).toEqual([true, false]);
   });
 
   test("the card shows the spend, with the verdict's grade and producer", () => {
