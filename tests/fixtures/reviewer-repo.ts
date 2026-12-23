@@ -28,7 +28,7 @@ const PULL = "https://github.com/acme/app/pull/2";
  * `shallow` gives the checkout only the last commit of the base branch; `longPath` adds a file past 260 characters;
  * `hook` is a `post-checkout` script the pull request carries in `.githooks/`.
  */
-export function reviewerRepo({ shallow = false, longPath = false, hook = "" } = {}) {
+export function reviewerRepo({ shallow = false, longPath = false, hook = "", isolate = withoutCredentials } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "wboard-review-")));
   const origin = join(root, "origin");
   const repoDir = join(root, "repos", "app");
@@ -103,7 +103,7 @@ console.log("BLOCKERS: 0\\nWBOARD: REVIEW MERGE");`,
       exists: existsSync,
       source,
       findings: { save: () => {}, load: () => undefined },
-      isolate: withoutCredentials,
+      isolate,
       checkout: reviewClone,
       assign: async () => undefined,
       log: (line) => void logs.push(line),

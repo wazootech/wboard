@@ -1,12 +1,11 @@
-import { lstatSync, type Stats } from "node:fs";
-import { basename, join } from "node:path";
-import { CREDENTIAL_FILE, LINK_IN_WORK, TOO_LARGE, UNSUPPORTED_FILE } from "@/core/scm/host-failures.ts";
-import type { DeliveryGit } from "@/host/deliver-git.ts";
+import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, type BigIntStats } from "node:fs";
+import { join } from "node:path";
+import { LINK_IN_WORK, TOO_LARGE, UNSUPPORTED_FILE } from "@/core/scm/host-failures.ts";
 import { PlanError } from "@/host/plan.ts";
 
 /**
- * Which of a worktree's files a host commits (#399): what git lists under the repository's `.gitignore`, and nothing
- * that could carry something from outside the worktree or that a push cannot take back.
+ * Which of a worktree's files a host commits, by name and on disk (#399). A file is read from a handle that is checked
+ * after it was opened, so what is committed is what was checked, whatever a link does in between.
  */
 
 /** FILE_MAX is the largest file delivered: a larger one is rarely meant, and stays in the history once pushed. */
@@ -15,61 +14,66 @@ export const FILE_MAX = 10 * 1024 * 1024;
 /** FILES_MAX is the most files one delivery may change. */
 export const FILES_MAX = 1000;
 
-// Names that hold secrets by custom. Only a new file is refused: a tracked one is already in the history.
+// Names that hold secrets by custom, matched against the whole path.
 const SECRET =
-  /^(\.env(\..*)?|.*\.(pem|key|pfx|p12|jks|keystore)|id_(rsa|dsa|ecdsa|ed25519)|\.netrc|\.git-credentials|credentials\.json|\.dev\.vars)$/i;
-const SAMPLE = /\.(example|sample|template|dist)$/i;
+  /(^|\/)(\.env(\..*)?|\.envrc|\.npmrc|\.pypirc|\.netrc|_netrc|\.git-credentials|\.dev\.vars|\.aws\/credentials|\.docker\/config\.json|(credentials|secrets)\.json|service-account[^/]*\.json|id_(rsa|dsa|ecdsa|ed25519)|[^/]*\.(pem|key|p8|pfx|p12|jks|keystore|tfvars|tfstate)|[^/]*\.tfstate\.[^/]*)$/i;
+const SAMPLE = /(example|sample|template|\.dist$)/i;
 
-const names = (listed: string) => listed.split("\0").filter(Boolean);
+/** isSecret says whether a path is named like a file that holds a secret, and not like a sample of one. */
+export const isSecret = (path: string): boolean => SECRET.test(path) && !SAMPLE.test(path.split("/").at(-1) ?? "");
 
-/** stat follows no link: each folder above the file must be a real folder, or git would read through it. */
-function stat(worktree: string, path: string): Stats | undefined {
+// Windows reads these as devices, or drops their last character, so they cannot be checked out there.
+const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$|[. ]$/i;
+
+/** checkName refuses a path that not every computer can hold. */
+export function checkName(path: string): void {
+  if (path.split("/").some((part) => RESERVED.test(part)))
+    throw new PlanError(`${path} has a name Windows cannot hold`, UNSUPPORTED_FILE);
+}
+
+/** stat follows no link: each folder above the file must be a real folder. Nothing where nothing is. */
+export function statWork(worktree: string, path: string): BigIntStats | undefined {
   const parts = path.split("/");
   let at = worktree;
+  let found: BigIntStats | undefined;
   for (const [i, part] of parts.entries()) {
     at = join(at, part);
-    const found = lstatSync(at, { throwIfNoEntry: false });
+    found = lstatSync(at, { bigint: true, throwIfNoEntry: false });
     if (!found) return undefined;
     // Windows junctions report as links too.
     if (found.isSymbolicLink()) throw new PlanError(`${path} is a link, or is reached through one`, LINK_IN_WORK);
-    if (i === parts.length - 1) return found;
-    if (!found.isDirectory()) return undefined;
+    if (i < parts.length - 1 && !found.isDirectory()) return undefined;
   }
-  return undefined;
+  return found;
 }
 
-function check(worktree: string, path: string, added: boolean): void {
-  // A nested repository is listed as a folder, and a submodule is one too.
-  const found = path.endsWith("/") ? undefined : stat(worktree, path);
-  if (path.endsWith("/") || found?.isDirectory())
-    throw new PlanError(`${path} is a repository of its own, or a folder git cannot add`, UNSUPPORTED_FILE);
-  if (!found) return;
-  if (!found.isFile() || found.nlink > 1) throw new PlanError(`${path} is not a plain file`, LINK_IN_WORK);
-  if (found.size > FILE_MAX) throw new PlanError(`${path} is ${found.size} bytes`, TOO_LARGE);
-  const name = basename(path);
-  if (added && SECRET.test(name) && !SAMPLE.test(name))
-    throw new PlanError(`${path} may hold a secret; add it yourself if it does not`, CREDENTIAL_FILE);
+/** WorkFile is a file's content as it is committed from. */
+export interface WorkFile {
+  bytes: Buffer;
+  executable: boolean;
 }
 
-/** stageWork adds the worktree's changes to the private index, after checking each file. */
-export async function stageWork(git: DeliveryGit, worktree: string): Promise<void> {
-  const list = async (which: string) => names(await git.run(["ls-files", "-z", which, "--exclude-standard"]));
-  const added = await list("--others");
-  const changed = [...new Set([...(await list("--modified")), ...(await list("--deleted"))])];
-  const all = [...added, ...changed];
-  if (all.length > FILES_MAX) throw new PlanError(`${all.length} files changed`, TOO_LARGE);
-  if (all.length === 0) return;
-  for (const path of added) check(worktree, path, true);
-  for (const path of changed) check(worktree, path, false);
-  const input = `${all.join("\0")}\0`;
-  // A filtered file would be committed unfiltered, such as a large file meant for Git LFS.
-  const filters = await git.run(["config", "--name-only", "--list"]);
-  const attrs = names(await git.run(["check-attr", "-z", "--stdin", "filter"], input));
-  for (let i = 0; i < attrs.length; i += 3) {
-    const [path, , value] = attrs.slice(i, i + 3);
-    if (filters.includes(`filter.${value}.`)) throw new PlanError(`${path} uses the filter ${value}`, UNSUPPORTED_FILE);
+/** readWorkFile reads a plain file of the worktree that nothing else names. `open` is replaced in tests. */
+export function readWorkFile(worktree: string, path: string, open = openSync): WorkFile {
+  checkName(path);
+  const plain = (found: BigIntStats | undefined): BigIntStats => {
+    if (!found?.isFile()) throw new PlanError(`${path} is not a plain file`, UNSUPPORTED_FILE);
+    if (found.nlink > 1n) throw new PlanError(`${path} is a hard link`, LINK_IN_WORK);
+    if (found.size > BigInt(FILE_MAX)) throw new PlanError(`${path} is ${found.size} bytes`, TOO_LARGE);
+    return found;
+  };
+  plain(statWork(worktree, path));
+  const handle = open(join(worktree, path), constants.O_RDONLY);
+  try {
+    const opened = plain(fstatSync(handle, { bigint: true }));
+    // The path is walked again: a link put there while the file was opened names another file than the one now there.
+    const there = statWork(worktree, path);
+    if (there?.ino !== opened.ino || there.dev !== opened.dev)
+      throw new PlanError(`${path} changed while it was read`, LINK_IN_WORK);
+    const bytes = readFileSync(handle);
+    if (bytes.length > FILE_MAX) throw new PlanError(`${path} grew while it was read`, TOO_LARGE);
+    return { bytes, executable: (opened.mode & 0o111n) !== 0n };
+  } finally {
+    closeSync(handle);
   }
-  await git.run(["update-index", "--add", "--remove", "-z", "--stdin"], input);
-  // Again, so a link made while git read the files does not pass unseen.
-  for (const path of all) if (!path.endsWith("/")) stat(worktree, path);
 }
