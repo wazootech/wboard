@@ -23,16 +23,24 @@ const linesOf = (stdout: string): string[] => stdout.split("\n").filter((line) =
 const ends = (event: Fields) => event.type === "turn.completed" || event.type === "turn.failed";
 
 // A warning is also an item, and Codex prints one before it has done anything.
-const works = (event: Fields) => String(event.type).startsWith("item.") && fields(event.item).type !== "error";
+const works = (event: Fields) =>
+  typeof event.type === "string" && event.type.startsWith("item.") && fields(event.item).type !== "error";
 
 /**
  * codexProgress says how far a run has come, from what it has printed so far: "started" once an item shows that Codex
- * works, "finished" once the last line is the event that ends the run.
+ * works, "finished" once the last line is the event that ends the run. The host asks again as output arrives, so only
+ * the last line, then the lines up to the first item, are read.
  */
 export function codexProgress(stdout: string): "started" | "finished" | undefined {
-  const lines = linesOf(stdout);
-  if (ends(fields(parse(lines.at(-1) ?? "")))) return "finished";
-  return lines.some((line) => works(fields(parse(line)))) ? "started" : undefined;
+  const text = stdout.trimEnd();
+  if (ends(fields(parse(text.slice(text.lastIndexOf("\n") + 1))))) return "finished";
+  for (let from = 0; from < text.length;) {
+    const next = text.indexOf("\n", from);
+    const to = next < 0 ? text.length : next;
+    if (works(fields(parse(text.slice(from, to))))) return "started";
+    from = to + 1;
+  }
+  return undefined;
 }
 
 /** whole is true for one run's events: it starts once, ends once, and nothing follows the end. */
@@ -48,13 +56,14 @@ function whole(events: Fields[]): boolean {
 
 /** failure is one safe line of a failed turn's message, which is often the model API's own error as JSON. */
 function failure(event: Fields): string | undefined {
-  const message = String(fields(event.error).message ?? "");
+  const said = fields(event.error).message;
+  const message = typeof said === "string" ? said : "";
   const json = fields(parse(message));
   if (Object.keys(json).length === 0) return reasonLine("", message);
   // Only the API error's code and message are kept, never the rest of what it sent.
   const error = fields(json.error);
   const kind = [error.code, error.type].find((part) => typeof part === "string");
-  return reasonLine(String(kind ?? ""), typeof error.message === "string" ? error.message : "");
+  return reasonLine(typeof kind === "string" ? kind : "", typeof error.message === "string" ? error.message : "");
 }
 
 /** usageOf is a finished turn's counts. Codex counts cache reads and writes in `input_tokens`. */
