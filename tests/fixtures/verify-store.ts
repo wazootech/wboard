@@ -19,7 +19,7 @@ import { type Tally } from "@/worker/verify-route.ts";
 import { createWaiverTables, saveWaiver } from "@/worker/waiver-rows.ts";
 import { signedDelegation } from "./delegation-fixture.ts";
 import { draft } from "./event-draft.ts";
-import { goldenEvent, goldenSeal, goldenTerms, goldenVerdict, goldenWaiver } from "./golden-records.ts";
+import { goldenEvent, goldenSeal, goldenTerms, goldenVerdict, goldenWaiver, registerGolden } from "./golden-records.ts";
 import { memorySql, SEEDED } from "./memory-sql.ts";
 
 /** SECRET signs the stored records. */
@@ -31,6 +31,7 @@ export const WAIVER = "waiver_00000000-0000-4000-8000-000000000001";
 export function stored() {
   const sql = memorySql();
   sql.exec("DELETE FROM delegations WHERE id = ?", SEEDED);
+  registerGolden(sql);
   const log = new EventLog(sql, () => "acme");
   log.append(draft({ subject: goldenEvent(true).subject }));
   log.append(draft({ sensitive: { why: "kept" } }));

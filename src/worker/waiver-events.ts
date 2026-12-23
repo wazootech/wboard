@@ -1,7 +1,15 @@
 import type { RunRecord } from "@/core/run.ts";
 import type { WaiverRevocation } from "@/core/seal/revocation.ts";
 import type { SettlementWaiver } from "@/core/seal/waiver.ts";
+import { itemFields } from "@/core/scm/event-ref.ts";
+import { itemRef } from "@/worker/record-refs.ts";
 import type { EventLog } from "@/worker/event-log.ts";
+
+/** waivedFields are the subject fields of a waiver's event, from the waiver's own reference. */
+function waivedFields(waiver: SettlementWaiver, task: string) {
+  const at = waiver.scopes.indexOf(task.split("#")[0] as string);
+  return itemFields(itemRef(waiver.scopeRefs?.[at], task));
+}
 
 /** WaiverEvents appends `verdict_waiver_recorded` in the transaction of the row it records, waiver or withdrawal. */
 export class WaiverEvents {
@@ -27,6 +35,7 @@ export class WaiverEvents {
       actor: { kind: "human", profile_id: waiver.waivedBy, agent_profile_id: null },
       subject: {
         work_item: task,
+        ...waivedFields(waiver, task),
         run_id: waiver.runId,
         attempt_id: null,
         delegation_id: delegationId,
@@ -63,6 +72,7 @@ export class WaiverEvents {
       actor: { kind: "human", profile_id: revocation.withdrawnBy, agent_profile_id: null },
       subject: {
         work_item: run.task,
+        ...waivedFields(waiver, run.task),
         run_id: waiver.runId,
         attempt_id: null,
         delegation_id: run.delegation ?? null,

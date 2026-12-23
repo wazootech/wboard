@@ -1,8 +1,11 @@
+import { signatureOf, termsHash, verified } from "@/core/delegation/sign.ts";
 import type { Delegation, ModelTerm, Narrowing } from "@/core/delegation/types.ts";
+import type { RepoId } from "@/core/scm/types.ts";
 import type { EventKind } from "@/core/log/enums.ts";
 import type { Actor, EventDraft } from "@/core/log/types.ts";
 import { itemFields } from "@/core/scm/event-ref.ts";
 import type { EventLog } from "@/worker/event-log.ts";
+import { itemRef, namesKept, repoRef } from "@/worker/record-refs.ts";
 
 /** SYSTEM is the actor of a change nobody made by hand, such as an expiry. */
 const SYSTEM: Actor = { kind: "system", profile_id: null, agent_profile_id: null };
@@ -49,6 +52,23 @@ export class DelegationEvents {
   /** atomically runs a store's write and its appends together, so a failed append rolls the write back. */
   atomically<T>(work: () => T): T {
     return this.log.transactionSync(work);
+  }
+
+  /** itemRef is the work item's reference for new terms: the repository the run's own row will hold. */
+  itemRef(repo: RepoId | undefined, task: string) {
+    return itemRef(repoRef(this.log.sql, repo), task);
+  }
+
+  /** named is a new delegation as it may be stored: without its reference, and signed again, if its name fails. */
+  named(d: Delegation, key: Uint8Array): Delegation {
+    const ref = d.granted.workItemRef;
+    if (!ref || namesKept(this.log.sql, [{ ref: ref.repo, name: d.granted.workItem }], "delegation")) return d;
+    // One whose signature is bad is left for the store to refuse, never signed here.
+    if (!verified(key, d)) return d;
+    const { workItemRef: _granted, ...granted } = d.granted;
+    const { workItemRef: _effective, ...effective } = d.effective;
+    const hash = termsHash(granted);
+    return { ...d, granted, effective, termsHash: hash, signature: signatureOf(key, { ...d, termsHash: hash }) };
   }
 
   private emit(kind: EventKind, d: Delegation, at: number, over: Partial<EventDraft>): void {

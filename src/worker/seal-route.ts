@@ -8,6 +8,8 @@ import {
   handleRecapture,
   type RecaptureKv,
   refuseRecapture,
+  stopSweeping,
+  sweepable,
 } from "@/worker/seal-recapture.ts";
 import { LastingRefusal } from "@/worker/seal-refs.ts";
 import type { CheckpointSeal } from "@/core/seal/types.ts";
@@ -104,7 +106,9 @@ function captured(store: SealStore, seal: CheckpointSeal, force: boolean, kv?: R
   try {
     return store.capture(seal, force);
   } catch (error) {
-    if (kv && force && error instanceof LastingRefusal) refuseRecapture(store, kv, seal.runId, error.message);
+    if (kv && error instanceof LastingRefusal)
+      if (force) refuseRecapture(store, kv, seal.runId, error.message);
+      else stopSweeping(kv, seal.runId);
     throw error;
   }
 }
@@ -146,7 +150,8 @@ export async function handleSeals(
       if (run) return json(200, store.forRun(run));
       if (url.searchParams.has("since")) return json(200, { since: store.since() });
       const adapter = url.searchParams.get("unsettled");
-      if (adapter) return json(200, store.unsettled(adapter, Number(url.searchParams.get("from") ?? 0)));
+      const from = Number(url.searchParams.get("from") ?? 0);
+      if (adapter) return json(200, sweepable(kv, store.unsettled(adapter, from)));
       if (url.searchParams.has("rebuild")) return json(200, store.rebuild(sealEvents(log)));
       return json(400, { error: "name a run or ask for rebuild" });
     }

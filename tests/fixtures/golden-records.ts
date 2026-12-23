@@ -8,6 +8,8 @@ import { contentHashOf } from "@/core/seal/hash.ts";
 import type { CheckpointSeal } from "@/core/seal/types.ts";
 import type { ChangeRef, RepoRef, WorkItemRef } from "@/core/scm/types.ts";
 import { itemFields } from "@/core/scm/event-ref.ts";
+import { createRepositoryTables } from "@/worker/repository-tables.ts";
+import type { SpendSql } from "@/worker/spend.ts";
 import { verdictContentHash } from "@/core/verdict/hash.ts";
 import type { VerdictRecord } from "@/core/verdict/record.ts";
 import { ADA, termsFor } from "./delegation-fixture.ts";
@@ -23,6 +25,16 @@ export const REPO: RepoRef = {
 };
 export const ITEM: WorkItemRef = { repo: REPO, kind: "issue", id: "7" };
 export const CHANGE: ChangeRef = { repo: REPO, id: "9" };
+
+/** registerGolden puts the golden repository in a registry, under the name its records give it. */
+export function registerGolden(sql: SpendSql): void {
+  createRepositoryTables(sql);
+  const { kind, instance } = REPO.binding.provider;
+  sql.exec("INSERT INTO repositories VALUES (?, 1, 1)", REPO.repo);
+  sql.exec("INSERT INTO repository_bindings VALUES (?, ?, ?, ?, 1)", kind, instance, REPO.binding.id, REPO.repo);
+  const name = "INSERT INTO repository_names VALUES (1, ?, ?, 'acme/app', 'acme/app', ?, 1, 1)";
+  sql.exec(name, kind, instance, REPO.repo);
+}
 
 export function goldenEvent(refs: boolean): LogEvent {
   return {

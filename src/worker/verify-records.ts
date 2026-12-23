@@ -1,5 +1,6 @@
 import { verified } from "@/core/delegation/sign.ts";
-import type { Delegation } from "@/core/delegation/types.ts";
+import type { Delegation, DelegationTerms } from "@/core/delegation/types.ts";
+import { type Canonical, canonicalize } from "@/core/log/canonical.ts";
 import { EVENT_SCHEMA_VERSION } from "@/core/log/enums.ts";
 import { genesisHash, sensitiveDigest } from "@/core/log/hash.ts";
 import type { LogEvent } from "@/core/log/types.ts";
@@ -36,6 +37,8 @@ function event(row: Row, { sql, org }: Keys): Checked {
   return { ok: chained && kept, refs: stored.subject.repo_id !== undefined };
 }
 
+const reference = (terms: DelegationTerms) => canonicalize((terms.workItemRef ?? null) as unknown as Canonical);
+
 /** RECORD_TYPES is every stored record that carries a hash or a signature, in the order they are checked. */
 export const RECORD_TYPES: RecordType[] = [
   {
@@ -68,7 +71,9 @@ export const RECORD_TYPES: RecordType[] = [
     id: (row) => String(row.id),
     check: (row, keys) => {
       const record = read<Delegation>(row);
-      const ok = record.id === row.id && record.org === keys.org && verified(keys.delegation, record);
+      const signed = record.id === row.id && record.org === keys.org && verified(keys.delegation, record);
+      // Only the granted terms are signed. Nothing narrows the reference, so the effective one equals it.
+      const ok = signed && reference(record.effective) === reference(record.granted);
       return { ok, refs: record.granted.workItemRef !== undefined };
     },
   },

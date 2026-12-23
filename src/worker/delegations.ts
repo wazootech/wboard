@@ -66,7 +66,7 @@ export class DelegationStore {
     this.check(d);
     checkLoggable(d.granted.model.value);
     const at = this.now();
-    const next: Delegation = { ...fresh(d), status: "draft", draftedAt: at };
+    const next: Delegation = { ...fresh(this.events.named(d, this.key!)), status: "draft", draftedAt: at };
     this.events.atomically(() => {
       saveDelegation(this.sql, next, true);
       this.events.drafted(next, at);
@@ -85,7 +85,7 @@ export class DelegationStore {
     const prior = this.sql.exec("SELECT id FROM delegations WHERE intent_key = ?", d.intentKey).toArray()[0];
     if (prior && !drafted) return this.mustGet(String(prior.id));
     if (drafted && d.termsHash !== stored.termsHash) throw new Error("the draft's terms are not the ones confirmed");
-    const base = drafted ? stored : fresh(d);
+    const base = drafted ? stored : fresh(this.events.named(d, this.key!));
     this.check(base);
     checkLoggable(base.granted.model.value);
     const at = this.now();
