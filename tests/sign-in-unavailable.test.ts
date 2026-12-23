@@ -1,8 +1,11 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { type AuthDeps, handleAuth } from "@/hosted/auth-routes.ts";
 import { handleMcpAuth } from "@/hosted/mcp-authorize.ts";
 import { mintToken, openToken } from "@/hosted/mcp-tokens.ts";
 import { githubVerifier } from "@/presence/auth.ts";
+import { dashboard } from "@/hosted/dashboard.ts";
+import { currentSession, sessionCookie, sharedRefresh } from "@/hosted/session.ts";
+import { GitHubUnavailable } from "@/presence/unavailable.ts";
 import { importKey } from "@/hosted/crypto.ts";
 
 const key = (await importKey("cd".repeat(32)))!;
@@ -64,4 +67,98 @@ test("a connector refresh that spent GitHub's refresh token hands the new grant 
 
 test("one that renewed nothing answers 503, and the old token still works", async () => {
   expect((await refresh(3_600_000)).status).toBe(503);
+});
+
+const failures: [string, () => Response][] = [
+  ["a 502", () => new Response("", { status: 502 })],
+  ["a 429", () => new Response("", { status: 429 })],
+  ["a 503 with an error body", () => Response.json({ error: "server_error" }, { status: 503 })],
+  ["an empty answer", () => Response.json({})],
+  ["a page that is no answer", () => new Response("<html>")],
+  [
+    "a network error",
+    () => {
+      throw new TypeError("offline");
+    },
+  ],
+];
+
+/** expiring is a sign-in whose GitHub token call gives `answer`. */
+function tokenCall(answer: () => Response) {
+  const fetch = (async (input: string | URL | Request) =>
+    String(input instanceof Request ? input.url : input).includes("access_token")
+      ? answer()
+      : new Response("", { status: 500 })) as typeof globalThis.fetch;
+  return { ...deps(500), fetch };
+}
+
+const asConnector = async (left: number, d: AuthDeps) => {
+  const grant = { login: "ada", userId: 42, org: "acme", accessToken: "old", refreshToken: `c-${Math.random()}` };
+  const opened = { grant: { ...grant, expiresAt: Date.now() + left }, client: "c1" };
+  const { token } = await mintToken(key, "refresh", Date.now(), opened);
+  const body = new URLSearchParams({ grant_type: "refresh_token", refresh_token: token, client_id: "c1" }).toString();
+  return handleMcpAuth(new Request(`${H}/auth/mcp/token`, { method: "POST", body }), d);
+};
+
+const asBrowser = async (d: AuthDeps) => {
+  const stale = { login: "ada", csrf: "c", accessToken: "old", refreshToken: `b-${Math.random()}`, expiresAt: 1 };
+  const cookie = (await sessionCookie(new Request(H), d, stale)).split(";")[0]!;
+  return currentSession(new Request(H, { headers: { cookie } }), d);
+};
+
+describe.each(failures)("a token call that gets %s", (_, answer) => {
+  test("is no refusal: a connector gets 503 and a browser keeps its session", async () => {
+    const connector = await asConnector(-1, tokenCall(answer));
+    expect(connector.status).toBe(503);
+    await expect(asBrowser(tokenCall(answer))).rejects.toBeInstanceOf(GitHubUnavailable);
+  });
+});
+
+test("GitHub saying no is a refusal", async () => {
+  const no = () => Response.json({ error: "bad_refresh_token" });
+  const connector = await asConnector(-1, tokenCall(no));
+  expect(connector.status).toBe(400);
+  expect(await asBrowser(tokenCall(no))).toBeUndefined();
+});
+
+test("an unanswered call is tried again by the next request", async () => {
+  let calls = 0;
+  const d = tokenCall(() => (calls++, new Response("", { status: 502 })));
+  const refreshToken = "again";
+  await expect(sharedRefresh(d, refreshToken)).rejects.toBeInstanceOf(GitHubUnavailable);
+  await expect(sharedRefresh(d, refreshToken)).rejects.toBeInstanceOf(GitHubUnavailable);
+  expect(calls).toBe(2);
+});
+
+test("the dashboard answers a refresh with no answer as 503, and leaves the cookie", async () => {
+  const d = tokenCall(() => new Response("", { status: 502 }));
+  const stale = { login: "ada", csrf: "c", accessToken: "old", refreshToken: "dash", expiresAt: 1 };
+  const cookie = (await sessionCookie(new Request(H), d, stale)).split(";")[0]!;
+  const request = new Request(`${H}/api/runners`, { headers: { cookie } });
+  const stub = { fetch: async () => new Response("") };
+  const all = { ...d, presence: () => stub, boards: () => stub };
+  const response = await dashboard("acme", request, "/api/runners", all);
+  expect([response.status, response.headers.get("set-cookie")]).toEqual([503, null]);
+});
+
+test("a token that still works is used when its renewal gets no answer", async () => {
+  const down = tokenCall(() => new Response("", { status: 502 }));
+  const stale = { login: "ada", csrf: "c", accessToken: "old", refreshToken: "soon", expiresAt: Date.now() + 60_000 };
+  const cookie = (await sessionCookie(new Request(H), down, stale)).split(";")[0]!;
+  const current = await currentSession(new Request(H, { headers: { cookie } }), down);
+  expect(current!.session.accessToken).toBe("old");
+  // The connector goes on to the membership check, which gets no answer either.
+  const connector = await asConnector(60_000, { ...down, verifier: () => async () => "ada" });
+  expect(connector.status).toBe(200);
+});
+
+test("sign-in whose code exchange gets no answer offers to try again", async () => {
+  const d = tokenCall(() => new Response("", { status: 502 }));
+  const login = await handleAuth(new Request(`${H}/auth/login?org=acme&next=/acme/`), d);
+  const state = new URL(login.headers.get("location")!).searchParams.get("state");
+  const cookie = login.headers.get("set-cookie")!.split(";")[0]!;
+  const back = new Request(`${H}/auth/callback?code=c&state=${state}`, { headers: { cookie } });
+  const response = await handleAuth(back, d);
+  expect(response.status).toBe(502);
+  expect(await response.text()).toContain("Try again");
 });

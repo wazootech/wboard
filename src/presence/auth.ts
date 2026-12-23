@@ -1,4 +1,5 @@
 import type { Fetch } from "@/core/fetch.ts";
+import { rememberFailures } from "@/presence/failures.ts";
 import { failedCheck, GitHubUnavailable } from "@/presence/unavailable.ts";
 import { keyedCache } from "@/web/cache.ts";
 
@@ -50,17 +51,18 @@ function githubMember(org: string, fetcher: Fetch, now: () => number): (token: s
     if ([302, 401, 404].includes(found.status)) return {};
     throw await failedCheck(org, found);
   };
+  const failed = rememberFailures(now);
   return async (token) => {
     const key = await digest(token);
-    return cache(key, () => check(token));
+    return cache(key, () => failed(key, () => check(token)));
   };
 }
 
 /**
  * githubIdentifier accepts a GitHub token whose user belongs to `org`, and returns its login and account ID. It asks
  * GitHub who the token is, then whether that login is a member of the org, and remembers the answer for five minutes
- * under a hash of the token, never the token. When GitHub gives no answer it throws GitHubUnavailable and remembers
- * nothing.
+ * under a hash of the token, never the token. When GitHub gives no answer it throws GitHubUnavailable, and throws it
+ * again without asking for a short pause: it never remembers a failure as an answer.
  */
 export function githubIdentifier(org: string, fetcher: Fetch = fetch, now: () => number = Date.now): Identify {
   const member = githubMember(org, fetcher, now);

@@ -1,3 +1,4 @@
+import { GitHubUnavailable, unavailable } from "@/presence/unavailable.ts";
 import { Refused } from "@/web/delegation-routes.ts";
 
 /** WaiverActions is what the web view does to excuse a run's unsettled evidence, as the signed-in person (#315). */
@@ -79,6 +80,7 @@ export async function handleRunApi(
     return json(200, await act(actions, verb, decodeURIComponent(id), request));
   } catch (error) {
     if (error instanceof Refused) return json(error.status, { error: error.message });
+    if (error instanceof GitHubUnavailable) return unavailable(error);
     return json(502, { error: error instanceof Error ? error.message : String(error) });
   }
 }

@@ -66,7 +66,13 @@ export async function dashboard(org: string, request: Request, path: string, dep
   if (typeof deps.app === "string") {
     return notice(503, "Not set up", `The hosted dashboard is not configured: ${deps.app}`, [], `/${org}/tokens.css`);
   }
-  const current = await currentSession(request, { app: deps.app, fetch: deps.fetch, now: deps.now });
+  let current: Current | undefined;
+  try {
+    current = await currentSession(request, { app: deps.app, fetch: deps.fetch, now: deps.now });
+  } catch (error) {
+    if (!(error instanceof GitHubUnavailable)) throw error;
+    return busy(path, org, error);
+  }
   if (!current) return refuse(request, path, 401, "sign in with GitHub first", org);
   let login: string | undefined;
   try {
