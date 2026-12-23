@@ -3,6 +3,9 @@ import type { LinkedIdentityRef } from "@/core/scm/types.ts";
 /** Payer is whose Anthropic key paid for a session: the org's, or the person's own. */
 export type Payer = "org" | "personal";
 
+/** Billing is what a host run proves about its payer (#397). `unknown` is its own answer, never read as another. */
+export type Billing = "api_key" | "unknown";
+
 /**
  * SessionSpend is what one coding session cost. It holds counts and a model name only, never transcript text.
  * Costs are at list price, not the billed amount.

@@ -67,5 +67,11 @@ export const CLAUDE_SAMPLES: AgentSamples = {
   cutOff: result().slice(0, -40),
   spoiled: [`${result()}\nstill serving`, `starting\n${result()}`, `${result()}\n${result()}`],
   clients: ["claude-code", "Claude-Code"],
+  paid: [
+    {
+      stdout: `[${JSON.stringify({ type: "system", subtype: "init", apiKeySource: "apiKeyHelper" })}]`,
+      billing: "api_key",
+    },
+  ],
   linked: { CLAUDE_CODE_BRIDGE_SESSION_ID: "session_01TestAaaaaaaaaaaaaaaaaaa" },
 };
