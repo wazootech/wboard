@@ -114,6 +114,17 @@ git clone https://github.com/wazootech/wboard && cd wboard
 bun install --frozen-lockfile && bun run ci
 ```
 
+### Upgrading from 0.1.3
+
+Upgrade every computer that runs `wboard host`: until then, a reviewer there can get your GitHub token from `gh`, when
+`gh` keeps it in the system's keyring. Nothing in `wboard.yml` or the commands changes. Stop `wboard host`, upgrade, and
+start it again. On that computer:
+
+- `gh` in a review gets a placeholder instead of your token, and Git gets no credential helper from the checkout. This
+  stops mistakes, not a program that asks the keyring itself.
+- Claude Code output that ends without a result counts as a failed run.
+- The board says when a computer has no Git.
+
 ### Upgrading from 0.1.2
 
 Nothing in `wboard.yml` or the commands changes. Let live runs finish, because 0.1.2 kept no list of them. Then stop
