@@ -1,5 +1,6 @@
 import { agentFor } from "@/agent/registry.ts";
 import type { Config } from "@/config/types.ts";
+import { failureSaid } from "@/host/failures.ts";
 import { ARGV_MAX, HEARTBEAT_MS, type RunProcess, type Running } from "@/host/headless.ts";
 import { placeTask } from "@/host/plan.ts";
 import type { ReviewCheckout } from "@/host/review-clone.ts";
@@ -106,7 +107,7 @@ export async function handleRun(message: RunMessage, deps: RunDeps): Promise<Hos
       : finish(message, place, result, seconds, deps, clone?.changed(deps.log));
   } catch (error) {
     deps.stopped?.delete(id);
-    return ended(id, error instanceof Error ? error.message : String(error), { failed: true });
+    return ended(id, failureSaid(id, error, deps.log), { failed: true });
   } finally {
     discard(id, clone, deps.log);
   }

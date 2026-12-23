@@ -9,6 +9,7 @@ import type { SpendSql } from "@/worker/spend.ts";
 import type { VaultStorage } from "@/worker/vault.ts";
 import type { WaiverEvents } from "@/worker/waiver-events.ts";
 import type { WaiverStore } from "@/worker/waiver-store.ts";
+import { Said } from "@/core/scm/transient.ts";
 
 /** Withdrawing is what recording a withdrawal needs: the store's SQL, events, revocation key and clock. */
 export interface Withdrawing {
@@ -32,7 +33,7 @@ export function withdrawWaiver(
   const held = loadRevocation(sql, waiver.id);
   if (held) {
     if (verifiedRevocation(key, held, waiver)) return held;
-    throw new Error("withdrawal refused: a stored withdrawal does not verify; the waiver already does not count");
+    throw new Said("withdrawal refused: a stored withdrawal does not verify; the waiver already does not count");
   }
   const revocation = signRevocation(key, {
     id: `revocation_${crypto.randomUUID()}`,

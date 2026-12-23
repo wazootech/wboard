@@ -1,3 +1,4 @@
+import { githubWords } from "@/core/scm/note.ts";
 import { isRequiredListError, readChecks } from "@/github/ci.ts";
 import { ChecksUnreadable, type CheckState } from "@/core/scm/check-state.ts";
 import { type GitHubRead, githubGet, refIn } from "@/github/rest.ts";
@@ -33,9 +34,9 @@ function unreadable<T>(error: unknown): Fact<T> {
   if (error instanceof ChecksUnreadable) return unknownOf(error.message);
   if (error instanceof TransientError) throw error;
   if (isTransient(error)) {
-    throw new TransientError(error instanceof Error ? error.message : "GitHub failed", { cause: error });
+    throw new TransientError(githubWords(error), { cause: error });
   }
-  const reason = error instanceof Error ? error.message : "checks could not be read";
+  const reason = githubWords(error);
   return { state: "unknown", reason, ...(isRequiredListError(error) && { part: "required_list" }) };
 }
 

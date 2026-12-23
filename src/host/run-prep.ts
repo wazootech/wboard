@@ -1,3 +1,4 @@
+import { GIT_FAILED } from "@/core/scm/host-failures.ts";
 import { join } from "node:path";
 import { readMaterialFrom } from "@/backend/review-policy/material.ts";
 import { pullIn } from "@/backend/review-policy/pull.ts";
@@ -46,7 +47,7 @@ export interface Prepared {
 /** checkoutHead fetches the pull request's head and makes a reviewer's own clone of it beside the writer's worktree. */
 function checkoutHead(place: Place, cwd: string, sha: string, pull: number, deps: PrepDeps): ReviewCheckout {
   const fetched = deps.exec(["git", "-C", place.repoDir, "fetch", "origin", `pull/${pull}/head`]);
-  if (fetched.code !== 0) throw new PlanError(`could not fetch the pull request: ${fetched.stderr}`);
+  if (fetched.code !== 0) throw new PlanError(`could not fetch the pull request: ${fetched.stderr}`, GIT_FAILED);
   const old = `${place.worktree}-review`;
   if (deps.exists(old))
     deps.log(`${old} is an old review worktree that wboard no longer uses; remove it with \`git worktree remove\``);

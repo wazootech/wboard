@@ -2,6 +2,7 @@ import type { RunRecord } from "@/core/run.ts";
 import { type CardEvidence, type EvidenceView, evidenceView } from "@/core/seal/view.ts";
 import { latestSeal } from "@/worker/seal-run.ts";
 import type { SealStore } from "@/worker/seal-store.ts";
+import { Said } from "@/core/scm/transient.ts";
 
 /** RecaptureKv is the part of the org's key-value storage the recapture requests use. */
 export interface RecaptureKv {
@@ -66,12 +67,12 @@ export function refuseRecapture(store: SealStore, kv: RecaptureKv, runId: string
  */
 export function requestRecapture(store: SealStore, kv: RecaptureKv, runId: string, by: string, now: number): void {
   const run = store.run(runId);
-  if (!run) throw new Error(`no run ${runId}`);
+  if (!run) throw new Said(`no run ${runId}`);
   const settlement = store.settlement(run, now);
-  if (settlement.state !== "settlement_failed") throw new Error("only a run whose evidence failed can be recaptured");
+  if (settlement.state !== "settlement_failed") throw new Said("only a run whose evidence failed can be recaptured");
   if (kv.get(`${PREFIX}${runId}`)) return;
   const failed = latestSeal(store.forRun(runId));
-  if (!failed) throw new Error("the run has no seal to recapture");
+  if (!failed) throw new Said("the run has no seal to recapture");
   store.events.atomically(() => {
     kv.delete(`${REFUSED}${runId}`);
     kv.put<RecaptureRequest>(`${PREFIX}${runId}`, { by, at: now });

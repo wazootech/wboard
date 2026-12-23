@@ -16,6 +16,7 @@ import { reserveStart } from "@/worker/reserve.ts";
 import { RunStore } from "@/worker/runs.ts";
 import { FakeAdapter } from "./fixtures/fake-adapter.ts";
 import { memorySql, SEEDED } from "./fixtures/memory-sql.ts";
+import { INSIDE } from "@/backend/our-words.ts";
 
 const TASK = "acme/app#7";
 const profile = (id: ProfileId, accountId: number, login: string): Profile => ({
@@ -128,7 +129,7 @@ describe("cloud delivery", () => {
     expect(store.get(message.id)).toMatchObject({
       state: "queued",
       attempts: 1,
-      reason: "fake refused it: session busy",
+      reason: `fake refused it: ${INSIDE}`,
     });
     for (let i = 1; i < MAX_PUSH_ATTEMPTS; i++) await syncOrg(deps);
     expect(store.get(message.id)).toMatchObject({ state: "failed", attempts: MAX_PUSH_ATTEMPTS });

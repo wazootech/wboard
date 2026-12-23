@@ -1,5 +1,6 @@
 import type { TaskRef } from "@/backend/managed-agents-map.ts";
 import { GitHubStatusError, type GitHubRead, githubGet } from "@/github/rest.ts";
+import { Said } from "@/core/scm/transient.ts";
 
 /**
  * The checks a branch requires (#170): read from the rules that apply to it, and from its legacy branch protection, so
@@ -37,7 +38,7 @@ const PAGE = 100;
 /** toCheck reads one required check, or throws when it is not one, so a malformed rule is unknown, not empty. */
 function toCheck(json: unknown, appKey: "integration_id" | "app_id"): RequiredCheck {
   const item = (json ?? {}) as Record<string, unknown>;
-  if (typeof item.context !== "string" || item.context === "") throw new Error("GitHub listed a malformed check rule");
+  if (typeof item.context !== "string" || item.context === "") throw new Said("GitHub listed a malformed check rule");
   const app = item[appKey];
   return typeof app === "number" && app > 0 ? { context: item.context, integrationId: app } : { context: item.context };
 }
@@ -58,16 +59,16 @@ async function rulesChecks(read: GitHubRead, ref: TaskRef, branch: string): Prom
       (r) => r.json(),
       (error: unknown) => (planLimit(error) ? [] : Promise.reject(error)),
     );
-    if (!Array.isArray(rules)) throw new Error("GitHub gave the branch rules in an unknown shape");
+    if (!Array.isArray(rules)) throw new Said("GitHub gave the branch rules in an unknown shape");
     for (const rule of rules as RuleJson[]) {
       if (rule?.type !== "required_status_checks") continue;
       const list = rule.parameters?.required_status_checks;
-      if (!Array.isArray(list)) throw new Error("GitHub listed a malformed check rule");
+      if (!Array.isArray(list)) throw new Said("GitHub listed a malformed check rule");
       checks.push(...list.map((item) => toCheck(item, "integration_id")));
     }
     if (rules.length < PAGE) return checks;
   }
-  throw new Error(`the branch has more than ${RULES_PAGES * PAGE} rules`);
+  throw new Said(`the branch has more than ${RULES_PAGES * PAGE} rules`);
 }
 
 /** protectionChecks reads the required checks of a branch's legacy protection, from its branch answer. */
@@ -75,11 +76,11 @@ async function protectionChecks(read: GitHubRead, ref: TaskRef, branch: string):
   const path = `/branches/${encodeURIComponent(branch)}`;
   const json = (await (await githubGet(read, ref, path, JSON_TYPE)).json()) as BranchJson;
   if (json?.protected === false) return [];
-  if (json?.protected !== true || !json.protection) throw new Error("GitHub did not say how the branch is protected");
+  if (json?.protected !== true || !json.protection) throw new Said("GitHub did not say how the branch is protected");
   const required = json.protection.required_status_checks;
   if (json.protection.enabled === false || !required || required.enforcement_level === "off") return [];
   const { checks, contexts } = required;
-  if (!Array.isArray(checks) || !Array.isArray(contexts)) throw new Error("GitHub listed malformed required checks");
+  if (!Array.isArray(checks) || !Array.isArray(contexts)) throw new Said("GitHub listed malformed required checks");
   const fromChecks = checks.map((item) => toCheck(item, "app_id"));
   const named = new Set(fromChecks.map((check) => check.context));
   const bare = contexts
