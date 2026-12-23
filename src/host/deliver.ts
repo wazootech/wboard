@@ -2,8 +2,9 @@ import { pullIn } from "@/backend/review-policy/pull.ts";
 import * as said from "@/core/scm/host-failures.ts";
 import type { ChangeLink, ChangeOpener } from "@/core/scm/provider.ts";
 import type { RepoRef } from "@/core/scm/types.ts";
-import { stageWork } from "@/host/deliver-files.ts";
+import { checkUnpushed } from "@/host/deliver-check.ts";
 import { type DeliveryGit, deliveryGit, pushRemote } from "@/host/deliver-git.ts";
+import { stageWork } from "@/host/deliver-stage.ts";
 import { type Asked, changeBody, changeTitle, commitMessage, delivered } from "@/host/deliver-text.ts";
 import { type OwnWorktree, ownWorktree } from "@/host/deliver-worktree.ts";
 import { type Place, PlanError } from "@/host/plan.ts";
@@ -44,8 +45,7 @@ async function text(ran: ReturnType<DeliveryGit["repo"]>, told: string): Promise
 
 /** commit commits the worktree's changes on the branch, and answers nothing when there are none. */
 async function commit(d: Delivery, git: DeliveryGit, own: OwnWorktree, head: string): Promise<string | undefined> {
-  await stageWork(git, own.worktree);
-  const tree = (await git.run(["write-tree"])).trim();
+  const tree = await stageWork(git, own.worktree, head);
   if (tree === (await git.run(["rev-parse", `${head}^{tree}`])).trim()) return undefined;
   goOn(d, "commit");
   const title = changeTitle(d.asked.title, `${d.agent}: work on ${d.place.task}`);
@@ -66,19 +66,22 @@ async function push(d: Delivery, own: OwnWorktree, url: string, links: ChangeLin
     const listed = await git.remote(["ls-remote", url, ref]);
     if (listed.code !== 0) throw new PlanError(`could not read the remote: ${listed.stderr}`, said.PUSH_REJECTED);
     const there = listed.stdout.split("\t")[0];
+    await checkUnpushed(git, head, there ?? "");
     let sha = await commit(d, git, own, head);
     if (!sha) {
-      // An earlier delivery may have committed and then failed to push, or to open the pull request.
-      const ours = delivered(await git.run(["cat-file", "commit", head]));
-      const spent = links.some((link) => !link.open && link.head === head);
-      const done = there === head && (d.pullRequest !== undefined || links.some((link) => link.open));
+      // This run's delivery may have committed and then failed to push, or to open the pull request.
+      const ours = delivered(await git.run(["cat-file", "commit", head]), d.run);
+      const open = links.some((link) => link.open);
+      // A merged or closed one may have taken this work already, whatever commit it ended at.
+      const spent = !open && links.length > 0;
+      const done = there === head && (d.pullRequest !== undefined || open);
       if (!ours || spent || done) throw new PlanError(`nothing new on ${d.place.branch}`, said.NO_CHANGES);
       sha = head;
     }
     if (there === sha) return;
     goOn(d, "push");
-    const flags = ["--no-verify", "--no-follow-tags", "--no-signed", "--no-recurse-submodules"];
-    const pushed = await git.remote(["push", ...flags, url, `${sha}:${ref}`]);
+    // The person may sign their pushes, which a remote can refuse; no other setting of theirs adds to this one.
+    const pushed = await git.remote(["push", "--no-signed", url, `${sha}:${ref}`]);
     if (pushed.code !== 0) throw new PlanError(`could not push: ${pushed.stderr.trim()}`, said.PUSH_REJECTED);
   } finally {
     git.remove();

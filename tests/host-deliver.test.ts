@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { rmSync, writeFileSync, chmodSync } from "node:fs";
+import { appendFileSync, chmodSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import * as said from "@/core/scm/host-failures.ts";
 import { deliveryWorld, PULLS } from "./fixtures/delivery-world.ts";
@@ -41,7 +41,7 @@ describe("delivering a run's work (#399)", () => {
     );
     expect(git(world.place.worktree, "status", "--porcelain")).toBe("");
     expect(world.opened).toEqual([
-      { branch: "wboard-7", title: "Fix the thing", body: expect.stringContaining("It works now.\n\nCloses #7") },
+      { branch: "wboard-7", title: "Fix the thing", body: expect.stringMatching(/^Closes #7[^]*It works now\.$/) },
     ]);
   });
 
@@ -107,6 +107,66 @@ describe("delivering a run's work (#399)", () => {
     git(world.origin, "update-ref", "-d", "refs/heads/wboard-7");
     await expect(world.run()).rejects.toEqual(refused(said.NO_CHANGES));
     expect(world.pushed()).toBe("");
+  });
+
+  test("work whose pull request was merged with a commit of someone else's is not opened again", async () => {
+    world.write("a.txt", "two\n");
+    await world.run();
+    world.links.splice(0, 1, { id: "9", url: `${PULLS}/9`, open: false, head: "another" });
+    git(world.origin, "update-ref", "-d", "refs/heads/wboard-7");
+    await expect(world.run()).rejects.toEqual(refused(said.NO_CHANGES));
+    expect(world.pushed()).toBe("");
+    expect(world.opened).toHaveLength(1);
+  });
+
+  test("a run that changed nothing does not deliver an earlier run's commit", async () => {
+    world.write("a.txt", "two\n");
+    const unrefuse = refusing();
+    await expect(world.run()).rejects.toEqual(refused(said.PUSH_REJECTED));
+    unrefuse();
+    await expect(world.run({ run: "hr_2" })).rejects.toEqual(refused(said.NO_CHANGES));
+    expect(world.pushed()).toBe("");
+  });
+
+  test("an earlier commit that nobody pushed is checked like a new one", async () => {
+    world.write(".env", "K=1\n");
+    git(world.place.worktree, "add", "-f", ".env");
+    git(world.place.worktree, "commit", "--quiet", "-m", "oops");
+    git(world.place.worktree, "rm", "--quiet", ".env");
+    git(world.place.worktree, "commit", "--quiet", "-m", "gone again");
+    world.write("a.txt", "two\n");
+    await expect(world.run()).rejects.toEqual(refused(said.CREDENTIAL_FILE));
+    expect(world.pushed()).toBe("");
+  });
+
+  test("only a task's own branch is delivered", async () => {
+    git(world.place.worktree, "checkout", "--quiet", "-b", "elsewhere");
+    world.write("a.txt", "two\n");
+    await expect(world.run({ place: { ...world.place, branch: "elsewhere" } })).rejects.toEqual(
+      refused(said.NOT_OWN_WORKTREE),
+    );
+    expect(git(world.origin, "for-each-ref", "refs/heads/elsewhere")).toBe("");
+  });
+
+  test("a branch that moved while the work was committed is not written over", async () => {
+    world.write("a.txt", "two\n");
+    let moved = "";
+    const stopped = () => {
+      if (!moved) {
+        git(world.place.worktree, "commit", "--quiet", "--allow-empty", "-m", "theirs");
+        moved = local();
+      }
+      return false;
+    };
+    await expect(world.run({ stopped })).rejects.toEqual(refused(said.COMMIT_FAILED));
+    expect(local()).toBe(moved);
+    expect(world.pushed()).toBe("");
+  });
+
+  test("a person who signs their pushes does not stop one", async () => {
+    appendFileSync(world.settings, "[push]\n\tgpgSign = true\n");
+    world.write("a.txt", "two\n");
+    expect(await world.run()).toBe(`${PULLS}/9`);
   });
 
   test("another repository's origin is never pushed to", async () => {

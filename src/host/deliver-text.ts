@@ -26,11 +26,16 @@ export function readDelivery(text: string): Asked | undefined {
   return { title: first.replace(/^TITLE:/i, "").trim(), description: lines.join("\n").trim() };
 }
 
-/** inert breaks, with a zero-width space, what GitHub reads as a mention, an issue number or a link to one. */
+/**
+ * inert breaks, with a zero-width space, what GitHub reads as a mention, an issue number or a link to one, or as a
+ * request to skip the checks.
+ */
 export const inert = (text: string): string =>
   text
     // Control and direction characters hide text from a reader.
     .replace(/(?![\n\t])[\p{Cc}\u202a-\u202e\u2066-\u2069]/gu, "")
+    .replace(/\[(?=(skip ci|ci skip|no ci|skip actions|actions skip)\])/gi, "[\u200b")
+    .replace(/\b(skip)(?=-checks\s*:)/gi, "$1\u200b")
     .replace(/@(?=[\w-])/g, "@\u200b")
     .replace(/#(?=\d)/g, "#\u200b")
     .replace(/\b(GH-)(?=\d)/gi, "$1\u200b")
@@ -44,12 +49,15 @@ export const changeTitle = (title: string, fallback: string): string =>
 export const commitMessage = (title: string, agent: string, run: string): string =>
   `${title}\n\nWboard-Agent: ${agent}\nWboard-Run: ${run}\n`;
 
-/** delivered says whether a commit's message carries wboard's trailer. */
-export const delivered = (commit: string): boolean => /^Wboard-Run: \S+$/m.test(commit);
+/** delivered says whether a commit's message carries the trailer of this run. */
+export const delivered = (commit: string, run: string): boolean => commit.split("\n").includes(`Wboard-Run: ${run}`);
 
-/** changeBody is the model's description, without HTML, then wboard's own lines, which close the task's issue. */
+/**
+ * changeBody is wboard's own lines, which close the task's issue, then the model's description without HTML. Ours come
+ * first, so that nothing the model leaves open, such as a code block, takes them in.
+ */
 export function changeBody(description: string, issue: number, agent: string, run: string): string {
   const text = description.slice(0, BODY_MAX).replaceAll("&", "&amp;").replaceAll("<", "&lt;");
   const ours = `Closes #${issue}\n\nOpened by wboard for ${agent} (run ${run}).`;
-  return [inert(text), ours].filter(Boolean).join("\n\n");
+  return [ours, inert(text)].filter(Boolean).join("\n\n");
 }

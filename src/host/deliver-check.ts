@@ -1,4 +1,4 @@
-import { CREDENTIAL_FILE, LINK_IN_WORK, TOO_LARGE, UNSUPPORTED_FILE } from "@/core/scm/host-failures.ts";
+import { COMMIT_FAILED, CREDENTIAL_FILE, LINK_IN_WORK, TOO_LARGE, UNSUPPORTED_FILE } from "@/core/scm/host-failures.ts";
 import { checkName, FILE_MAX, isSecret } from "@/host/deliver-files.ts";
 import type { DeliveryGit } from "@/host/deliver-git.ts";
 import { PlanError } from "@/host/plan.ts";
@@ -65,4 +65,19 @@ export async function checkCommit(git: DeliveryGit, from: string, to: string): P
     files.map((file) => file.path),
   );
   if (filtered !== undefined) throw new PlanError(`${filtered} is filtered, such as by Git LFS`, UNSUPPORTED_FILE);
+}
+
+/**
+ * checkUnpushed checks each commit that a push of `head` would add to the remote, so an earlier one that nobody pushed
+ * is held to the same rules. A file that only a later commit removed still counts: it would be in the history.
+ */
+export async function checkUnpushed(git: DeliveryGit, head: string, there: string): Promise<void> {
+  const known = there ? [there] : [];
+  const ran = await git.repo(["rev-list", "--parents", "--ignore-missing", head, "--not", "--remotes", ...known]);
+  if (ran.code !== 0) throw new PlanError(`could not list what is not pushed: ${ran.stderr.trim()}`, COMMIT_FAILED);
+  for (const line of ran.stdout.split("\n").filter(Boolean)) {
+    const [commit = "", parent] = line.split(" ");
+    const from = parent ?? (await git.run(["hash-object", "-t", "tree", "--stdin"], "")).trim();
+    await checkCommit(git, from, commit);
+  }
 }
