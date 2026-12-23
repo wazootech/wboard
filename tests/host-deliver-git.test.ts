@@ -109,23 +109,16 @@ test("a shallow checkout's history ends where it says", async () => {
 test("the worktree keeps an index of its own, whole, when the person splits theirs", async () => {
   appendFileSync(world.settings, "[core]\n\tsplitIndex = true\n");
   git(world.place.worktree, "update-index", "--split-index");
-  await using(async (work) => {
-    await work.run(["read-tree", head()]);
-    await work.run([
-      "update-index",
-      "--add",
-      "--cacheinfo",
-      "100644",
-      git(world.repoDir, "rev-parse", "HEAD:a.txt"),
-      "b",
-    ]);
-    await work.run(["update-index", "--force-remove", "b"]);
-    expect((await work.theirs(["ls-files"])).stdout).toContain("a.txt");
-    work.keepIndex();
-  });
+  await using((work) => work.keepIndex(head()));
   const admin = join(world.repoDir, ".git", "worktrees", "wboard-7");
   for (const name of readdirSync(admin)) if (name.startsWith("sharedindex.")) rmSync(join(admin, name));
   expect(git(world.place.worktree, "status", "--porcelain")).toBe("");
+});
+
+test("moving the worktree's index keeps what it knew of the files that stayed", async () => {
+  git(world.place.worktree, "update-index", "--skip-worktree", "gone.txt");
+  await using((work) => work.keepIndex(head()));
+  expect(git(world.place.worktree, "ls-files", "-t", "gone.txt")).toBe("S gone.txt");
 });
 
 test("no hook that the repository's own settings define is left on for its refs", async () => {
@@ -189,6 +182,13 @@ describe("a worktree that is not as wboard made it", () => {
       },
     ],
   ];
+  // Windows needs a privilege to link a file; a pipe there would stop the whole host, so a link stands for it.
+  test.skipIf(process.platform === "win32")("its .git is a link to a file that reads right", () => {
+    renameSync(dotGit(), at("kept"));
+    symlinkSync(at("kept"), dotGit());
+    expect(() => ownWorktree(world.place)).toThrow(expect.objectContaining({ said: NOT_OWN_WORKTREE }));
+  });
+
   test.each(cases)("%s", (_, change) => {
     expect(() => ownWorktree(world.place)).not.toThrow();
     change();
