@@ -1,5 +1,14 @@
+import type { BindingRef } from "@/core/scm/types.ts";
+
 /** SPEC_VERSION is the one Open Factory Spec version wboard reads. */
 export const SPEC_VERSION = "0.2.0";
+
+/**
+ * REFS_VERSION is that version with wboard's one addition: each repository is named by its provider, instance and ID
+ * (#250). It is compared as an exact string, since SemVer order ignores what follows the `+`. A file of SPEC_VERSION
+ * names repositories by `owner/name` and reads as it always has.
+ */
+export const REFS_VERSION = `${SPEC_VERSION}+wboard.1`;
 
 /** FactoryFiles is what a read of the default branch at one commit returns, before any parsing. */
 export interface FactoryFiles {
@@ -17,7 +26,7 @@ export interface FactoryFiles {
 export interface Refusal {
   /** section: the file and key path, with every character in `[A-Za-z0-9_.-]` or `/`, `:`. */
   section: string;
-  /** reason: a fixed sentence. */
+  /** reason: a fixed sentence, at most with a version or a governing repository's name from the file. */
   reason: string;
 }
 
@@ -38,7 +47,10 @@ export interface FactoryRole {
 export interface ParsedFactory {
   specVersion: string;
   name: string;
-  /** repositories: every listed repository, sorted, `owner/name` on GitHub and `forge:owner/name` elsewhere. */
+  /**
+   * repositories: every listed repository, sorted. In a file of SPEC_VERSION, `owner/name` on GitHub and
+   * `forge:owner/name` elsewhere; in one of REFS_VERSION, its copies' keys and never a name.
+   */
   repositories: string[];
   /** roles: sorted by name. The foreman is among them and is not startable. */
   roles: FactoryRole[];
@@ -77,6 +89,8 @@ export type FactoryRead =
       /** sha: the default branch head every file was read at. */
       sha: string;
       files: FactoryFiles;
+      /** at is the provider's own ID of the repository that was read, when it gave one. It alone proves membership. */
+      at?: BindingRef;
       /** sources: `[path, sha256 of the raw bytes]`, sorted by path. */
       sources: [string, string][];
     };

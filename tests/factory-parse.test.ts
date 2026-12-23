@@ -152,7 +152,7 @@ test("records repositories on other forges without governing", () => {
 test("refuses an unknown version naming found and supported, even 0.1", () => {
   for (const version of ["0.1", "0.2.1", "1.0.0"]) {
     const out = parseFactory(files(BASE.replace("0.2.0", version)), REPO);
-    expect(!out.ok && out.refusals[0]?.reason).toBe(`found ${version}, supported 0.2.0`);
+    expect(!out.ok && out.refusals[0]?.reason).toBe(`found ${version}, supported 0.2.0 and 0.2.0+wboard.1`);
   }
 });
 
@@ -257,7 +257,7 @@ test("the table covers both outcomes", () => {
 
 test("an unquoted version is named in the refusal", () => {
   const out = parseFactory(files(BASE.replace('"0.2.0"', "0.1")), REPO);
-  expect(!out.ok && out.refusals[0]?.reason).toBe("found 0.1, supported 0.2.0");
+  expect(!out.ok && out.refusals[0]?.reason).toBe("found 0.1, supported 0.2.0 and 0.2.0+wboard.1");
 });
 
 test("a worker harness extension is listed with a slash", () => {

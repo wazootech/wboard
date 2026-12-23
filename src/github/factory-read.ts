@@ -1,5 +1,7 @@
 import { sha256Hex } from "@/core/log/hash.ts";
 import type { Fetch } from "@/core/fetch.ts";
+import { GITHUB } from "@/core/scm/github.ts";
+import type { BindingRef } from "@/core/scm/types.ts";
 import { GitHubError } from "@/github/client.ts";
 import { layout, type TreeEntry } from "@/github/factory-layout.ts";
 import type { FactoryFiles, FactoryRead } from "@/factory/types.ts";
@@ -49,16 +51,20 @@ function api(token: string, fetcher: Fetch): Api {
   return { get, json };
 }
 
-/** head resolves the default branch to its commit and tree, reading the branch and never a tag of the same name. */
-async function head(base: string, github: Api): Promise<{ sha: string; tree: string }> {
-  const branch = (await github.json(base, "the repository")).default_branch;
+/**
+ * head resolves the default branch to its commit and tree, reading the branch and never a tag of the same name. The
+ * same answer gives GitHub's ID of the repository.
+ */
+async function head(base: string, github: Api): Promise<{ sha: string; tree: string; at?: BindingRef }> {
+  const { default_branch: branch, id } = await github.json(base, "the repository");
   if (typeof branch !== "string" || branch === "") throw new GitHubError("the repository has no default branch");
   const ref = branch.split("/").map(encodeURIComponent).join("/");
   const commit = await github.json(`${base}/commits/heads/${ref}`, "the default branch");
   const tree = (commit.commit as { tree?: { sha?: unknown } } | undefined)?.tree?.sha;
   if (typeof commit.sha !== "string" || typeof tree !== "string")
     throw new GitHubError("the default branch has no commit");
-  return { sha: commit.sha, tree };
+  const at = Number.isSafeInteger(id) ? { provider: GITHUB, id: String(id) } : undefined;
+  return { sha: commit.sha, tree, ...(at && { at }) };
 }
 
 /**
@@ -78,7 +84,7 @@ export async function readFactory(repo: string, token: string, fetcher: Fetch): 
     throw failure("the repository", repository.status);
   }
   if (!probe.ok) throw failure("factory.yaml", probe.status);
-  const { sha, tree } = await head(base, github);
+  const { sha, tree, at } = await head(base, github);
   const listing = await github.json(`${base}/git/trees/${tree}?recursive=1`, "the tree");
   if (listing.truncated !== false || !Array.isArray(listing.tree)) throw new GitHubError("the tree is truncated");
   const found = layout(listing.tree as TreeEntry[]);
@@ -108,5 +114,5 @@ export async function readFactory(repo: string, token: string, fetcher: Fetch): 
     directories: found.directories,
     workerDirectories: found.workerDirectories,
   };
-  return { found: true, sha, files, sources };
+  return { found: true, sha, files, sources, ...(at && { at }) };
 }

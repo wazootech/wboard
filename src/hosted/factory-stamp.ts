@@ -56,7 +56,7 @@ export async function factoryPin(
   const repo = repoOf(task);
   const found = await read(repo);
   if (!found.found) return undefined;
-  const parsed = parseFactory(found.files, repo);
+  const parsed = parseFactory(found.files, repo, found.at);
   if (!parsed.ok) {
     const total = { refused: parsed.refusedTotal, ignored: parsed.ignoredTotal };
     throw new FactoryRefused(parsed.refusals, repo, found.sha, parsed.ignored, total);

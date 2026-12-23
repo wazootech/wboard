@@ -158,3 +158,15 @@ test("a failing repository read after a 200 probe throws", async () => {
 test("a factory.yaml missing from the pinned tree throws", async () => {
   await expect(read({ calls: [], tree: [] })).rejects.toThrow("not a file");
 });
+
+test("the answer that names the default branch also proves which repository was read, with no call more (#250)", async () => {
+  const world: World = { calls: [] };
+  const inner = fake(world);
+  const fetcher: Fetch = async (url, init) => {
+    const response = await inner(url, init);
+    return url.endsWith("/repos/acme/app") ? Response.json({ default_branch: "main", id: 101 }) : response;
+  };
+  const out = await readFactory("acme/app", "tok", fetcher);
+  expect(out.found && out.at).toEqual({ provider: { kind: "github", instance: "github.com" }, id: "101" });
+  expect(world.calls.filter((url) => url.endsWith("/repos/acme/app"))).toHaveLength(1);
+});

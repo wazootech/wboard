@@ -34,7 +34,7 @@ export function roleResolver(read: FactoryReader, modelsAllow: () => Promise<rea
     const repo = repoOf(task);
     const found = await read(repo);
     if (!found.found) throw new Error("this repository has no factory, so it has no roles");
-    const parsed = parseFactory(found.files, repo);
+    const parsed = parseFactory(found.files, repo, found.at);
     if (!parsed.ok) {
       const total = { refused: parsed.refusedTotal, ignored: parsed.ignoredTotal };
       throw new FactoryRefused(parsed.refusals, repo, found.sha, parsed.ignored, total);
@@ -65,7 +65,7 @@ export function roleLister(read: FactoryReader): RoleLister {
       return { roles: [], reason: "Could not read this factory's roles." };
     }
     if (!found.found) return { roles: [] };
-    const parsed = parseFactory(found.files, repo);
+    const parsed = parseFactory(found.files, repo, found.at);
     if (!parsed.ok) {
       // The person read these files, so the refused sections and why are theirs to see; no repository is named here.
       const why = parsed.refusals.map((r) => `${r.section}: ${r.reason}`).join("; ");
