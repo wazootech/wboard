@@ -72,6 +72,20 @@ export async function expireReviewer(deps: SyncDeps, record: RunRecord, lost = f
 }
 
 /**
+ * away says whether a lost review's host is not back. A check that throws is logged and reads as away, so the other
+ * reviews are still swept, and this one is checked again on the next tick (#388).
+ */
+async function away(deps: SyncDeps, lost: RunRecord, writer: RunRecord): Promise<boolean> {
+  try {
+    const since = lost.endedAt ?? lost.startedAt;
+    return (await deps.adapter.reachable?.(lost.meta ?? writer.meta, since)) === false;
+  } catch (error) {
+    console.warn("wboard review:", writer.task, "could not check for its host:", String(error));
+    return true;
+  }
+}
+
+/**
  * sweepMissedReviews starts the review for each recent writer, or fixer, that completed with a done link but has none for the pull request's
  * next round, as when a sync ended between the writer's end and its reviewer's start. startReview reserves by pull
  * request and round, so a review already started, or failed, is never started again.
@@ -82,8 +96,7 @@ export async function sweepMissedReviews(deps: SyncDeps): Promise<void> {
     if (writer.adapter !== deps.adapter.id || writer.review || !writer.done) continue;
     const lost = noShowOf(writer, writer.done, await deps.internal.forTask(writer.task, writer.id));
     // A review its host never took waits for that host to be back; a restart is its own run (#374).
-    if (lost && (await deps.adapter.reachable?.(lost.meta ?? writer.meta, lost.endedAt ?? lost.startedAt)) === false)
-      continue;
+    if (lost && (await away(deps, lost, writer))) continue;
     await startReview(deps, writer, writer.done, lost);
   }
 }
