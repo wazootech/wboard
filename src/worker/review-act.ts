@@ -12,6 +12,8 @@ import { type Reading, readFor, withSeals } from "@/worker/review-seals.ts";
 import type { SyncDeps } from "@/worker/cloud-sync.ts";
 import { decide } from "@/worker/review-decide.ts";
 import { claimReview } from "@/worker/merge-grant.ts";
+import { checksState, noteWaiting } from "@/worker/review-waiting.ts";
+import { named } from "@/worker/verdict-gate.ts";
 import { writeFinal } from "@/worker/review-write.ts";
 import { ungrantedMerge, withGaps } from "@/worker/review-gaps.ts";
 import { settleRecord } from "@/worker/verdict-retry.ts";
@@ -145,7 +147,7 @@ export async function actOnReview(deps: SyncDeps, reviewer: RunRecord): Promise<
   deps.acted?.add(reviewer.id);
   const reading = await withSeals(deps, reviewer, await readFor(settings, reviewer));
   const young = deps.now() - (reviewer.endedAt ?? reviewer.startedAt) < CI_WAIT_MS;
-  if (young && mustWait(review.verdict, reading)) return;
+  if (young && mustWait(review.verdict, reading)) return noteWaiting(deps, reviewer, reading);
   // A failure to record is logged and retried; a stamped review without its record never merges or iterates.
   await settleRecord(deps, reviewer, "facts" in reading ? reading.facts : undefined).catch((error: unknown) =>
     console.error("wboard verdict:", errorText(error)),
@@ -157,12 +159,16 @@ export async function actOnReview(deps: SyncDeps, reviewer: RunRecord): Promise<
   // A fixer's token is had before the claim, so a transient failure to mint it waits for a later tick, as a read does.
   const fix = decision.outcome === "iterate" ? await fixAccess(settings, reviewer.task) : {};
   if (young && "error" in fix && isTransient(fix.error)) return;
+  // A decision after a wait names the verdict it waited to act on, even when this read could not.
+  const waited = review.waiting && { checks: checksState(reading), found: await named(deps, reviewer) };
+  const verdictId = relied.verdictId ?? waited?.found.record?.id;
   const action: ReviewAction = {
     stage: "acting",
     claim: crypto.randomUUID(),
     ...decision,
     failureReason: decision.failureReason ?? null,
     ...relied,
+    ...(waited && { ...(verdictId && { verdictId }), checks: waited.checks }),
     at: deps.now(),
   };
   // The registry may store a merge claim as a person's call, when the writer's delegation refuses it (#438).

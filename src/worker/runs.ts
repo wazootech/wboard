@@ -1,7 +1,7 @@
 import { endAttempt, withNative } from "@/core/attempt.ts";
 import { type EndedBy, isFinal, nextState } from "@/core/lifecycle.ts";
 import { type CardReview, reviewsByTask } from "@/backend/review-policy/card.ts";
-import { applyAction, awaitsAction } from "@/backend/review-policy/record.ts";
+import { awaitsAction } from "@/backend/review-policy/record.ts";
 import { applyRecording, owesRecord } from "@/backend/review-policy/recording.ts";
 import { delegationSpend } from "@/core/delegation/spend.ts";
 import type { DelegationId, DelegationSpend, PermissionBits } from "@/core/delegation/types.ts";
@@ -10,7 +10,7 @@ import type { RepoId } from "@/core/scm/types.ts";
 import { idsOfItem, runsOfItem } from "@/worker/item-rows.ts";
 import { followedRepository, ofAnotherRepository } from "@/worker/repository-runs.ts";
 import { runsForWriter } from "@/worker/writer-runs.ts";
-import { type MergeCheck, storable } from "@/worker/merge-grant.ts";
+import { applyStored, type MergeCheck, storable } from "@/worker/merge-grant.ts";
 import { missedReview } from "@/worker/missed-review.ts";
 import type { RunUpdate } from "@/worker/run-update.ts";
 import { LIVE, REVIEW_CARD_MS, REVIEW_SWEEP_MAX, REVIEW_SWEEP_MS, holdsLease } from "@/worker/run-windows.ts";
@@ -166,7 +166,7 @@ export class RunStore {
     const review = change.review && !isFinal(record.state) ? change.review : record.review;
     // Checked here, with nothing between it and the save: a withdrawn waiver (#315), the writer's delegation (#438).
     const act = storable(this.sql, change.act, record, (id) => this.get(id), this.mergeCheck);
-    const claimed = review && act ? applyAction(review, act) : review;
+    const claimed = review && applyStored(this.sql, review, id, act, change.waiting);
     const acted = claimed && change.recording ? applyRecording(claimed, change.recording) : claimed;
     const next: RunRecord = {
       ...record,

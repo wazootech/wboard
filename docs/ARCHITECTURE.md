@@ -482,7 +482,10 @@ read as checks_unavailable, which never reads as clean. The gate does not merge 
 unavailable and does not send the writer to iterate for cancellation alone. The gate decision
 records the verdict, diff hash, unavailable checks state, failure reason checks_unavailable, and
 waiting-for-checks outcome, superseded when checks settle (#140,
-#195). Each `gate_decided` event names the verdict record it decided from, or none, with the failure reason and the
+#195). The waiting decision is written once per verdict and head, and the next one names it in `supersedes_seq`. When
+the reviewed commit's checks then pass, a new verdict record that states so supersedes the one saved during the wait.
+An override made while the gate waits stays the last word: wboard neither merges nor starts a fixer. The limit is 30
+minutes after the review ends, not yet an org setting. Each `gate_decided` event names the verdict record it decided from, or none, with the failure reason and the
 record's same-family mark (#326). Gate decisions are logged superseding records, a human override is a superseding
 decision with reason and decider that never edits the verdict (`gate_overridden`, #439; it authorizes nothing), and
 auto-merge is off by default.

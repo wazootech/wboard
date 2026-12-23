@@ -227,7 +227,9 @@ describe("CI of the reviewed commit after a rebase (#326)", () => {
   ] as const)
     test(`waits while ${name}, then merges once it reads green`, async () => {
       const r = await rebased(typeof first === "number" ? first : [...first]);
-      expect([r.action(), r.merged(), r.records()]).toEqual([undefined, [], []]);
+      expect([r.action(), r.merged()]).toEqual([undefined, []]);
+      // A cancelled run is a wait the gate records, so its verdict is saved already (#140).
+      expect(r.records()).toHaveLength(first === CANCELLED ? 1 : 0);
       r.gh.options.commitRuns = {};
       await r.tick(1_000);
       expect(r.merged()).toEqual([NEW_HEAD]);

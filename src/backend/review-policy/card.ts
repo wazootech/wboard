@@ -82,7 +82,8 @@ export function cardReview(record: RunRecord): CardReview | undefined {
   if (!isFinal(record.state)) return { ...base, status: "reviewing" };
   if (record.state !== "completed") return needsYou(base, record.reason ?? "the review did not finish");
   const action = review.action;
-  if (!action || action.stage === "acting") return { ...base, status: "deciding" };
+  const waits = review.waiting && { reason: "waiting for checks: they were cancelled or unavailable" };
+  if (!action || action.stage === "acting") return { ...base, ...waits, status: "deciding" };
   const waived = action.outcome === "merge" && action.waiverId;
   const shown = {
     ...base,

@@ -6,6 +6,7 @@ import type { RunRecord } from "@/core/run.ts";
 import { verdictPull } from "@/core/verdict/card-record.ts";
 import { carryOf } from "@/core/verdict/carry.ts";
 import { gateVerdict } from "@/core/verdict/gate.ts";
+import { forWait } from "@/core/verdict/reviewer-status.ts";
 import { verdictContentHash } from "@/core/verdict/hash.ts";
 import { statusOutcome } from "@/core/verdict/status-outcome.ts";
 import type { VerdictId } from "@/core/verdict/ids.ts";
@@ -75,10 +76,10 @@ async function recorded(deps: SyncDeps, reviewer: RunRecord): Promise<readonly V
  * named is the record a decision taken without the record still names (#140): this review's current one of this pull
  * request, unaltered. It changes nothing else about the decision.
  */
-function named(all: readonly VerdictRecord[], deps: SyncDeps, reviewer: RunRecord): Pick<Judged, "verdictId"> {
-  const pullRequest = verdictPull(reviewer.task, reviewer.review!.pullRequest);
-  const found = standing(all, pullRequest, reviewer.id);
-  return typeof found === "string" || altered(deps, found, reviewer) ? {} : { verdictId: found.id };
+export async function named(deps: SyncDeps, reviewer: RunRecord): Promise<{ record?: VerdictRecord }> {
+  const all = await recorded(deps, reviewer);
+  const found = standing(all, verdictPull(reviewer.task, reviewer.review!.pullRequest), reviewer.id);
+  return typeof found === "string" || altered(deps, found, reviewer) ? {} : { record: found };
 }
 
 /**
@@ -98,10 +99,15 @@ export async function judgeVerdict(
   const settled = { state: "evidence_settled" as const, unsettled: [], bound: true };
   const permitted = { ...settings.policy, autoMerge: true, deploys: true, publishes: true };
   const basic = gate(review.verdict, { ...facts, settlement: settled }, permitted);
-  if (basic.outcome === "human") return { decision: basic, ...named(await recorded(deps, reviewer), deps, reviewer) };
+  if (basic.outcome === "human") {
+    const { record } = await named(deps, reviewer);
+    return { decision: basic, ...(record && { verdictId: record.id }) };
+  }
   const pullRequest = verdictPull(reviewer.task, review.pullRequest);
   const all = (await deps.internal.verdicts?.(reviewer.task)) ?? [];
-  const found = standing(all, pullRequest, reviewer.id);
+  const current = standing(all, pullRequest, reviewer.id);
+  // A record saved for a wait (#140) is never judged: until it is made again, the review has none.
+  const found = typeof current !== "string" && forWait(current) ? "missing" : current;
   if (found === "missing") {
     if (stored.due) return undefined;
     // The reviewer's findings are about this very commit, so the fixer needs no record to judge them against.

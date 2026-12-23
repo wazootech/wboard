@@ -1,4 +1,5 @@
-import type { ReviewAction } from "@/backend/review-policy/record.ts";
+import { applyAction, type ReviewAction, type ReviewRecord } from "@/backend/review-policy/record.ts";
+import { applyWaiting, type Waiting } from "@/backend/review-policy/waiting.ts";
 import { termsHash } from "@/core/delegation/sign.ts";
 import type { MergeRefusal } from "@/core/delegation/types.ts";
 import type { RunRecord } from "@/core/run.ts";
@@ -65,6 +66,22 @@ export async function claimReview(internal: Internal, id: string, action: Review
   return { claimed, held, decision: { outcome: held.outcome, reason: held.reason } };
 }
 
+const overridden = (sql: SpendSql, id: string): boolean =>
+  sql.exec("SELECT 1 FROM events WHERE kind = 'gate_overridden' AND run_id = ?", id).toArray().length > 0;
+
+/** applyStored puts a claim on the review, or else a note that it waits: an override ends the wait, so none follows one. */
+export function applyStored(sql: SpendSql, review: ReviewRecord, id: string, act?: ReviewAction, waiting?: Waiting) {
+  if (act) return applyAction(review, act);
+  return waiting && !overridden(sql, id) ? applyWaiting(review, waiting) : review;
+}
+
+/** afterOverride leaves a review a person overrode while it waited to that person: no merge and no fixer. */
+function afterOverride(act: ReviewAction): ReviewAction {
+  const { waiverId: _waived, noObjection: _none, ...kept } = act;
+  const reason = "a person overrode the gate while it waited for checks";
+  return { ...kept, outcome: "human", reason, mergeAttempted: false, overridden: true };
+}
+
 /**
  * storable is the claim as the registry may store it. A claim on a withdrawn waiver is dropped, so a later sweep
  * decides again (#315), and a merge claim the writer's delegation refuses becomes one for a person (#438). Every claim
@@ -79,6 +96,7 @@ export function storable(
 ): ReviewAction | undefined {
   if (!act || claimsWithdrawn(sql, act)) return undefined;
   if (act.stage !== "acting") return act;
+  if (reviewer.review?.waiting && overridden(sql, reviewer.id)) return afterOverride(act);
   if (act.outcome !== "merge") return { ...act, mergeAttempted: false };
   let refused: MergeRefusal | undefined;
   try {

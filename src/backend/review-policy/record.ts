@@ -2,6 +2,8 @@ import type { NativeStatus } from "@/backend/contract.ts";
 import type { GateOutcome } from "@/backend/review-policy/gate.ts";
 import { REFUSED, type Verdict } from "@/backend/review-policy/verdict.ts";
 import type { FirstRead } from "@/backend/review-policy/recording.ts";
+import type { Waiting } from "@/backend/review-policy/waiting.ts";
+import type { CheckState } from "@/core/scm/check-state.ts";
 import type { MergeRefusal } from "@/core/delegation/types.ts";
 import type { FailureReason } from "@/core/log/enums.ts";
 import type { FindingsReport } from "@/core/verdict/finding-meta.ts";
@@ -62,6 +64,10 @@ export interface ReviewAction {
   stale?: string;
   /** fixer is wboard's ID for the fixer session an ITERATE started. */
   fixer?: string;
+  /** checks is how the checks stood when a decision that waited for them was taken (#140); absent without a wait. */
+  checks?: CheckState;
+  /** overridden says a person overrode the gate while it waited: wboard does nothing, and theirs stays the last word. */
+  overridden?: true;
 }
 
 /** onlyDeploy is true when two actions differ in nothing but their deploy check, and the first one's is pending. */
@@ -136,6 +142,8 @@ export interface ReviewRecord {
   recordTriedAt?: number;
   /** action is what wboard did with the verdict (#158), once a sync claimed it. */
   action?: ReviewAction;
+  /** waiting is the latest decision that waits for checks (#140). It stays once the action supersedes it. */
+  waiting?: Waiting;
 }
 
 /**

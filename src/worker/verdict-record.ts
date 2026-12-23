@@ -7,6 +7,7 @@ import { fromReviewer } from "@/core/verdict/from-reviewer.ts";
 import { verdictContentHash } from "@/core/verdict/hash.ts";
 import type { RunId, VerdictId } from "@/core/verdict/ids.ts";
 import type { VerdictRecord } from "@/core/verdict/record.ts";
+import { FOR_WAIT, forWait } from "@/core/verdict/reviewer-status.ts";
 import type { SyncDeps } from "@/worker/cloud-sync.ts";
 
 /**
@@ -40,8 +41,14 @@ async function outranked(internal: SyncDeps["internal"], before: VerdictRecord, 
  * recordVerdict records the verdict object for a completed review, once: it returns without a write when a record of
  * this reviewer run exists, and a later round supersedes the pull request's current record. A late record from an older
  * round is refused (#326). It throws on a failure, NoRecord when a retry would end the same way; the caller logs it.
+ * With `marked`, the record is one saved for a wait (#140): the next call without it supersedes that record.
  */
-export async function recordVerdict(deps: SyncDeps, reviewer: RunRecord, read?: Partial<FirstRead>): Promise<void> {
+export async function recordVerdict(
+  deps: SyncDeps,
+  reviewer: RunRecord,
+  read?: Partial<FirstRead>,
+  marked = false,
+): Promise<void> {
   const { internal } = deps;
   const review = reviewer.review;
   if (!internal.verdicts || !internal.appendVerdict || !review?.verdict) return;
@@ -50,7 +57,10 @@ export async function recordVerdict(deps: SyncDeps, reviewer: RunRecord, read?: 
   const pullRequest = verdictPull(task, review.pullRequest);
   if (pullRequest === undefined) throw new NoRecord("the pull request is not in the repository");
   const all = await internal.verdicts(task);
-  if (all.some((v) => v.verifier.runId === reviewer.id)) return;
+  const before = current(all, pullRequest);
+  const mine = all.some((v) => v.verifier.runId === reviewer.id);
+  // Only this run's own record of a wait is made again, once: another run's record is never taken back.
+  if (mine && (marked || before?.verifier.runId !== reviewer.id || !forWait(before))) return;
   const writer = await internal.get(review.writer);
   const { head, baseSha, syncHash, syncBase } = review;
   if (!writer?.profile || !head || !baseSha || !syncHash || !syncBase) {
@@ -105,12 +115,14 @@ export async function recordVerdict(deps: SyncDeps, reviewer: RunRecord, read?: 
     now: read?.at ?? deps.now(),
   });
   if (!made.ok) throw new NoRecord(`verdict refused: ${made.refusal}`);
-  const before = current(all, pullRequest);
   if (before && (await outranked(internal, before, review.round)))
     throw new NoRecord(`${reviewer.id} is an older round`);
   // The org is the one this access reaches, as a seal's is: the store refuses a record that names another.
   const org = internal.org ?? made.record.org;
-  const record = { ...made.record, org, ...(before && { supersedes: before.id }) };
+  const checks = marked
+    ? [...made.record.checks, { name: FOR_WAIT, status: "not_checked" as const }]
+    : made.record.checks;
+  const record = { ...made.record, org, checks, ...(before && { supersedes: before.id }) };
   const id = `vrd_${verdictContentHash(record)}` as VerdictId;
   const context = { definitionHash: record.definitionHash, sourceHashes: [], envelopeHashes: [] };
   await internal.appendVerdict({ ...record, id }, context);

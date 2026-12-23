@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { PATCH_PREFIX } from "@/core/verdict/diff-hash.ts";
+import { verdictContentHash } from "@/core/verdict/hash.ts";
 import { syncOrg } from "@/worker/cloud-sync.ts";
 import { mergeCheckFor } from "@/worker/merge-grant.ts";
 import { mergeRefusal } from "@/worker/override-checks.ts";
@@ -68,6 +69,15 @@ describe("a decision the basic gate sends to a person still names the review's v
   });
 
   const unusable: [string, (w: ReturnType<typeof world>) => void][] = [
+    [
+      "another pull request's",
+      (w) =>
+        void (w.deps.internal.verdicts = async (task) =>
+          w.verdicts.forWorkItem(task).map((v) => {
+            const moved = { ...v, pullRequest: "acme/app#99" };
+            return { ...moved, id: `vrd_${verdictContentHash(moved)}` as typeof v.id };
+          })),
+    ],
     ["missing", (w) => void (w.deps.internal.verdicts = async () => [])],
     ["unreadable", (w) => void (w.deps.internal.verdicts = async () => Promise.reject(new Error("registry down")))],
     [

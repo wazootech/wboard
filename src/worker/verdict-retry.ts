@@ -24,6 +24,19 @@ async function attempt(deps: SyncDeps, reviewer: RunRecord, read: FirstRead): Pr
   await note(deps, reviewer, { state: "saved" });
 }
 
+/** readOf is what a record takes from this read of the pull request, and from the writer's seals now. */
+export async function readOf(deps: SyncDeps, reviewer: RunRecord, facts?: ReviewFacts): Promise<FirstRead> {
+  const review = reviewer.review!;
+  const seals = (await deps.internal.sealsFor?.(review.writer)) ?? [];
+  const checkpointId = sealAt(seals, review.head ?? "");
+  // The record states the reviewed commit, so a moved head lends it no CI, and paths only for the same patch.
+  const moved = facts !== undefined && facts.head !== review.head;
+  const ci = (moved ? facts.reviewedCi : facts?.ci) ?? "unavailable";
+  const samePatch = !!facts?.patchIdentity && facts.patchIdentity === review.patchIdentity;
+  const paths = moved && !samePatch ? undefined : facts?.paths;
+  return { ci, paths, checkpointId, at: deps.now() };
+}
+
 /**
  * settleRecord records a reviewer's verdict. It first keeps on the review what the record takes from this read, and
  * records nothing if that cannot be kept. It throws what reading, keeping or recording threw.
@@ -32,14 +45,7 @@ export async function settleRecord(deps: SyncDeps, reviewer: RunRecord, facts?: 
   const review = reviewer.review;
   // A deployment that keeps no verdicts records nothing, so there is nothing to note.
   if (!keeps(deps) || !review) return;
-  const seals = (await deps.internal.sealsFor?.(review.writer)) ?? [];
-  const checkpointId = sealAt(seals, review.head ?? "");
-  // The record states the reviewed commit, so a moved head lends it no CI, and paths only for the same patch.
-  const moved = facts !== undefined && facts.head !== review.head;
-  const ci = (moved ? facts.reviewedCi : facts?.ci) ?? "unavailable";
-  const samePatch = !!facts?.patchIdentity && facts.patchIdentity === review.patchIdentity;
-  const paths = moved && !samePatch ? undefined : facts?.paths;
-  const read = { ci, paths, checkpointId, at: deps.now() };
+  const read = await readOf(deps, reviewer, facts);
   // A review from before the stamp is recorded once, as before.
   if (review.verdictRecord === undefined) return recordVerdict(deps, reviewer, read);
   const kept = (await note(deps, reviewer, { firstRead: read }))?.review?.firstRead;
