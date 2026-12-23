@@ -63,7 +63,7 @@ test("wboard's own factory is read whole: nothing is refused and nothing is igno
     ["foreman", "foreman", "claude-sonnet-5-6"],
     ["reviewer", "review", "claude-opus-5-6"],
   ]);
-  const stamp = { name: "wboard", specVersion: "0.2.0+wboard.1", ignored: [] };
+  const stamp = { name: "wboard", specVersion: "0.2.0+wboard.1", ignored: [], foreman: "foreman" };
   expect((await factoryPin(read, TASK, ALLOW))?.stamp).toEqual(stamp);
 });
 
