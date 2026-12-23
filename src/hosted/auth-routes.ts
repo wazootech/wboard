@@ -62,7 +62,8 @@ async function callback(request: Request, url: URL, deps: AuthDeps): Promise<Res
     );
   }
   const redirectUri = `${url.origin}/auth/callback`;
-  const grant = await exchangeCode(deps.app, code, redirectUri, deps.fetch, deps.now());
+  // No answer here is as good as no token: the code is for one try, so signing in starts again.
+  const grant = await exchangeCode(deps.app, code, redirectUri, deps.fetch, deps.now()).catch(() => undefined);
   if (!grant) return notice(502, "Sign-in failed", "GitHub did not return a token.", again(saved.org));
   const clearState = clearCookie(request, STATE_COOKIE);
   let member: string | undefined;

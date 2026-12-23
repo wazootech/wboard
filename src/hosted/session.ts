@@ -54,19 +54,27 @@ export function sharedRefresh(deps: SessionDeps, refreshToken: string): Promise<
   if (hit) return hit.grant;
   const grant = refreshGrant(deps.app, refreshToken, deps.fetch, now);
   refreshing.set(refreshToken, { at: now, grant });
+  // A call GitHub did not answer spent nothing that we know of, so the next request tries again.
+  grant.catch(() => refreshing.delete(refreshToken));
   return grant;
 }
 
 /**
  * currentSession reads the request's session, refreshing a token that expires within five minutes. It returns
- * undefined when there is no valid session or the refresh failed, so callers fail closed.
+ * undefined when there is no valid session or GitHub refused the refresh, so callers fail closed. When the token has
+ * expired and GitHub gave no answer, it throws GitHubUnavailable.
  */
 export async function currentSession(request: Request, deps: SessionDeps): Promise<Current | undefined> {
   const raw = readCookie(request, SESSION_COOKIE);
   const session = raw ? await unseal(deps.app.key, raw) : undefined;
   if (!isSession(session)) return undefined;
   if (session.expiresAt === undefined || session.expiresAt - deps.now() > REFRESH_EARLY_MS) return { session };
-  const grant = session.refreshToken ? await sharedRefresh(deps, session.refreshToken) : undefined;
+  const grant = session.refreshToken
+    ? await sharedRefresh(deps, session.refreshToken).catch((error: unknown) => {
+        if (session.expiresAt! > deps.now()) return undefined;
+        throw error;
+      })
+    : undefined;
   // Another isolate may have spent the single-use refresh token for a parallel request. Its response carries the
   // new cookie, so keep using this token while it still works rather than refusing the request.
   if (!grant) return session.expiresAt > deps.now() ? { session } : undefined;

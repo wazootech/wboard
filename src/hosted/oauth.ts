@@ -1,3 +1,4 @@
+import { GitHubUnavailable } from "@/presence/unavailable.ts";
 import type { Fetch } from "@/core/fetch.ts";
 import { githubGet } from "@/presence/auth.ts";
 
@@ -36,9 +37,18 @@ export function authorizeUrl(app: OAuthApp, redirectUri: string, state: string):
 const seconds = (value: unknown, now: number) =>
   typeof value === "number" && value > 0 ? now + value * 1000 : undefined;
 
+const unanswered = (): never => {
+  throw new GitHubUnavailable("GitHub did not answer the sign-in. Try again in a minute.");
+};
+
+/**
+ * tokenCall asks GitHub for a user token. It returns undefined only when GitHub says no, and throws GitHubUnavailable
+ * when it gives no answer, so a good refresh token is not taken for a bad one.
+ */
 async function tokenCall(app: OAuthApp, params: Record<string, string>, fetcher: Fetch, now: number) {
   const body = new URLSearchParams({ client_id: app.clientId, client_secret: app.clientSecret, ...params });
   const response = await fetcher(TOKEN_URL, {
+    signal: AbortSignal.timeout(10_000),
     method: "POST",
     headers: {
       accept: "application/json",
@@ -46,10 +56,13 @@ async function tokenCall(app: OAuthApp, params: Record<string, string>, fetcher:
       "user-agent": "wboard",
     },
     body: body.toString(),
-  });
-  if (!response.ok) return undefined;
-  const data = (await response.json().catch(() => ({}))) as Record<string, unknown>;
-  if (typeof data.access_token !== "string" || data.access_token === "") return undefined;
+  }).catch(unanswered);
+  if (response.status === 403 || response.status === 429 || response.status >= 500) unanswered();
+  const data = ((await response.json().catch(unanswered)) ?? {}) as Record<string, unknown>;
+  if (typeof data.access_token !== "string" || data.access_token === "") {
+    // GitHub says no with an `error`, or with a client error; anything else is no answer.
+    return typeof data.error === "string" || !response.ok ? undefined : unanswered();
+  }
   const grant: Grant = {
     accessToken: data.access_token,
     refreshToken: typeof data.refresh_token === "string" ? data.refresh_token : undefined,
@@ -64,7 +77,7 @@ export function exchangeCode(app: OAuthApp, code: string, redirectUri: string, f
   return tokenCall(app, { code, redirect_uri: redirectUri }, fetcher, now);
 }
 
-/** refreshGrant renews an expiring user token with its refresh token, or returns undefined. */
+/** refreshGrant renews an expiring user token with its refresh token, or returns undefined when GitHub refuses. */
 export function refreshGrant(app: OAuthApp, refreshToken: string, fetcher: Fetch, now: number) {
   return tokenCall(app, { grant_type: "refresh_token", refresh_token: refreshToken }, fetcher, now);
 }

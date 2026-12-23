@@ -86,3 +86,32 @@ test("in an outage, refreshes read a repository's roles again only after a pause
     Date.now = realNow;
   }
 });
+
+test("roles read again by a refresh go through the queue, four cards at a time", async () => {
+  const w = await loadWorld("queued", undefined);
+  let down = true;
+  let flying = 0;
+  let most = 0;
+  const get = async (url: string) => {
+    if (!url.startsWith("api/roles")) return w.get(url);
+    if (down) return Response.json({ error: "down" }, { status: 503 });
+    most = Math.max(most, ++flying);
+    await Bun.sleep(30);
+    flying -= 1;
+    return Response.json({ roles: [] });
+  };
+  const page = boardPage(get, 10);
+  const tasks = Array.from({ length: 10 }, (_, i) => `queued/r${i}#1`);
+  page.draw(tasks);
+  await page.settle();
+  down = false;
+  const realNow = Date.now;
+  Date.now = () => realNow() + 31_000;
+  try {
+    page.draw(tasks);
+    await page.settle();
+  } finally {
+    Date.now = realNow;
+  }
+  expect([counted(page.asked, "api/roles"), most]).toEqual([20, 4]);
+});

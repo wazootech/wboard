@@ -1,3 +1,4 @@
+import { GitHubUnavailable, unavailable } from "@/presence/unavailable.ts";
 import type { DelegationView } from "@/core/delegation/view.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { SettlementView } from "@/core/seal/types.ts";
@@ -76,6 +77,7 @@ export async function handleDelegationApi(
     return await mutate(request, decodeURIComponent(id), verb, actions);
   } catch (error) {
     if (error instanceof Refused) return json(error.status, { error: error.message });
+    if (error instanceof GitHubUnavailable) return unavailable(error);
     return json(502, { error: error instanceof Error ? error.message : String(error) });
   }
 }

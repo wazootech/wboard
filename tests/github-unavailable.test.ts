@@ -38,15 +38,23 @@ function github(at: "/user" | "/orgs/", fail: () => Response) {
   return { state, fetch };
 }
 
+/** clock is a time a test moves past the pause after a failure. */
+function clock() {
+  let at = 0;
+  return { now: () => at, pass: (seconds = 61) => void (at += seconds * 1000) };
+}
+
 const presence = () => new Request(`${BOARD}/v1/presence`, { headers: { authorization: "Bearer t" } });
 
 describe.each(failures)("GitHub answering %s", (_, fail) => {
   test.each(["/user", "/orgs/"] as const)("on %s lets nobody in and is not remembered", async (at) => {
     const gh = github(at, fail);
-    const verify = githubVerifier("acme", gh.fetch);
+    const time = clock();
+    const verify = githubVerifier("acme", gh.fetch, time.now);
     await expect(verify("t")).rejects.toBeInstanceOf(GitHubUnavailable);
     expect(((await authenticate(presence(), verify)) as Response).status).toBe(503);
     gh.state.broken = false;
+    time.pass();
     expect(await verify("t")).toBe("ada");
   });
 });
@@ -67,7 +75,8 @@ test.each([
 test("the dashboard answers 503 and keeps the cookie, so the same sign-in works once GitHub answers", async () => {
   const w = await loadWorld("outage", undefined);
   const gh = github("/user", limited);
-  const verifier = githubVerifier("outage", gh.fetch);
+  const time = clock();
+  const verifier = githubVerifier("outage", gh.fetch, time.now);
   const deps = { ...w.deps, verifier: () => verifier };
   const headers = { cookie: w.cookie };
   const ask = (path: string) => dashboard("outage", new Request(`${BOARD}${path}`, { headers }), path, deps);
@@ -76,6 +85,7 @@ test("the dashboard answers 503 and keeps the cookie, so the same sign-in works 
     expect([refused.status, refused.headers.get("set-cookie")]).toEqual([503, null]);
   }
   gh.state.broken = false;
+  time.pass();
   expect((await ask("/api/runners")).status).toBe(200);
 });
 
@@ -112,11 +122,13 @@ test.each([
   ["a missing permission", {}, "Members permission"],
 ] as const)("a 403 for %s lets nobody in and says what to do", async (_, headers, words) => {
   const gh = github("/orgs/", () => new Response("Resource not accessible", { status: 403, headers }));
-  const verify = githubVerifier("acme", gh.fetch);
+  const time = clock();
+  const verify = githubVerifier("acme", gh.fetch, time.now);
   const refused = (await authenticate(presence(), verify)) as Response;
   expect([refused.status, refused.headers.get("retry-after")]).toEqual([403, null]);
   expect(((await refused.json()) as { error: string }).error).toContain(words);
   gh.state.broken = false;
+  time.pass(15);
   expect(await verify("t")).toBe("ada");
 });
 
@@ -170,4 +182,42 @@ test('an owner check with no answer is 503 on the dashboard, not "only owners"',
   const response = await dashboard("owners", request, "/settings", { ...w.deps, fetch, verifier });
   expect([response.status, response.headers.get("set-cookie")]).toEqual([503, null]);
   expect(await response.text()).toContain("Try again");
+});
+
+test.each([
+  ["no retry-after", {}, 15],
+  ["a short one", { "retry-after": "1" }, 15],
+  ["a longer one", { "retry-after": "40" }, 40],
+  ["a very long one", { "retry-after": "3600" }, 60],
+] as const)(
+  "after a failure with %s nothing is asked for that long, and nobody gets in",
+  async (_, headers, seconds) => {
+    const gh = github("/user", () => new Response("slow down", { status: 429, headers }));
+    const time = clock();
+    const verify = githubVerifier("acme", gh.fetch, time.now);
+    await expect(verify("t")).rejects.toBeInstanceOf(GitHubUnavailable);
+    gh.state.broken = false;
+    time.pass(seconds - 1);
+    const held = (await authenticate(presence(), verify)) as Response;
+    expect([held.status, held.headers.get("retry-after"), gh.state.calls]).toEqual([503, String(seconds), 1]);
+    time.pass(1);
+    expect(await verify("t")).toBe("ada");
+    expect(gh.state.calls).toBe(3);
+  },
+);
+
+test("a 403 with no requests left is a limit, not a lasting refusal", async () => {
+  const headers = { "x-ratelimit-remaining": "0" };
+  const gh = github("/user", () => new Response("no", { status: 403, headers }));
+  await expect(githubVerifier("acme", gh.fetch)("t")).rejects.toMatchObject({ status: 503 });
+});
+
+test("the page a lasting 403 shows names the permission and offers signing out", async () => {
+  const w = await loadWorld("forbidden", undefined);
+  const verifier = githubVerifier("forbidden", github("/user", answers(403)).fetch);
+  const request = new Request(`${BOARD}/`, { headers: { cookie: w.cookie } });
+  const response = await dashboard("forbidden", request, "/", { ...w.deps, verifier: () => verifier });
+  const page = await response.text();
+  expect([response.status, response.headers.get("set-cookie")]).toEqual([403, null]);
+  for (const words of ["GitHub refused the check", "Members permission", "/auth/logout"]) expect(page).toContain(words);
 });

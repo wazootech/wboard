@@ -53,7 +53,14 @@ async function fromRefresh(form: URLSearchParams, deps: AuthDeps): Promise<Grant
   if (grant.expiresAt !== undefined && grant.expiresAt - now < REFRESH_EARLY_MS) {
     // GitHub's refresh token is single-use, so parallel refreshes share one call, as the dashboard's do. If another
     // isolate spent it first, keep the GitHub token while it still works rather than refusing the client.
-    const fresh = grant.refreshToken ? await sharedRefresh(deps, grant.refreshToken) : undefined;
+    // No answer is not a refusal: the client keeps its refresh token and asks again.
+    let fresh: Awaited<ReturnType<typeof sharedRefresh>>;
+    try {
+      fresh = grant.refreshToken ? await sharedRefresh(deps, grant.refreshToken) : undefined;
+    } catch (error) {
+      if (!(error instanceof GitHubUnavailable)) throw error;
+      if (grant.expiresAt <= now) return error;
+    }
     if (fresh) grant = { ...fresh, login: grant.login, userId: grant.userId, org: grant.org };
     else if (grant.expiresAt <= now) return "GitHub did not renew the sign-in; sign in again";
   }

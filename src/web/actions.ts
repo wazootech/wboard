@@ -1,3 +1,4 @@
+import { GitHubUnavailable, unavailable } from "@/presence/unavailable.ts";
 import type { Confirmation } from "@/backend/payer.ts";
 import type { StartTermsView } from "@/core/delegation/start-terms.ts";
 import { type DelegationActions, handleDelegationApi } from "@/web/delegation-routes.ts";
@@ -158,6 +159,7 @@ export async function handleAction(request: Request, actions: Actions | undefine
     if (!result) return json(202, { ok: true });
     return "changed" in result ? json(409, result) : json(409, { confirm: result });
   } catch (error) {
+    if (error instanceof GitHubUnavailable) return unavailable(error);
     return json(502, { error: error instanceof Error ? error.message : String(error) });
   }
 }

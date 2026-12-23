@@ -18,25 +18,31 @@ export class GitHubUnavailable extends Error {
   constructor(
     message = TRY_AGAIN,
     readonly status: 403 | 503 = 503,
+    /** retryAfter is how many seconds GitHub is left alone after this, from 15 to 60. */
+    readonly retryAfter = 15,
   ) {
     super(message);
   }
 }
 
+/** pauseAfter is the pause GitHub's `retry-after` asks for, held between 15 and 60 seconds. */
+const pauseAfter = (response: Response) => Math.min(60, Math.max(15, Number(response.headers.get("retry-after")) || 0));
+
 /** failedCheck is why GitHub's answer says nothing about membership. A 403 for a rate limit passes; others stay. */
 export async function failedCheck(org: string, response: Response): Promise<GitHubUnavailable> {
-  if (response.status !== 403) return new GitHubUnavailable();
+  const limit = new GitHubUnavailable(TRY_AGAIN, 503, pauseAfter(response));
+  if (response.status !== 403) return limit;
   const limited =
     response.headers.get("x-ratelimit-remaining") === "0" ||
     response.headers.has("retry-after") ||
     /rate limit|abuse/i.test(await response.text().catch(() => ""));
-  if (limited) return new GitHubUnavailable();
+  if (limited) return limit;
   return new GitHubUnavailable(response.headers.has("x-github-sso") ? sso(org) : forbidden(org), 403);
 }
 
 /** unavailable is the answer to a failed check: 503 with when to try again, or 403 with what to do. */
 export function unavailable(error: GitHubUnavailable = new GitHubUnavailable()): Response {
-  const headers: Record<string, string> = error.status === 503 ? { "retry-after": "60" } : {};
+  const headers: Record<string, string> = error.status === 503 ? { "retry-after": String(error.retryAfter) } : {};
   return Response.json({ error: error.message }, { status: error.status, headers });
 }
 
