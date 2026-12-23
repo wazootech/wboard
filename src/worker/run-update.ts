@@ -1,3 +1,4 @@
+import type { RunFacts } from "@/core/spend.ts";
 import type { Usage } from "@/backend/contract.ts";
 import type { RecordingChange } from "@/backend/review-policy/recording.ts";
 import type { Waiting } from "@/backend/review-policy/waiting.ts";
@@ -6,7 +7,7 @@ import type { Transition } from "@/core/lifecycle.ts";
 import type { RunRecord } from "@/core/run.ts";
 
 /** RunUpdate is what a reading of a run can change: its state, usage, and when it was last heard from. */
-export interface RunUpdate {
+export interface RunUpdate extends RunFacts {
   move?: Transition;
   usage?: Usage;
   url?: string;

@@ -1,3 +1,4 @@
+import { runFacts } from "@/core/spend.ts";
 import type { BackendAdapter } from "@/backend/contract.ts";
 import { HOST_ADAPTER, hostPlace } from "@/backend/host-adapter.ts";
 import { firstAttempt } from "@/core/attempt.ts";
@@ -73,6 +74,7 @@ export function openingSpend(record: RunRecord, nativeId: string): SessionSpend 
     cents: 0,
     capCents: record.budgetCents,
     startedAt: record.startedAt,
+    ...runFacts(record),
     ...(record.delegation ? { delegation: record.delegation } : { legacy: true as const }),
   };
 }

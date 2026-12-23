@@ -47,6 +47,7 @@ const DETAIL_REFS: Record<string, (value: unknown, what: string) => void> = {
   delegator: (value, what) => ref(value, [PROFILE], what),
   waived_by: (value, what) => ref(value, [PROFILE], what),
   payer: (value, what) => oneOf(value, ["org", "personal"], what),
+  billing: (value, what) => oneOf(value, ["api_key", "unknown"], what),
 };
 
 function checkDetail(detail: EventDraft["detail"]): void {

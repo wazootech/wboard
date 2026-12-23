@@ -1,3 +1,4 @@
+import { runFacts } from "@/core/spend.ts";
 import { endAttempt, withNative } from "@/core/attempt.ts";
 import { type EndedBy, isFinal, nextState } from "@/core/lifecycle.ts";
 import { type CardReview, reviewsByTask } from "@/backend/review-policy/card.ts";
@@ -171,6 +172,7 @@ export class RunStore {
     const next: RunRecord = {
       ...record,
       ...(change.usage && !isFinal(record.state) && { usage: change.usage }),
+      ...(!isFinal(record.state) && runFacts(change)),
       ...(change.url && { url: change.url }),
       ...(change.nativeId && !record.nativeId && { nativeId: change.nativeId }),
       ...(change.meta && { meta: change.meta }),

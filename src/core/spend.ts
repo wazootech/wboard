@@ -6,11 +6,30 @@ export type Payer = "org" | "personal";
 /** Billing is what a host run proves about its payer (#397). `unknown` is its own answer, never read as another. */
 export type Billing = "api_key" | "unknown";
 
+/** RunFacts is what a run proved about itself. Older records and hosts have neither, which reads as unknown. */
+export interface RunFacts {
+  billing?: Billing;
+  /** The model the agent says did the work, which may differ from the one asked for. */
+  ranModel?: string;
+}
+
+// A model ID, such as `claude-opus-5-6[1m]`, and nothing shaped like a key.
+const MODEL = /^(?!sk-|gh[pousr]_|github_pat_|xox)[A-Za-z0-9][A-Za-z0-9._:@/[\]-]{0,99}$/;
+
+/** runFacts reads the facts out of anything a host or a record gives, keeping only well-formed ones. */
+export function runFacts(value: object): RunFacts {
+  const { billing, ranModel } = value as Record<string, unknown>;
+  return {
+    ...((billing === "api_key" || billing === "unknown") && { billing }),
+    ...(typeof ranModel === "string" && MODEL.test(ranModel) && { ranModel }),
+  };
+}
+
 /**
  * SessionSpend is what one coding session cost. It holds counts and a model name only, never transcript text.
  * Costs are at list price, not the billed amount.
  */
-export interface SessionSpend {
+export interface SessionSpend extends RunFacts {
   /** The session's ID at its harness, such as a Managed Agents `sesn_…` ID. */
   session: string;
   /** Lower-case `owner/repo#123`. */
@@ -107,6 +126,7 @@ export function parseSpend(value: unknown): SessionSpend | undefined {
     ...(unknown !== undefined && { unknown }),
     ...(delegation !== undefined && { delegation }),
     ...(legacy === true && { legacy }),
+    ...runFacts(record),
     ...counts,
   } as SessionSpend;
 }

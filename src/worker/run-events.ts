@@ -142,9 +142,12 @@ export class RunEvents implements RunLog {
     const cents = unknown ? null : spend.cents;
     this.draft("budget_settled", run, task, at, { definition_hash, detail: { cents, payer } });
     const [input_tokens, output_tokens] = unknown === "usage" ? [null, null] : [spend.inputTokens, spend.outputTokens];
+    // A key is written only for what the run proved, so a run without it logs as it did before.
+    const { billing, ranModel } = spend;
+    const proved = { ...(billing && { billing }), ...(ranModel && { ran_model: ranModel }) };
     this.draft("spend_recorded", run, task, at, {
       definition_hash,
-      detail: { cents, payer, model: spend.model, input_tokens, output_tokens },
+      detail: { cents, payer, model: spend.model, input_tokens, output_tokens, ...proved },
     });
   }
 }

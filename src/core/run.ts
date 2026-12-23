@@ -4,7 +4,7 @@ import type { FixRecord, ReviewRecord } from "@/backend/review-policy/record.ts"
 import type { AttemptRecord } from "@/core/attempt.ts";
 import type { FactoryStamp } from "@/core/definition/types.ts";
 import type { Cause, EndedBy, RunState } from "@/core/lifecycle.ts";
-import type { Payer } from "@/core/spend.ts";
+import type { Payer, RunFacts } from "@/core/spend.ts";
 
 /** RunKind says who holds the run: wboard's cloud, a person's own host or machine, or a person by hand (#191). */
 export type RunKind = "cloud" | "local" | "human";
@@ -23,7 +23,7 @@ export interface FactoryRoleRef {
  * RunRecord is one run in the org's registry (#89). Unlike a lease, it outlives its task: releasing the task,
  * failing, or being replaced leaves the record and its provenance in place. It holds names and counts, never text.
  */
-export interface RunRecord {
+export interface RunRecord extends RunFacts {
   /** wboard's ID for the run. A lease held by the run carries it as its `session`. */
   id: string;
   /** The task it works on, lower-case `owner/repo#123`. */
