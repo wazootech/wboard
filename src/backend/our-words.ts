@@ -36,7 +36,8 @@ const SECRET = /(sk-ant-|gh[a-z]_|github_pat_|bearer\s+)[\w.-]+/gi;
  */
 export function ourWords(error: unknown, short: string): string {
   if (error instanceof Said) return error.message;
-  const detail = error instanceof Error ? (error.stack ?? `${error.name}: ${error.message}`) : String(error);
+  // No stack: it names this machine's paths, and a log line should read the same everywhere.
+  const detail = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
   console.error("wboard:", detail.replace(SECRET, "$1[removed]"));
   if (error instanceof Anthropic.APIError) return error.status ? anthropicWords(error.status) : short;
   return outside(detail) ?? short;
