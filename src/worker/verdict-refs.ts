@@ -1,7 +1,7 @@
 import { verdictContentHash } from "@/core/verdict/hash.ts";
 import type { VerdictId } from "@/core/verdict/ids.ts";
 import type { VerdictRecord } from "@/core/verdict/record.ts";
-import { changeRef, itemRef, namesKept, runRepoRef } from "@/worker/record-refs.ts";
+import { changeRef, itemRef, nameMoved, namesKept, runRepoRef } from "@/worker/record-refs.ts";
 import type { SpendSql } from "@/worker/spend.ts";
 
 /**
@@ -18,7 +18,10 @@ export function referredVerdict(sql: SpendSql, given: VerdictRecord): VerdictRec
     ...(item ? [{ ref: item.repo, name: given.workItem }] : []),
     ...(change ? [{ ref: change.repo, name: given.pullRequest as string }] : []),
   ];
-  const holds = pairs.length > 0 && namesKept(sql, pairs, "verdict");
+  const holds =
+    pairs.length > 0 &&
+    namesKept(sql, pairs, "verdict") &&
+    !pairs.some(({ ref, name }) => nameMoved(sql, ref, name, "verdict"));
   const refs = holds ? { ...(item && { workItemRef: item }), ...(change && { changeRef: change }) } : {};
   const record: VerdictRecord = { ...plain, ...refs };
   return { ...record, id: `vrd_${verdictContentHash(record)}` as VerdictId };

@@ -1,4 +1,5 @@
 import { ITEM_KEYS, itemFields, itemFromFields } from "@/core/scm/event-ref.ts";
+import { providerRules } from "@/core/scm/naming.ts";
 import { recordChangeProblem, recordItemProblem } from "@/core/scm/record-ref.ts";
 import type { ChangeRef, RepoId, RepoRef, WorkItemRef } from "@/core/scm/types.ts";
 import type { EventDraft } from "@/core/log/types.ts";
@@ -28,6 +29,26 @@ export function namesKept(sql: SpendSql, pairs: readonly NamedRef[], what: strin
   const problem = namesProblem(sql, pairs);
   if (problem) console.warn(`wboard: a ${what} is written without its repository reference: ${problem}`);
   return !problem;
+}
+
+/**
+ * nameMoved is true when the registry last saw another repository under this name, and logs why. A seal's evidence and
+ * a verdict's pull request are read by name, so what was read may be that one's. A takeover not yet seen can't show.
+ */
+export function nameMoved(sql: SpendSql, ref: RepoRef, name: string, what: string): boolean {
+  const { repositoryKey, provider } = providerRules(ref.binding.provider);
+  const key = repositoryKey?.(name);
+  const holder = sql
+    .exec(
+      `SELECT repo_id FROM repository_names WHERE kind = ? AND instance = ? AND name_key = ? ORDER BY seq DESC LIMIT 1`,
+      provider.kind,
+      provider.instance,
+      key ?? "",
+    )
+    .toArray()[0];
+  const moved = !!holder && holder.repo_id !== ref.repo;
+  if (moved) console.warn(`wboard: a ${what} is written without its repository reference: ${name} is another's now`);
+  return moved;
 }
 
 /** itemRef is the work item `name` of a repository, when a record may write it down. A GitHub work item is an issue. */

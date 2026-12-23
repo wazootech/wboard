@@ -134,7 +134,7 @@ describe("a record's work item kind and number", () => {
 });
 
 describe("a recapture's repository reference", () => {
-  const app = (ref?: RepoRef, name = "acme/app"): SealScope =>
+  const app = (ref?: RepoRef, name = "acme/web"): SealScope =>
     scope({
       repository: name,
       authoredPathsHash: authoredPathsHash(["a.ts"]),
