@@ -13,7 +13,7 @@ export const GIT_FAILED = "git could not prepare the work folder; the host's log
 export const NO_PROGRAM = "this host could not start the agent's program; the host's log says why";
 
 /** GIT_MISSING is said when the host cannot find git. */
-export const GIT_MISSING = "this host cannot find git; install git on it and start again";
+export const GIT_MISSING = "this host cannot find git; install git on it, then restart `wboard host`";
 
 /** DISK_FULL is said when the host's disk has no room. */
 export const DISK_FULL = "this host's disk is full; free some space and start again";

@@ -51,6 +51,8 @@ test("a host with no git says so, and the card shows it (#536)", () => {
     }
   };
   expect(said("git: command not found")).toBe(GIT_MISSING);
+  // A shell inside git, as a hook's, not finding git on its own PATH: the host has git, which ran it.
+  expect(said("sh: git: command not found")).toBe(GIT_FAILED);
   expect(said("fatal: hook: git-lfs: command not found")).toBe(GIT_FAILED);
   expect(shownReason(GIT_MISSING, "desk")).toBe(GIT_MISSING);
 });
