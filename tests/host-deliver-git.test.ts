@@ -95,6 +95,11 @@ test("an inherited namespace, author or object folder is not passed on", async (
   }
 });
 
+test("its git, and what that starts, waits for no person", async () => {
+  appendFileSync(world.settings, '[alias]\n\tsays = "!echo $GIT_TERMINAL_PROMPT $GCM_INTERACTIVE"\n');
+  expect(await using((work) => work.run(["says"]))).toBe("0 never\n");
+});
+
 test("a shallow checkout's history ends where it says", async () => {
   git(world.place.worktree, "commit", "--quiet", "--allow-empty", "-m", "more");
   writeFileSync(join(world.repoDir, ".git", "shallow"), `${head()}\n`);
