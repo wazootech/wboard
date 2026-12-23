@@ -20,6 +20,8 @@ const OFF = [
   "computer_use",
   "in_app_browser",
   "image_generation",
+  // Runs the person's shell startup files and replays what they export, past the filter below.
+  "shell_snapshot",
   "skill_mcp_dependency_install",
 ];
 
@@ -35,6 +37,8 @@ const SETTINGS = [
   "notify=[]",
   // Keeps variables named *KEY*, *SECRET* or *TOKEN* from Codex's commands. Partial: other names still reach them.
   "shell_environment_policy.ignore_default_excludes=false",
+  // A login shell loads the person's profile, which can export those variables again.
+  "allow_login_shell=false",
   ...OFF.map((feature) => `features.${feature}=false`),
 ];
 

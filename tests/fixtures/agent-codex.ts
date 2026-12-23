@@ -83,7 +83,7 @@ export const CODEX_REFUSAL = line({
 });
 
 /** CODEX_SAMPLES is Codex's side of the conformance tests; its hooks are in `tests/fixtures/codex/`. */
-export const CODEX_SAMPLES: AgentSamples & { launched: string } = {
+export const CODEX_SAMPLES: AgentSamples = {
   command: ["codex", "exec", "--json", "-m", "{model}", "-C", "{cwd}", "--thread-source", "{task}"],
   good: { stdout: good, reads: reads("ok", 17_778, 11_392, 5) },
   warned: { stdout: warned, reads: reads("One ran, one was refused.", 90_143, 83_299, 192) },

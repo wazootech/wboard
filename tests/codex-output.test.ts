@@ -18,7 +18,7 @@ test("a run has started only once an item shows Codex at work", () => {
     undefined,
     undefined,
   ]);
-  expect(codexProgress(CODEX_SAMPLES.launched)).toBeUndefined();
+  expect(codexProgress(CODEX_SAMPLES.launched!)).toBeUndefined();
   expect(codexProgress(`${thread}${turn}${call}`)).toBe("started");
   expect(codexProgress(`${thread}${turn}${call}{"type":"turn.compl`)).toBe("started");
 });
@@ -63,6 +63,11 @@ test("two runs in one output are spoiled, and no output is not", () => {
 
 test("a run's events begin with thread.started and end with the turn's end", () => {
   for (const stdout of [`${turn}${thread}${done}`, `${turn}${done}`, `${thread}${done}${turn}`, `${thread}${turn}`])
+    expect(readCodex(stdout)).toEqual({ text: "", spoiled: true });
+});
+
+test("an event without a type, or a second start, spoils the output", () => {
+  for (const stdout of [`${thread}${line({ item: {} })}${done}`, `${thread}${thread}${done}`])
     expect(readCodex(stdout)).toEqual({ text: "", spoiled: true });
 });
 

@@ -24,7 +24,10 @@ const SETTINGS = [
   'web_search="disabled"',
   "notify=[]",
   "shell_environment_policy.ignore_default_excludes=false",
-  ...[...OFF, "in_app_browser", "image_generation", "skill_mcp_dependency_install"].map((f) => `features.${f}=false`),
+  "allow_login_shell=false",
+  ...[...OFF, "in_app_browser", "image_generation", "shell_snapshot", "skill_mcp_dependency_install"].map(
+    (f) => `features.${f}=false`,
+  ),
 ];
 
 /** settings are the `-c` values of a command line. */
@@ -101,6 +104,9 @@ const REFUSED: string[][] = [
   ["--worktree"],
   ["-o", "/tmp/last.txt"],
   ["resume"],
+  ["--color", "{prompt}"],
+  ["--json=x"],
+  ["{prompt}", "{prompt}"],
 ];
 
 test("a flag that could loosen the run is refused by name, not dropped", () => {

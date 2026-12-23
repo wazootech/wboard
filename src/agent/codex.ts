@@ -16,7 +16,7 @@ function sentHook(payload: HookPayload): boolean {
  * codex is the adapter for Codex CLI, run with `codex exec --json`. It runs no factory role until a real run has passed
  * (#399), and no output proves who pays.
  */
-export const codex: AgentAdapter & { progress: typeof codexProgress } = {
+export const codex: AgentAdapter = {
   id: "codex",
   agent: "codex",
   capabilities: { reportsUsage: true, reportsCost: false, runsRoles: false },
