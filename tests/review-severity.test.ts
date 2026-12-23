@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { readReviewer, type ReviewRecord } from "@/backend/review-policy/record.ts";
-import { doubt, TEXT_MAX, tooLong } from "@/backend/review-policy/severity.ts";
+import { readFixer, readReviewer, type ReviewRecord } from "@/backend/review-policy/record.ts";
+import { doubt, TEXT_MAX, tooLong, unmarked } from "@/backend/review-policy/severity.ts";
 import { BLOCKERS_ZERO, MERGE_LINE, readVerdict, refusalOf } from "@/backend/review-policy/verdict.ts";
 
 const merge = (findings: string) => `${findings}\n${BLOCKERS_ZERO}\n${MERGE_LINE}`;
@@ -25,6 +25,43 @@ describe("doubted lines (#170)", () => {
 
   test("Armenian and Cherokee letters mixed into a Latin word are doubted", () => {
     for (const line of ["ab\u0584c", "ab\u13c6c"]) expect(doubt(line)).toBe("a look-alike or split word");
+  });
+
+  test("every look-alike of d f n s u v x y is read as its letter", () => {
+    const other: Record<string, string> = { d: "ԁ", e: "е", f: "ғ", g: "Ꮐ", i: "і", m: "м", n: "п", o: "о" };
+    Object.assign(other, { r: "г", s: "ѕ", t: "т", u: "υ", v: "ѵ", x: "х", y: "у" });
+    for (const [letter, word, shapes] of [
+      ["d", "do not merge", "ԁᴅᎠ"],
+      ["f", "must fix", "ꜰғ"],
+      ["n", "do not merge", "пηΝɴո"],
+      ["s", "severity", "ѕЅꜱᏚ"],
+      ["u", "must fix", "υսՍᴜ"],
+      ["v", "severity", "νѵᴠᏙ"],
+      ["x", "must fix", "хХχΧ"],
+      ["y", "severity", "уУγΥʏᎩ"],
+    ] as const) {
+      for (const shape of shapes) {
+        // A Latin-script shape sits among Latin letters and any other among non-Latin ones, so no scripts mix.
+        const latin = /\p{Script=Latin}/u.test(shape);
+        const spelled = Array.from(word, (c) => (c === letter ? shape : latin ? c : (other[c] ?? c))).join("");
+        expect([shape, doubt(spelled)]).toEqual([shape, "a look-alike or split word"]);
+      }
+    }
+  });
+
+  test("comments are removed as the pattern `<!--.*?-->` would, in linear time", () => {
+    const parts = ["<!--", "-->", "<", ">", "!", "-", "a", "</b>", "<i x", "*", "\u2028", " "];
+    const plain = /<!--.*?-->|<\/?[A-Za-z][^<>]*>|[*_`~]+/g;
+    let seed = 7;
+    const next = () => (seed = (seed * 48_271) % 2_147_483_647);
+    for (let run = 0; run < 5_000; run++) {
+      const line = Array.from({ length: next() % 12 }, () => parts[next() % parts.length]).join("");
+      expect(unmarked(line)).toBe(line.replace(plain, ""));
+    }
+    const started = performance.now();
+    unmarked("<!--".repeat(100_000));
+    unmarked(`${"<!--".repeat(100_000)}\u2028-->`);
+    expect(performance.now() - started).toBeLessThan(300);
   });
 
   test("markup never hides a word the line shows as written", () => {
@@ -84,6 +121,12 @@ describe("why a MERGE was refused (#170)", () => {
       `major: x\n${merge(MERGE_LINE)}`,
     ])
       expect(refusalOf(text)).toBeUndefined();
+  });
+
+  test("a fixer does not show a review's refusal", () => {
+    const status = { state: "idle" as const, reason: "end_turn", refused: "review refused: too long" };
+    expect(readFixer(status).reason).toBe("the fix ended without a done report (end_turn)");
+    expect(readReviewer({ pullRequest: "o/r#1", round: 1 } as ReviewRecord, status).move.reason).toBe(status.refused);
   });
 
   test("reaches the failed review in place of the missing verdict line", () => {

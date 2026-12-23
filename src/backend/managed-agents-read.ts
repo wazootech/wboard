@@ -30,7 +30,7 @@ export async function readStatus(beta: Anthropic["beta"], nativeId: string): Pro
   if (reason !== "end_turn") return status;
   const review = last === undefined ? undefined : readReview(last);
   const refused = review || last === undefined ? undefined : refusalOf(last);
-  return { ...status, ...(refused && { reason: refused }), ...(report && { report }), ...(review && { review }) };
+  return { ...status, ...(refused && { refused }), ...(report && { report }), ...(review && { review }) };
 }
 
 /** readFindings reads a reviewer's last message again and returns its findings, when it ends in an ITERATE verdict. */

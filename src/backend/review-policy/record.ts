@@ -198,7 +198,8 @@ export function readReviewer(review: ReviewRecord, status: NativeStatus): Review
   if (!verdict) {
     const stopped = status.reason && status.reason !== "end_turn";
     const why = stopped ? `the review stopped: ${status.reason}` : "the review ended without a verdict line";
-    const reason = status.reason?.startsWith(REFUSED) ? status.reason : why;
+    // A cloud reading gives the refusal apart; a host sends it as its status reason.
+    const reason = status.refused ?? (status.reason?.startsWith(REFUSED) ? status.reason : why);
     const cause = causeOf(status);
     return { move: { state: "failed", endedBy: "adapter", reason, ...(cause && { cause }) } };
   }

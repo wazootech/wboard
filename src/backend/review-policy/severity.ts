@@ -57,7 +57,35 @@ const SHAPES: Record<string, string> = {
 const SHAPE = new Map(Object.entries(SHAPES).flatMap(([latin, shapes]) => [...shapes].map((s) => [s, latin] as const)));
 
 /** MARKUP is what can split a word on the page without showing: emphasis and code marks, and HTML tags and comments. */
-const MARKUP = /<!--.*?-->|<\/?[A-Za-z][^<>]*>|[*_`~]+/g;
+const MARKUP = /<!--|<\/?[A-Za-z][^<>]*>|[*_`~]+/g;
+
+/** BREAK ends a line, which a comment never crosses. */
+const BREAK = /[\n\r\u2028\u2029]/g;
+
+/**
+ * unmarked is a line with its markup gone. A comment runs from `<!--` to the next `-->` on its line. Each search goes
+ * on from where the last one found its answer, so many unclosed comments never make it quadratic.
+ */
+export function unmarked(line: string): string {
+  let shown = "";
+  let [kept, close, stop] = [0, 0, -1];
+  for (const { 0: mark, index } of line.matchAll(MARKUP)) {
+    if (index < kept) continue;
+    let end = index + mark.length;
+    if (mark === "<!--") {
+      if (close !== -1 && close < end) close = line.indexOf("-->", end);
+      if (stop < end) {
+        BREAK.lastIndex = end;
+        stop = BREAK.exec(line)?.index ?? line.length;
+      }
+      if (close === -1 || close > stop) continue;
+      end = close + 3;
+    }
+    shown += line.slice(kept, index);
+    kept = end;
+  }
+  return shown + line.slice(kept);
+}
 
 /** LOOKALIKE are scripts with letters drawn like Latin ones, such as a Cyrillic \u043e for an o. */
 const LOOKALIKE = /[\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Armenian}\p{Script=Cherokee}]/u;
@@ -72,7 +100,7 @@ const mixed = (word: string) => /\p{Script=Latin}/u.test(word) && LOOKALIKE.test
 export function doubt(line: string): "a severity word" | "a look-alike or split word" | undefined {
   const folded = plain(line).normalize("NFD").replace(/\p{M}/gu, "");
   if (SEVERE.test(folded)) return "a severity word";
-  const shown = Array.from(folded.replace(MARKUP, ""), (letter) => SHAPE.get(letter) ?? letter).join("");
+  const shown = Array.from(unmarked(folded), (letter) => SHAPE.get(letter) ?? letter).join("");
   if (SEVERE.test(shown) || (folded.match(/\p{L}+/gu) ?? []).some(mixed)) return "a look-alike or split word";
   return undefined;
 }
