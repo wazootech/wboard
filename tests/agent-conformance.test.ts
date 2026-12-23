@@ -39,7 +39,10 @@ for (const subject of SUBJECTS) {
 
 test("Codex's real output is not read yet, so #399's adapter cannot claim usage with today's reading", () => {
   const codex = agentFor("codex");
-  const claimed = { ...codex, capabilities: { reportsUsage: true, reportsCost: false, runsRoles: true } };
+  const claimed = {
+    ...codex,
+    capabilities: { reportsUsage: true, reportsCost: false, runsRoles: true, delivers: true },
+  };
   expect(agentProblems({ adapter: claimed, ...CODEX_SAMPLES, hooks: CODEX_HOOKS })).toEqual([
     "a good run reads as its final message and what it reported",
     "a warning on the way is not a failure",

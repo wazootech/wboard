@@ -4,6 +4,8 @@ import { dollars, readReport } from "@/backend/goal.ts";
 import { readReview } from "@/backend/review-policy/read-review.ts";
 import { blockersOf, findingsOf, refusalOf } from "@/backend/review-policy/verdict.ts";
 import { type Billing, runFacts } from "@/core/spend.ts";
+import { deliverRun } from "@/host/deliver-run.ts";
+import { type Asked, readDelivery } from "@/host/deliver-text.ts";
 import type { RunResult } from "@/host/headless.ts";
 import type { Place } from "@/host/plan.ts";
 import type { RunDeps } from "@/host/run.ts";
@@ -29,15 +31,31 @@ export const ended = (id: string, reason: string, extra: Extra = {}): HostStatus
   ...extra,
 });
 
+/** delivered has the host deliver a run's work, and reports it as the run's own `WBOARD: DONE` would be. */
+async function delivered(
+  message: RunMessage,
+  place: Place,
+  asked: Asked,
+  heldOpen: boolean | undefined,
+  usage: Extra,
+  deps: RunDeps,
+): Promise<HostStatus> {
+  const { id } = message;
+  const outcome = await deliverRun(message, place, asked, heldOpen, deps);
+  if ("reason" in outcome) return ended(id, outcome.reason, { failed: true, ...usage });
+  deps.log(`${id} on ${place.task}: delivered ${outcome.url}`);
+  return ended(id, "end_turn", { report: { kind: "done", detail: outcome.url }, ...usage });
+}
+
 /** finish reads what a run printed: a reviewer's verdict, whose findings it keeps here, or a writer's report. */
 export function finish(
   message: RunMessage,
   place: Place,
-  { code, stdout, stderr, signal }: RunResult,
+  { code, stdout, stderr, signal, heldOpen }: RunResult,
   seconds: number,
   deps: RunDeps,
   changed?: string,
-): HostStatus {
+): HostStatus | Promise<HostStatus> {
   const { id, harness, role } = message;
   const out = agentFor(harness).readResult(stdout);
   const billing = agentFor(harness).billing({ command: deps.config.host?.runs?.[harness] ?? [], stdout });
@@ -59,8 +77,13 @@ export function finish(
     const blockers = blockersOf(text);
     if (review) return ended(id, "end_turn", { review, ...(blockers !== undefined && { blockers }), ...usage });
   } else {
+    const { delivers } = agentFor(harness).capabilities;
+    const good = code === 0 && !out.failed && !spoiled;
+    const asked = delivers || !good ? undefined : readDelivery(text);
+    if (asked) return delivered(message, place, asked, heldOpen, usage, deps);
     const report = readReport(text);
-    if (report) return ended(id, "end_turn", { report, ...usage });
+    // An agent that only edits files cannot have opened a pull request, so only that it is blocked is believed.
+    if (report && (delivers || report.kind === "blocked")) return ended(id, "end_turn", { report, ...usage });
   }
   const refused = role.kind === "reviewer" ? refusalOf(text) : undefined;
   if (code === 0 && !out.failed && !spoiled) return ended(id, refused ?? "end_turn", usage);

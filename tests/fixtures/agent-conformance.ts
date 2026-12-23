@@ -75,7 +75,9 @@ const read = ({ adapter }: AgentSubject, stdout: string) => adapter.readResult(s
 const finished = ({ good, unpriced, warned }: AgentSubject) => [good, unpriced, warned].flatMap((s) => s ?? []);
 
 /** claims is true for an adapter that promises anything about its runs, so its output has a structure to get wrong. */
-const claims = ({ adapter }: AgentSubject) => Object.values(adapter.capabilities).some(Boolean);
+// `delivers` says what the host does with the work, not what the output holds.
+const claims = ({ adapter: { capabilities } }: AgentSubject) =>
+  capabilities.reportsUsage || capabilities.reportsCost || capabilities.runsRoles;
 
 /** reads checks that a finished run reads as exactly its sample: no field more, none less, none set to undefined. */
 function reads(subject: AgentSubject, { stdout, reads }: AgentSample): void {

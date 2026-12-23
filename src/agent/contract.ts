@@ -10,6 +10,11 @@ import type { Billing } from "@/core/spend.ts";
 export type AgentCapabilities = Pick<Capabilities, "reportsUsage" | "reportsCost"> & {
   /** runsRoles is true when a factory role can run on it (#401). */
   runsRoles: boolean;
+  /**
+   * delivers is true when a run commits, pushes and opens its pull request itself. Otherwise it only edits files in
+   * its worktree, and the host does the rest.
+   */
+  delivers: boolean;
 };
 
 /**

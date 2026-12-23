@@ -4,6 +4,7 @@ import { loadConfig } from "@/config/load.ts";
 import { ConfigError } from "@/config/parse.ts";
 import type { Config } from "@/config/types.ts";
 import { githubToken } from "@/github/client.ts";
+import { githubChangeOpener } from "@/github/open-change.ts";
 import { createPresenceClient, type PresenceClient } from "@/presence/client.ts";
 import type { StartMessage } from "@/presence/runners.ts";
 import { connectHost } from "@/host/connect.ts";
@@ -20,7 +21,7 @@ import { runLine } from "@/host/run-line.ts";
 import { SeenRuns, seenFile } from "@/host/seen.ts";
 import { openRuns } from "@/host/open-runs.ts";
 import type { Fetch } from "@/core/fetch.ts";
-import { githubSource } from "@/github/review-source.ts";
+import { githubSource, offlineDirectory } from "@/github/review-source.ts";
 
 /** StartDeps is what handling a start touches, replaceable in tests. */
 export interface StartDeps {
@@ -116,6 +117,7 @@ export async function host(options: { config?: string; alias?: boolean }): Promi
     running,
     stopped,
     source: githubSource({ fetch: github, token }),
+    changes: githubChangeOpener({ fetch: github, token, directory: offlineDirectory() }),
     show: gitShow,
     findings: fileFindings,
     isolate: withoutCredentials,

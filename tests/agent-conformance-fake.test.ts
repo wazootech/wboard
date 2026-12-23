@@ -54,7 +54,7 @@ const fake: AgentAdapter = {
   progress,
   id: "fake",
   agent: "fake",
-  capabilities: { reportsUsage: true, reportsCost: true, runsRoles: true },
+  capabilities: { reportsUsage: true, reportsCost: true, runsRoles: true, delivers: true },
   presence: {
     ownsClient: (name) => name.startsWith("fake"),
     sentHook: (payload) => payload.fake === true,
