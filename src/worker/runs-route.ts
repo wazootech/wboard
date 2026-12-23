@@ -85,7 +85,7 @@ export async function handleRuns(
     }
     if (url.searchParams.has("failures")) {
       const recent = [...store.writers(), ...store.reviewRuns()].sort((a, b) => a.startedAt - b.startedAt);
-      return json(200, projected({ data: failureLines(recent), at: {}, parts: [] }, log));
+      return json(200, projected({ data: failureLines(recent, repos), at: {}, parts: [] }, log));
     }
     return url.searchParams.has("live")
       ? json(200, store.live())

@@ -1,4 +1,5 @@
 import type { CardReview } from "@/backend/review-policy/card.ts";
+import type { Failure } from "@/core/board.ts";
 import type { Inputs, Projected } from "@/core/log/inputs.ts";
 import type { Part, Placed } from "@/worker/placed.ts";
 import type { CardEvidence } from "@/core/seal/view.ts";
@@ -81,7 +82,7 @@ export function readTaskEvidence(org: string, presence: PresenceStub): Promise<C
 }
 
 /** readTaskFailures reads why each task's latest writer run failed (#536). A failed read shows no line. */
-export function readTaskFailures(org: string, presence: PresenceStub): Promise<CardRead<string>> {
+export function readTaskFailures(org: string, presence: PresenceStub): Promise<CardRead<Failure>> {
   return read(org, presence, `https://presence.internal${RUNS_PATH}?failures`, "failures");
 }
 
