@@ -376,8 +376,8 @@ stop it. The host reports `starting` as soon as it takes a run, ignores a run ID
 `~/.config/wboard/seen-runs.json` across restarts), and pings every 30 seconds, reconnecting when a ping goes
 unanswered (#259). A reviewer that ends failed because its host never took it is restarted once, after that host says hello
 again (an open socket is no proof, as a sleeping computer's stays half-open), unless a later run of the work item exists.
-Until it launches, a reviewer's status says `preparing`; one quiet for 10 minutes in that state, or that ends without
-launching, counts as never taken (#388). Before it launches, the host sends its status and then a ping that the runtime
+Until it launches, a reviewer's status says `preparing`; one quiet for 10 minutes in that state, or that the host gave up
+on because the server never answered, counts as never taken (#388). Before it launches, the host sends its status and then a ping that the runtime
 cannot answer on its own, and waits for the pong, across reconnects, for up to 10 minutes: a stop for an ended run
 arrives first. The server stops any live status for a run it has ended, stopped or forgotten (#374). Hosts up to 0.1.2
 send no `preparing` and do not wait; every server since #259 answers the ping.
