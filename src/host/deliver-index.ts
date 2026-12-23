@@ -36,7 +36,7 @@ export async function theirIndex(git: DeliveryGit, head: Map<string, Entry>) {
   const lines = split(staged.stdout);
   if (staged.code !== 0 || modified.code !== 0 || (head.size > 0 && lines.length === 0))
     throw new PlanError(`could not read the worktree's index: ${staged.stderr}${modified.stderr}`, COMMIT_FAILED);
-  // Each line is a letter for the file's state, `S` for one left alone, then as `--stage` lists it.
+  // Each line is a letter for the file's state, `S` for one left alone, then the entry as git lists it.
   const skipped = lines.filter((line) => line.startsWith("S ")).map((line) => line.slice(line.indexOf("\t") + 1));
   const index = entriesOf(lines.map((line) => `${line.slice(2)}\0`).join(""));
   const written = new Set(split(modified.stdout));
