@@ -7,7 +7,7 @@ import type { BackendAdapter } from "@/backend/contract.ts";
 import type { Delegation } from "@/core/delegation/types.ts";
 import type { BoardView } from "@/web/server.ts";
 import { HostLinkError } from "@/worker/host-link.ts";
-import { leaseRefusal } from "@/worker/lease-refusal.ts";
+import { claimOf, leaseRefusal } from "@/worker/lease-refusal.ts";
 import type { Internal } from "@/worker/internal.ts";
 import { liveRefusal } from "@/worker/reserve.ts";
 import type { PresenceStub } from "@/worker/route.ts";
@@ -34,12 +34,12 @@ test("a Start right after a Stop starts a new run, once, and waits while the old
   expect(runs[1]!.delegation).not.toBe(first.delegation);
 });
 
-test("a second retraction says it is already stopped", async () => {
+test("a second retraction says the approval is already withdrawn", async () => {
   const { deps, store, delegations } = startWorld();
   await cloudStart(deps, TASK, MODEL);
   const id = store.forTask(TASK)[0]!.delegation!;
   delegations.retract(id, ADA, "once");
-  expect(() => delegations.retract(id, ADA, "twice")).toThrow(/^already stopped/);
+  expect(() => delegations.retract(id, ADA, "twice")).toThrow(/^approval already withdrawn/);
 });
 
 test("a retraction counts the runs it ended, none when nothing was live", async () => {
@@ -178,4 +178,10 @@ test("a refusal for a run under another name points at where it runs, not at a S
   };
   const said = leaseRefusal([lease as never], { task: old.task, pilot: "bob" }, () => old);
   expect(said).toContain("stop its process on its host");
+});
+
+test("a claim says when its card is under another name of the repository", () => {
+  const lease = { task: "acme/old#7", session: "ws_1", login: "ada", expiresAt: 0 } as never;
+  expect(claimOf(lease, TASK).elsewhere).toBe(true);
+  expect(claimOf(lease, "Acme/Old#7").elsewhere).toBe(false);
 });

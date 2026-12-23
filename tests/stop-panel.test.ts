@@ -100,17 +100,21 @@ test("a card with nothing to stop, and a local board, draw no Stop", () => {
   }
 });
 
-test("a run that had already finished is not called stopped, and a second Stop says it already was", async () => {
+test("a run that had already finished is not called stopped, and a second Stop says the approval is already withdrawn", async () => {
   const none = await open(cloud, () => Response.json({ ended: 0, unstopped: [] }));
   await click(panel(none), "Stop the run");
   none.render(columns());
   expect(panel(none).textContent).toContain("Nothing was running any more.");
 
-  const error = "already stopped: this approval was withdrawn earlier, so it cannot be retracted";
+  const error = "approval already withdrawn, so it cannot be retracted";
   const again = await open(cloud, () => Response.json({ error }, { status: 409 }));
   await click(panel(again), "Stop the run");
-  expect(panel(again).textContent).toContain("Already stopped: the approval was withdrawn earlier.");
+  expect(panel(again).textContent).toContain("Approval already withdrawn.");
   expect(panel(again).textContent).not.toContain("Refused");
+  // The run is still live on a host that has not confirmed: that line shows, not the answer to the second Stop.
+  again.render(columns({ ...host, stopping: true }));
+  expect(panel(again).textContent).toContain("The run has not ended yet. desk has not confirmed the stop");
+  expect(panel(again).has("button", "Dismiss")).toBe(false);
 });
 
 test("an old answer goes when a new approval's run is on the card", async () => {
@@ -119,4 +123,7 @@ test("an old answer goes when a new approval's run is on the card", async () => 
   page.render(columns({ ...cloud, delegation: "dlg_2" }));
   expect(panel(page).textContent).not.toContain("Pushed work stays.");
   expect(panel(page).has("button", "Stop")).toBe(true);
+  // Nor does it come back when the new run ends.
+  page.render(columns());
+  expect(page.board.querySelector(".stop")).toBeNull();
 });

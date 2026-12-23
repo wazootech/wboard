@@ -49,9 +49,8 @@ export function retractedCopy(d: Delegation, by: string, reason: string, at: num
   return { ...d, status: "retracted", retracted };
 }
 
-/** cannotRetract says why a delegation of `status` cannot be retracted. The board's Stop reads "already stopped" (#537). */
+/** cannotRetract says why a delegation of `status` cannot be retracted. The board's Stop reads "approval already withdrawn" (#537). */
 export function cannotRetract(status: Delegation["status"]): string {
-  const why =
-    status === "retracted" ? "already stopped: this approval was withdrawn earlier" : `this delegation is ${status}`;
+  const why = status === "retracted" ? "approval already withdrawn" : `this delegation is ${status}`;
   return `${why}, so it cannot be retracted`;
 }

@@ -1410,6 +1410,8 @@
         if (stop && !stop.stopping)
           return keptPanel(stopPanels, task, JSON.stringify(stop), "", (draft) => stopPanel(task, stop, draft));
         stopPanels.delete(task);
+        // "Already withdrawn" says nothing about the run, so it never hides the line of one that is still live.
+        if (stop && stopped.get(task)?.already) stopped.delete(task);
         // "Not stopped yet" is dropped once the run leaves the board, so it never outlives what it says.
         if (!stop && stopped.get(task)?.pending) stopped.delete(task);
         const answer = stopped.get(task);
@@ -1436,7 +1438,7 @@
       }
       // What was done, never more: a host is only told to stop, and a run still live says why.
       function stopAnswer(stop, { unstopped = [], ended, already }) {
-        if (already) return "Already stopped: the approval was withdrawn earlier.";
+        if (already) return "Approval already withdrawn.";
         if (unstopped.length) return `Approval withdrawn. Not stopped yet: ${unstopped.join("; ")}.`;
         if (ended === 0) return "Approval withdrawn. Nothing was running any more.";
         if (stop.host)
@@ -1451,7 +1453,7 @@
         }).catch(() => undefined);
         if (!response) return undefined;
         const got = await response.json().catch(() => ({}));
-        if (!response.ok && String(got.error).startsWith("already stopped")) return { already: true };
+        if (!response.ok && String(got.error).startsWith("approval already withdrawn")) return { already: true };
         if (!response.ok) throw new Error(got.error || `HTTP ${response.status}`);
         return got;
       }
@@ -1484,6 +1486,7 @@
                 delegation: stop.delegation,
                 text,
                 pending: !!got.unstopped?.length,
+                already: got.already,
               });
               draft.open = false;
               status.textContent = text;
