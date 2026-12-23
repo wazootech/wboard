@@ -1,6 +1,7 @@
 import { applyNarrowing } from "@/core/delegation/narrow.ts";
 import { verified } from "@/core/delegation/sign.ts";
 import {
+  cannotRetract,
   checkSingleOpen,
   fresh,
   NARROWABLE,
@@ -148,8 +149,7 @@ export class DelegationStore {
   /** retract ends a draft, granted, or parked delegation; history stays readable. Who may is the route's decision. */
   retract(id: string, by: string, reason: string): Delegation {
     const d = this.mustGet(id);
-    if (d.status !== "draft" && !OPEN.includes(d.status))
-      throw new Said(`this delegation is ${d.status}, so it cannot be retracted`);
+    if (d.status !== "draft" && !OPEN.includes(d.status)) throw new Said(cannotRetract(d.status));
     const next = retractedCopy(d, by, reason, this.now());
     return this.events.atomically(() => {
       saveDelegation(this.sql, next);

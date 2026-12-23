@@ -4,6 +4,7 @@ import type { RunRecord } from "@/core/run.ts";
 import type { RepoId } from "@/core/scm/types.ts";
 import type { DelegationId } from "@/core/delegation/types.ts";
 import { renamed } from "@/core/scm/github.ts";
+import { howToStop } from "@/worker/lease-refusal.ts";
 import type { DelegationStore } from "@/worker/delegations.ts";
 import type { RunStore } from "@/worker/runs.ts";
 import { predecessorOf, writeRunRefusal } from "@/worker/write-runs.ts";
@@ -31,8 +32,26 @@ export function liveRefusal(task: string, holder: RunRecord, kind = "run", prove
   const as = renamed(holder.task, task) ? `, started as ${holder.task}, ${name} of this repository` : "";
   const next = stopping
     ? `its delegation was retracted and wboard is still trying to stop run ${holder.id}; start again once it has ended`
-    : `stop run ${holder.id}, then start again`;
+    : `to stop run ${holder.id}, ${howToStop(holder, !!as)}, then start again`;
   return `${task} already has a ${kind} (${holder.state})${as}; ${next}`;
+}
+
+/**
+ * afterWithdrawn is `key`, or a new key when the run that holds it is under another delegation that was since
+ * withdrawn (#537): a Start right after a Stop is a new intent, so the stopped run never answers for it. Every try
+ * gets the same new key, so a double click still starts once.
+ */
+export function afterWithdrawn(
+  store: RunStore,
+  delegations: DelegationStore | undefined,
+  key: string,
+  own?: string,
+): string {
+  for (let next = key; ;) {
+    const id = store.byIntent(next)?.delegation;
+    if (!id || id === own || delegations?.get(id as DelegationId)?.status !== "retracted") return next;
+    next = `${next}|after:${id}`;
+  }
 }
 
 /**
@@ -45,7 +64,9 @@ export function reserveStart(
   delegations?: DelegationStore,
   repo?: RepoId,
 ): Reservation {
-  const wanted = ownKey(store, asked);
+  const keyed = ownKey(store, asked);
+  const intentKey = afterWithdrawn(store, delegations, keyed.intentKey, keyed.delegation);
+  const wanted = { ...keyed, intentKey };
   const same = store.byIntent(wanted.intentKey);
   if (same) return { kind: "existing", session: same };
   if (!wanted.delegation) return { kind: "refused", reason: "a run needs a delegation" };
