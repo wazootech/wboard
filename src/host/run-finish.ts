@@ -16,9 +16,8 @@ type Extra = Pick<HostStatus, "failed" | "report" | "review" | "blockers" | "usa
 
 /** PAID is what a person reads about who pays for a run. */
 const PAID: Record<Billing, string> = {
-  subscription: "paid by your subscription",
   api_key: "paid with your API key",
-  unknown: "paid by this computer's Claude Code sign-in or key; wboard can't tell which",
+  unknown: "wboard can't tell who pays",
 };
 
 /** ended is the status of a run that ended for `reason`. */
@@ -35,12 +34,13 @@ export function finish(
   message: RunMessage,
   place: Place,
   { code, stdout, stderr, signal }: RunResult,
-  { seconds, billing }: { seconds: number; billing: Billing },
+  seconds: number,
   deps: RunDeps,
   changed?: string,
 ): HostStatus {
   const { id, harness, role } = message;
   const out = agentFor(harness).readResult(stdout);
+  const billing = agentFor(harness).billing({ command: deps.config.host?.runs?.[harness] ?? [], stdout });
   const price = out.listCents === undefined ? "" : `${dollars(out.listCents)} at list price, `;
   if (price || billing !== "unknown") deps.log(`${id} on ${place.task} ended: ${price}${PAID[billing]}`);
   // Every host run still costs wboard nothing: counting API key spend is a later part of #397.

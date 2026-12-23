@@ -1,7 +1,6 @@
 import { agentFor } from "@/agent/registry.ts";
 import type { Config } from "@/config/types.ts";
 import { ARGV_MAX, HEARTBEAT_MS, type RunProcess, type Running } from "@/host/headless.ts";
-import { childEnv } from "@/host/launch.ts";
 import { placeTask } from "@/host/plan.ts";
 import type { ReviewCheckout } from "@/host/review-clone.ts";
 import { discard, readying, unanswered } from "@/host/reviewer-run.ts";
@@ -90,8 +89,6 @@ export async function handleRun(message: RunMessage, deps: RunDeps): Promise<Hos
     const began = Date.now();
     const folders = emptyFolders(start.emptyFolders);
     const given = { ...start.env, ...folders.env, WBOARD_RUN: id, WBOARD_ROLE: message.role.kind, ...env };
-    const billed = (stdout: string) =>
-      agentFor(harness).billing({ command, env: childEnv(process.env, given), stdout });
     const running = deps.process(argv, cwd, given, input);
     deps.running.set(id, running);
     alive();
@@ -106,7 +103,7 @@ export async function handleRun(message: RunMessage, deps: RunDeps): Promise<Hos
     deps.running.delete(id);
     return stopped
       ? ended(id, "stopped", { failed: true })
-      : finish(message, place, result, { seconds, billing: billed(result.stdout) }, deps, clone?.changed(deps.log));
+      : finish(message, place, result, seconds, deps, clone?.changed(deps.log));
   } catch (error) {
     deps.stopped?.delete(id);
     return ended(id, error instanceof Error ? error.message : String(error), { failed: true });

@@ -1,6 +1,5 @@
 import type { AgentAdapter, HookPayload } from "@/agent/contract.ts";
 import { plainAgent } from "@/agent/plain.ts";
-import { setNames, startsProgram } from "@/agent/run-env.ts";
 
 /**
  * sentHook tells a Codex hook apart. Codex hooks use Claude Code's event names, so one is known by its `turn_id` or its
@@ -12,16 +11,8 @@ function sentHook(payload: HookPayload): boolean {
   return /(^|[\\/])rollout-[^\\/]*\.jsonl$/.test(transcript);
 }
 
-/**
- * billing knows one thing until #399: `CODEX_API_KEY` overrides the ChatGPT sign-in. Without it, nothing
- * here says who pays.
- */
-const billing: AgentAdapter["billing"] = ({ command, env }) =>
-  startsProgram(command, "codex") && setNames(env).includes("CODEX_API_KEY") ? "api_key" : "unknown";
-
 /** codex is Codex's presence. Its runs are still any other command's; #399 gives them their own reading. */
 export const codex: AgentAdapter = {
   ...plainAgent("codex"),
-  billing,
   presence: { ownsClient: (name) => name.includes("codex"), sentHook },
 };

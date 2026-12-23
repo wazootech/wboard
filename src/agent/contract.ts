@@ -67,12 +67,10 @@ export interface AgentCommand {
   emptyFolders?: readonly string[];
 }
 
-/** AgentRun is a headless run as it is started: its command and the environment it really gets. */
+/** AgentRun is a headless run that has ended: its command and what it printed. */
 export interface AgentRun {
   command: string[];
-  env: Record<string, string | undefined>;
-  /** stdout is what the run printed, once it has ended. */
-  stdout?: string;
+  stdout: string;
 }
 
 /** HookPayload is a hook's JSON: a hook event on stdin, or a notification as the last argument. */
@@ -101,7 +99,7 @@ export interface AgentAdapter {
   readonly capabilities: AgentCapabilities;
   readonly presence: AgentPresence;
   startRun(start: AgentStart): AgentCommand;
-  /** billing says who pays for a run. It answers `subscription` only on a positive sign of one. */
+  /** billing says who pays for a run. It answers `api_key` only when the run's own output proves it. */
   billing(run: AgentRun): Billing;
   /** readResult reads everything a headless run printed on stdout. */
   readResult(stdout: string): AgentResult;

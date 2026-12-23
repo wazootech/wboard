@@ -55,11 +55,7 @@ const fake: AgentAdapter = {
   },
   startRun: templateStart,
   readResult,
-  billing: ({ command, env, stdout }) => {
-    if (command[0] !== "fake") return "unknown";
-    if (env.FAKE_KEY) return "api_key";
-    return stdout === "plan" ? "subscription" : "unknown";
-  },
+  billing: ({ command, stdout }) => (command[0] === "fake" && stdout === "key" ? "api_key" : "unknown"),
 };
 
 const start = { type: "start", id: "s1" };
@@ -80,10 +76,7 @@ const SAMPLES: AgentSamples = {
   clients: ["fake-mcp"],
   hooks: { own: [{ fake: true }], other: [{ hook_event_name: "Stop" }] },
   linked: { FAKE_SESSION: "session_01Fake" },
-  paid: [
-    { env: { FAKE_KEY: "set" }, billing: "api_key" },
-    { env: {}, stdout: "plan", billing: "subscription" },
-  ],
+  paid: [{ stdout: "key", billing: "api_key" }],
 };
 
 /** reading changes what the fake reads, as a broken adapter would. */
@@ -132,11 +125,9 @@ const BROKEN: Record<keyof typeof AGENT_CHECKS, Partial<AgentAdapter> | { sample
       return readResult(stdout);
     },
   },
-  "it claims no subscription without a sign of one": { billing: () => "subscription" },
-  "who pays follows the run's environment and output": { billing: () => "unknown" },
-  "another command's payer is unknown": {
-    billing: ({ env, stdout }) => (env.FAKE_KEY ? "api_key" : stdout === "plan" ? "subscription" : "unknown"),
-  },
+  "a run that printed nothing has an unknown payer": { billing: () => "api_key" },
+  "who pays follows the run's output": { billing: () => "unknown" },
+  "another command's payer is unknown": { billing: ({ stdout }) => (stdout === "key" ? "api_key" : "unknown") },
   "it owns its client's name and no other": presence({ ownsClient: () => true }),
   "it knows its own hooks from another's": presence({ sentHook: () => true }),
   "a session link is one the board takes, and needs its session variables": presence({ sessionEnv: [] }),

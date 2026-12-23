@@ -663,9 +663,7 @@ final message and exit.
 
 With a `runs:` entry, Start on that host sends it a run instead of opening the terminal. The run is billed to you, and
 the board records its token counts at $0, also when an API key pays. The round cap, not the budget, ends the loop. The
-host's log says that your API key pays when the environment holds a key or a cloud provider, or when the output holds
-Claude Code's `system/init` event, which plain `--output-format json` does not; otherwise it says that it can't tell. The host
-then:
+host's log says who pays, but a run's payer is known only when its command prints events. The host then:
 
 - builds each prompt itself from the run's role; the server sends only the work item, the role, the model and the budget;
 - runs a writer and a fixer in `worktrees/<repo>/wboard-<number>`, and a reviewer in a new clone beside it
