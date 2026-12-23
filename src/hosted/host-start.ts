@@ -1,3 +1,4 @@
+import { Said } from "@/core/scm/transient.ts";
 import type { BackendAdapter, StartSpec } from "@/backend/contract.ts";
 import { liveRefusal } from "@/worker/reserve.ts";
 import { goalFor } from "@/backend/goal.ts";
@@ -37,6 +38,10 @@ export interface HostStartDeps {
   role?: RoleResolver;
   /** note reads the work item's repository before the run is reserved (#250). */
   note?: NoteRepository;
+  /** held makes a headless Start grant only the terms its card showed: without their hash it starts nothing. */
+  held?: boolean;
+  /** look takes the place and role a Start would use instead of starting, for the terms before the click. */
+  look?: (place: HostPlace, pick?: RolePick) => Promise<void>;
 }
 
 const lease = (record: RunRecord, place: HostPlace): PresenceInput => ({
@@ -63,9 +68,10 @@ export async function hostStart(
   delegation?: string,
   supersedes?: string,
   pick?: RolePick,
+  termsHash?: string,
 ): Promise<void> {
   const { session, adapter, internal } = deps;
-  if (session.userId === undefined) throw new Error("sign out and in again to start runs on your hosts");
+  if (session.userId === undefined) throw new Said("sign out and in again to start runs on your hosts");
   const pilot = { userId: session.userId, login: session.login };
   // A role's model wins over the host default.
   const model = pick?.model ?? HOST_MODEL;
@@ -76,15 +82,14 @@ export async function hostStart(
   const factoryRole = pick && { name: pick.name, sha: pick.sha, promptHash: pick.promptHash };
   const placed = { ...bare, harness: place.harness, meta: hostMeta(place), ...(factoryRole && { factoryRole }) };
   const wanted = { ...placed, attempts: [firstAttempt(placed)] };
-  const terms = supersedes ? { supersedes } : {};
+  const terms = { ...(supersedes && { supersedes }), ...(termsHash !== undefined && { termsHash }) };
   const reads = startReads(deps.note, task);
   const shown = await withStamp(terms, deps.stamp, delegation, task, internal, pick?.sha, reads.own);
   const repo = await reads.repo();
   const reservation = await reserveRun(internal, wanted, [model], delegation, { ...shown, repo });
   if (reservation.kind === "existing") return;
-  if (reservation.kind === "refused") throw new Error(`not started: ${reservation.reason}`);
-  if (reservation.kind === "conflict")
-    throw new Error(liveRefusal(task, reservation.holder, "run", repo !== undefined));
+  if (reservation.kind === "refused") throw new Said(`not started: ${reservation.reason}`);
+  if (reservation.kind === "conflict") throw new Said(liveRefusal(task, reservation.holder, "run", repo !== undefined));
   const record = reservation.session;
   try {
     await deps.presence.put(lease(record, place));
@@ -116,7 +121,7 @@ export async function hostStart(
 
 /** resolveRole names a role of the task's factory, or throws why it cannot start; with no factory source it refuses. */
 function resolveRole(deps: HostStartDeps, task: string, role: string): Promise<RolePick> {
-  if (!deps.role) throw new Error("factory roles are not turned on");
+  if (!deps.role) throw new Said("factory roles are not turned on");
   return deps.role(task, role);
 }
 
@@ -139,10 +144,10 @@ export async function startOnHost(
 ): Promise<ChangedTerms | undefined> {
   const runner = (await deps.presence.runners()).find((info) => info.id === request.runner);
   const headless = runner?.runs?.includes(request.harness) && deps.session.userId !== undefined;
-  if (request.role && !headless) throw new Error("this host cannot run a role headless");
-  if (request.role && request.harness !== "claude-code") throw new Error("a role runs on a claude-code harness only");
+  if (request.role && !headless) throw new Said("this host cannot run a role headless");
+  if (request.role && request.harness !== "claude-code") throw new Said("a role runs on a claude-code harness only");
   if (request.role && !runner?.roles)
-    throw new Error("this host is too old to deliver a role's instructions: update wboard");
+    throw new Said("this host is too old to deliver a role's instructions: update wboard");
   if (!runner || !headless) return plain(request).then(() => undefined);
   const place = { login: deps.session.login, machine: runner.machine, harness: request.harness };
   try {
@@ -150,7 +155,9 @@ export async function startOnHost(
     const pick = request.role
       ? await resolveRole(deps, request.task, request.role).catch(refused(deps, request.task))
       : undefined;
-    await hostStart(deps, place, request.task, undefined, request.supersedes, pick);
+    if (deps.look) return void (await deps.look(place, pick));
+    if (deps.held && !request.termsHash) throw new Said("read the terms first: reload the page");
+    await hostStart(deps, place, request.task, undefined, request.supersedes, pick, request.termsHash);
     return undefined;
   } catch (error) {
     // The open delegation refused this host run: name the term, so the page can offer to start with new terms.

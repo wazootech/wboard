@@ -142,7 +142,7 @@ export function hostedBoard(deps: BoardDeps): WebDeps {
     subscribe: liveFeed(deps),
     actions: {
       token: session.csrf,
-      ...cloudActions({ ...deps, readFactory: factory, readRepositoryId: repositoryId }, presence),
+      ...cloudActions({ ...deps, readFactory: factory, readRepositoryId: repositoryId, held: true }, presence),
       delegations: boardDelegations(deps),
       runs: runActions({ ...deps, read: githubRepoReader({ fetch: deps.fetch, token: session.accessToken }) }),
       message: humanMessage(createMessageClient(INTERNAL, session.accessToken, "", toPresence(deps))),

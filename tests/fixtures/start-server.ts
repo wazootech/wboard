@@ -41,12 +41,14 @@ export function server(flow: Flow, hold = true) {
     const query = new URLSearchParams(url.split("?")[1]);
     const [payer, supersedes] = [query.get("payer"), query.get("supersedes")];
     const shown = terms(`h-${payer ?? "mine"}-${supersedes ?? "new"}`, payer ? "org pays" : "you pay");
-    return Response.json(flow === "supersede" && !supersedes ? { ...shown, ...open } : shown);
+    const refused = flow === "supersede" && !supersedes && query.get("runner") === "cloud";
+    return Response.json(refused ? { ...shown, ...open } : shown);
   };
   const fetch = async (url: string, body?: Record<string, unknown>) => {
     if (url.startsWith("api/roles")) return Response.json({ roles });
     if (body) posts.push(body);
-    if (!server.hold) return answer(url, body);
+    // A host's terms are not held: the flows here are about what arrives late for the cloud.
+    if (!server.hold || (!body && url.includes("runner=m1"))) return answer(url, body);
     return new Promise<Response>((done) => held.push(() => done(answer(url, body))));
   };
   const server = { fetch, posts, held, hold, setRoles: (next: string[]) => (roles = next) };

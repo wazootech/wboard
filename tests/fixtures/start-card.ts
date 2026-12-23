@@ -91,6 +91,7 @@ export function startPage(...replies: Reply[]) {
     runners: [{ id: "m1", harnesses: ["claude-code"], runs: ["claude-code"] }],
     plan: undefined,
     signOut: "/signout",
+    SUBSCRIPTION: "subscription",
     start: (card: { pick(): { role: string } }) => void sent.push(card.pick().role),
   };
   const startControl = new Function(...Object.keys(globals), `${SOURCE}\nreturn startControl;`)(

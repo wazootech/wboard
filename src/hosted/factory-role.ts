@@ -1,3 +1,4 @@
+import { Said } from "@/core/scm/transient.ts";
 import type { FactoryRoleRef } from "@/core/run.ts";
 import { type FactoryReader, FactoryRefused, repoOf } from "@/hosted/factory-stamp.ts";
 import { parseFactory } from "@/factory/factory-file.ts";
@@ -33,7 +34,7 @@ export function roleResolver(read: FactoryReader, modelsAllow: () => Promise<rea
   return async (task, role) => {
     const repo = repoOf(task);
     const found = await read(repo);
-    if (!found.found) throw new Error("this repository has no factory, so it has no roles");
+    if (!found.found) throw new Said("this repository has no factory, so it has no roles");
     const parsed = parseFactory(found.files, repo, found.at);
     if (!parsed.ok) {
       const total = { refused: parsed.refusedTotal, ignored: parsed.ignoredTotal };
@@ -41,9 +42,8 @@ export function roleResolver(read: FactoryReader, modelsAllow: () => Promise<rea
     }
     const { factory } = parsed;
     const wanted = factory.roles.find((candidate) => candidate.name === role);
-    if (!wanted) throw new Error(`the factory declares no role ${safeName(role)}`);
-    if (wanted.name === factory.coordinator)
-      throw new Error(`${safeName(role)} is the foreman, which is not startable`);
+    if (!wanted) throw new Said(`the factory declares no role ${safeName(role)}`);
+    if (wanted.name === factory.coordinator) throw new Said(`${safeName(role)} is the foreman, which is not startable`);
     const allow = await modelsAllow();
     if (allow.length > 0 && !allow.includes(wanted.model)) {
       const denied = [{ section: `workers/${wanted.name}`, reason: "model is not in models.allow" }];
