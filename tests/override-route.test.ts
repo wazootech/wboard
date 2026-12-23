@@ -309,6 +309,8 @@ test("only the schema, the store and its route know the event, so nothing can me
   expect(found.sort()).toEqual([
     "src/core/log/enums.ts",
     "src/core/log/schema.ts",
+    // Reads it only to stop: an override made while the gate waits for checks leaves the review to that person (#140).
+    "src/worker/merge-grant.ts",
     "src/worker/override-checks.ts",
     "src/worker/override-route.ts",
     "src/worker/override-store.ts",

@@ -1,5 +1,5 @@
 import type { GateOutcome } from "@/backend/review-policy/gate.ts";
-import type { ReviewAction } from "@/backend/review-policy/record.ts";
+import type { ReviewAction, Waiting } from "@/backend/review-policy/record.ts";
 import type { EventKind, FailureReason } from "@/core/log/enums.ts";
 import type { EventDraft, LogEvent } from "@/core/log/types.ts";
 import type { RunRecord } from "@/core/run.ts";
@@ -25,15 +25,29 @@ function failureOf({ outcome, reason, failureReason }: ReviewAction): FailureRea
   return old ? "evidence_unsettled" : (failureReason ?? GATE_REASON[outcome] ?? null);
 }
 
+/** waitingEvent is the `gate_decided` of a passed review that waits for checks (#140). */
+function waitingEvent({ head, verdictId, status, patchIdentity }: Waiting): ReviewEvent {
+  const detail = {
+    outcome: "waiting",
+    checks: "unavailable",
+    verdict_status: status,
+    head_sha: head,
+    ...(patchIdentity && { patch_identity: patchIdentity }),
+  };
+  const over = { detail, subject: { verdict_id: verdictId }, failure_reason: "checks_unavailable" as const };
+  return { kind: "gate_decided", over };
+}
+
 /** decidedEvent is the `gate_decided` of a finished action. Its subject names the verdict record it decided from. */
 function decidedEvent(acted: ReviewAction): ReviewEvent {
-  const { outcome, waiverId, verdictId, definition, sameFamily, mergeRefused } = acted;
+  const { outcome, waiverId, verdictId, definition, sameFamily, mergeRefused, checks } = acted;
   const detail = {
     outcome,
     ...(waiverId && { waiver_id: waiverId }),
     ...(definition && { definition }),
     ...(sameFamily !== undefined && { same_family: sameFamily }),
     ...(mergeRefused && { merge_refused: mergeRefused }),
+    ...(checks && { checks }),
   };
   const subject = { verdict_id: verdictId ?? null };
   return { kind: "gate_decided", over: { detail, subject, failure_reason: failureOf(acted) } };
@@ -56,7 +70,10 @@ export function reviewEvents(before: RunRecord, after: RunRecord): ReviewEvent[]
     const detail = { verdict: now.verdict, round: now.round, head_sha: now.head ?? null };
     events.push({ kind: "verdict_recorded", over: { detail } });
   }
-  if (acted?.stage === "done" && was?.action?.stage !== "done") events.push(decidedEvent(acted));
+  // The registry replaces `waiting` only for a new head or verdict, so a changed one is a new decision.
+  if (now.waiting && now.waiting !== was?.waiting) events.push(waitingEvent(now.waiting));
+  // A person's override stays the last word on a decision that waited.
+  if (acted?.stage === "done" && was?.action?.stage !== "done" && !acted.overridden) events.push(decidedEvent(acted));
   if (acted?.mergeSha && acted.mergeSha !== was?.action?.mergeSha)
     events.push({ kind: "merge_recorded", over: { detail: { merge_sha: acted.mergeSha } } });
   return events;

@@ -1,5 +1,6 @@
 import type { Usage } from "@/backend/contract.ts";
 import type { RecordingChange } from "@/backend/review-policy/recording.ts";
+import type { Waiting } from "@/backend/review-policy/record.ts";
 import type { ReviewAction, ReviewRecord } from "@/backend/review-policy/record.ts";
 import type { Transition } from "@/core/lifecycle.ts";
 import type { RunRecord } from "@/core/run.ts";
@@ -18,6 +19,8 @@ export interface RunUpdate {
   done?: string;
   /** What wboard did with a reviewer's verdict (#158). Applied even once the reviewer ended, under its claim. */
   act?: ReviewAction;
+  /** A gate decision that waits for checks (#140). Applied once the reviewer ended, only while nothing claimed it. */
+  waiting?: Waiting;
   /** A step of saving the reviewer's verdict record (#326). Applied even once the reviewer ended, only while due. */
   recording?: RecordingChange;
   /** When the run's new GitHub token expires, once wboard rotated it (#183). Ignored once the run ended. */

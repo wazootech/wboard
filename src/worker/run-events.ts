@@ -58,6 +58,11 @@ export class RunEvents implements RunLog {
     });
   }
 
+  private lastDecision(run: string): number | null {
+    const sql = "SELECT MAX(seq) AS seq FROM events WHERE kind = 'gate_decided' AND run_id = ?";
+    return (this.log.sql.exec(sql, run).toArray()[0]?.seq as number | null) ?? null;
+  }
+
   /** claimed logs a person's Start as `human`; the cron's reviewer and fixer reservations (#140, #158) are `system`. */
   claimed(run: RunRecord): void {
     const { id, task, userId, pilot, startedAt: at } = run;
@@ -96,15 +101,13 @@ export class RunEvents implements RunLog {
       state === "running" && before.state !== "running" && !(before.state === "starting" && before.nativeId);
     if ((first || resumed) && !isFinal(state)) emit("run_started");
     // The gate and the merge happen after the reviewer ended, at this update's time, not at its `endedAt`.
-    for (const event of reviewEvents(before, after))
-      this.draft(
-        event.kind,
-        id,
-        task,
-        after.heartbeatAt,
-        { detail: { state }, definition_hash, ...event.over },
-        after.delegation,
-      );
+    for (const event of reviewEvents(before, after)) {
+      // A decision after one that waited for checks supersedes it (#140).
+      const waited = event.kind === "gate_decided" && before.review?.waiting;
+      const subject = { ...event.over.subject, ...(waited && { supersedes_seq: this.lastDecision(id) }) };
+      const over = { detail: { state }, definition_hash, ...event.over };
+      this.draft(event.kind, id, task, after.heartbeatAt, { ...over, subject }, after.delegation);
+    }
     if (before.state === state) return;
     if (state === "waiting") emit("run_waiting_recorded");
     else if (state === "blocked") emit("run_activity_changed", { activity: "blocked" });
