@@ -103,4 +103,11 @@ export interface AgentAdapter {
   billing(run: AgentRun): Billing;
   /** readResult reads everything a headless run printed on stdout. */
   readResult(stdout: string): AgentResult;
+  /**
+   * progress says how far a run got, from its stdout so far. `started`: the agent has shown that it works, beyond
+   * printing that it was launched. `finished`: the output holds the event that ends the run, failed or not, and nothing
+   * after it. The host ends a run that never starts, or that outlives its end; without progress it does neither. It is
+   * called again as output arrives, so it stays cheap on long output, and it never throws.
+   */
+  progress?(stdout: string): "started" | "finished" | undefined;
 }

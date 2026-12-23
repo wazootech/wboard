@@ -8,6 +8,8 @@ import { discard, readying, unanswered } from "@/host/reviewer-run.ts";
 import { ended, finish } from "@/host/run-finish.ts";
 import { type PrepDeps, prepareRole } from "@/host/run-prep.ts";
 import { emptyFolders } from "@/host/scratch.ts";
+import { type WatchLimits, watchRun } from "@/host/watch.ts";
+import { NEVER_BEGAN } from "@/core/scm/host-failures.ts";
 import { type HostStatus, type RunMessage } from "@/presence/run-wire.ts";
 
 /**
@@ -32,6 +34,8 @@ export interface RunDeps extends PrepDeps {
   confirm?: (status: HostStatus) => Promise<boolean>;
   /** report sends a status to the server as the run goes. */
   report: (status: HostStatus) => void;
+  /** limits replaces how long a watched run may take. */
+  limits?: WatchLimits;
 }
 
 export { UNCONFIRMED } from "@/host/reviewer-run.ts";
@@ -72,7 +76,8 @@ export async function handleRun(message: RunMessage, deps: RunDeps): Promise<Hos
       deps.log(`${id} on ${place.task} was ended by the server before it started; not launching it`);
       return ended(id, "stopped", { failed: true });
     }
-    const start = agentFor(harness).startRun({
+    const agent = agentFor(harness);
+    const start = agent.startRun({
       command,
       role: message.role.kind,
       prompt,
@@ -90,7 +95,9 @@ export async function handleRun(message: RunMessage, deps: RunDeps): Promise<Hos
     const began = Date.now();
     const folders = emptyFolders(start.emptyFolders);
     const given = { ...start.env, ...folders.env, WBOARD_RUN: id, WBOARD_ROLE: message.role.kind, ...env };
-    const running = deps.process(argv, cwd, given, input);
+    const said = (line: string) => deps.log(`${id} on ${place.task}: ${line}`);
+    const watched = watchRun(deps.process(argv, cwd, given, input), agent, said, deps.limits);
+    const { running } = watched;
     deps.running.set(id, running);
     alive();
     const heartbeat = setInterval(alive, HEARTBEAT_MS);
@@ -99,12 +106,13 @@ export async function handleRun(message: RunMessage, deps: RunDeps): Promise<Hos
       folders.remove();
     });
     const seconds = Math.max(0, Math.round((Date.now() - began) / 1000));
-    if (result.heldOpen) deps.log(`${id} on ${place.task}: ${LEFT_RUNNING}`);
+    if (result.heldOpen) said(LEFT_RUNNING);
     const stopped = deps.running.get(id) !== running;
     deps.running.delete(id);
-    return stopped
-      ? ended(id, "stopped", { failed: true })
-      : finish(message, place, result, seconds, deps, clone?.changed(deps.log));
+    if (stopped) return ended(id, "stopped", { failed: true });
+    const settled = watched.settle(result);
+    if (!settled) return ended(id, NEVER_BEGAN, { failed: true });
+    return finish(message, place, settled, seconds, deps, clone?.changed(deps.log));
   } catch (error) {
     deps.stopped?.delete(id);
     return ended(id, failureSaid(id, error, deps.log), { failed: true });

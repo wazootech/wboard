@@ -19,6 +19,8 @@ export interface Running {
   kill(): void;
   /** exited is true once the program has ended, while its last output may still be read. */
   exited?(): boolean;
+  /** output is the stdout read so far. */
+  output?(): string;
 }
 
 /**
@@ -52,7 +54,7 @@ export const runProcess: RunProcess = (argv, cwd, env, input) => {
     return { code, stdout, stderr, ...(signal && { signal }), ...(held() && { heldOpen: true }) };
   });
   const exited = () => child.exitCode !== null || child.signalCode !== null;
-  return { done, exited, kill: () => killTree(child.pid, () => void child.kill()) };
+  return { done, exited, output: () => stdout, kill: () => killTree(child.pid, () => void child.kill()) };
 };
 
 /** ARGV_MAX is the most characters a role run's command line may hold; Windows refuses one past 32,767. */

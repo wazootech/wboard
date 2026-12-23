@@ -42,6 +42,8 @@ export interface AgentSamples {
   noEnd?: string;
   /** spoiled is mixed or forged output: other text around the events, or events after the last. */
   spoiled?: string[];
+  /** launched is output with only the events that say a run was launched, given when the adapter has `progress`. */
+  launched?: string;
   /** paid is what runs of `command` printed and who pays for each, given whenever the adapter can tell. */
   paid?: { stdout: string; billing: Billing }[];
   /** clients are the names its MCP client gives. */
@@ -226,6 +228,28 @@ export const AGENT_CHECKS: Record<string, (subject: AgentSubject) => void> = {
   "reading never throws, whatever was printed": (subject) => {
     for (const stdout of ["", "\n", "null", "[]", "[null]", "{}", '{"type":', "plain words"])
       expect(typeof read(subject, stdout).text).toBe("string");
+  },
+
+  "its progress calls a run that ended, well or not, finished": (subject) => {
+    const { progress } = subject.adapter;
+    if (!progress) return;
+    const ended = finished(subject).map(({ stdout }) => stdout);
+    for (const stdout of [...ended, ...(subject.failed ?? []).map((failed) => failed("no"))])
+      expect(progress(stdout)).toBe("finished");
+  },
+
+  "its progress does not take a launch for work": (subject) => {
+    const { progress } = subject.adapter;
+    if (!progress) return;
+    expect(subject.launched).toBeTruthy();
+    for (const stdout of ["", "\n", subject.launched!]) expect(progress(stdout)).toBeUndefined();
+  },
+
+  "its progress takes nothing cut short, or printed past the end, for finished": (subject) => {
+    const { progress } = subject.adapter;
+    if (!progress) return;
+    const after = `${subject.good.stdout.trimEnd()}\nstill serving\n`;
+    for (const stdout of [after, subject.cutOff ?? ""]) expect(progress(stdout)).not.toBe("finished");
   },
 
   "a run that printed nothing has an unknown payer": ({ adapter, command }) => {
