@@ -33,7 +33,7 @@ afterEach(() => {
 let orgs = 0;
 
 /** world is a hosted board's host terms and Start over a real PresenceObject, and a repository with a factory. */
-function world(switchedOn = true) {
+function world(switchedOn = true, cloud?: object) {
   spyOn(console, "warn").mockImplementation(() => {});
   const repo = { factory: "F1", version: "0.2.0", broken: false, own: "" };
   const calls: string[] = [];
@@ -84,6 +84,7 @@ function world(switchedOn = true) {
       fetch: fetcher,
       factory: switchedOn,
       held: true,
+      cloud,
       readFactory: (name: string) => readFactory(name, "gh", fetcher),
       readRepositoryId: read,
     } as unknown as Parameters<typeof cloudActions>[0],
@@ -281,7 +282,7 @@ test("a host card's line is its subscription and what will be granted, in the cl
   };
   expect(hostLine({ terms, labels: { bits: "supervised" } }, "coder", 0)).toBe(
     "Runs headless on your own subscription: a self-delegation at $0, recorded · role coder · " +
-      "model claude-opus-5-5 · $5.00 ceiling, not enforced on your computer · expires in 24h · 3 write runs · " +
+      "model claude-opus-5-5 · no spending limit is enforced · expires in 24h · 3 write runs · " +
       "supervised · factory wboard (spec 0.2.0) · definition d6fa5d…",
   );
   expect(hostLine({ fix: "no" }, "", 0)).toBe("Cannot start: no");
@@ -301,4 +302,32 @@ test("the hosted board holds a host Start to the terms its card showed", async (
   const deps = { org: "host-terms-board", session, presence, board: presence, fetch };
   const { actions } = hostedBoard(deps as unknown as Parameters<typeof hostedBoard>[0]);
   await expect(actions!.start(ASK)).rejects.toThrow("read the terms first");
+});
+
+test("role lists, a role's terms and cloud terms reuse a failed factory read too", async () => {
+  const cloud = { adapter: { id: "managed" }, models: async () => ({ models: [{ id: "m" }] }) };
+  const asks = [
+    (w: ReturnType<typeof world>) => w.actions.roles!(ASK.task),
+    (w: ReturnType<typeof world>) => w.actions.terms!({ ...ASK, role: "coder" }),
+    (w: ReturnType<typeof world>) => w.actions.terms!({ runner: "cloud", task: ASK.task, harness: "m" }),
+  ];
+  for (const ask of asks) {
+    const w = world(true, cloud);
+    w.repo.broken = true;
+    await ask(w).catch(() => {});
+    await ask(w).catch(() => {});
+    expect(w.calls.filter((path) => path.endsWith("coder/worker.md"))).toHaveLength(1);
+  }
+});
+
+test("a host look says why the delegation would refuse it", async () => {
+  const deps = {
+    session: { login: "ada", userId: 42 },
+    adapter: { id: "host" },
+    now: () => 0,
+    presence: { runners: async () => [HOST] },
+    internal: { start: async () => ({ kind: "refused", reason: "the delegation is spent" }) },
+  };
+  const shown = await hostTerms(deps as unknown as Parameters<typeof hostTerms>[0], ASK);
+  expect(shown).toEqual({ fix: "the delegation is spent" });
 });

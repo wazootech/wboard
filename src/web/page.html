@@ -373,8 +373,8 @@
           ...changes(shown),
           ...(role ? [`role ${role}`] : []),
           `model ${terms.model.value.chosen}`,
-          // Nothing on the person's computer stops a run at the ceiling: wboard only tells the run its budget.
-          `$${(terms.budgetCeilingCents.value / 100).toFixed(2)} ceiling, not enforced on your computer`,
+          // Nothing on the person's computer stops a run at its budget, so the line names no ceiling.
+          "no spending limit is enforced",
           ...lasts(terms, now),
           labels.bits,
           ...stamped(shown),
@@ -505,7 +505,10 @@
       // A click may send only what its card shows. `show` paints the line and the button and records both on the card.
       function show(card, painted) {
         const { entry, label, text } = painted;
-        card.shown = painted;
+        // When a plain look gave no terms, a refusal or a failed read; a refresh asks again once it is a minute old.
+        const looked = painted.host || painted.choice.startsWith("cloud|");
+        const failed = looked && label === "Start" && !entry.termsHash;
+        card.shown = { ...painted, failedAt: failed ? Date.now() : undefined };
         card.line.textContent = text ?? lineOf(painted, entry);
         card.line.title = text === undefined ? termsTitle(entry) : "";
         // While a Start is in flight, the button is its own.
@@ -739,8 +742,8 @@
             const card = unasked.get(target);
             if (!card) continue;
             card.onScreen = isIntersecting;
-            // One scrolled past while it waited is left for when it shows again, and one used meanwhile is done.
-            lookUp(() => (card.onScreen && !card.used ? card.use() : undefined));
+            // One scrolled past while it waited is left for when it shows again, and one asked meanwhile is done.
+            lookUp(() => (card.onScreen ? card.due?.() : undefined));
           }
         });
       function forget(node) {
@@ -935,8 +938,20 @@
           line,
           goneLine,
         );
+        // A minute after terms failed, they are asked for again; the menus and the line stay until the answer.
+        const stale = () => Date.now() - card.shown?.failedAt >= 60_000;
+        const retry = async () => {
+          card.due = undefined;
+          forget(node);
+          if (!stale()) return;
+          const { shown } = card;
+          const { choice, role } = shown;
+          const entry = await shownTerms.load(task.id, role ? `${choice}|${role}` : choice);
+          if (card.shown === shown) show(card, { ...shown, entry });
+        };
         card.use = () => {
           card.used = true;
+          card.due = undefined;
           forget(node);
           return Promise.all([paint(), loadRoles()]);
         };
@@ -944,13 +959,22 @@
         const used = () => (card.used ? loadRoles() : card.use());
         node.addEventListener("pointerenter", used);
         node.addEventListener("focusin", used);
-        // A refresh reads no terms again, unless a Start on this card was answered. Roles are read again only where
+        // A refresh reads no terms again, unless a Start on this card was answered or a look failed a minute ago, which
+        // waits for the card to be in view. Roles are read again only where
         // that matters: one is picked, or the last read failed.
         const refresh = () => {
           if (card.busy && !card.done) return;
           if (card.done) {
             card.busy = card.done = false;
             paint();
+          }
+          if (stale()) {
+            card.due = retry;
+            if (!screen) retry();
+            else {
+              unasked.set(node, card);
+              screen.observe(node);
+            }
           }
           if (!card.used || card.rolesQueued || !(pick.role || pick.gone || card.rolesFailed)) return;
           card.rolesQueued = true;
@@ -962,6 +986,7 @@
         if (screen) {
           // What needs no read shows at once.
           paint();
+          card.due = card.use;
           unasked.set(node, card);
           screen.observe(node);
         } else card.use();
