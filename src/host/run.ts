@@ -2,6 +2,7 @@ import { dollars, readReport } from "@/backend/goal.ts";
 import { readReview } from "@/backend/review-policy/read-review.ts";
 import { blockersOf, findingsOf } from "@/backend/review-policy/verdict.ts";
 import type { Config } from "@/config/types.ts";
+import { failureReason, isSpoiled, SPOILED } from "@/host/failure-reason.ts";
 import { ARGV_MAX, HEARTBEAT_MS, readOutput, type RunProcess, type Running } from "@/host/headless.ts";
 import { fillCommand, type Place, placeTask } from "@/host/plan.ts";
 import { type PrepDeps, prepareRole } from "@/host/run-prep.ts";
@@ -57,20 +58,31 @@ function finish(
   if (out.listCents !== undefined)
     deps.log(`${id} on ${place.task} ended: ${dollars(out.listCents)} at list price, paid by your subscription`);
   const usage = out.usage ? { usage: out.usage } : {};
+  // Spoiled output is read for nothing: part of a report or verdict must not pass for the whole.
+  const spoiled = isSpoiled(stdout);
+  const text = spoiled ? "" : out.text;
   if (role.kind === "reviewer") {
-    const review = readReview(out.text);
-    if (review?.verdict === "iterate") deps.findings.save(place.repoDir, id, findingsOf(out.text));
-    const blockers = blockersOf(out.text);
+    const review = readReview(text);
+    if (review?.verdict === "iterate") deps.findings.save(place.repoDir, id, findingsOf(text));
+    const blockers = blockersOf(text);
     if (review) return ended(id, "end_turn", { review, ...(blockers !== undefined && { blockers }), ...usage });
   } else {
-    const report = readReport(out.text);
+    const report = readReport(text);
     if (report) return ended(id, "end_turn", { report, ...usage });
   }
-  if (code === 0 && !out.failed) return ended(id, "end_turn", usage);
+  if (code === 0 && !out.failed && !spoiled) return ended(id, "end_turn", usage);
   const exit = signal ? `exit code ${code}, signal ${signal}` : `exit code ${code}`;
-  deps.log(`${id} on ${place.task} failed (${exit}); stderr: ${loggable(stderr.trim()) || "none"}`);
-  return ended(id, `${harness} ended in an error (exit code ${code})`, { failed: true, ...usage });
+  // Claude Code prints its errors on stdout, so stderr alone may say nothing.
+  const reason = spoiled ? SPOILED : failureReason(stdout);
+  const said = loggable(stderr.trim());
+  const why = [reason && `reason: ${reason}`, said && `stderr: ${said}`].filter(Boolean).join("; ");
+  deps.log(`${id} on ${place.task} failed (${exit}); ${why || "stderr: none"}`);
+  return ended(id, spoiled ? SPOILED : `${harness} ended in an error (exit code ${code})`, { failed: true, ...usage });
 }
+
+/** LEFT_RUNNING is logged when a harness's output outlived it. */
+export const LEFT_RUNNING =
+  "output stayed open after the harness exited, so a process it started may still be running and can still write or push; wboard did not stop it";
 
 /** UNCONFIRMED is why a reviewer is not launched when the server never answered for it. */
 export const UNCONFIRMED = "the server never answered that the review is still wanted";
@@ -137,7 +149,8 @@ export async function handleRun(message: RunMessage, deps: RunDeps): Promise<Hos
     deps.running.set(id, running);
     alive();
     const heartbeat = setInterval(alive, HEARTBEAT_MS);
-    const { code, stdout, stderr, signal } = await running.done.finally(() => clearInterval(heartbeat));
+    const { code, stdout, stderr, signal, heldOpen } = await running.done.finally(() => clearInterval(heartbeat));
+    if (heldOpen) deps.log(`${id} on ${place.task}: ${LEFT_RUNNING}`);
     const stopped = deps.running.get(id) !== running;
     deps.running.delete(id);
     return stopped
@@ -152,6 +165,8 @@ export async function handleRun(message: RunMessage, deps: RunDeps): Promise<Hos
 /** stopRun ends a run in progress, if this host has it. */
 export function stopRun(id: string, running: Map<string, Running>, stopped?: Map<string, boolean>): void {
   const run = running.get(id);
+  // A run whose program has ended is finished: it keeps its report while the last of its output is read.
+  if (run?.exited?.()) return;
   running.delete(id);
   // A stop for a run still being prepared is remembered, so handleRun never launches it (#374).
   if (stopped?.has(id)) stopped.set(id, true);
