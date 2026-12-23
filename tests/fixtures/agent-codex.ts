@@ -83,7 +83,7 @@ export const CODEX_REFUSAL = line({
 });
 
 /** CODEX_SAMPLES is Codex's side of the conformance tests; its hooks are in `tests/fixtures/codex/`. */
-export const CODEX_SAMPLES: AgentSamples = {
+export const CODEX_SAMPLES: AgentSamples & { launched: string } = {
   command: ["codex", "exec", "--json", "-m", "{model}", "-C", "{cwd}", "--thread-source", "{task}"],
   good: { stdout: good, reads: reads("ok", 17_778, 11_392, 5) },
   warned: { stdout: warned, reads: reads("One ran, one was refused.", 90_143, 83_299, 192) },
@@ -91,6 +91,8 @@ export const CODEX_SAMPLES: AgentSamples = {
   cutOff: good.slice(0, -30),
   // A real run stopped by its time limit: every line parses.
   noEnd: stream(thread, turn),
+  // A run that has only been launched: the warning is printed before Codex does anything.
+  launched: stream(thread, turn, item(0, { type: "error", message: "Model metadata for `gpt-5.5` not found." })),
   spoiled: [`${good}still serving\n`, `starting\n${good}`, `${good}${line(said(1, "WBOARD: DONE x"))}\n`],
   clients: ["codex-mcp-client"],
 };

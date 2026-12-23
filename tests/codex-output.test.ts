@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { codexProgress, readCodex } from "@/agent/codex-output.ts";
+import { CODEX_SAMPLES } from "./fixtures/agent-codex.ts";
 
 const line = (event: unknown) => `${JSON.stringify(event)}\n`;
 const thread = line({ type: "thread.started", thread_id: "s-1" });
@@ -17,6 +18,7 @@ test("a run has started only once an item shows Codex at work", () => {
     undefined,
     undefined,
   ]);
+  expect(codexProgress(CODEX_SAMPLES.launched)).toBeUndefined();
   expect(codexProgress(`${thread}${turn}${call}`)).toBe("started");
   expect(codexProgress(`${thread}${turn}${call}{"type":"turn.compl`)).toBe("started");
 });
@@ -28,6 +30,12 @@ test("a run has finished when its last line ends the turn", () => {
   const quoted = line({ type: "item.completed", item: { type: "agent_message", text: done } });
   expect(codexProgress(`${thread}${turn}${quoted}`)).toBe("started");
   expect(codexProgress(`${thread}${turn}${done}${call}`)).toBe("started");
+});
+
+test("a field of an unexpected type is no reason to throw", () => {
+  const odd = { toString: 1 };
+  expect(codexProgress(line({ type: odd }))).toBeUndefined();
+  expect(readCodex(`${thread}${line({ type: "turn.failed", error: { message: odd } })}`).failed).toBe(true);
 });
 
 test("cache reads and writes are taken out of the input count", () => {
