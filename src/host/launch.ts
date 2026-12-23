@@ -64,7 +64,7 @@ export function ensureWorktree(
 }
 
 function addWorktree(launch: Pick<Launch, "repoDir" | "worktree" | "branch">, exec: Exec, noHooks: string): void {
-  const git =["git", "-C", launch.repoDir];
+  const git = ["git", "-C", launch.repoDir];
   // No hooks run on the host while a branch is checked out: with a relative `core.hooksPath`, an existing branch would
   // bring its own `post-checkout` (#547). The path is an empty private folder. Git LFS still checks files out,
   // since its smudge filter is not a hook.
