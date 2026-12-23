@@ -18,7 +18,7 @@ export function claudeSessionUrl(env: Record<string, string | undefined> = proce
 export const claudeCode: AgentAdapter = {
   id: "claude-code",
   agent: "claude",
-  capabilities: { reportsUsage: true, reportsCost: true, runsRoles: true },
+  capabilities: { reportsUsage: true, reportsCost: true, runsRoles: true, delivers: true },
   presence: {
     ownsClient: (name) => name.includes("claude"),
     takesHookOutput: true,

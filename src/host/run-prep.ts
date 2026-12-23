@@ -1,15 +1,18 @@
 import { GIT_FAILED } from "@/core/scm/host-failures.ts";
 import { join } from "node:path";
+import { agentFor } from "@/agent/registry.ts";
 import { readMaterialFrom } from "@/backend/review-policy/material.ts";
 import { pullIn } from "@/backend/review-policy/pull.ts";
 import type { ReviewSource } from "@/core/scm/review-source.ts";
+import type { ChangeOpener } from "@/core/scm/provider.ts";
+import { ownWorktree } from "@/host/deliver-worktree.ts";
 import { type FindingsStore, RUN_ID } from "@/host/findings.ts";
 import type { Isolate } from "@/host/no-credentials.ts";
 import type { Checkout, ReviewCheckout } from "@/host/review-clone.ts";
 import { ensureWorktree, type Exec } from "@/host/launch.ts";
 import { type Place, PlanError } from "@/host/plan.ts";
 import { readWithRetry } from "@/host/read-retry.ts";
-import { fixerPrompt, reviewerPrompt, writerPrompt } from "@/host/prompts.ts";
+import { fixerPrompt, type IssueText, reviewerPrompt, writerPrompt } from "@/host/prompts.ts";
 import { roleInstructions } from "@/host/role-instructions.ts";
 import type { RunMessage } from "@/presence/run-wire.ts";
 
@@ -20,6 +23,8 @@ export interface PrepDeps {
   /** source reads a reviewer's material from the task's provider with the person's own credential. */
   source: ReviewSource;
   findings: FindingsStore;
+  /** changes finds and opens pull requests, for an agent whose work the host delivers (#399). */
+  changes?: ChangeOpener;
   /** isolate withholds the person's GitHub credentials from a reviewer. */
   isolate: Isolate;
   /** checkout makes a reviewer's own clone at the pull request's head. */
@@ -54,6 +59,14 @@ function checkoutHead(place: Place, cwd: string, sha: string, pull: number, deps
   return deps.checkout(place.repoDir, cwd, sha, deps.log);
 }
 
+/** issueFor reads the work item's words for an agent that has no network to read them with. */
+async function issueFor({ task, repo, number }: Place, deps: PrepDeps): Promise<IssueText> {
+  const found = await deps.source.directory.resolve(`${task.split("/")[0]}/${repo}`);
+  if (!found) throw new PlanError(`the repository of ${task} is not visible`);
+  const item = { repo: found, kind: "issue" as const, id: String(number) };
+  return readWithRetry(() => deps.source.reader.readWorkItemText(item), deps);
+}
+
 /**
  * prepareRole readies one role's run (#256). A writer works in the task's worktree. A reviewer reads the issue and
  * diff with the person's token at the head wboard bound it to, which it gets in a clone of its own, and runs without
@@ -66,11 +79,16 @@ export async function prepareRole(message: RunMessage, place: Place, deps: PrepD
   const { task, worktree } = place;
   // A reviewer never gets a role's instructions: a role must not steer its own review.
   const text = role.kind === "reviewer" ? undefined : roleInstructions(message.instructions, place, deps);
+  // An agent that only edits files gets the issue in its prompt. A model wrote what an earlier run left in its
+  // worktree, so no git runs there before it is checked to be wboard's own still.
+  const hostDelivers = role.kind !== "reviewer" && !agentFor(message.harness).capabilities.delivers;
+  if (hostDelivers && deps.exists(worktree)) ownWorktree(place);
+  const issue = hostDelivers ? await issueFor(place, deps) : undefined;
   if (role.kind === "writer") {
     ensureWorktree(place, deps.exec, deps.exists);
     const warning = await deps.assign(task);
     if (warning) deps.log(warning);
-    return { cwd: worktree, prompt: writerPrompt(task, budgetCents, worktree, text) };
+    return { cwd: worktree, prompt: writerPrompt(task, budgetCents, worktree, text, issue) };
   }
   if (role.kind === "fixer") {
     const findings = deps.findings.load(place.repoDir, role.reviewerRun)?.trim() || role.summary?.trim();
@@ -82,7 +100,7 @@ export async function prepareRole(message: RunMessage, place: Place, deps: PrepD
     // Best effort: the branch may have moved since the writer ran here; the fixer pulls again if it must.
     exec(["git", "-C", worktree, "pull", "--ff-only", "origin", place.branch]);
     const ask = { task, pullRequest: role.pullRequest, round: role.round, budgetCents };
-    return { cwd: worktree, prompt: fixerPrompt(ask, findings, worktree, text) };
+    return { cwd: worktree, prompt: fixerPrompt(ask, findings, worktree, text, issue) };
   }
   const pull = pullIn(task, role.pullRequest);
   if (pull === undefined) throw new PlanError("the pull request is not in the work item's repository");
