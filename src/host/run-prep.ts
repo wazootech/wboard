@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { readMaterialFrom } from "@/backend/review-policy/material.ts";
 import { pullIn } from "@/backend/review-policy/pull.ts";
 import type { ReviewSource } from "@/core/scm/review-source.ts";
@@ -73,9 +74,12 @@ export async function prepareRole(message: RunMessage, place: Place, deps: PrepD
   if (role.kind === "fixer") {
     const findings = deps.findings.load(place.repoDir, role.reviewerRun)?.trim() || role.summary?.trim();
     if (!findings) throw new PlanError("the reviewer's findings are not on this machine, and it left no summary");
-    ensureWorktree(place, deps.exec, deps.exists);
+    // No hooks: a relative `core.hooksPath` would run the branch's own on the host.
+    const off = `core.hooksPath=${join(place.repoDir, ".git", "wboard", "no-hooks")}`;
+    const exec: Exec = ([program = "git", ...args]) => deps.exec([program, "-c", off, ...args]);
+    ensureWorktree(place, exec, deps.exists);
     // Best effort: the branch may have moved since the writer ran here; the fixer pulls again if it must.
-    deps.exec(["git", "-C", worktree, "pull", "--ff-only", "origin", place.branch]);
+    exec(["git", "-C", worktree, "pull", "--ff-only", "origin", place.branch]);
     const ask = { task, pullRequest: role.pullRequest, round: role.round, budgetCents };
     return { cwd: worktree, prompt: fixerPrompt(ask, findings, worktree, text) };
   }

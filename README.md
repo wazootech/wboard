@@ -660,8 +660,8 @@ then:
   (`wboard-<number>-review-<run>`), with the pull request's head checked out, reading the issue and diff with your own
   token. The clone has its own git config and hooks and no remote, borrows the checkout's git objects, and leaves LFS
   files as pointers. It is deleted after the review;
-- runs the reviewer without your `gh` login and git credential helpers; an SSH key in your agent stays reachable, so its goal still says to
-  change nothing;
+- runs the reviewer without your `gh` login and git credential helpers, and with git over SSH turned off. These stop
+  mistakes, not an agent that works around them, so its goal still says to change nothing;
 - discards a review that changed a tracked file, the commit, a branch, the staged files or git's settings in its clone,
   and the card says why. New files are only logged. An old `-review` worktree is left in place: remove it with
   `git worktree remove`;

@@ -25,9 +25,10 @@ const PULL = "https://github.com/acme/app/pull/2";
 /**
  * reviewerRepo is a host's `repos/app` checkout in a temporary folder, with a local origin that holds pull request 2.
  * `review` runs the real `handleRun` for a reviewer whose agent is the script it is given, run by this runtime.
- * `shallow` gives the checkout only the last commit of the base branch; `longPath` adds a file past 260 characters.
+ * `shallow` gives the checkout only the last commit of the base branch; `longPath` adds a file past 260 characters;
+ * `hook` is a `post-checkout` script the pull request carries in `.githooks/`.
  */
-export function reviewerRepo({ shallow = false, longPath = false } = {}) {
+export function reviewerRepo({ shallow = false, longPath = false, hook = "" } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "wboard-review-")));
   const origin = join(root, "origin");
   const repoDir = join(root, "repos", "app");
@@ -44,6 +45,11 @@ export function reviewerRepo({ shallow = false, longPath = false } = {}) {
   if (longPath) {
     const name = ["d", "e", "f"].map((part) => part.repeat(90)).join("/");
     git(origin, "update-index", "--add", "--cacheinfo", `100644,${git(origin, "hash-object", "-w", "a.txt")},${name}`);
+  }
+  if (hook) {
+    writeFileSync(join(origin, "hook"), hook);
+    const blob = git(origin, "hash-object", "-w", "hook");
+    git(origin, "update-index", "--add", "--cacheinfo", `100755,${blob},.githooks/post-checkout`);
   }
   git(origin, "commit", "--quiet", "-m", "change");
   const head = git(origin, "rev-parse", "HEAD");

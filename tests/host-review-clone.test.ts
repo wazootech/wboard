@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { reviewClone } from "@/host/review-clone.ts";
 import { git, reviewerRepo } from "./fixtures/reviewer-repo.ts";
@@ -25,6 +27,18 @@ function ownConfig(text: string): void {
   process.env.GIT_CONFIG_NOSYSTEM = "1";
 }
 
+/** leftover plants a folder, marked or not, and a record of it under a process ID. */
+function leftover(cwd: string, pid: string, marked = true): string {
+  const name = cwd.split(/[\\/]/).at(-1) as string;
+  mkdirSync(join(cwd, ".git"), { recursive: true });
+  if (marked) writeFileSync(join(cwd, ".git", "wboard-review-clone"), "");
+  mkdirSync(join(repo.repoDir, ".git", "wboard", "reviews"), { recursive: true });
+  writeFileSync(join(repo.repoDir, ".git", "wboard", "reviews", name), pid);
+  return cwd;
+}
+/** gone is the process ID of a program that has ended. */
+const gone = () => String(spawnSync(process.execPath, ["--version"]).pid);
+
 const record = (id: string) => join(repo.repoDir, ".git", "wboard", "reviews", `wboard-7-review-${id}`);
 
 describe("a reviewer that changes its clone has its review discarded (#396)", () => {
@@ -37,6 +51,11 @@ describe("a reviewer that changes its clone has its review discarded (#396)", ()
     ["removes a remote branch", `git("update-ref", "-d", "refs/remotes/origin/main");`, "its commit or branches"],
     ["only stages a removal", `git("rm", "--cached", "-q", "a.txt");`, "its staged files"],
     ["changes a setting", `git("config", "core.fsmonitor", "echo");`, "its git settings or hooks"],
+    [
+      "only adds a hook",
+      `fs.mkdirSync(".git/hooks", { recursive: true }); fs.writeFileSync(".git/hooks/pre-commit", "x");`,
+      "its git settings or hooks",
+    ],
     [
       "adds an attributes rule",
       `fs.mkdirSync(".git/info", { recursive: true }); fs.writeFileSync(".git/info/attributes", "* -text");`,
@@ -100,13 +119,35 @@ test("a reviewer that deletes its .git loses its review, and the next one runs",
 test("a second clone leaves one in use alone, and removes what an ended run left", async () => {
   git(repo.repoDir, "fetch", "--quiet", "origin", "pull/2/head");
   const running = reviewClone(repo.repoDir, repo.cloneOf("hr_a"), repo.head);
-  mkdirSync(repo.cloneOf("hr_old"), { recursive: true });
-  writeFileSync(record("hr_old"), "");
+  leftover(repo.cloneOf("hr_old"), gone());
   expect((await repo.review("", "hr_b")).review?.verdict).toBe("merge");
   expect(existsSync(repo.cloneOf("hr_a"))).toBe(true);
   expect(existsSync(repo.cloneOf("hr_old"))).toBe(false);
   expect(existsSync(record("hr_old"))).toBe(false);
   running.remove();
+});
+
+test("cleanup leaves another host's clone, and anything it cannot tell is an ended review's", async () => {
+  const kept = [
+    leftover(repo.cloneOf("hr_other"), String(process.ppid)),
+    leftover(repo.cloneOf("hr_nobody"), ""),
+    leftover(repo.cloneOf("hr_garbled"), "x"),
+    leftover(repo.worktree, gone()),
+    leftover(repo.cloneOf("hr_unmarked"), gone(), false),
+  ];
+  expect((await repo.review("")).review?.verdict).toBe("merge");
+  expect(kept.filter((cwd) => !existsSync(cwd))).toEqual([]);
+});
+
+test("a relative hooks path never runs the pull request's own hook on the host", async () => {
+  repo.remove();
+  const marker = join(tmpdir(), `wboard-hook-ran-${process.pid}`).replaceAll("\\", "/");
+  repo = reviewerRepo({ hook: `#!/bin/sh\necho ran > "${marker}"\n` });
+  ownConfig("[core]\n\thooksPath = .githooks\n");
+  expect((await repo.review("")).review?.verdict).toBe("merge");
+  const ran = existsSync(marker);
+  rmSync(marker, { force: true });
+  expect(ran).toBe(false);
 });
 
 test("a cleanup that fails never fails a review", async () => {
