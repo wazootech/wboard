@@ -10,8 +10,20 @@ test("a model's title and description can neither notify nor close anything", ()
   expect(changeTitle(hostile.replace("&#64;eve <!-- x -->", ""), "none")).not.toMatch(live);
   const body = changeBody(hostile, 7, "codex", "hr_1");
   expect(body.match(/#\d+/g)).toEqual(["#7"]);
-  expect(body.split("\n\nCloses #7")[0]).not.toMatch(live);
+  expect(body.split(/\(run hr_1\)\./)[1]).not.toMatch(live);
 });
+
+test("wboard's lines come first, where no unclosed code block takes them in", () => {
+  expect(changeBody("```\ncode", 7, "codex", "hr_1")).toStartWith("Closes #7\n\n");
+});
+
+test.each(["[skip ci]", "[CI Skip]", "[no ci]", "[skip actions]", "[actions skip]", "skip-checks: true"])(
+  "a model cannot turn the checks off with %s",
+  (words) => {
+    for (const made of [changeTitle(`Fix ${words}`, "none"), changeBody(`Text\n\n${words}`, 7, "codex", "hr_1")])
+      expect(made.toLowerCase()).not.toContain(words.toLowerCase());
+  },
+);
 
 test("the title is one short line, and a missing one gets the fallback", () => {
   expect(changeTitle(" a\n\tb\u202e ", "none")).toBe("a b");

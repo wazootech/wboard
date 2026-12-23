@@ -18,7 +18,8 @@ interface PullJson {
   number?: unknown;
   html_url?: unknown;
   state?: unknown;
-  head?: { sha?: unknown; repo?: { full_name?: unknown } | null } | null;
+  base?: { ref?: unknown } | null;
+  head?: { ref?: unknown; sha?: unknown; repo?: { full_name?: unknown } | null } | null;
 }
 
 /** The forms of a github.com remote that name a repository; a token or user before the host is the person's own. */
@@ -32,9 +33,12 @@ export function githubPushUrl(locator: string, configured: string): string | und
   return path?.toLowerCase() === locator.toLowerCase() ? configured : undefined;
 }
 
-function linkOf({ number, html_url: url, state, head }: PullJson): ChangeLink {
+const UNREADABLE = "GitHub answered with a pull request wboard cannot read";
+
+function linkOf(pull: PullJson | null): ChangeLink {
+  const { number, html_url: url, state, head } = pull ?? {};
   if (typeof number !== "number" || typeof url !== "string" || typeof head?.sha !== "string")
-    throw new Said("GitHub answered with a pull request wboard cannot read");
+    throw new Said(UNREADABLE);
   return { id: String(number), url, open: state === "open", head: head.sha };
 }
 
@@ -45,13 +49,25 @@ export function githubChangeOpener(deps: ChangeOpenerDeps): ChangeOpener {
   const get = async (repo: RepoRef, path: string): Promise<unknown> =>
     (await githubGet(read, refIn(directory, repo), path, "application/vnd.github+json")).json();
 
+  const defaultOf = async (repo: RepoRef): Promise<string> => {
+    const found = (await get(repo, "")) as { default_branch?: unknown } | null;
+    if (typeof found?.default_branch !== "string") throw new Said("GitHub did not say which branch is the default");
+    return found.default_branch;
+  };
+
   const findFrom = async (repo: RepoRef, branch: string): Promise<ChangeLink[]> => {
     const { owner, repo: name } = refIn(directory, repo);
     const head = encodeURIComponent(`${owner}:${branch}`);
-    const found = (await get(repo, `/pulls?head=${head}&state=all&per_page=100`)) as PullJson[];
-    // A fork of the same owner may have a branch of this name.
+    const found = await get(repo, `/pulls?head=${head}&state=all&per_page=100`);
+    if (!Array.isArray(found)) throw new Said(UNREADABLE);
+    const base = await defaultOf(repo);
+    // A fork of the same owner may have a branch of this name, and one into another base is not the work item's.
     const own = `${owner}/${name}`.toLowerCase();
-    return found.filter((pull) => String(pull.head?.repo?.full_name).toLowerCase() === own).map(linkOf);
+    const ours = (pull: PullJson | null) =>
+      String(pull?.head?.repo?.full_name).toLowerCase() === own &&
+      pull?.head?.ref === branch &&
+      pull.base?.ref === base;
+    return (found as (PullJson | null)[]).filter(ours).map(linkOf);
   };
 
   const post = async (repo: RepoRef, text: ChangeText, base: string): Promise<ChangeLink> => {
@@ -76,8 +92,8 @@ export function githubChangeOpener(deps: ChangeOpenerDeps): ChangeOpener {
     pushUrl: (repo, configured) => githubPushUrl(directory.locatorOf(repo) ?? "", configured),
     findFrom,
     openFrom: async (repo, text) => {
-      const { default_branch: base } = (await get(repo, "")) as { default_branch?: unknown };
-      if (typeof base !== "string" || base === text.branch) throw new Said("there is no base branch to open into");
+      const base = await defaultOf(repo);
+      if (base === text.branch) throw new Said("there is no base branch to open into");
       try {
         return await post(repo, text, base);
       } catch (error) {
