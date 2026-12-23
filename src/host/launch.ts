@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { SESSION_ENV } from "@/agent/registry.ts";
 import { PlanError, type Launch } from "@/host/plan.ts";
 import { runSync, start } from "@/core/proc/spawn.ts";
 
@@ -11,18 +12,17 @@ export type Spawn = (argv: string[], cwd: string, env: Record<string, string>) =
 /** execSync is the real Exec. */
 export const execSync: Exec = runSync;
 
-// Variables that name the session the host itself was started from. A started session must not inherit them, or
-// `wboard hook` would link its claim to that other session.
-const PARENT_SESSION = ["CLAUDE_CODE_BRIDGE_SESSION_ID"];
-
-/** childEnv is the environment a started session gets: the host's, minus its parent session's, plus `extra`. */
+/**
+ * childEnv is the environment a started session gets: the host's, plus `extra`, minus what names the session the host
+ * itself was started from, or `wboard hook` would link the new claim to that other session.
+ */
 export function childEnv(
   parent: Record<string, string | undefined>,
   extra: Record<string, string>,
 ): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(parent)) {
-    if (value !== undefined && !PARENT_SESSION.includes(key)) env[key] = value;
+    if (value !== undefined && !SESSION_ENV.includes(key)) env[key] = value;
   }
   return { ...env, ...extra };
 }

@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { agentFor } from "@/agent/registry.ts";
 import { fillCommand } from "@/agent/start.ts";
 import type { HostConfig } from "@/config/types.ts";
 import { parseTaskId } from "@/core/task.ts";
@@ -82,7 +83,7 @@ export function planLaunch(
       WBOARD_TASK: task,
       WBOARD_SESSION: session,
       WBOARD_HARNESS: request.harness,
-      WBOARD_AGENT: request.harness === "claude-code" ? "claude" : request.harness,
+      WBOARD_AGENT: agentFor(request.harness).agent,
     },
   };
 }
