@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { GIT_FAILED } from "@/core/scm/host-failures.ts";
-import { TOKEN_NAMES, WITHHELD } from "@/core/withheld.ts";
+import { TOKEN_NAMES, WITHHELD } from "@/host/withheld.ts";
 import { hostGit } from "@/host/host-git.ts";
 import { PlanError } from "@/host/plan.ts";
 

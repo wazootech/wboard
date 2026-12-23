@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { AgentStart } from "@/agent/contract.ts";
 import { agentFor } from "@/agent/registry.ts";
-import { TOKEN_NAMES, WITHHELD } from "@/core/withheld.ts";
+import { TOKEN_NAMES, WITHHELD } from "@/host/withheld.ts";
 
 type Env = Record<string, string>;
 

@@ -1,4 +1,4 @@
-import { TOKEN_NAMES, WITHHELD } from "@/core/withheld.ts";
+import { TOKEN_NAMES, WITHHELD } from "@/host/withheld.ts";
 
 /**
  * The environment of the commands Codex runs (#399). Codex builds it in this order (`protocol/src/shell_environment.rs`,

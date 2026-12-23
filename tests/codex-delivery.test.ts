@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
 import { parseConfig } from "@/config/parse.ts";
 import type { ReviewSource } from "@/core/scm/review-source.ts";
-import { TOKEN_NAMES, WITHHELD } from "@/core/withheld.ts";
+import { TOKEN_NAMES, WITHHELD } from "@/host/withheld.ts";
 import { execSync } from "@/host/launch.ts";
 import { withoutCredentials } from "@/host/no-credentials.ts";
 import { handleRun, type RunDeps } from "@/host/run.ts";
