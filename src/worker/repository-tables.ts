@@ -15,6 +15,7 @@ export function createRepositoryTables(sql: SpendSql): void {
   sql.exec(`CREATE TABLE IF NOT EXISTS repository_names (
     seq INTEGER PRIMARY KEY, kind TEXT NOT NULL, instance TEXT NOT NULL, name TEXT NOT NULL, name_key TEXT NOT NULL,
     repo_id TEXT NOT NULL, first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL)`);
+  sql.exec("CREATE INDEX IF NOT EXISTS repository_runs_repo ON repository_runs (repo_id)");
   sql.exec("CREATE INDEX IF NOT EXISTS repository_names_key ON repository_names (kind, instance, name_key)");
   sql.exec("CREATE INDEX IF NOT EXISTS repository_names_repo ON repository_names (repo_id)");
 }
