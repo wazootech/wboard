@@ -1,3 +1,4 @@
+import { repoIdProblem } from "@/core/scm/check.ts";
 import { referenceName, repositoryName } from "@/core/scm/github.ts";
 import type { RepoId } from "@/core/scm/types.ts";
 
@@ -79,12 +80,15 @@ export interface Found {
   unreadable: boolean;
 }
 
+/** isRepoId says whether a `repo` field holds wboard's own ID, as a reference and a run's lease do, and not a name. */
+const isRepoId = (value: string) => repoIdProblem(value, "record") === undefined;
+
 /** collectNames adds every repository name a stored value refers to into `found`. `key` is the field it sits in. */
 export function collectNames(value: unknown, found: Found, key = ""): void {
   if (typeof value === "string") {
     const named = referenceName(value) ?? (REPO_KEYS.has(key) ? repositoryName(value) : undefined);
     if (named) found.names.add(named);
-    else if (REPO_KEYS.has(key) && value !== "") found.unreadable = true;
+    else if (REPO_KEYS.has(key) && value !== "" && !(key === "repo" && isRepoId(value))) found.unreadable = true;
   } else if (Array.isArray(value)) {
     for (const item of value) collectNames(item, found, key);
   } else if (typeof value === "object" && value !== null) {

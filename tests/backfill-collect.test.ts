@@ -68,6 +68,31 @@ describe("collecting stored names (#250)", () => {
     ]);
   });
 
+  test("wboard's own repository ID beside the name is not an unreadable name, and a broken one is", async () => {
+    const id = "repo_0b0e8f5e-1111-4222-8333-444455556666";
+    const read = async (repo: string) => {
+      const w = world();
+      const ref = { repo, binding: { provider: GITHUB, id: "7" } };
+      const item = { repo: ref, kind: "issue", id: "1" };
+      w.insert("verdicts", {
+        work_item: "acme/one#1",
+        recorded_at: 60,
+        pull_request: "",
+        detail: w.json({ changeRef: item }),
+      });
+      const scopes = [{ repository: "acme/one", repositoryRef: ref }];
+      w.insert("seals", { captured_at: 70, detail: w.json({ scopes }) });
+      // A live run's lease holds the ID alone.
+      w.kv.set("records", [{ task: "acme/one#1", claimedAt: 80, repo }]);
+      const { names, unreadable } = await storedNames(w.sql, w.store);
+      return { names: names.map((n) => n.name), unreadable };
+    };
+    expect(await read(id)).toEqual({ names: ["acme/one"], unreadable: {} });
+    const all = { verdicts: 1, seals: 1, presence: 1 };
+    for (const broken of ["repo_1", `${id}0`, id.toUpperCase(), "acme"])
+      expect(await read(broken)).toEqual({ names: ["acme/one"], unreadable: all });
+  });
+
   test("a record that cannot be read or has no date is said, never dropped quietly", async () => {
     const w = world();
     w.insert("sessions", { task: "acme", started_at: 50, detail: "{" });
