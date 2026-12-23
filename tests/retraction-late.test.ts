@@ -34,7 +34,7 @@ function retractWhileStarting(adapter: FakeAdapter, end: () => void): string[] {
   return stops;
 }
 
-test("a cloud Start that finishes after its retraction is stopped, holds no lease and opens no spend line", async () => {
+test("a cloud Start that finishes after its retraction is stopped, renews no lease and opens no spend line", async () => {
   const { deps, store } = startWorld();
   const leases: string[] = [];
   deps.presence.put = (async (input: { session: string }) => void leases.push(input.session)) as never;
