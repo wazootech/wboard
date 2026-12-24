@@ -14,7 +14,7 @@ and [reply](https://x.com/omarships/status/2134423266135617999), December 19,
 
 - Ranking an inbox answers "which one first?". The better question is "does this
   need anyone at all, and if so, who?".
-- Agents need structure like an org chart, so that each task reaches whoever owns
+- Agents need structure like an org chart, so that each decision reaches whoever owns
   the call. In the video, a refund approval goes to the person who runs support.
 - Each kind of action (read, write, send, pay, delete) is autonomous, needs
   approval, or is for people only. "Unsure means it escalates, never hides."
