@@ -897,7 +897,8 @@ nullable fields, and enters when its trigger fires.
 - Link from a new delegation to an expired or retracted one. Trigger: a person asking to follow a work
   item across delegations.
 - Waiting-on-human decision objects, derived from events in v1. Trigger: the first decision needing
-  expiry, escalation, or an asynchronous resolution packet.
+  expiry, escalation, or an asynchronous resolution packet. Research:
+  `docs/research/decision-inbox.md`.
 - Coordinator child delegations (#192). Trigger: a coordinator run genuinely needing to subdivide
   budget or scope. Reserved disjointness and serialization shapes do not authorize them in v1.
 - Triggers and automations (#33), with Start manual in v1. Trigger: the first standing unattended
