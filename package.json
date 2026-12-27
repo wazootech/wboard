@@ -38,6 +38,7 @@
     "mutation": "stryker run",
     "screenshots": "bun scripts/screenshots.ts",
     "test": "bun test",
+    "smoke:deploy": "bun scripts/smoke_deploy.ts",
     "worker:smoke": "bun scripts/worker_smoke.ts",
     "check:package": "bun scripts/check_package.ts"
   },

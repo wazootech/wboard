@@ -91,12 +91,96 @@ else to be added to. Each step below is useful without the next.
 To try it alone, [install wboard](#install); then `wboard serve --port 4900` runs the presence server on your machine,
 with no Cloudflare account, and `server: http://127.0.0.1:4900` points the CLI at it. See [Presence](#presence).
 
-For a board your whole org shares, an org owner:
+For a board your whole org shares, deploy the Worker to your own Cloudflare account. You need to be an org owner, with
+[Bun](https://bun.sh), [Node](https://nodejs.org) 22 or newer and a signed-in [`gh`](https://cli.github.com). There is
+no one-click deploy yet ([#178](https://github.com/wazootech/wboard/issues/178)).
 
-1. deploys the Worker to their Cloudflare account ([Hosting on Workers](#hosting-on-workers));
-2. registers a GitHub App for sign-in and sets its secrets ([Hosted dashboard](#hosted-dashboard));
-3. adds `wboard.yml` to the org's `.github` repository, listing the board's sources;
-4. sends members the board's address, so they can follow [Join a board](#join-a-board).
+**What it costs**
+
+- **Cloudflare:** a small board should fit the [Workers Free plan](https://developers.cloudflare.com/workers/platform/pricing/).
+  We have not measured that. The log of claims and runs only grows, and the Worker wakes every minute. Past a
+  [Workers](https://developers.cloudflare.com/workers/platform/limits/) or
+  [Durable Objects](https://developers.cloudflare.com/durable-objects/platform/pricing/) limit, requests fail until the
+  limit resets or you move to the paid plan.
+- **Cloud runs:** these bill your [Anthropic API key](https://platform.claude.com/docs/en/about-claude/pricing). They
+  stay off until you [turn them on](#cloud-runs-who-pays-and-which-model).
+
+**Deploy the Worker**
+
+1. Get the code and sign in to Cloudflare:
+
+   ```sh
+   git clone https://github.com/wazootech/wboard && cd wboard
+   bun install --frozen-lockfile
+   bunx wrangler login
+   ```
+
+1. In [`wrangler.jsonc`](wrangler.jsonc), replace Wazoo's settings with yours:
+   - Delete `account_id`. If you have several Cloudflare accounts, put your own there instead.
+   - Delete `routes` and set `workers_dev` to `true`, for a `workers.dev` address. To use a
+     [custom domain](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/) on your Cloudflare
+     account, change `pattern` instead.
+   - Set `ORGS` to your org's GitHub login. Separate several with commas.
+   - Delete `MANAGED_AGENT_ID`, `MANAGED_ENVIRONMENT_ID` and `GITHUB_APP_ID`.
+1. Run `bunx wrangler deploy`. It prints the address, called `https://<host>` below.
+
+**Set up sign-in**
+
+1. [Register a GitHub App](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app)
+   owned by the org:
+   - **Homepage URL:** `https://<host>`.
+   - **Callback URL:** `https://<host>/auth/callback`.
+   - **Expire user authorization tokens:** on.
+   - **Webhook:** not active.
+   - **Where can this GitHub App be installed:** only this account, or any account if you serve several orgs.
+   - **Permissions:**
+
+     | Permission                           | Access         | Why                                                     |
+     | ------------------------------------ | -------------- | ------------------------------------------------------- |
+     | Contents (repository)                | Read and write | read `wboard.yml`; write: cloud runs push branches      |
+     | Pull requests (repository)           | Read and write | show review state; write: cloud runs open pull requests |
+     | Issues, Metadata (repository)        | Read           | show work items                                         |
+     | Checks, Commit statuses (repository) | Read           | show whether CI passed, and let reviews read it         |
+     | Projects, Members (organization)     | Read           | read project boards; check that a person is in the org  |
+
+     Without cloud runs, Read is enough for Contents and Pull requests.
+
+1. Install the App on the org, with access to `.github` and every repository the board shows.
+1. On the App's page, copy the client ID and generate a client secret. Run `openssl rand -hex 32` for the session
+   secret. Then set all three; each command asks for the value and takes effect at once:
+
+   ```sh
+   bunx wrangler secret put GITHUB_CLIENT_ID
+   bunx wrangler secret put GITHUB_CLIENT_SECRET
+   bunx wrangler secret put SESSION_SECRET
+   ```
+
+1. Add `wboard.yml` to the org's `.github` repository, with at least one source
+   ([`wboard.example.yml`](wboard.example.yml) shows the rest):
+
+   ```yaml
+   sources:
+     - search: org:<org> is:issue is:open
+   ```
+
+**Check it**
+
+1. Open `https://<host>/<org>/` and sign in. You should see your issues. Only this step proves the client secret, the
+   callback URL and `wboard.yml`.
+1. Run the smoke script with an open issue that nobody holds:
+
+   ```sh
+   bun run smoke:deploy https://<host> <org> <org>/<repo>#<number>
+   ```
+
+   It checks `/healthz`, that sign-in leads to GitHub, and one claim and release of that issue. It changes nothing on
+   GitHub. It sends your token (`GITHUB_TOKEN`, `GH_TOKEN`, or `gh`'s) only to `<host>`, which checks it with GitHub.
+
+1. Send members `https://<host>/<org>`, so they can follow [Join a board](#join-a-board).
+
+To update, pull this repository, keep your `wrangler.jsonc` changes, and run `bun install --frozen-lockfile` and
+`bunx wrangler deploy` again. Nothing updates your copy for you yet
+([#180](https://github.com/wazootech/wboard/issues/180)).
 
 Something wrong or missing? Press **Feedback** on the board or in Settings.
 
@@ -302,12 +386,7 @@ server: https://wboard.wazoo.dev/wazootech
 
 Merging to `main` deploys it: Cloudflare Workers Builds runs `npx wrangler deploy` on every push to `main`, so a
 merge here reaches production. Pull requests get no preview, since Cloudflare makes none for a Worker with Durable
-Objects. To deploy elsewhere, the owner:
-
-1. adds `account_id` and a route or custom domain to `wrangler.jsonc` (or sets `workers_dev` to `true`);
-2. sets `ORGS` to the orgs it serves;
-3. runs `bunx wrangler deploy`;
-4. checks `https://<host>/healthz`, then puts `https://<host>/<org>` in `server:`.
+Objects. To deploy your own, follow [Run your own board](#run-your-own-board).
 
 `bun run worker:smoke` runs the Worker in Miniflare on your machine, with a fake GitHub, and touches no Cloudflare
 account.
@@ -336,28 +415,10 @@ work item list but no token. A request gets the cache at once; when it is over 3
 background with that request's token, reading only items changed since the day before, and everything every ten
 minutes. Without a cache, the first read is shared by every request that arrives while it runs.
 
-To turn it on, an owner:
-
-1. registers a GitHub App owned by the org, with the callback URL `https://<host>/auth/callback`, expiring user
-   tokens on, and these permissions. It needs no webhook. Install it on the org's repositories;
-
-   | Permission                    | Access         | Why                                                                                                       |
-   | ----------------------------- | -------------- | --------------------------------------------------------------------------------------------------------- |
-   | Contents (repository)         | Read and write | read `wboard.yml`; write: cloud runs ([#39](https://github.com/wazootech/wboard/issues/39)) push branches |
-   | Pull requests (repository)    | Read and write | show review state; write: cloud runs open pull requests                                                   |
-   | Issues, Metadata (repository) | Read           | show work items                                                                                           |
-   | Projects, Members (org)       | Read           | read project boards; check that a person is in the org                                                    |
-
-   A user token can never do more than the person who signed in: GitHub grants the overlap of the App's permissions
-   and that person's own access. Without Contents, the App reads `wboard.yml` only when `.github` is public. After
-   an owner widens the permissions, GitHub asks them to accept the change on the installation, and each person's
-   token gains it the next time they sign in. Until cloud runs ship, read access is enough, and nothing
-   in wboard writes;
-
-2. sets the Worker secrets with `bunx wrangler secret put`: `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, and
-   `SESSION_SECRET` (32 random bytes, such as the output of `openssl rand -hex 32`);
-3. adds `wboard.yml` to the org's `.github` repository;
-4. deploys with `bunx wrangler deploy` and opens `https://<host>/<org>/`.
+To turn it on, follow [Run your own board](#run-your-own-board). A user token can never do more than the person who
+signed in: GitHub grants the overlap of the App's permissions and that person's own access. After an owner widens the
+permissions, GitHub asks them to accept the change on the installation, and each person's token gains it the next time
+they sign in.
 
 Changing `SESSION_SECRET` signs everyone out and makes every stored Anthropic key unreadable, so people connect theirs again.
 
