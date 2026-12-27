@@ -19,6 +19,7 @@ import { handleRun, stopRun } from "@/host/run.ts";
 import { gitShow } from "@/host/role-instructions.ts";
 import { runLine } from "@/host/run-line.ts";
 import { SeenRuns, seenFile } from "@/host/seen.ts";
+import { LiveAgents } from "@/host/live-agents.ts";
 import { openRuns } from "@/host/open-runs.ts";
 import type { Fetch } from "@/core/fetch.ts";
 import { githubSource, offlineDirectory } from "@/github/review-source.ts";
@@ -32,6 +33,8 @@ export interface StartDeps {
   presence: PresenceClient;
   exec: Exec;
   spawn: Spawn;
+  /** agents knows which agents still run in a work folder (#542). */
+  agents?: LiveAgents;
   exists: (path: string) => boolean;
   assign: (task: string) => Promise<string | undefined>;
   log: (line: string) => void;
@@ -59,6 +62,7 @@ export async function handleStart(message: StartMessage, deps: StartDeps): Promi
       deps.exists,
       Date.now(),
     );
+    deps.agents?.refuse(launch.worktree);
     await deps.presence.put({
       task: launch.task,
       session: launch.session,
@@ -102,6 +106,7 @@ export async function host(options: { config?: string; alias?: boolean }): Promi
     presence,
     exec: execSync,
     spawn: spawnDetached,
+    agents: new LiveAgents(),
     exists: existsSync,
     assign: (task) => assignIfFree(token, task, login),
     log,
