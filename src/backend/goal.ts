@@ -43,13 +43,13 @@ export const CONFLICT_LINES: string[] = [
 ];
 
 /**
- * CANCELLED_LINES tell a session that a check GitHub cancelled before it ran anything is not its failure (#168). The
- * merge gate still waits for that check; only the report does not.
+ * CANCELLED_LINES tell a session that a check GitHub cancelled before it ran anything is not its failure (#168). Only
+ * the report changes: the merge gate still does not count that check as green.
  */
 export const CANCELLED_LINES: string[] = [
   "A check that GitHub cancelled before any of its steps ran is not a failure of your work, and you may not be",
   "able to run it again. If every other check passed, report DONE, and name the cancelled checks above that line.",
-  "A check that failed, or was cancelled after a step ran, still has to pass.",
+  "A check that failed, or was cancelled after a step ran, still has to pass. If every check was cancelled, report BLOCKED.",
 ];
 
 /** DELIVER_LINE is the line an agent ends with when the host is to deliver its work (#399). */
