@@ -3,13 +3,7 @@ import { WebSocket } from "ws";
 import { parseTaskId } from "@/core/task.ts";
 import type { Fetch } from "@/core/fetch.ts";
 import type { RunnerInfo } from "@/presence/runners.ts";
-import {
-  readEvent,
-  readRecord,
-  type PresenceEvent,
-  type PresenceInput,
-  type PresenceRecord,
-} from "@/presence/types.ts";
+import type { PresenceEvent, PresenceInput, PresenceRecord } from "@/presence/types.ts";
 
 /**
  * PresenceError is a refused or failed presence call. `holder` is set when another holder has the task, and `status`
@@ -65,11 +59,8 @@ export function createPresenceClient(base: string, token: string, fetcher: Fetch
     throw new PresenceError(`presence server: HTTP ${response.status} ${String(detail.error ?? "")}`.trim());
   };
   return {
-    list: async () => ((await (await call("GET", "/v1/presence")).json()) as PresenceRecord[]).map(readRecord),
-    put: async (input) =>
-      readRecord(
-        (await (await call("PUT", taskPath(input.task), { ...input, phase: input.activity })).json()) as PresenceRecord,
-      ),
+    list: async () => (await (await call("GET", "/v1/presence")).json()) as PresenceRecord[],
+    put: async (input) => (await (await call("PUT", taskPath(input.task), input)).json()) as PresenceRecord,
     release: async (task, session) => {
       const query = session ? `?${new URLSearchParams({ session })}` : "";
       await call("DELETE", taskPath(task) + query);
@@ -84,7 +75,7 @@ export function createPresenceClient(base: string, token: string, fetcher: Fetch
         if (closed) return;
         socket = new WebSocket(`${base.replace(/^http/, "ws")}/v1/events`, { headers });
         socket.on("error", () => {});
-        socket.onmessage = (message) => onEvent(readEvent(JSON.parse(String(message.data)) as PresenceEvent));
+        socket.onmessage = (message) => onEvent(JSON.parse(String(message.data)) as PresenceEvent);
         socket.onclose = () => void setTimeout(open, 5_000);
       };
       open();

@@ -7,7 +7,7 @@ import { closeOlder } from "@/worker/host-socket.ts";
 import type { HubHost, HubSocket } from "@/worker/hub-host.ts";
 import { lapsesOf, LeaseEndings } from "@/worker/lease-endings.ts";
 import { PresenceStore } from "@/presence/store.ts";
-import { eventOnWire, type PresenceEvent, type PresenceRecord } from "@/presence/types.ts";
+import type { PresenceEvent, PresenceRecord } from "@/presence/types.ts";
 
 export type { Accepted, HubHost, HubSocket } from "@/worker/hub-host.ts";
 export type { SocketTag } from "@/worker/socket-tag.ts";
@@ -37,7 +37,7 @@ export class PresenceHub {
   }
 
   private readonly broadcast = (event: PresenceEvent): void => {
-    const text = JSON.stringify(eventOnWire(event));
+    const text = JSON.stringify(event);
     for (const socket of this.host.sockets()) if (socket.tag()?.kind === "watch") socket.send(text);
   };
 

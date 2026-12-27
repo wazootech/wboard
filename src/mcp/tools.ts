@@ -29,8 +29,6 @@ export interface ToolDeps {
   machine?: string;
   /** messages reaches the org's messages as this session. Without it, the messaging tools are left out. */
   messages?: () => MessageClient;
-  /** note writes the line for a use of a deprecated tool name; it defaults to stderr. The Worker passes console.warn. */
-  note?: (line: string) => void;
 }
 
 /** identify maps the connecting client to a harness and agent name, unless `names` gives them. */
@@ -61,10 +59,7 @@ export function createTools(deps: ToolDeps): Tool[] {
   const hold = (args: Record<string, unknown>, defaultActivity: "claimed" | "coding") => {
     const who = identify(deps.client(), deps.names);
     const fields: HoldFields = { ...who, session: deps.session, machine: deps.machine, note: text(args.note) };
-    // `phase` is the old name of `activity`.
-    if (args.phase !== undefined) console.error("wboard: phase is now activity; phase still works for one release");
-    const activity = args.activity ?? args.phase;
-    if (activity !== undefined) fields.activity = text(activity);
+    if (args.activity !== undefined) fields.activity = text(args.activity);
     return holdBody(text(args.task) ?? "", fields, defaultActivity);
   };
   return [
@@ -104,6 +99,6 @@ export function createTools(deps: ToolDeps): Tool[] {
         `released ${text(args.task)}`
       ),
     },
-    ...(deps.messages ? createMessageTools({ messages: deps.messages, note: deps.note }) : []),
+    ...(deps.messages ? createMessageTools({ messages: deps.messages }) : []),
   ];
 }

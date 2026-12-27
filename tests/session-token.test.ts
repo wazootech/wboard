@@ -155,7 +155,7 @@ describe("the message API", () => {
     const sent = await api(token, "/acme/v1/messages", { method: "POST", body: note("a1") });
     expect(sent.status).toBe(201);
     expect(((await sent.json()) as MessageRecord).from).toEqual({ kind: "session", id: record.id });
-    const sessions = (await (await api(token, "/acme/v1/sessions")).json()) as { id: string }[];
+    const sessions = (await (await api(token, "/acme/v1/runs")).json()) as { id: string }[];
     expect(sessions.some((session) => session.id === record.id)).toBe(true);
     expect((await api(token, "/acme/v1/messages/waiting")).status).toBe(200);
   });
@@ -235,7 +235,7 @@ describe("the MCP connector", () => {
     const result = listed.body?.result as ToolList | undefined;
     const names = (result?.tools ?? []).map((tool) => tool.name);
     expect(new Set(names)).toEqual(new Set(SESSION_TOOLS));
-    for (const name of ["wboard_inbox", "wboard_send", "wboard_ack", "wboard_sessions"]) expect(names).toContain(name);
+    for (const name of ["wboard_inbox", "wboard_send", "wboard_ack", "wboard_runs"]) expect(names).toContain(name);
   });
 
   test("tools act as the session, and claim only its own task", async () => {

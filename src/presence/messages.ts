@@ -63,7 +63,7 @@ export interface SendResult {
 
 /** MessageClient is one session's access to the org's messages, over the presence API with a GitHub token. */
 export interface MessageClient {
-  /** runs lists the live runs from `/v1/runs`, or from `/v1/sessions` once if the server answers 404. */
+  /** runs lists the live runs from `/v1/runs`. */
   runs(): Promise<LiveRun[]>;
   send(outgoing: Outgoing): Promise<SendResult>;
   /** inbox returns the caller's open messages and marks the undelivered ones seen. */
@@ -100,15 +100,7 @@ export function createMessageClient(
     return { status: response.status, data };
   };
   return {
-    async runs() {
-      try {
-        return (await call<LiveRun[]>("GET", "/v1/runs")).data;
-      } catch (error) {
-        // TODO(#329): remove after one release
-        if (!(error instanceof PresenceError && error.status === 404)) throw error;
-        return (await call<LiveRun[]>("GET", "/v1/sessions")).data;
-      }
-    },
+    runs: async () => (await call<LiveRun[]>("GET", "/v1/runs")).data,
     async delegations({ id, task }) {
       const query = id ? `id=${encodeURIComponent(id)}` : `task=${encodeURIComponent(task ?? "")}`;
       return (await call<DelegationView[]>("GET", `/v1/delegations?${query}`)).data;

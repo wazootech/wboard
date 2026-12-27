@@ -40,37 +40,6 @@ export interface PresenceRecord extends PresenceInput {
   expiresAt: number;
 }
 
-/**
- * readRecord reads a record in either shape: records saved, or sent by a server, before #189 call the activity `phase`.
- * Presence is a lease, so the old shape ages out on its own.
- */
-export function readRecord(raw: PresenceRecord): PresenceRecord {
-  const { phase, ...record } = raw as PresenceRecord & { phase?: Activity };
-  return { ...record, activity: record.activity ?? phase ?? "claimed" };
-}
-
-/** readEvent reads an event whose records may be in the old shape. */
-export function readEvent(event: PresenceEvent): PresenceEvent {
-  if (event.type === "snapshot") return { ...event, records: event.records.map(readRecord) };
-  if (event.type === "put") return { ...event, record: readRecord(event.record) };
-  return event;
-}
-
-/**
- * onWire returns a record as the server sends it: `phase` repeats `activity` for one release, so a client older than
- * #189 still reads the activity of a held task.
- */
-export function onWire(record: PresenceRecord): PresenceRecord & { phase: Activity } {
-  return { ...record, phase: record.activity };
-}
-
-/** eventOnWire returns an event as the server broadcasts it, with its records in the shape onWire gives. */
-export function eventOnWire(event: PresenceEvent): unknown {
-  if (event.type === "snapshot") return { ...event, records: event.records.map(onWire) };
-  if (event.type === "put") return { ...event, record: onWire(event.record) };
-  return event;
-}
-
 /** NOTE_MAX caps a note's length, so a note stays one line and never carries a transcript. */
 export const NOTE_MAX = 200;
 

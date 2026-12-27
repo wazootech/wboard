@@ -1,6 +1,6 @@
 import type { RunnerRegistry } from "@/presence/runners.ts";
 import type { PresenceStore } from "@/presence/store.ts";
-import { eventOnWire, type PresenceEvent } from "@/presence/types.ts";
+import type { PresenceEvent } from "@/presence/types.ts";
 
 /** SocketKind says what a WebSocket is for: a watcher of presence events, or a host that takes starts. `runner` and `/v1/runner` are the old wire names of the host (#190). */
 export type SocketKind = "watch" | "runner";
@@ -13,7 +13,7 @@ export type HelloResult = { id: string } | { close: string };
 
 /** snapshotText is the first message a watcher gets: every live record. */
 export function snapshotText(store: PresenceStore): string {
-  return JSON.stringify(eventOnWire({ type: "snapshot", records: store.list() } satisfies PresenceEvent));
+  return JSON.stringify({ type: "snapshot", records: store.list() } satisfies PresenceEvent);
 }
 
 /** acceptHello registers a host from its first message and returns its id, or why the socket should close. */

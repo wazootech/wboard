@@ -10,7 +10,6 @@ export const OPTIONS = {
   org: { type: "string" },
   note: { type: "string" },
   activity: { type: "string" },
-  phase: { type: "string" },
   harness: { type: "string" },
   agent: { type: "string" },
   session: { type: "string" },
@@ -32,7 +31,7 @@ export type OptionName = keyof typeof OPTIONS;
 /** Values is what `parseArgs` returns for OPTIONS. */
 export type Values = ReturnType<typeof parseArgs<{ options: typeof OPTIONS; allowPositionals: true }>>["values"];
 
-const HOLD: OptionName[] = ["note", "activity", "phase", "harness", "agent", "session", "url"];
+const HOLD: OptionName[] = ["note", "activity", "harness", "agent", "session", "url"];
 
 /** COMMANDS maps each command to the options it takes, besides --config and --help. */
 export const COMMANDS: Record<string, readonly OptionName[]> = {
@@ -48,7 +47,6 @@ export const COMMANDS: Record<string, readonly OptionName[]> = {
   next: ["limit", "json"],
   log: ["after", "count", "out"],
   host: [],
-  runner: [],
   mcp: [],
   hook: [],
 };

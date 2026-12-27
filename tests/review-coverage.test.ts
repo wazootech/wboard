@@ -8,7 +8,7 @@ const root = join(import.meta.dir, "..");
 const human = (path: string) => DEFAULT_ALWAYS_HUMAN.some((glob) => matchesGlob(path, glob));
 
 /** SAFE is every source file that may merge with no person: the board and task shapes, and what prints them. */
-const SAFE = ["activity", "alias", "board", "column", "delivery", "fetch", "merge", "next", "profile", "task-cache"]
+const SAFE = ["activity", "board", "column", "delivery", "fetch", "merge", "next", "profile", "task-cache"]
   .map((name) => `src/core/${name}.ts`)
   .concat(["src/cli/help.ts", "src/cli/tasks.ts"])
   .concat(["events", "lines", "render", "text"].map((name) => `src/output/${name}.ts`));

@@ -1,7 +1,7 @@
 import type { ProfileId } from "@/core/profile.ts";
 import type { RepoId } from "@/core/scm/types.ts";
 import { sameTask } from "@/core/task.ts";
-import { LEASE_MS, readRecord, type PresenceInput, type PresenceRecord } from "@/presence/types.ts";
+import { LEASE_MS, type PresenceInput, type PresenceRecord } from "@/presence/types.ts";
 
 /** PutResult says whether a claim or renewal took, and who holds the task if it did not. */
 export type PutResult = { ok: true; record: PresenceRecord; left: string[] } | { ok: false; holder: PresenceRecord };
@@ -108,7 +108,7 @@ export class PresenceStore {
   /** load replaces every record with saved ones, as a host that persists records does after a restart. */
   load(records: PresenceRecord[]): void {
     this.records.clear();
-    for (const saved of records) this.records.add(readRecord(saved));
+    for (const saved of records) this.records.add({ ...saved });
   }
 
   /** expire drops lapsed leases, tells `lapsed` each one, and returns the tasks they held. */

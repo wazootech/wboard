@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { aliasNotices, handleStart, type StartDeps } from "@/commands/host.ts";
+import { handleStart, type StartDeps } from "@/commands/host.ts";
 import { parseConfig } from "@/config/parse.ts";
 import { startPresenceServer } from "@/presence/server.ts";
 import { createPresenceClient, type PresenceClient } from "@/presence/client.ts";
@@ -17,26 +17,11 @@ const exists = (path: string) => path.replaceAll("\\", "/") === "/w/repos/app/.g
 describe("the host config section", () => {
   const document = { org: "Acme", sources: [{ search: "x" }], server: "http://p" };
 
-  test("host: and the old runner: alias load the same", () => {
-    const viaHost = parseConfig({ ...document, host: hostConfig });
-    const viaAlias = parseConfig({ ...document, runner: hostConfig });
-    expect(viaAlias.host).toEqual(viaHost.host);
-    expect(viaHost.hostFromAlias).toBeUndefined();
-    expect(viaAlias.hostFromAlias).toBe(true);
-  });
-
-  test("a bad old section fails loudly and names the key written; with both keys, host: wins", () => {
-    const both = parseConfig({ ...document, host: hostConfig, runner: { harnesses: {} } });
-    expect(both.host).toEqual(parseConfig({ ...document, host: hostConfig }).host);
-    expect(both.hostFromAlias).toBe(true);
-    expect(() => parseConfig({ ...document, runner: { harnesses: {} } })).toThrow("runner.root");
+  test("a bad section fails loudly and names its key", () => {
     expect(() => parseConfig({ ...document, host: { harnesses: {} } })).toThrow("host.root");
   });
-
-  test("alias use is logged for the command and for the config key", () => {
-    expect(aliasNotices(false, false)).toEqual([]);
-    expect(aliasNotices(true, false)).toHaveLength(1);
-    expect(aliasNotices(true, true).join("\n")).toMatch(/wboard runner[\s\S]*runner:/);
+  test("the old runner: key is not a host section", () => {
+    expect(parseConfig({ ...document, runner: hostConfig }).host).toBeUndefined();
   });
 });
 

@@ -4,7 +4,7 @@ import { bearer, type Verify } from "@/presence/auth.ts";
 import { InputError, parseInput } from "@/presence/input.ts";
 import type { RunnerRegistry } from "@/presence/runners.ts";
 import type { PresenceStore } from "@/presence/store.ts";
-import { onWire, type PresenceEvent } from "@/presence/types.ts";
+import type { PresenceEvent } from "@/presence/types.ts";
 import { orUnavailable } from "@/presence/unavailable.ts";
 
 /** Broadcast sends one presence change to every watcher. `run` is the only run a release may end, when it is known. */
@@ -54,10 +54,10 @@ async function put(
     throw caught;
   }
   const result = deps.store.put(login, input, profile, deps.repoOf?.(input.session, input.task, login));
-  if (!result.ok) return Response.json({ error: "held", holder: onWire(result.holder) }, { status: 409 });
+  if (!result.ok) return Response.json({ error: "held", holder: result.holder }, { status: 409 });
   for (const old of result.left) deps.left?.(old);
   deps.broadcast({ type: "put", record: result.record });
-  return Response.json(onWire(result.record));
+  return Response.json(result.record);
 }
 
 function release(request: Request, login: string, profile: ProfileId | undefined, task: string, deps: RouterDeps) {
@@ -81,7 +81,7 @@ export async function handlePresence(request: Request, deps: RouterDeps): Promis
   if (url.pathname === "/healthz") return new Response("ok");
   const login = await authenticate(request, deps.verify);
   if (login instanceof Response) return login;
-  if (url.pathname === "/v1/presence" && request.method === "GET") return Response.json(deps.store.list().map(onWire));
+  if (url.pathname === "/v1/presence" && request.method === "GET") return Response.json(deps.store.list());
   if (url.pathname === "/v1/whoami" && request.method === "GET") return Response.json({ login });
   if (url.pathname === "/v1/runners" && request.method === "GET") return Response.json(deps.runners.list(login));
   if (url.pathname === "/v1/start" && request.method === "POST") {

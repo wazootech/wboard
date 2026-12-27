@@ -76,8 +76,7 @@ export async function driveSessionToken(mf: Miniflare, origin: string, secret: s
   const settings = await fetch(`${origin}/acme/settings`, { headers: { authorization: `Bearer ${token}` } });
   expect(settings.status === 403, `settings answered the token with HTTP ${settings.status}`);
   const end = JSON.stringify({ move: { state: "stopped", endedBy: "stop" } });
-  // The old prefix, until #329 removes it.
-  await stub.fetch(`https://presence.internal/internal/sessions/${record.id}`, { method: "PATCH", body: end });
+  await stub.fetch(`https://presence.internal/internal/runs/${record.id}`, { method: "PATCH", body: end });
   const after = await call("/acme/v1/messages", { ...note, idempotencyKey: "st-2" });
   expect(after.status === 401, `an ended session's token got HTTP ${after.status}`);
 }

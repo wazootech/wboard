@@ -67,29 +67,20 @@ describe("activity flag", () => {
     return { code, stdout, stderr };
   }
 
-  test("--phase is still accepted as an alias, reports the activity, and says so", async () => {
-    const old = await update("acme/app#1", ["--phase", "claimed"]);
-    expect(old.code).toBe(0);
-    expect(old.stdout).toBe("acme/app#1: claimed\n");
-    expect(old.stderr).toContain("--phase is now --activity");
-  });
-  test("--activity reports the activity without a warning", async () => {
+  test("--activity reports the activity", async () => {
     const now = await update("acme/app#2", ["--activity", "claimed"]);
-    expect(now.stdout).toBe("acme/app#2: claimed\n");
-    expect(now.stderr).not.toContain("--phase");
+    expect([now.code, now.stdout, now.stderr]).toEqual([0, "acme/app#2: claimed\n", ""]);
   });
-  test("update with neither flag defaults to coding", async () => {
+  test("the old --phase is refused", async () => {
+    expect((await update("acme/app#1", ["--phase", "claimed"])).code).toBe(2);
+  });
+  test("update without it defaults to coding", async () => {
     expect((await update("acme/app#3", [])).stdout).toBe("acme/app#3: coding\n");
   });
-  test("an unknown activity names both flags", async () => {
-    const bad = await update("acme/app#4", ["--phase", "bogus"]);
+  test("an unknown activity names the flag", async () => {
+    const bad = await update("acme/app#4", ["--activity", "bogus"]);
     expect(bad.code).toBe(1);
-    expect(bad.stderr).toContain("(--activity, or the old --phase)");
-  });
-  test("--activity and --phase that disagree are refused", async () => {
-    const both = await update("acme/app#5", ["--activity", "coding", "--phase", "claimed"]);
-    expect(both.code).toBe(2);
-    expect(both.stderr).toContain("give --activity or --phase, not both");
+    expect(bad.stderr).toContain("(--activity)");
   });
 });
 
@@ -152,7 +143,7 @@ describe("WBOARD_CONFIG", () => {
   });
 });
 
-describe("host and runner", () => {
+describe("host", () => {
   const server = hostServer;
   const dir = mkdtempSync(join(tmpdir(), "wboard-host-"));
   afterAll(() => {
@@ -160,13 +151,13 @@ describe("host and runner", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  /** start runs `wboard <command>` with a config using `key:` for the host section, and returns stdout up to "registered as". */
-  async function start(command: string, key: string) {
-    const config = join(dir, `${command}-${key}.yml`);
-    const section = `${key}:\n  root: ${dir}\n  harnesses:\n    codex: [codex, "{prompt}"]\n`;
+  /** start runs `wboard host` and returns stdout up to "registered as". */
+  async function start() {
+    const config = join(dir, "host.yml");
+    const section = `host:\n  root: ${dir}\n  harnesses:\n    codex: [codex, "{prompt}"]\n`;
     writeFileSync(config, `org: acme\nserver: ${server.url}\nsources:\n  - search: is:open\n${section}`);
     const env = { ...process.env, WBOARD_CONFIG: config, GITHUB_TOKEN: "t-ada" };
-    const proc = Bun.spawn([process.execPath, CLI, command], { env, stdout: "pipe", stderr: "pipe" });
+    const proc = Bun.spawn([process.execPath, CLI, "host"], { env, stdout: "pipe", stderr: "pipe" });
     const reader = proc.stdout.getReader();
     let text = "";
     while (!text.includes("registered as")) {
@@ -179,23 +170,10 @@ describe("host and runner", () => {
     return text;
   }
 
-  test("the old command and the old config key are each logged when used", async () => {
-    const text = await start("runner", "runner");
-    expect(text).toContain("registered as");
-    expect(text).toContain("`wboard runner` is now `wboard host`");
-    expect(text).toContain("the `runner:` section of wboard.yml is now `host:`");
+  test("registers with the server", async () => {
+    expect(await start()).toContain("registered as");
   });
-  test("host with host: logs no alias line", async () => {
-    const text = await start("host", "host");
-    expect(text).toContain("registered as");
-    expect(text).not.toContain("alias used");
-  });
-  test("the old command is logged even when the config fails", () => {
-    const out = Bun.spawnSync([process.execPath, CLI, "runner", "--config", join(dir, "missing.yml")], {
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    expect(out.exitCode).toBe(1);
-    expect(out.stdout.toString()).toContain("alias used: `wboard runner`");
+  test("the old runner command is unknown", () => {
+    expect(runCli(["runner"]).code).toBe(2);
   });
 });

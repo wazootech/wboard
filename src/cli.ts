@@ -27,12 +27,7 @@ function needTask(task: string | undefined): string {
 async function run(command: string, args: string[], values: Values, rest?: string[]): Promise<number> {
   const [task] = args;
   const config = values.config;
-  const { note, harness, agent, url } = values;
-  if (values.phase !== undefined)
-    process.stderr.write("wboard: --phase is now --activity; --phase still works for one release\n");
-  if (values.activity !== undefined && values.phase !== undefined && values.activity !== values.phase)
-    throw new UsageError("give --activity or --phase, not both");
-  const activity = values.activity ?? values.phase;
+  const { note, activity, harness, agent, url } = values;
   const hold = { config, note, activity, harness, agent, url };
   if (command === "ls" && values.watch) {
     if (values.json) throw new ConfigError("--watch does not take --json");
@@ -86,8 +81,8 @@ async function run(command: string, args: string[], values: Values, rest?: strin
     if (task === "verify") return verifyLog(args[1]);
     if (task !== "export") throw new UsageError("wboard log: use export or verify FILE");
     return exportLog({ config, after: values.after, count: values.count, out: values.out });
-  } else if (command === "host" || command === "runner") {
-    await (await import("@/commands/host.ts")).host({ config, alias: command === "runner" });
+  } else if (command === "host") {
+    await (await import("@/commands/host.ts")).host({ config });
     return -1;
   } else if (command === "mcp") {
     await (await import("@/commands/mcp.ts")).mcp({ config });

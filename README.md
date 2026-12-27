@@ -114,6 +114,14 @@ git clone https://github.com/wazootech/wboard && cd wboard
 bun install --frozen-lockfile && bun run ci
 ```
 
+### Upgrading from 0.1.5
+
+The old names of 0.1.1 no longer work:
+
+- Write `wboard host`, `host:` and `--activity` instead of `wboard runner`, `runner:` and `--phase`.
+- Agents call `wboard_runs` instead of `wboard_sessions`.
+- `/v1/runs` replaces `/v1/sessions`, and presence records no longer carry `phase`.
+
 ### Upgrading from 0.1.4
 
 Let live runs finish. Then stop `wboard host`, upgrade, and start it again. On that computer:
@@ -157,17 +165,17 @@ Nothing in `wboard.yml` or the commands changes. Let live runs finish, because 0
 
 ### Upgrading from 0.1.1
 
-| Where                        | 0.1.1           | 0.1.2             |
-| ---------------------------- | --------------- | ----------------- |
-| `ls --json`, a column        | `stage`         | `name`            |
-| `ls --json`, a card          | `stage`         | `column`          |
-| `ls --json`, a holder        | `phase`         | `activity`        |
-| `watch --json`               | `record.phase`  | `record.activity` |
-| Command (old works too)      | `wboard runner` | `wboard host`     |
-| `wboard.yml` (old works too) | `runner:`       | `host:`           |
-| Flag (old works too)         | `--phase`       | `--activity`      |
+| Where                 | 0.1.1           | 0.1.2             |
+| --------------------- | --------------- | ----------------- |
+| `ls --json`, a column | `stage`         | `name`            |
+| `ls --json`, a card   | `stage`         | `column`          |
+| `ls --json`, a holder | `phase`         | `activity`        |
+| `watch --json`        | `record.phase`  | `record.activity` |
+| Command               | `wboard runner` | `wboard host`     |
+| `wboard.yml`          | `runner:`       | `host:`           |
+| Flag                  | `--phase`       | `--activity`      |
 
-The old names that still work do so for one release. If you run your own `wboard serve`, upgrade it with your
+The old names stopped working in 0.1.6. If you run your own `wboard serve`, upgrade it with your
 `wboard host`: a 0.1.2 host reconnects to a 0.1.1 server every minute.
 
 With Bun and no Node on Linux or macOS, `wboard` no longer starts, so `wboard hook` and `wboard mcp` entries in agent
@@ -506,7 +514,7 @@ Stored names did not change: the run table is still called `sessions`, run IDs s
 ### Agents
 
 Add wboard as an MCP server. It gives the agent `wboard_next`, `wboard_claim`, `wboard_update` and `wboard_release`, and
-tells Claude Code and Codex apart by the client name. With a hosted `server:`, it also gives `wboard_runs` (`wboard_sessions` is a deprecated alias of it for one release),
+tells Claude Code and Codex apart by the client name. With a hosted `server:`, it also gives `wboard_runs`,
 `wboard_send`, `wboard_inbox` and `wboard_ack` for messages between sessions, and the read-only `wboard_delegation`
 for a work item's delegations (a session token reads only its own). A session sends as the session it holds a
 work item with, or as its person until it claims one; the sender is never an argument. Claim and update say when messages
@@ -766,10 +774,7 @@ A host reviewer runs on your own machine, so its verdict is advisory: a `MERGE` 
 auto-merge. Without a `runs:` entry for the harness, Start opens the harness as before, and the host refuses review-loop runs. A run
 whose host is disconnected and silent for 30 minutes fails, and the card goes to a person.
 
-The daemon used to be called the runner. `wboard runner` and a `runner:` section still work for one release as aliases of
-`wboard host` and `host:`, and the host writes a line to its stdout each time either is used (in a service unit, its log), so removal after one
-release can be counted from those logs. In wboard, a host is the machine's
-daemon; "runner" is reserved for the Open Factory Spec's sandbox environment definition, which wboard will import as an
+In wboard, a host is the machine's daemon; "runner" is reserved for the Open Factory Spec's sandbox environment definition, which wboard will import as an
 environment.
 
 With `WBOARD_FACTORY=on` and a `factory.yaml` in the work item's repository, the Start menu offers a role select (every

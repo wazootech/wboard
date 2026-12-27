@@ -25,14 +25,13 @@ Usage:
                                     download the org's event log as NDJSON (needs export authorization)
   wboard log verify FILE            check an export offline; prints the first broken seq
   wboard host                       let the board start runs on this machine (see host: in wboard.yml)
-                                    (wboard runner still works as an alias for one release)
   wboard mcp                        run as an MCP server on stdio (tools: next, claim, update, release)
   wboard hook                       for Claude Code hooks and Codex notify: heartbeats for $WBOARD_TASK or an attached session
 
 Options:
   --config PATH     the config file (default: $WBOARD_CONFIG, then ./wboard.yml, then ~/.config/wboard/wboard.yml)
   --note TEXT       one line on what is happening now
-  --activity A      claimed or coding (--phase is the old name, kept for one release)
+  --activity A      claimed or coding
   --harness NAME    claude-code, codex, human (default: $WBOARD_HARNESS or human)
   --agent NAME      the agent acting for you, such as claude (default: $WBOARD_AGENT)
   --session ID      names this session (default: $WBOARD_SESSION or machine:harness);
