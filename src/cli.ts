@@ -42,9 +42,6 @@ async function run(command: string, args: string[], values: Values, rest?: strin
   } else if (command === "watch") {
     (await import("@/commands/watch.ts")).watch({ config, json: values.json });
     return -1;
-  } else if (command === "web") {
-    await (await import("@/commands/web.ts")).web({ config, port: port(values.port, 4800) });
-    return -1;
   } else if (command === "serve") {
     await (
       await import("@/commands/serve.ts")

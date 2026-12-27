@@ -51,7 +51,7 @@ describe("web", () => {
     expect(css).toContain('[data-wz-density="compact"]');
     const page = await (await handle(new Request("http://x/"), { board: async () => emptyBoard() })).text();
     expect(page).toContain('href="tokens.css"');
-    // wboard web has no login, so Feedback sends only the page's path.
+    // Without a login, Feedback sends only the page's path.
     expect(page).toContain('name="wboard-login" content=""');
     expect(page).not.toMatch(/https?:\/\/[^"]*wazoo\.dev/);
   });

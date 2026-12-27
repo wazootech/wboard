@@ -1,7 +1,7 @@
-/** Runs the installed `mcp`, `web`, `hook`, `claim`, and `ls` without `--config`, against the check's servers. */
+/** Runs the installed `mcp`, `hook`, `claim`, and `ls` without `--config`, against the check's servers. */
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { type Launcher, start, watchOutput } from "./package_host.ts";
+import { type Launcher, start } from "./package_host.ts";
 
 /** Checked is the running package check: how to start `wboard`, its folder, its config and its presence server. */
 export interface Checked {
@@ -62,27 +62,12 @@ async function checkMcp(it: Checked): Promise<void> {
   console.log("ok: wboard mcp initialized, listed its tools and claimed");
 }
 
-async function checkWeb(it: Checked): Promise<void> {
-  const web = start(it.launcher, ["web", "--config", it.config, "--port", "0"], it.dir);
-  try {
-    const [, url] = await watchOutput(web).until(/wboard web: (http:\S+)/);
-    const response = await fetch(`${url}/api/board`, { signal: AbortSignal.timeout(20_000) });
-    const board = await response.text();
-    if (!response.ok) throw new Error(`wboard web answered HTTP ${response.status}: ${board}`);
-    expectText("web", board, "app#1");
-    console.log("ok: wboard web served the board");
-  } finally {
-    web.kill();
-  }
-}
-
 /** checkCommands runs each of them once. */
 export async function checkCommands(it: Checked): Promise<void> {
   // Without --config, so the home folder is read as a user's run reads it.
   expectText("ls", (await finish(it, ["ls"])).stdout, "app#1");
   console.log("ok: wboard ls without --config");
   await checkMcp(it);
-  await checkWeb(it);
   const payload = JSON.stringify({ hook_event_name: "SessionStart", session_id: "check" });
   await finish(it, ["hook", "--config", it.config], payload, { WBOARD_TASK: "acme/app#2" });
   await held(it, "hook", "acme/app#2");

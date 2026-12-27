@@ -37,7 +37,6 @@ const HOLD: OptionName[] = ["note", "activity", "harness", "agent", "session", "
 export const COMMANDS: Record<string, readonly OptionName[]> = {
   ls: ["json", "done", "watch", "interval"],
   watch: ["json"],
-  web: ["port"],
   serve: ["port", "host", "org"],
   claim: [...HOLD, "no-assign"],
   attach: [...HOLD, "no-assign", "clear"],

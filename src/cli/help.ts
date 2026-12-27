@@ -9,7 +9,6 @@ Usage:
   wboard watch [--json]             print one line per presence change until stopped (needs server:): time, event,
                                     work item, holder, activity, note, machine, tab-separated, or JSON lines with --json.
                                     Events are held (already held when it connects), claim, renew, release
-  wboard web [--port N]             serve the board at http://127.0.0.1:4800, or the next free port
   wboard claim <work-item>... | -   hold work items (and assign each on GitHub if nobody is); - reads work items from
                                     stdin, one per line (the first field that is a work item), so ls and next pipe in
   wboard attach <owner/repo#N> --session ID
