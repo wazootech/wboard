@@ -19,7 +19,8 @@ const github: Fetch = async (_url, init) =>
   new Headers(init?.headers).get("authorization") === "bearer t-ada"
     ? new Response(YML)
     : new Response("", { status: 401 });
-const server = await startPresenceServer({ org: "acme", hostname: "127.0.0.1", port: 0, verify, fetch: github });
+// An org of its own: the file is kept for a minute per org, and other tests count the reads of theirs.
+const server = await startPresenceServer({ org: "sourceco", hostname: "127.0.0.1", port: 0, verify, fetch: github });
 
 afterEach(() => mock.restore());
 afterAll(() => {
