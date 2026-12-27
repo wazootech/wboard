@@ -33,7 +33,7 @@ afterEach(() => {
 let orgs = 0;
 
 /** world is a hosted board's host terms and Start over a real PresenceObject, and a repository with a factory. */
-function world(switchedOn = true, cloud?: object) {
+function world(switchedOn = true, cloud?: object, runs = HOST.runs) {
   spyOn(console, "warn").mockImplementation(() => {});
   const repo = { factory: "F1", version: "0.2.0", broken: false, own: "" };
   const calls: string[] = [];
@@ -71,7 +71,7 @@ function world(switchedOn = true, cloud?: object) {
   const storage = { sql, transactionSync: sql.transactionSync, kv, setAlarm() {}, deleteAlarm() {} };
   const state = { storage, getWebSockets: () => [], acceptWebSocket() {} } as unknown as DurableObjectState;
   const presence = {
-    runners: async () => [{ ...HOST, roles: true }],
+    runners: async () => [{ ...HOST, runs, roles: true }],
     put: async (input: unknown) => input,
     release: async () => {},
   } as unknown as PresenceClient;
@@ -108,6 +108,16 @@ test("a host Start shows the factory, definition, model, expiry and runs, and gr
   expect(shown.terms?.maxWriteRuns.value).toBeGreaterThan(0);
   expect((await w.actions.terms!({ ...ASK, role: "coder" })).terms?.model.value.chosen).toBe("claude-opus-5-5");
   expect([w.count("delegations"), w.count("sessions")]).toEqual([0, 0]);
+});
+
+test("the terms of a headless Codex run name the model its Start grants", async () => {
+  const w = world(false, undefined, ["codex"]);
+  const codex = { ...ASK, harness: "codex" };
+  const { terms, termsHash } = await w.actions.terms!(codex);
+  expect(terms?.model.value.chosen).toBe("gpt-6-luna");
+  // No host socket is open, so the Start fails when it sends the run, after its grant.
+  await expect(w.actions.start({ ...codex, termsHash: termsHash! })).rejects.toThrow();
+  expect(JSON.parse(w.granted()).granted.model.value.chosen).toBe("gpt-6-luna");
 });
 
 test("with the factory off, the terms still carry the definition hash", async () => {

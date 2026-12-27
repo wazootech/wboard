@@ -10,6 +10,7 @@ export function plainAgent(id: string): AgentAdapter {
   return {
     id,
     agent: id,
+    model: "claude-sonnet-5-5",
     capabilities: { reportsUsage: false, reportsCost: false, runsRoles: false, delivers: true },
     presence: {},
     startRun: templateStart,

@@ -23,9 +23,6 @@ import type { ChangedTerms, StartRequest } from "@/web/actions.ts";
 import type { Internal } from "@/worker/internal.ts";
 import { ourWords } from "@/backend/our-words.ts";
 
-/** HOST_MODEL is the model a writer on a person's host runs on (#256). */
-export const HOST_MODEL = "claude-sonnet-5-5";
-
 /** HostStartDeps is what starting a writer run on one of a person's hosts needs. */
 export interface HostStartDeps {
   session: Session;
@@ -76,8 +73,8 @@ export async function hostStart(
   const { session, adapter, internal } = deps;
   if (session.userId === undefined) throw new Said("sign out and in again to start runs on your hosts");
   const pilot = { userId: session.userId, login: session.login };
-  // A role's model wins over the host default.
-  const model = pick?.model ?? HOST_MODEL;
+  // A role's model wins over the program's own.
+  const model = pick?.model ?? agentFor(place.harness).model;
   const fresh = newRecord({ pilot, task, model, payer: "personal" }, adapter, deps.now());
   // A role is part of the intent: another role on the same model in the same minute is not a double click.
   const bare = pick ? { ...fresh, intentKey: `${fresh.intentKey}|${pick.name}|${pick.promptHash}` } : fresh;

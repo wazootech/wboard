@@ -19,6 +19,8 @@ function sentHook(payload: HookPayload): boolean {
 export const codex: AgentAdapter = {
   id: "codex",
   agent: "codex",
+  // A ChatGPT account may run it; `gpt-5.5` is refused there (#5).
+  model: "gpt-6-luna",
   capabilities: { reportsUsage: true, reportsCost: false, runsRoles: false, delivers: false },
   presence: { ownsClient: (name) => name.includes("codex"), sentHook },
   startRun: startCodex,

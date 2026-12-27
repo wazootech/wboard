@@ -54,6 +54,7 @@ const fake: AgentAdapter = {
   progress,
   id: "fake",
   agent: "fake",
+  model: "fake-1",
   capabilities: { reportsUsage: true, reportsCost: true, runsRoles: true, delivers: true },
   presence: {
     ownsClient: (name) => name.startsWith("fake"),

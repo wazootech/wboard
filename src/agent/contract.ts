@@ -106,6 +106,8 @@ export interface AgentAdapter {
   readonly id: string;
   /** agent is the name the board shows for who acts, as in "claude via ada". */
   readonly agent: string;
+  /** model is what a writer on a person's host runs on when no role names one. It must be one the program can run. */
+  readonly model: string;
   readonly capabilities: AgentCapabilities;
   readonly presence: AgentPresence;
   startRun(start: AgentStart): AgentCommand;
