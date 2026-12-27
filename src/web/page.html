@@ -333,7 +333,7 @@
 
       const token = document.querySelector('meta[name="wboard-token"]').content;
       let runners = [];
-      // Hosted only: what a cloud Start would use (backend, model, payer), or what to fix. Local boards have none.
+      // Hosted only: what a cloud Start would use (backend, model, payer), or what to fix.
       let plan;
       // Hosted, the server names a sign-out address; locally there is nothing to sign out of.
       const signOut = document.querySelector('meta[name="wboard-signout"]').content;
@@ -1785,7 +1785,7 @@
 
       async function refresh() {
         try {
-          // Hosted only: local boards have no start plan to ask for.
+          // Only a page with a sign-out address, a hosted one, has a start plan to ask for.
           const planned = signOut
             ? fetch("api/start-plan")
                 .then((r) => (r.ok ? r.json() : undefined))

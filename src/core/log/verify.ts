@@ -5,7 +5,7 @@ import type { LogEvent, ReadEvent } from "@/core/log/types.ts";
 export type Verification = { ok: true; count: number } | { ok: false; brokenSeq: number; why: BreakReason };
 
 /** BreakReason says what was wrong at the first broken sequence. */
-export type BreakReason = "event_hash" | "prev_hash" | "sequence" | "malformed" | "range";
+export type BreakReason = "event_hash" | "prev_hash" | "sequence" | "malformed";
 
 /**
  * verifyRange recomputes each event's hash and checks each link, starting from the previous hash the range is anchored

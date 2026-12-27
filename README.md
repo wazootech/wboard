@@ -20,7 +20,7 @@ Chrome or Edge; set `CHROME` to its path if it is somewhere else).
 
 1. **Claim** a work item, so everyone sees who has it.
 1. **Start** Claude on it, in the cloud or on your own computer.
-1. A second Claude model **reviews** the pull request, and Claude fixes what it finds, for up to two review rounds.
+1. For a cloud run, or a [headless one](#review-on-your-host) on your computer, a second Claude model **reviews** the pull request, and Claude fixes what it finds, for up to two review rounds.
 1. A **person merges**. Auto-merge is off.
 1. The board **logs** what happened.
 
