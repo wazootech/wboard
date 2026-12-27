@@ -15,6 +15,8 @@ export interface RunResult {
 
 /** Running is one headless run in progress: its exit status and output once it ends, and a way to end it early. */
 export interface Running {
+  /** pid is the program's process ID, when it started. */
+  pid?: number;
   done: Promise<RunResult>;
   /** kill ends the run; `force` also ends a program that ignored being asked. */
   kill(force?: boolean): void;
@@ -59,6 +61,7 @@ export const runProcess: RunProcess = (argv, cwd, env, input) => {
   });
   const exited = () => child.exitCode !== null || child.signalCode !== null;
   return {
+    pid: child.pid,
     done,
     exited,
     output: () => stdout,

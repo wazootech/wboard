@@ -24,6 +24,10 @@ export const IN_THE_WAY = "a folder in the way of the review is left alone; the 
 /** NOT_STARTED is said of any other failure on the host whose text wboard did not write. */
 export const NOT_STARTED = "the run could not finish on this host; the host's log says why";
 
+/** AGENT_LIVES is said when an agent that an earlier run started may still work in the task's folder (#542). */
+export const AGENT_LIVES =
+  "an agent from an earlier run may still work in this folder; the host's log says what to end first";
+
 /** NEVER_BEGAN is said when wboard ended an agent that started but showed no work within its start limit. */
 export const NEVER_BEGAN =
   "the agent did no work in 10 minutes and was ended; check it runs commands on this host, then start again";

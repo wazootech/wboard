@@ -1,6 +1,7 @@
 import { agentFor } from "@/agent/registry.ts";
 import type { Config } from "@/config/types.ts";
 import { failureSaid } from "@/host/failures.ts";
+import type { LiveAgents } from "@/host/live-agents.ts";
 import { ARGV_MAX, HEARTBEAT_MS, type RunProcess, type Running } from "@/host/headless.ts";
 import { placeTask } from "@/host/plan.ts";
 import type { ReviewCheckout } from "@/host/review-clone.ts";
@@ -25,6 +26,8 @@ export interface RunDeps extends PrepDeps {
   process: RunProcess;
   /** running holds the runs in progress by ID, so a stop can end one. */
   running: Map<string, Running>;
+  /** agents knows which agents still run in a work folder, those of a host that was killed included (#542). */
+  agents?: LiveAgents;
   /** stopped holds each run being prepared by ID, true once the server ended it, so it never launches (#374). */
   stopped?: Map<string, boolean>;
   /**
@@ -60,6 +63,9 @@ export async function handleRun(message: RunMessage, deps: RunDeps): Promise<Hos
   let clone: ReviewCheckout | undefined;
   try {
     const place = placeTask({ org: deps.config.org, host: section }, message.task, deps.exists);
+    // A reviewer gets a folder of its own.
+    const shared = message.role.kind !== "reviewer";
+    if (shared) deps.agents?.refuse(place.worktree);
     const alive = () => deps.report({ type: "status", id, state: "running" });
     // A reviewer reports first: the server answers a run it ended with a stop, which can land while its material is read.
     const reading = readying(message, deps);
@@ -97,13 +103,16 @@ export async function handleRun(message: RunMessage, deps: RunDeps): Promise<Hos
     const folders = emptyFolders(start.emptyFolders);
     const given = { ...start.env, ...folders.env, WBOARD_RUN: id, WBOARD_ROLE: message.role.kind, ...env };
     const said = (line: string) => deps.log(`${id} on ${place.task}: ${line}`);
-    const watched = watchRun(deps.process(argv, cwd, given, input), agent, said, deps.limits);
+    const child = deps.process(argv, cwd, given, input);
+    if (shared) deps.agents?.add(place.worktree, id, child.pid);
+    const watched = watchRun(child, agent, said, deps.limits);
     const { running } = watched;
     deps.running.set(id, running);
     alive();
     const heartbeat = setInterval(alive, HEARTBEAT_MS);
     const result = await running.done.finally(() => {
       clearInterval(heartbeat);
+      deps.agents?.drop(id);
       folders.remove();
     });
     const seconds = Math.max(0, Math.round((Date.now() - began) / 1000));
