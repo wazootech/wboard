@@ -164,7 +164,7 @@ test("after a costly run, the refused retry is previewed, then superseded with f
   expect(w.store.forTask(TASK).filter((r) => r.delegation === next!.id)).toHaveLength(1);
 });
 
-/** openOnOtherModel opens a delegation that allows only "other", which a host run on HOST_MODEL would widen. */
+/** openOnOtherModel opens a delegation that allows only "other", which a host run on its program's model would widen. */
 function openOnOtherModel(w: ReturnType<typeof startWorld>) {
   expect(startGrant(w.grants, wanted(w, { model: "other" })).kind).toBe("new");
   finish(w);

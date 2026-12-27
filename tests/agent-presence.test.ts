@@ -9,7 +9,7 @@ import { planLaunch } from "@/host/plan.ts";
 import { hostStart } from "@/hosted/host-start.ts";
 import type { PresenceClient } from "@/presence/client.ts";
 import type { PresenceInput } from "@/presence/types.ts";
-import { hostWorld, TASK } from "./fixtures/host-world.ts";
+import { hostWorld, RUNS, TASK } from "./fixtures/host-world.ts";
 
 const NAMES = ["TASK", "SESSION", "HARNESS", "AGENT"].map((name) => `WBOARD_${name}`);
 const clear = () => [...NAMES, "CLAUDE_CODE_BRIDGE_SESSION_ID"].forEach((name) => delete process.env[name]);
@@ -79,6 +79,20 @@ test("a headless run's lease is held by the agent of its harness", async () => {
     await hostStart(world.starts, { login: "ada", machine: "box", harness }, TASK).catch(() => {});
     await world.settle();
     expect(world.leases[0]).toMatchObject({ harness, agent });
+  }
+});
+
+test("a run without a role asks for a model its own program can run", async () => {
+  const runs = { ...RUNS, codex: ["codex", "exec"] };
+  for (const [harness, model] of [
+    ["claude-code", "claude-sonnet-5-5"],
+    ["codex", "gpt-6-luna"],
+  ] as const) {
+    const world = hostWorld(() => "WBOARD: BLOCKED x", {}, runs);
+    await hostStart(world.starts, { login: "ada", machine: "box", harness }, TASK);
+    await world.settle();
+    expect(world.records()[0]).toMatchObject({ harness, model });
+    expect(world.launched[0]?.argv).toContain(model);
   }
 });
 

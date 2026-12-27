@@ -1,6 +1,7 @@
 import { newRecord } from "@/backend/records.ts";
 import { Said } from "@/core/scm/transient.ts";
-import { HOST_MODEL, type HostStartDeps, startOnHost } from "@/hosted/host-start.ts";
+import { agentFor } from "@/agent/registry.ts";
+import { type HostStartDeps, startOnHost } from "@/hosted/host-start.ts";
 import { startReads } from "@/hosted/note-repository.ts";
 import { forRole } from "@/hosted/role-terms.ts";
 import type { TermsReply, TermsRequest } from "@/web/actions.ts";
@@ -15,7 +16,12 @@ export async function hostTerms(deps: HostStartDeps, request: TermsRequest): Pro
   let reply: TermsReply = { fix: "This host opens the harness with no delegation, so there are no terms." };
   const look: HostStartDeps["look"] = async (place, pick) => {
     const pilot = { userId: deps.session.userId!, login: deps.session.login };
-    const wanted = { pilot, task: request.task, model: pick?.model ?? HOST_MODEL, payer: "personal" as const };
+    const wanted = {
+      pilot,
+      task: request.task,
+      model: pick?.model ?? agentFor(place.harness).model,
+      payer: "personal" as const,
+    };
     const run = { ...newRecord(wanted, deps.adapter, deps.now()), harness: place.harness };
     const reads = startReads(deps.note, request.task);
     const definition = await deps.stamp?.(request.task, pick?.sha, reads.own);
