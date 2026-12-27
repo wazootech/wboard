@@ -146,8 +146,8 @@ no one-click deploy yet ([#178](https://github.com/wazootech/wboard/issues/178))
      Without cloud runs, Read is enough for Contents and Pull requests.
 
 1. Install the App on the org, with access to `.github` and every repository the board shows.
-1. On the App's page, copy the client ID and generate a client secret. Run `openssl rand -hex 32` for the session
-   secret. Then set all three; each command asks for the value and takes effect at once:
+1. On the App's page, copy the client ID and generate a client secret. Run `openssl rand -hex 32` to make
+   `SESSION_SECRET`. Then set all three; each command asks for the value and takes effect at once:
 
    ```sh
    bunx wrangler secret put GITHUB_CLIENT_ID
