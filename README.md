@@ -338,7 +338,8 @@ model the org allows. For now, the org's key pays for every cloud run, and each 
 
 A cloud run works as the person who pressed Start. It gets their short-lived GitHub token through Managed Agents'
 git proxy and a vault credential, so the token never enters the sandbox. Its goal is a pull request that closes the
-issue with CI green, and it ends its last message with `WBOARD: DONE <pull request>` or `WBOARD: BLOCKED <reason>`.
+issue with CI green, apart from checks GitHub cancelled before they ran, and it ends its last message with
+`WBOARD: DONE <pull request>` or `WBOARD: BLOCKED <reason>`.
 Every minute the Worker reads each live run: it records state and spend, renews the work item's claim, and once the
 run ends, releases the claim and deletes the run's vault.
 The same pass pushes queued messages to the run or its work item into the cloud run, one message each, marked as

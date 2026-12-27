@@ -42,6 +42,16 @@ export const CONFLICT_LINES: string[] = [
   "the checks again and push. Never rebase or force-push.",
 ];
 
+/**
+ * CANCELLED_LINES tell a session that a check GitHub cancelled before it ran anything is not its failure (#168). Only
+ * the report changes: the merge gate still does not count that check as green.
+ */
+export const CANCELLED_LINES: string[] = [
+  "A check that GitHub cancelled before any of its steps ran is not a failure of your work, and you may not be",
+  "able to run it again. If every other check passed, report DONE, and name the cancelled checks above that line.",
+  "A check that failed, or was cancelled after a step ran, still has to pass. If every check was cancelled, report BLOCKED.",
+];
+
 /** DELIVER_LINE is the line an agent ends with when the host is to deliver its work (#399). */
 export const DELIVER_LINE = "WBOARD: DELIVER";
 
@@ -68,6 +78,7 @@ export const cloudFixLines = (budgetCents: number): string[] => [
   "",
   "Done when: every BLOCKING finding is fixed, the branch is pushed, and its CI is green.",
   ...CONFLICT_LINES,
+  ...CANCELLED_LINES,
   "End your final message with exactly one of these lines:",
   "WBOARD: DONE <the pull request URL>",
   "WBOARD: BLOCKED <one line on what you need from a person>",
@@ -111,6 +122,7 @@ export function goalFor(task: string, branch: string, budgetCents: number, hostD
     "push to the branch before you report done: an open pull request with green CI is not done while one remains.",
     "`gh` is signed in through GH_TOKEN; use it to read the issue and to open the pull request.",
     ...CONFLICT_LINES,
+    ...CANCELLED_LINES,
     "",
     ...budgetLines(budgetCents),
     "Spend it on the change, not on polishing notes.",
