@@ -118,12 +118,14 @@ bun install --frozen-lockfile && bun run ci
 
 Let live runs finish. Then stop `wboard host`, upgrade, and start it again. On that computer:
 
-- A `codex` entry under `host.runs` works differently. wboard sets the sandbox itself and refuses full access, your own
-  `config.toml` is not read, and the host commits, pushes and opens the pull request for Codex. No real Codex run has
-  gone through wboard yet, so treat it as a trial. See [Review on your host](#review-on-your-host).
-- If a host is killed while an agent works, that agent can keep running. The next Start of the same work item is now
-  refused until the agent ends. The host's log says which process to look at.
-- A writer no longer reports itself blocked by a check that GitHub cancelled before it ran.
+- A `codex` entry under `host.runs` works differently. wboard sets the model and the sandbox itself, also over a model
+  the entry names, and refuses full access. Your own `config.toml` is not read, and the host commits, pushes and opens
+  the pull request for Codex. No real Codex run has gone through wboard yet, so treat it as a trial. See
+  [Review on your host](#review-on-your-host).
+- If a host is killed while an agent it started from a `runs:` entry works, that agent can keep running. The next Start
+  of the same work item is now refused until the agent ends. The host's log says which process to look at.
+- A writer is now told not to report itself blocked because GitHub cancelled some checks before they ran. It still does
+  when every check was cancelled.
 - Team review requests no longer disappear when your token lacks another permission, such as `read:project`.
 
 ### Upgrading from 0.1.3
