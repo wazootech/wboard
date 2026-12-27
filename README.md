@@ -6,7 +6,7 @@ GitHub stays the source of truth for work items. wboard adds presence on top: wh
 run in, what it is doing (its activity), and a one-line note on what they are doing. It also suggests what to pick up next, and can
 start a coding run on one of your machines from a button.
 
-Owner: [@EthanThatOneKid](https://github.com/EthanThatOneKid). Status: design, pre-release.
+Owner: [@EthanThatOneKid](https://github.com/EthanThatOneKid). Status: early, first release due by the end of 2026.
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/web-light.png" />
@@ -15,6 +15,23 @@ Owner: [@EthanThatOneKid](https://github.com/EthanThatOneKid). Status: design, p
 
 The picture uses a made-up board. To draw it again after changing the web view, run `bun run screenshots` (it needs
 Chrome or Edge; set `CHROME` to its path if it is somewhere else).
+
+## What it does
+
+1. **Claim** a work item, so everyone sees who has it.
+1. **Start** Claude on it, in the cloud or on your own computer.
+1. For a cloud run, or a [headless one](#review-on-your-host) on your computer, a second Claude model **reviews** the pull request, and Claude fixes what it finds, for up to two review rounds.
+1. A **person merges**. Auto-merge is off.
+1. The board **logs** what happened.
+
+To begin, [join a board](#join-a-board). [Start](#start) covers your own computer, and
+[Cloud runs](#cloud-runs-who-pays-and-which-model) covers the cloud.
+
+**Advanced:** [your own board](#run-your-own-board), [scripts](#scripts), [MCP and hooks](#agents),
+[waivers](#waivers), and [messages](#how-soon-a-message-arrives).
+
+**Experimental:** [Codex runs](#review-on-your-host), which nobody has run from start to end yet, and factory roles,
+which are off on the hosted board.
 
 ## Get started
 
@@ -781,7 +798,7 @@ whose host is disconnected and silent for 30 minutes fails, and the card goes to
 In wboard, a host is the machine's daemon; "runner" is reserved for the Open Factory Spec's sandbox environment definition, which wboard will import as an
 environment.
 
-With `WBOARD_FACTORY=on` and a `factory.yaml` in the work item's repository, the Start menu offers a role select (every
+Factory roles are experimental and off by default. With `WBOARD_FACTORY=on` and a `factory.yaml` in the work item's repository, the Start menu offers a role select (every
 worker but the foreman). A role starts on a host only, runs on the role's own model, and the host delivers the
 worker's instructions ahead of wboard's prompt. A cloud Start with a role is refused.
 

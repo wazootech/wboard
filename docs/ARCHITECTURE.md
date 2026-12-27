@@ -36,7 +36,7 @@ orphan runs, author verdicts, unnamed payers, or receiptless merges (#197).
 
 Version 1 ships when wboard has carried at least one real wboard issue through the full loop on
 itself, including one failed or retried run and one verdict that blocked or changed a merge, with
-the whole trail exportable from the log (#197, #195). Automated review and auto-merge belong in the
+the whole trail verifiable in the log (#197, #195). Automated review and auto-merge belong in the
 MVP proof, including wboard merging and deploying itself, under the gate rules and proof
 preconditions in section 9 (#140, #157).
 
@@ -583,7 +583,7 @@ from the log alone, while liveness and lease-expiry endings also need the lease 
 
 Each event carries a previous-hash over the prior event hash plus this event's metadata and content
 hashes. Verification recomputes a cursor range and reports the first sequence where the chain
-breaks, detecting silent deletion, insertion, and reordering from an export. The hashed field list is in
+breaks, detecting silent deletion, insertion, and reordering. The hashed field list is in
 [`event-log.md`](event-log.md). The hash function and
 field list follow #194 canonicalization, and heartbeats never enter the chain (#195, #194). The log
 carries metadata and content hashes, not full bodies, and dense session data stays with the session
@@ -594,18 +594,14 @@ future Vercel adapter mirrors metadata only (#195, #198).
 Redaction is only a superseding tombstone naming the redacted sequence, actor, time, field names,
 and a metadata-safe reason category. The body outside the log is deleted or made inaccessible and
 its salt destroyed. Named sensitive metadata, including why text, labels, free-text decision detail,
-and disclosing evidence pointers, reads on every path, including export and operator tooling, only
+and disclosing evidence pointers, reads on every path, including operator tooling, only
 as placeholders. Sequence, previous-hash, event hash, and non-sensitive metadata remain, so
 verification still detects tampering across the tombstone. Erasing redacted values is the sole
 exception to no event rewrite, and it never changes sequence, hashes, or non-sensitive fields
 (#195).
 
-Export requires an org member holding a named export authorization for that org, granted and revoked
-as a recorded authorization, never inferred from membership, board access, or operator access.
-Non-members and unauthorized members cannot export. Each export records member, org, cursor range,
-and time (#195). Decision rows record decision, reason, evidence, and result, corrected by
-supersession. Why text and labels are metadata-visible to anyone who may read metadata or an
-authorized export, so writers must not place body content, participants-only content, secrets, or
+Nothing exports the log since 0.1.6. An org owner can verify it in place. Decision rows record decision, reason, evidence, and result, corrected by
+supersession. Why text and labels are metadata-visible to anyone who may read metadata, so writers must not place body content, participants-only content, secrets, or
 private material there. Unsafe detail belongs behind an evidence pointer or content hash, and the
 schema body-field rejection does not excuse copying bodies into why text or labels (#195).
 
@@ -616,7 +612,7 @@ and #195 owns the enumerated kind, terminal code, and failure reason lists. Lega
 alias for kind that writers never write, decision rows write activity and never phase, and blocked
 records as an activity change (#195, #90). Unknown kind, terminal_code, failure_reason, or activity
 values are preserved exactly, marked unknown, skipped in derivation with the skipped count reported,
-and round-tripped unchanged by export. Unknown values are never retryable read errors, never a pass,
+and kept unchanged. Unknown values are never retryable read errors, never a pass,
 never completed, and never clean (#195).
 
 Projection soundness is enforced server-side where projections are computed and served, not as a
