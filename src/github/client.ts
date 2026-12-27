@@ -39,7 +39,7 @@ const withoutTeams = (query: string): string => query.replaceAll(` ${TEAM_FRAGME
 
 /** createGitHub returns a GraphQL client for api.github.com. */
 export function createGitHub(token: string, fetcher: Fetch = fetch): GitHub {
-  // Once a query has been rejected for team fields, every later query is sent without them.
+  // Once a query works only without its team fields, every later query is sent without them.
   let teamsDenied = false;
   const send = async (query: string, variables: Record<string, unknown>): Promise<unknown> => {
     if (teamsDenied) query = withoutTeams(query);
@@ -58,10 +58,12 @@ export function createGitHub(token: string, fetcher: Fetch = fetch): GitHub {
     if (typeof body !== "object" || body === null) throw new GitHubError("GitHub GraphQL returned no JSON object");
     const { data, errors } = body as { data?: unknown; errors?: { message?: unknown; type?: unknown }[] };
     // A classic token without `read:org` makes GitHub reject team fields. Ask again without them, so team review
-    // requests are just not counted and the board still reads.
+    // requests are just not counted and the board still reads. The same error can be about another scope, such as
+    // `read:project`; then this retry fails too, and later queries keep their team fields.
     if (errors?.some((error) => error.type === "INSUFFICIENT_SCOPES") && query.includes(TEAM_FRAGMENT)) {
+      const data = await send(withoutTeams(query), variables);
       teamsDenied = true;
-      return send(query, variables);
+      return data;
     }
     // A GitHub App token cannot see items in repos the App is not installed on. GitHub still answers, with those
     // items set to null and a FORBIDDEN error each; skip them so the board shows what the token can see.
