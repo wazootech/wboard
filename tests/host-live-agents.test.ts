@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { handleStart, type StartDeps } from "@/commands/host.ts";
 import { AGENT_LIVES } from "@/core/scm/host-failures.ts";
 import { runProcess } from "@/host/headless.ts";
-import { LiveAgents, type Proc, type Probe } from "@/host/live-agents.ts";
+import { family, LiveAgents, type Proc } from "@/host/live-agents.ts";
 import { handleRun, type RunDeps } from "@/host/run.ts";
 import { alive } from "@/host/open-runs.ts";
 import { type SeenFile, seenFile } from "@/host/seen.ts";
@@ -22,7 +22,7 @@ function memory(): SeenFile {
   let saved: string[] = [];
   return { load: () => saved, save: (entries) => void (saved = entries) };
 }
-const probe = (found?: Proc[], alive = true): Probe => ({ alive: () => alive, family: () => found });
+const probe = (found?: Proc[]) => () => found;
 const proc = (pid: number, started: number, parent = 1): Proc => ({ pid, parent, started });
 
 test("a restarted host refuses a folder while the agent left there runs, and takes it once it ended", async () => {
@@ -99,11 +99,11 @@ test.skipIf(process.platform !== "win32")(
 test("a process is the agent, or its child, only by when it started", () => {
   const at = 10 * MINUTE;
   const later = at + 2 * MINUTE;
-  const refused = (found?: Proc[], alive = true) => {
+  const refused = (found: Proc[]) => {
     const file = memory();
     new LiveAgents(file).add(FOLDER, "hr_1", 7, at);
     try {
-      new LiveAgents(file, probe(found, alive)).refuse(FOLDER);
+      new LiveAgents(file, probe(found)).refuse(FOLDER);
     } catch (error) {
       return Number(/process (\d+)/.exec((error as Error).message)![1]);
     }
@@ -118,10 +118,32 @@ test("a process is the agent, or its child, only by when it started", () => {
   expect(refused([proc(7, later), proc(9, at, 7)])).toBe(9);
   // An older child is of an earlier process with that ID.
   expect(refused([proc(9, at - 2 * MINUTE, 7)])).toBeUndefined();
-  // The system does not say: a live process counts.
-  expect(refused(undefined)).toBe(7);
-  expect(refused(undefined, false)).toBeUndefined();
 });
+
+test("not knowing whether the agent runs refuses, and keeps the record for the next Start", () => {
+  const file = memory();
+  const agents = new LiveAgents(file, probe());
+  agents.add(FOLDER, "hr_1", 7);
+  for (let i = 0; i < 2; i++) expect(() => agents.refuse(FOLDER)).toThrow("could not tell whether process 7");
+  expect(file.load()).toHaveLength(1);
+});
+
+test("a folder is the same however it is spelled", () => {
+  const file = memory();
+  const agents = new LiveAgents(file, probe([proc(7, 0)]));
+  agents.add(FOLDER, "hr_1", 7);
+  expect(() => agents.refuse(join(FOLDER, "..", "wboard-7"))).toThrow();
+  const upper = () => agents.refuse(FOLDER.toUpperCase());
+  if (process.platform === "win32") expect(upper).toThrow();
+  else expect(upper).not.toThrow();
+});
+
+test("the system says when a process started, and that a missing one is gone", () => {
+  const self = family(process.pid)?.find((one) => one.pid === process.pid);
+  // Near enough that a wrong time zone would show.
+  expect(Math.abs(self!.started - (Date.now() - process.uptime() * 1000))).toBeLessThan(MINUTE);
+  expect(family(999_999_999)).toEqual([]);
+}, 30_000);
 
 const message = (kind: string) =>
   ({ type: "run", id: "hr_2", task: "acme/app#7", harness: "claude-code", role: { kind }, by: "ada" }) as RunMessage;

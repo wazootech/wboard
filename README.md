@@ -117,7 +117,7 @@ bun install --frozen-lockfile && bun run ci
 ### Upgrading from 0.1.4
 
 If a host is killed while an agent works, that agent can keep running. The next Start of the same work item is now
-refused on that computer until the agent ends. The host's log names the process to end.
+refused on that computer until the agent ends. The host's log says which process to look at.
 
 ### Upgrading from 0.1.3
 
