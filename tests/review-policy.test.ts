@@ -77,7 +77,7 @@ describe("DEFAULT_ALWAYS_HUMAN", () => {
     ["src/worker/**", "src/worker/leases.ts"],
     ["src/core/definition/**", "src/core/definition/build.ts"],
     ["src/core/delegation/**", "src/core/delegation/sign.ts"],
-    ["src/core/log/**", "src/core/log/export.ts"],
+    ["src/core/log/**", "src/core/log/verify.ts"],
     ["src/core/proc/**", "src/core/proc/spawn.ts"],
     ["src/core/scm/**", "src/core/scm/fact.ts"],
     ["src/core/seal/**", "src/core/seal/rollup.ts"],

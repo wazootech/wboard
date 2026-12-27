@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { project, projectionOf } from "@/core/delegation/project.ts";
-import { exportLines, verifyExport } from "@/core/log/export.ts";
+import { verifyRange } from "@/core/log/verify.ts";
 import { eventHash, genesisHash } from "@/core/log/hash.ts";
 import { itemFields, itemFromFields } from "@/core/scm/event-ref.ts";
 import type { RepoRef } from "@/core/scm/types.ts";
@@ -58,12 +58,10 @@ describe("settled records and repository references (#250)", () => {
     expect(verdictContentHash(JSON.parse(JSON.stringify(stored)))).toBe(REFERRED.verdict);
     expect(fieldsRefusal(record)).toBe(fieldsRefusal(golden.goldenVerdict(false)));
     const event = { ...golden.goldenEvent(true), seq: 1, id: "evt_1", prev_hash: genesisHash("acme") };
-    const header = { format: "wboard-event-export" as const, schema_version: 1, org: "acme", from_seq: 1, to_seq: 1 };
-    const text = exportLines({ ...header, anchor_prev_hash: event.prev_hash, exported_by: "p", exported_at: 1 }, [
-      { ...event, event_hash: eventHash(event) },
-    ]);
-    expect(verifyExport(text)).toEqual({ ok: true, count: 1 });
-    expect(verifyExport(text.replace('"item_id":"7"', '"item_id":"8"')).ok).toBe(false);
+    const hashed = { ...event, event_hash: eventHash(event) };
+    expect(verifyRange([hashed], event.prev_hash)).toEqual({ ok: true, count: 1 });
+    const edited = JSON.parse(JSON.stringify(hashed).replace('"item_id":"7"', '"item_id":"8"'));
+    expect(verifyRange([edited], event.prev_hash).ok).toBe(false);
   });
 
   test("a carry keeps the old record's references, and neither adds nor changes one", () => {

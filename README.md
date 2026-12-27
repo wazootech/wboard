@@ -116,6 +116,9 @@ bun install --frozen-lockfile && bun run ci
 
 ### Upgrading from 0.1.5
 
+`wboard log export` and `wboard log verify` are gone, with the route they used. An org owner can still check the stored
+log with `GET /<org>/v1/events/verify`.
+
 `wboard web` is gone. Use your org's hosted board, or `wboard ls --watch` in a terminal.
 
 The old names of 0.1.1 no longer work:

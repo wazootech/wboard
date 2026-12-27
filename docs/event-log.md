@@ -1,6 +1,6 @@
 # Event log: canonical form and hashing
 
-The per-org append-only log (#195) hashes every event the same way, so an export can be verified offline. The code is
+The per-org append-only log (#195) hashes every event the same way, so any range can be verified. The code is
 in `src/core/log/`: `enums.ts` and `types.ts` (the envelope), `canonical.ts`, `hash.ts`, and `verify.ts`.
 
 - **Canonical form.** RFC 8785 JSON: keys sorted by UTF-16 code unit, no whitespace, UTF-8. The envelope holds only
@@ -111,7 +111,7 @@ Worker's caller sees an error, not an HTTP 500), and a retried cron call finds n
   expiry, and the sweep never emit.
 - **Salt.** Each message gets a 32-byte salt in `message_salts`, beside the body and apart from the record, so no board
   response or log event carries it. The spec put the salt in the record; it stays outside because a record is shown on
-  the board. `MessageStore.salt(id)` reads it, and no route exposes it until the export and verify slice does. The sweep
+  the board. `MessageStore.salt(id)` reads it, and no route exposes it. The sweep
   deletes it with the message, so a `message_sent` hash can be checked only while the body is kept (30 days). A body with
   a lone surrogate cannot be hashed, so the API answers 400 with the reason and writes nothing.
 - `RunStore.update`: `verdict_recorded` (verdict, round and the reviewed head SHA, with no `verdict_id`: it is the reviewer's own verdict,
@@ -206,22 +206,11 @@ item, and `supersedes_seq` is the grant's event. It has no sensitive fields.
   head, and a missing scope aging into failure needs the clock of the read, so neither is rebuilt.
 - Nothing calls `capture` outside tests yet (slice D does).
 
-## Export and authorization (#237)
+## Verifying the stored log (#237)
 
-- **Export.** `GET /<org>/v1/events/export?after=<seq>&limit=<n>` (n at most 5,000) returns NDJSON
-  (`src/worker/export-route.ts`, `export-log.ts`). Line one is a header: `format`, `schema_version`, `org`, `from_seq`,
-  `to_seq` (`from_seq - 1` for an empty page), `anchor_prev_hash`, `exported_by`, `exported_at`. The events follow as
-  stored, with sensitive fields joined in. Each page appends `export_recorded` (`from_seq`, `to_seq`, `count`) in the
-  same transaction, so it is the first event of the next page.
-- **Authorization.** Only a member holding an export authorization may export. `PUT` or `DELETE`
-  `/<org>/v1/events/export/grants/<profile>` grants or revokes it, and only a GitHub org owner (`isOrgOwner`) may call
-  it. Each change is an `export_authorization_granted` or `export_authorization_revoked` event with the member in
-  `detail`; the holder set is a projection of those events. Membership, board access, operator access, and being an org
-  owner never imply it.
-- **Verify.** `wboard log export [--after SEQ] [--count N] [--out FILE]` and `wboard log verify FILE`. `verifyExport`
-  checks the header against what the file holds (the first `seq` is `from_seq` and the count is
-  `to_seq - from_seq + 1`, so an empty or tail-cut file breaks with `range`), then runs `verifyRange` from
-  `anchor_prev_hash`. `verifyRange` also treats a `seq` below 1 as malformed. It prints the first broken `seq`.
+Members could export the log until 0.1.5. Nothing exports it now. The kinds `export_recorded`,
+`export_authorization_granted` and `export_authorization_revoked` stay, so older events still read.
+
 - **Stored hashes.** `GET /<org>/v1/events/verify`, for a GitHub org owner, recomputes every stored hash and signature:
   events (with their chain and sensitive digests), verdicts, seals, delegations, waivers, and withdrawals. It writes
   nothing and answers counts and failed IDs only, at most 100 per type, with how many records carry a repository

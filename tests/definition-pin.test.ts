@@ -7,7 +7,6 @@ import { cloudStart } from "@/hosted/cloud-start.ts";
 import { currentStamp } from "@/hosted/definition-stamp.ts";
 import { type HostStartDeps, hostStart } from "@/hosted/host-start.ts";
 import { TermsChanged } from "@/hosted/start-reserve.ts";
-import { exportPage } from "@/worker/export-log.ts";
 import { reserveStart } from "@/worker/reserve.ts";
 import { FakeAdapter } from "./fixtures/fake-adapter.ts";
 import { startWorld } from "./fixtures/start-world.ts";
@@ -41,12 +40,7 @@ test("a run carries its delegation's hash and so does its run_claimed event", as
   const [run] = w.store.forTask(TASK);
   const granted = w.delegations.forTask(TASK)[0]!.granted;
   expect(run!.definition).toEqual({ hash: granted.definitionHash!, envelope: granted.envelopeHash! });
-  const page = exportPage(w.log, "acme", `prof_${"a".repeat(8)}-aaaa-aaaa-aaaa-${"a".repeat(12)}`, 0, 1000, w.now.at);
-  const events = (page ?? "")
-    .split("\n")
-    .filter(Boolean)
-    .slice(1)
-    .map((line) => JSON.parse(line) as { kind: string; definition_hash: string | null });
+  const events = w.log.range(0, 1000);
   expect(events.find((e) => e.kind === "run_claimed")?.definition_hash).toBe(granted.definitionHash!);
 });
 

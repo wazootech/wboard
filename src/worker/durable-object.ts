@@ -9,8 +9,7 @@ import { ORG_HEADER } from "@/worker/route.ts";
 import { rememberUser } from "@/worker/known-users.ts";
 import { adoptOnce } from "@/worker/message-adopt.ts";
 import { handleProfile, PROFILE_PATH, profileFor } from "@/worker/profile.ts";
-import { handleEventsApi } from "@/worker/export-deps.ts";
-import { isExportApi } from "@/worker/export-route.ts";
+import { handleEventsApi, VERIFY_PATH } from "@/worker/events-api.ts";
 import { kvProfiles } from "@/worker/profiles.ts";
 import { handleLeases, LEASES_PATH } from "@/worker/leases.ts";
 import type { MessageStore } from "@/worker/messages.ts";
@@ -168,10 +167,10 @@ export class PresenceObject {
         presence: (inner, who) => this.hub.fetchAs(inner, who.login, profiles.of(who)),
       });
     }
-    if (isExportApi(path)) {
-      const host = { org: this.orgName, log: () => this.events(), ...this.env, identify: this.identify };
-      return handleEventsApi(request, { ...host, storage: this.ctx.storage }).catch(orUnavailable);
-    }
+    if (path === VERIFY_PATH)
+      return handleEventsApi(request, { ...this.env, org: this.orgName, storage: this.ctx.storage }).catch(
+        orUnavailable,
+      );
     if (isMessagesApi(path)) return handleMessagesApi(request, api(this.identify)).catch(orUnavailable);
     if (path.startsWith(LEASES_PATH)) return handleLeases(request, this.hub);
     if (path.startsWith(SPEND_PATH)) return handleSpend(request, this.spend(), this.events());
