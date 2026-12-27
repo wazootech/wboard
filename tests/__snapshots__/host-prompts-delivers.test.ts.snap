@@ -12,6 +12,9 @@ push to the branch before you report done: an open pull request with green CI is
 If no checks start after a push, read \`gh pr view <number> --json mergeable\`. If it says CONFLICTING, run
 \`git fetch origin\`, merge \`origin/main\` into your branch, resolve the conflicts so that both changes survive, run
 the checks again and push. Never rebase or force-push.
+A check that GitHub cancelled before any of its steps ran is not a failure of your work, and you may not be
+able to run it again. If every other check passed, report DONE, and name the cancelled checks above that line.
+A check that failed, or was cancelled after a step ran, still has to pass.
 
 Your budget is $5. Commit and push working changes to the branch before about 80% of it
 ($4) is spent: the session is stopped at the cap, and unpushed work is lost.
@@ -45,6 +48,9 @@ Done when: every BLOCKING finding is fixed, the branch is pushed, and its CI is 
 If no checks start after a push, read \`gh pr view <number> --json mergeable\`. If it says CONFLICTING, run
 \`git fetch origin\`, merge \`origin/main\` into your branch, resolve the conflicts so that both changes survive, run
 the checks again and push. Never rebase or force-push.
+A check that GitHub cancelled before any of its steps ran is not a failure of your work, and you may not be
+able to run it again. If every other check passed, report DONE, and name the cancelled checks above that line.
+A check that failed, or was cancelled after a step ran, still has to pass.
 End your final message with exactly one of these lines:
 WBOARD: DONE <the pull request URL>
 WBOARD: BLOCKED <one line on what you need from a person>
