@@ -1,6 +1,7 @@
 import { CLOUD_HARNESS } from "@/backend/records.ts";
 import type { McpDeps } from "@/hosted/mcp.ts";
 import type { OAuthApp } from "@/hosted/oauth.ts";
+import { refusePilot } from "@/hosted/pilot-member.ts";
 import type { Tool } from "@/mcp/protocol.ts";
 import { createTools } from "@/mcp/tools.ts";
 import { createPresenceClient } from "@/presence/client.ts";
@@ -22,19 +23,22 @@ const BASE = "https://presence.internal";
 
 /**
  * sessionTools opens a session token for `org` and returns the tools it may use, every call made as that session. It
- * returns undefined for a token that does not open for this org, and a 401 for a session the registry says has ended.
+ * returns undefined for a token that does not open for this org, a 401 for a session the registry says has ended, and a 403
+ * once its pilot has left the org.
  */
 export async function sessionTools(
   org: string,
   token: string,
   app: OAuthApp,
-  host: Pick<McpDeps, "presence" | "now">,
+  host: Pick<McpDeps, "presence" | "now" | "stillMember">,
 ): Promise<Tool[] | Response | undefined> {
   const claim = await openSessionToken(app.sessionKey, token, host.now());
   if (!claim || claim.org !== org) return undefined;
   const stub = host.presence(org);
   const check = await forwardAsSession(stub, org, claim, "/check", { method: "GET" });
   if (check.status !== 204) return Response.json({ error: "this run has ended" }, { status: 401 });
+  const refused = await refusePilot(org, claim, host.stillMember);
+  if (refused) return refused;
   const fetcher = sessionFetch(stub, org, claim);
   // The inner APIs ignore this token: the PresenceObject trusts the claim the Worker forwards with each call.
   const presence = createPresenceClient(BASE, "session", fetcher);
