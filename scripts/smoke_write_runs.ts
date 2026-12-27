@@ -31,15 +31,15 @@ export async function driveWriteRuns(mf: Miniflare, secret: string): Promise<voi
       startedAt: Date.now(),
       heartbeatAt: Date.now(),
     };
-    return (await stub.fetch(`${BASE}/sessions/reserve`, { method: "POST", body: JSON.stringify(run) })).status;
+    return (await stub.fetch(`${BASE}/runs/reserve`, { method: "POST", body: JSON.stringify(run) })).status;
   };
   const end = async (name: string) => {
     const body = JSON.stringify({ move: { state: "completed", endedBy: "adapter" } });
-    const done = await stub.fetch(`${BASE}/sessions/ws_wr_${name}`, { method: "PATCH", body });
+    const done = await stub.fetch(`${BASE}/runs/ws_wr_${name}`, { method: "PATCH", body });
     if (done.status !== 200) throw new Error(`ending run ${name} got HTTP ${done.status}`);
   };
   const rows = async () => {
-    const spend = await stub.fetch(`${BASE}/sessions/?spend=${ID}`);
+    const spend = await stub.fetch(`${BASE}/runs/?spend=${ID}`);
     return ((await spend.json()) as { writeRuns: number }).writeRuns;
   };
   for (const name of ["a", "b"]) {
