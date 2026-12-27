@@ -85,3 +85,20 @@ test("one retry strips every Team fragment of the real search query, and later q
   expect(sent).toHaveLength(3);
   expect(sent[2]).not.toContain("Team");
 });
+
+test("a query that lacks another scope fails without dropping team fields from later queries (#154)", async () => {
+  const sent: string[] = [];
+  const github = createGitHub("t", async (_url, init) => {
+    const { query } = JSON.parse(String(init.body)) as { query: string };
+    sent.push(query);
+    return query.includes("projectV2")
+      ? Response.json({ data: null, errors: [{ type: "INSUFFICIENT_SCOPES", message: "needs read:project" }] })
+      : Response.json({ data: { ok: true } });
+  });
+  const project = await github.graphql(`{ projectV2 { a ${TEAM_FRAGMENT} } }`, {}).catch((e: unknown) => String(e));
+  expect(project).toContain("needs read:project");
+  expect(sent).toHaveLength(2);
+  expect(await github.graphql(SEARCH_QUERY, {})).toEqual({ ok: true });
+  expect(sent).toHaveLength(3);
+  expect(sent[2]).toBe(SEARCH_QUERY);
+});
