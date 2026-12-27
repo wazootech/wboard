@@ -124,8 +124,10 @@ test("two people's sessions, one org-paid and one routine, talk, are steered, an
   const inbox = await use(routine, "wboard_inbox");
   expect(inbox).toContain("human message");
   expect(inbox).toContain("Skip the docs.");
-  await use(cloud, "wboard_ack", { id: messageId(native.inbox[1]!) });
-  await use(routine, "wboard_ack", { id: messageId(inbox) });
+  const notes = [messageId(native.inbox[1]!), messageId(inbox)];
+  await use(cloud, "wboard_ack", { id: notes[0] });
+  await use(routine, "wboard_ack", { id: notes[1] });
+  expect(notes.map((id) => messages.get(id)!.state)).toEqual(["acknowledged", "acknowledged"]);
 
   // Both finish, every message was answered for, and the org paid from start to end.
   adapter.finish("fake_1", `https://github.com/${ORG}/app/pull/9`);
