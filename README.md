@@ -133,6 +133,9 @@ bun install --frozen-lockfile && bun run ci
 
 ### Upgrading from 0.1.5
 
+Let live runs finish. Then stop `wboard host`, upgrade, and start it again. If your `wboard.yml` still says `runner:`,
+rename it to `host:` first.
+
 `wboard log export` and `wboard log verify` are gone, with the route they used. An org owner can still check the stored
 log with `GET /<org>/v1/events/verify`.
 
