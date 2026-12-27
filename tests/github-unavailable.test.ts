@@ -100,7 +100,7 @@ test("a real non-member is still refused and signed out", async () => {
 
 test("the presence object answers 503 to a client when its own check gets no answer", async () => {
   const w = await loadWorld("outage-object", undefined, { atOnce: 0, aMinute: 0 });
-  for (const path of ["/v1/presence", "/v1/messages/waiting", "/v1/events/export"]) {
+  for (const path of ["/v1/presence", "/v1/messages/waiting"]) {
     const request = new Request(`https://presence.internal${path}`, { headers: { authorization: "bearer t" } });
     expect((await w.object.fetch(request)).status).toBe(503);
   }

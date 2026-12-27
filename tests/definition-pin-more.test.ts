@@ -6,7 +6,6 @@ import { stampOf } from "@/core/definition/hash.ts";
 import { cloudStart } from "@/hosted/cloud-start.ts";
 import { type HostStartDeps, hostStart } from "@/hosted/host-start.ts";
 import { TermsChanged } from "@/hosted/start-reserve.ts";
-import { exportPage } from "@/worker/export-log.ts";
 import { FakeAdapter } from "./fixtures/fake-adapter.ts";
 import { startWorld } from "./fixtures/start-world.ts";
 
@@ -27,15 +26,7 @@ const stamp =
     return stampOf({ definition, envelope }, [sourceOf(".github/wboard.yml", new TextEncoder().encode(model))]);
   };
 
-const eventsOf = (w: World) =>
-  (exportPage(w.log, "acme", `prof_${"a".repeat(8)}-aaaa-aaaa-aaaa-${"a".repeat(12)}`, 0, 1000, w.now.at) ?? "")
-    .split("\n")
-    .filter(Boolean)
-    .slice(1)
-    .map(
-      (line) =>
-        JSON.parse(line) as { kind: string; definition_hash: string | null; subject: { run_id: string | null } },
-    );
+const eventsOf = (w: World) => w.log.range(0, 1000);
 
 test("a stricter definition that differs only by a lower maxRounds still refuses", async () => {
   const w = startWorld();
@@ -80,7 +71,7 @@ test("every event of a pinned run carries its hash, through start, completion an
   // @ts-expect-error the fixture spend carries only the fields settled reads
   w.runs.settled({ ...spend, harness: "x", startedAt: w.now.at, endedAt: w.now.at });
   const own = eventsOf(w).filter((e) => e.subject.run_id === run.id);
-  const kinds = own.map((e) => e.kind);
+  const kinds: string[] = own.map((e) => e.kind);
   for (const kind of ["run_claimed", "budget_reserved", "attempt_started", "budget_settled", "spend_recorded"])
     expect(kinds).toContain(kind);
   for (const e of own) expect(e.definition_hash).toBe(run.definition!.hash);

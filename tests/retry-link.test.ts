@@ -5,7 +5,6 @@ import type { Cause, EndedBy, RunState } from "@/core/lifecycle.ts";
 import { FAILURE_REASONS, type FailureReason } from "@/core/log/enums.ts";
 import { cloudStart } from "@/hosted/cloud-start.ts";
 import { viewOf, viewText } from "@/core/delegation/view.ts";
-import { exportPage } from "@/worker/export-log.ts";
 import { reserveStart } from "@/worker/reserve.ts";
 import { startWorld } from "./fixtures/start-world.ts";
 
@@ -112,25 +111,13 @@ test("a chain of three reads in both directions", async () => {
   ]);
 });
 
-interface Exported {
-  kind: string;
-  subject: { run_id: string | null };
-  failure_reason: string | null;
-  detail: Record<string, unknown>;
-}
-
-test("every reason a run can end with is canonical and round-trips through the export with retry_of", async () => {
+test("every reason a run can end with is canonical and round-trips through the log with retry_of", async () => {
   for (const [state, endedBy, cause, reason] of CASES) {
     const w = startWorld();
     const first = await start(w);
     end(w, state, endedBy, cause);
     const second = await start(w);
-    const page = exportPage(w.log, "acme", `prof_${"a".repeat(8)}-aaaa-aaaa-aaaa-${"a".repeat(12)}`, 0, 1000, w.now.at);
-    const events = (page ?? "")
-      .split("\n")
-      .filter(Boolean)
-      .slice(1)
-      .map((line) => JSON.parse(line) as Exported);
+    const events = w.log.range(0, 1000);
     if (reason) {
       expect(FAILURE_REASONS).toContain(reason);
       expect(events.map((event) => event.failure_reason)).toContain(reason);

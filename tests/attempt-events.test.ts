@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 import { signingKey } from "@/core/delegation/sign.ts";
 import type { DelegationId } from "@/core/delegation/types.ts";
-import { EXPORT_FORMAT, type ExportHeader, exportLines, verifyExport } from "@/core/log/export.ts";
 import { rebuildRuns } from "@/core/log/project.ts";
 import { checkDraft } from "@/core/log/schema.ts";
 import { verifyRange } from "@/core/log/verify.ts";
@@ -132,7 +131,7 @@ test("the log rebuilt for a run reads back one start and one end with the ordina
   expect(rebuildRuns(events).value.get("ws_1")).toMatchObject({ state: "completed", terminal: true });
 });
 
-test("export and verification pass with the attempt events in the chain", () => {
+test("verification passes with the attempt events in the chain", () => {
   const { sessions, log } = world();
   sessions.add(session());
   sessions.update("ws_1", { move: { state: "running" } });
@@ -141,17 +140,6 @@ test("export and verification pass with the attempt events in the chain", () => 
   expect(events.map((event) => event.kind)).toContain("attempt_failed");
   const anchor = events[0]?.prev_hash ?? "";
   expect(verifyRange(events, anchor).ok).toBe(true);
-  const header: ExportHeader = {
-    format: EXPORT_FORMAT,
-    schema_version: 1,
-    org: "acme",
-    from_seq: events[0]?.seq ?? 0,
-    to_seq: events[events.length - 1]?.seq ?? 0,
-    anchor_prev_hash: anchor,
-    exported_by: ADA,
-    exported_at: NOW,
-  };
-  expect(verifyExport(exportLines(header, events)).ok).toBe(true);
 });
 
 test("a run ends once: a second end or a late update adds no run or attempt end", () => {
