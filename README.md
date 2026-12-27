@@ -39,52 +39,42 @@ wboard runs per GitHub org. Join a board your org already runs, or run your own.
 
 ### Join a board
 
-Ask your org for its board's address, `https://<host>/<org>`. You need to be a member of the org; there is nothing
-else to be added to. Each step below is useful without the next.
+Ask whoever runs the board for its address, `https://<host>/<org>`, and be a member of that GitHub org. Then pick how far
+to go. Each step works without the ones after it.
 
 1. **In the browser, nothing to install:** open `https://<host>/<org>/` and sign in with GitHub to see who holds what.
    Press **Start** on an unheld todo card to send a [cloud run](#cloud-runs-who-pays-and-which-model) to work on it,
    if your board has cloud runs turned on.
 
-2. **Claude Code, one command:** add your board's [hosted connector](#hosted-connector), so Claude Code can claim
-   work items with nothing installed.
+2. **Claude Code, one command:** add the board's [hosted connector](#hosted-connector), and Claude Code can claim work
+   items with nothing else installed. Settings on the board has this line ready to copy, and says when you are
+   connected:
 
-3. **The CLI:** for this you need [Node](https://nodejs.org) 22 or newer and a signed-in
-   [`gh`](https://cli.github.com).
+   ```sh
+   claude mcp add --scope user --transport http wboard https://<host>/<org>/mcp
+   ```
 
-   1. Install wboard:
+3. **The command line, one command:** with [Node](https://nodejs.org) 22 or newer, or Bun, and a signed-in
+   [`gh`](https://cli.github.com):
 
-      ```sh
-      npm install -g @wazootech/wboard
-      ```
+   ```sh
+   npx @wazootech/wboard init --server https://<host>/<org>    # or: bunx --bun @wazootech/wboard init --server ...
+   ```
 
-   2. Save this as `~/.config/wboard/wboard.yml`, with your org, its board's address, and the project board it tracks
-      (see [`wboard.example.yml`](wboard.example.yml) for other sources):
+   It writes `~/.config/wboard/wboard.yml`, checks that the board and GitHub answer, installs `wboard`, adds it to Claude
+   Code as an MCP server, and offers the [hooks](#agents) that send heartbeats (`--hooks` adds them without asking). It
+   says what it did and what is broken, and changes nothing that is already set up, so run it again after a fix. If you
+   did step 2, that connector stays.
 
-      ```yaml
-      org: <org>
-      server: https://<host>/<org>
-      sources:
-        - project: <number>
-          status: [Todo, In Progress]
-      ```
+   Then hold a work item. Your card shows you within seconds:
 
-   3. Pick a work item and hold it. Your card shows you within seconds:
+   ```sh
+   wboard next --limit 3
+   wboard claim <org>/<repo>#<number> --note "trying wboard"
+   wboard release <org>/<repo>#<number>
+   ```
 
-      ```sh
-      wboard next --limit 3
-      wboard claim <org>/<repo>#<number> --note "trying wboard"
-      wboard release <org>/<repo>#<number>
-      ```
-
-   4. Connect Claude Code through the CLI, in place of step 2's connector, so your sessions hold their work items
-      themselves:
-
-      ```sh
-      claude mcp add --scope user wboard -- wboard mcp
-      ```
-
-      For heartbeats that do not depend on the model, add the hooks in [Agents](#agents).
+   To let the board start runs on this computer, add a `host:` section. See [Start](#start).
 
 ### Run your own board
 

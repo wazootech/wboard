@@ -2,6 +2,9 @@
 export const HELP = `wboard: who is working on which GitHub work item (wb is short for wboard.)
 
 Usage:
+  wboard init [--server URL] [--hooks]
+                                    set this computer up: write wboard.yml, install wboard if npx or bunx ran it, add the
+                                    MCP server to Claude Code, and offer the hooks; safe to run again
   wboard ls [--json] [--done]       print the board once: grouped on a terminal, one card per line when piped
                                     (column, priority or -, id, holder, title, machine, tab-separated)
   wboard ls --watch [--interval S]  redraw the board when presence changes, and refetch GitHub every S seconds
@@ -35,7 +38,10 @@ Options:
   --url LINK        for claim, update, attach: the live session's https://claude.ai/code/session_… link
   --clear           for attach: forget the session instead of attaching it
   --no-assign       claim or attach without assigning on GitHub
-  --org NAME        for serve: the org whose members may use it (default: the config's org)
+  --server URL      for init: your board's address, https://<host>/<org>
+  --hooks           for init: add the heartbeat hooks to Claude Code's settings without asking
+  --org NAME        for serve: the org whose members may use it (default: the config's org);
+                    for init: the org, when the address does not end in it
   --watch           for ls: keep redrawing (not with --json)
   --interval S      for ls --watch: seconds between GitHub refetches, 10 to 3600 (default 60)
   -h, --help        show this help

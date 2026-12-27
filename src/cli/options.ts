@@ -8,6 +8,8 @@ export const OPTIONS = {
   port: { type: "string" },
   host: { type: "string", default: "127.0.0.1" },
   org: { type: "string" },
+  server: { type: "string" },
+  hooks: { type: "boolean", default: false },
   note: { type: "string" },
   activity: { type: "string" },
   harness: { type: "string" },
@@ -34,6 +36,7 @@ const HOLD: OptionName[] = ["note", "activity", "harness", "agent", "session", "
 export const COMMANDS: Record<string, readonly OptionName[]> = {
   ls: ["json", "done", "watch", "interval"],
   watch: ["json"],
+  init: ["org", "server", "hooks"],
   serve: ["port", "host", "org"],
   claim: [...HOLD, "no-assign"],
   attach: [...HOLD, "no-assign", "clear"],
