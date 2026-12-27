@@ -24,6 +24,7 @@ export type Source = SearchSource | ProjectSource;
 export interface Config {
   /** The GitHub organization projects belong to, and the one presence is shared within. */
   org: string;
+  /** Where tasks come from. Empty when a local file leaves them to its server. */
   sources: Source[];
   /** The presence server's URL. Without it, the board shows GitHub alone. */
   server?: string;

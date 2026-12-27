@@ -5,14 +5,16 @@ import { collectTasks } from "@/github/sources.ts";
 import { githubViewerLogin } from "@/github/viewer.ts";
 import { emit, renderNext } from "@/output/render.ts";
 import { createPresenceClient } from "@/presence/client.ts";
+import { withSources } from "@/presence/sources.ts";
 
 /** viewerLogin asks GitHub whose token this is; empty when GitHub names no one. */
 export const viewerLogin = (token: string): Promise<string> => githubViewerLogin(token);
 
 /** findNext reads the board and presence, and returns suggestions for the token's user. */
 export async function findNext(configPath: string | undefined, limit: number): Promise<Suggestion[]> {
-  const { config } = loadConfig(configPath);
+  const { config: local } = loadConfig(configPath);
   const token = githubToken();
+  const config = await withSources(local, token);
   const [tasks, records, login] = await Promise.all([
     collectTasks(createGitHub(token), config),
     config.server ? createPresenceClient(config.server, token).list() : Promise.resolve([]),

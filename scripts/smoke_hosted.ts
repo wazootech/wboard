@@ -3,7 +3,9 @@
  * the board and host APIs with the session cookie, and a live change pushed from the PresenceObject.
  */
 
+import { parseConfig } from "@/config/parse.ts";
 import { createPresenceClient } from "@/presence/client.ts";
+import { withSources } from "@/presence/sources.ts";
 
 /** HOSTED_BINDINGS are throwaway Worker secrets for the smoke run. */
 export const HOSTED_BINDINGS = {
@@ -86,4 +88,7 @@ export async function driveHosted(base: string, within: <T>(promise: Promise<T>,
   const claim = () => ada.put({ task: "acme/app#9", session: "s9", harness: "codex", activity: "claimed" });
   await within(waitForChange(events.body!, claim), "a live change on the hosted event stream");
   await ada.release("acme/app#9");
+  const local = parseConfig({ org: "acme", server: `${base}/acme` }, { serverSources: true });
+  expect((await withSources(local, "t-ada")).sources.length === 1, "no sources for a wboard.yml that names none");
+  expect((await fetch(`${base}/acme/v1/sources`)).status === 401, "sources were given out without a token");
 }

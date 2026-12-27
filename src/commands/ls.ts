@@ -5,6 +5,7 @@ import { collectTasks } from "@/github/sources.ts";
 import { emit, renderBoard } from "@/output/render.ts";
 import { createPresenceClient } from "@/presence/client.ts";
 import { PresenceMirror } from "@/presence/holders.ts";
+import { withSources } from "@/presence/sources.ts";
 
 /** LsOptions are the flags `wboard ls` takes. */
 export interface LsOptions {
@@ -18,8 +19,9 @@ export interface LsOptions {
  * view grouped by column; a pipe gets one tab-separated card per line. It returns 1 when there are no cards to show.
  */
 export async function ls(options: LsOptions, tty = process.stdout.isTTY === true): Promise<number> {
-  const { config } = loadConfig(options.config);
+  const { config: local } = loadConfig(options.config);
   const token = githubToken();
+  const config = await withSources(local, token);
   const mirror = new PresenceMirror();
   const [tasks, records] = await Promise.all([
     collectTasks(createGitHub(token), config),

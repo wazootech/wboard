@@ -1,5 +1,6 @@
 import type { DurableObjectState, WebSocket as CfWebSocket } from "@cloudflare/workers-types";
 import { githubIdentifier, type Identify } from "@/presence/auth.ts";
+import { handleSources, SOURCES_PATH } from "@/presence/sources.ts";
 import { orUnavailable } from "@/presence/unavailable.ts";
 import { type HubHost, PresenceHub } from "@/worker/hub.ts";
 import { answerPingsAsleep, hostSockets, hubSocket, stateHost } from "@/worker/presence-host.ts";
@@ -156,8 +157,7 @@ export class PresenceObject {
     const delegations = delegationsRead(this.delegations.bind(this), this.sessions.bind(this));
     const registry = () => registryOf(this.hub, this.sessions(), delegations, this.ctx.storage, this.events());
     if (path.startsWith(MESSAGES_PATH)) return handleMessages(request, this.messages(), registry);
-    const store = this.messages.bind(this);
-    const profiles = kvProfiles(this.ctx.storage.kv);
+    const [store, profiles] = [this.messages.bind(this), kvProfiles(this.ctx.storage.kv)];
     const api = (identify: Identify) => ({ identify, registry, store, profiles, delegations });
     if (path.startsWith(AS_SESSION_PATH)) {
       return handleSessionAccess(request, {
@@ -174,6 +174,7 @@ export class PresenceObject {
     if (isMessagesApi(path)) return handleMessagesApi(request, api(this.identify)).catch(orUnavailable);
     if (path.startsWith(LEASES_PATH)) return handleLeases(request, this.hub);
     if (path.startsWith(SPEND_PATH)) return handleSpend(request, this.spend(), this.events());
+    if (path === SOURCES_PATH) return handleSources(request, { org: this.orgName(), verify: this.hub.verify });
     return this.hub.fetch(request);
   }
 

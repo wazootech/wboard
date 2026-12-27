@@ -60,14 +60,21 @@ function models(value: unknown): ModelsConfig | undefined {
   return { allow: [...new Set(allow)], default: chosen };
 }
 
-/** parseConfig checks a parsed YAML document and returns the config it describes. */
-export function parseConfig(document: unknown): Config {
+/**
+ * parseConfig checks a parsed YAML document and returns the config it describes. With `serverSources`, a document that
+ * has `server:` may name no sources: they come from that server, and `sources` is empty.
+ */
+export function parseConfig(document: unknown, options: { serverSources?: boolean } = {}): Config {
   if (!isRecord(document)) throw new ConfigError("wboard.yml must be a map");
   const org = text(document, "org", "wboard.yml");
   if (!org) throw new ConfigError("wboard.yml: org is required");
-  const sources = document.sources;
-  if (!Array.isArray(sources) || sources.length === 0) throw new ConfigError("wboard.yml: list at least one source");
   const server = text(document, "server", "wboard.yml");
+  const sources = document.sources ?? [];
+  const optional = options.serverSources && server !== undefined;
+  if (!Array.isArray(sources) || (sources.length === 0 && !optional)) {
+    const or = options.serverSources ? ", or set server: to use its board's" : "";
+    throw new ConfigError(`wboard.yml: list at least one source${or}`);
+  }
   if (server !== undefined && !/^https?:\/\//.test(server)) throw new ConfigError("wboard.yml: server must be a URL");
   const fields = isRecord(document.fields) ? document.fields : {};
   return {

@@ -13,7 +13,10 @@ export function configPaths(explicit?: string): string[] {
   return [resolve("wboard.yml"), join(homedir(), ".config", "wboard", "wboard.yml")];
 }
 
-/** loadConfig reads and checks the first config file found. */
+/**
+ * loadConfig reads and checks the first config file found. `sources` is empty when the file leaves them to its server;
+ * a command that reads tasks passes the config through withSources.
+ */
 export function loadConfig(explicit?: string): { config: Config; path: string } {
   const paths = configPaths(explicit);
   const path = paths.find((candidate) => existsSync(candidate));
@@ -26,5 +29,5 @@ export function loadConfig(explicit?: string): { config: Config; path: string } 
   } catch (error) {
     throw new ConfigError(`${path}: not valid YAML: ${error instanceof Error ? error.message : String(error)}`);
   }
-  return { config: parseConfig(document), path };
+  return { config: parseConfig(document, { serverSources: true }), path };
 }
