@@ -1,5 +1,4 @@
 import { expect, test } from "bun:test";
-import { localStart } from "@/commands/web.ts";
 import type { RunnerInfo } from "@/presence/runners.ts";
 import { type HubHost, type HubSocket, PresenceHub, type SocketTag } from "@/worker/hub.ts";
 
@@ -40,13 +39,4 @@ test("the hub reads `roles` from a host's hello and keeps it through a wake and 
   sockets.push(second);
   hub.message(second, hello);
   expect(await roles(hub)).toEqual([true]);
-});
-
-test("a local board refuses a role and passes a plain Start on", () => {
-  const sent: unknown[] = [];
-  const start = localStart((request) => void sent.push(request));
-  const request = { runner: "m1", task: "acme/app#7", harness: "claude-code" };
-  expect(() => start({ ...request, role: "coder" })).toThrow("factory roles need a hosted board");
-  start(request);
-  expect(sent).toEqual([request]);
 });

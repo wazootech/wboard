@@ -116,6 +116,8 @@ bun install --frozen-lockfile && bun run ci
 
 ### Upgrading from 0.1.5
 
+`wboard web` is gone. Use your org's hosted board, or `wboard ls --watch` in a terminal.
+
 The old names of 0.1.1 no longer work:
 
 - Write `wboard host`, `host:` and `--activity` instead of `wboard runner`, `runner:` and `--phase`.
@@ -197,7 +199,6 @@ your sources. `--config` or `WBOARD_CONFIG` points at another file. Then:
 ```sh
 wboard ls              # the board once, grouped by column
 wboard ls --json       # the same, as JSON (since #189 the old keys are renamed: card.column, column.name, holder.activity)
-wboard web             # the board at http://127.0.0.1:4800, or the next free port
 wboard next            # what to pick up: open, unheld, unassigned or yours, by priority
 wboard ls --watch      # redraw on presence changes, and refetch GitHub every 60 seconds (--interval S)
 wboard watch           # one line per claim, renewal and release (needs server:)
@@ -235,7 +236,7 @@ Someone runs a presence server, and everyone puts its URL in `server:` in their 
 wboard serve --port 4900   # accepts GitHub tokens of the config org's members; state lives in memory
 ```
 
-Then hold work items from the CLI. `wboard ls` and `wboard web` show holders, and the web view updates live.
+Then hold work items from the CLI. `wboard ls` shows holders, and `wboard ls --watch` redraws as they change.
 
 ```sh
 wboard claim wazootech/wiki#442 --note "reproducing"   # also assigns the issue to you if nobody is assigned
@@ -344,7 +345,7 @@ one `claude mcp add` line for the hosted connector, which shows Connected ✓ on
 (the panel re-checks every 10 seconds while open); what the wboard App may do as you, with **Sign in again** to pick up a permission the App gained; your Anthropic key; and your default
 model. **Next cloud Start** names the backend, model, and payer a cloud Start would use, before anything launches
 ([#162](https://github.com/wazootech/wboard/issues/162)); Start shows the same payer beside each cloud model. When the
-backend is unavailable, both say what to fix. Local `wboard web` has no settings.
+backend is unavailable, both say what to fix.
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/settings-light.png" />

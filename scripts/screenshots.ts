@@ -7,7 +7,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SETTINGS, TOKENS } from "@/web/assets.ts";
-import { serve } from "@/web/server.ts";
+import { handle } from "@/web/server.ts";
 import { DEMO_RUNNERS, demoBoard, demoTerms } from "./screenshots/demo.ts";
 
 const OUT = "docs/screenshots";
@@ -72,7 +72,11 @@ const actions = {
   },
 };
 await Bun.write(`${OUT}/.keep`, "");
-const server = await serve({ board: async () => columns, actions }, 0);
+const server = Bun.serve({
+  hostname: "127.0.0.1",
+  port: 0,
+  fetch: (request) => handle(request, { board: async () => columns, actions }),
+});
 // The settings page as a signed-in member sees it, from made-up answers. octocat is GitHub's own sample account.
 const SETTINGS_API: Record<string, unknown> = {
   "/demo/api/credentials": { anthropic: { connected: true, canConnect: true, orgKey: true, payer: "org" } },
@@ -123,12 +127,12 @@ const settings = Bun.serve({
 try {
   const chrome = await findChrome();
   for (const scheme of ["dark", "light"] as const) {
-    await shoot(chrome, server.url, scheme, `${OUT}/web-${scheme}.png`);
+    await shoot(chrome, `http://127.0.0.1:${server.port}`, scheme, `${OUT}/web-${scheme}.png`);
     const page = `http://127.0.0.1:${settings.port}/demo/settings`;
     await shoot(chrome, page, scheme, `${OUT}/settings-${scheme}.png`, SETTINGS_WINDOW);
   }
 } finally {
-  server.stop();
+  server.stop(true);
   settings.stop(true);
   await rm(`${OUT}/.keep`, { force: true });
 }

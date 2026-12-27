@@ -6,7 +6,7 @@ import { WebSocket } from "ws";
 import { serveFetch, toRequest } from "@/core/http/node-server.ts";
 import { startPresenceServer } from "@/presence/server.ts";
 import { readLines, streamLines } from "@/web/ndjson.ts";
-import { serve } from "@/web/server.ts";
+import { handle } from "@/web/server.ts";
 
 /** nonce is a random WebSocket handshake value. */
 const nonce = () => Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("base64");
@@ -56,19 +56,14 @@ describe("node server adapter", () => {
   test("keeps an idle event stream open, and unsubscribes when the client leaves", async () => {
     let notify = () => {};
     const unsubscribed = Promise.withResolvers<void>();
-    const web = await serve(
-      {
-        board: async () => [],
-        subscribe: (callback) => {
-          notify = callback;
-          return () => unsubscribed.resolve();
-        },
-      },
-      0,
-    );
+    const subscribe = (callback: () => void) => ((notify = callback), () => unsubscribed.resolve());
+    const web = await serveFetch((request) => handle(request, { board: async () => [], subscribe }), {
+      hostname: "127.0.0.1",
+      port: 0,
+    });
     try {
       const abort = new AbortController();
-      const response = await fetch(`${web.url}/api/events`, { signal: abort.signal });
+      const response = await fetch(`http://127.0.0.1:${web.port}/api/events`, { signal: abort.signal });
       const reader = response.body!.getReader();
       await new Promise((resolve) => setTimeout(resolve, 300));
       notify();
@@ -76,16 +71,6 @@ describe("node server adapter", () => {
       while (!text.includes("event: change")) text += new TextDecoder().decode((await reader.read()).value);
       abort.abort();
       await unsubscribed.promise;
-    } finally {
-      web.stop();
-    }
-  });
-
-  test("serve falls back to a free port when the requested one is taken", async () => {
-    const web = await serve({ board: async () => [] }, adapter.port);
-    try {
-      expect(web.url).not.toContain(`:${adapter.port}`);
-      expect((await fetch(`${web.url}/api/board`)).status).toBe(200);
     } finally {
       web.stop();
     }

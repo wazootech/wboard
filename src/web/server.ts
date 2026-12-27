@@ -1,6 +1,5 @@
 import type { OffBoard } from "@/hosted/off-board.ts";
 import { buildBoard, type Column } from "@/core/board.ts";
-import { serveFetch } from "@/core/http/node-server.ts";
 import type { Inputs } from "@/core/log/inputs.ts";
 import { handleAction, type Actions } from "@/web/actions.ts";
 import { FAVICON, PAGE, TOKENS } from "@/web/assets.ts";
@@ -38,9 +37,9 @@ export interface WebDeps {
   subscribe?: Subscribe;
   /** Start and host listing; absent without a presence server. */
   actions?: Actions;
-  /** Where the page's Sign out link goes; absent when there is nothing to sign out of, as in wboard web. */
+  /** Where the page's Sign out link goes; absent when there is nothing to sign out of. */
   signOut?: string;
-  /** The signed-in GitHub login, put in the page's Feedback link and used for the title's count; empty if wboard web could not look it up. */
+  /** The signed-in GitHub login, put in the page's Feedback link and used for the title's count. */
   login?: string;
   /** The teams the signed-in person belongs to, as "org/slug", for the title's count; [] when it cannot tell. */
   teams?: () => Promise<string[]>;
@@ -105,13 +104,6 @@ export async function handle(request: Request, deps: WebDeps): Promise<Response>
     }
   }
   return new Response("Not found", { status: 404 });
-}
-
-/** serve starts the web view on 127.0.0.1, on the given port or, if it is taken, any free one. */
-export async function serve(deps: WebDeps, port: number): Promise<{ url: string; stop: () => void }> {
-  const start = (at: number) => serveFetch((request) => handle(request, deps), { hostname: "127.0.0.1", port: at });
-  const server = await start(port).catch(() => start(0));
-  return { url: `http://127.0.0.1:${server.port}`, stop: server.stop };
 }
 
 /** emptyBoard is the board with no tasks, for tests and first paint. */

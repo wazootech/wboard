@@ -106,7 +106,7 @@ describe("options", () => {
     ["release", "note"],
     ["update", "no-assign"],
     ["next", "watch"],
-    ["web", "host"],
+    ["serve", "limit"],
     ["hook", "json"],
   ])("%s rejects --%s", (command, name) => {
     expect(() => checkOptions(command, [name])).toThrow(UsageError);

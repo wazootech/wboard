@@ -2,7 +2,7 @@
 
 ## Repository
 
-`wazootech/wboard`: the `wboard` command, its local web view, and its presence server. See `README.md` for the design.
+`wazootech/wboard`: the `wboard` command, its hosted web view, and its presence server. See `README.md` for the design.
 
 ## Parent workspace rules
 
