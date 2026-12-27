@@ -72,7 +72,6 @@ export function hostedTools(grant: McpGrant, session: HttpSession, host: ToolHos
   return createTools({
     presence: () => presence,
     messages: () => messages,
-    note: (line) => console.warn(line),
     next,
     client: () => ({}),
     session: id,

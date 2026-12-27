@@ -31,8 +31,6 @@ export interface Config {
   fields: { status: string; priority: string };
   /** This machine's host settings, when it can start sessions. */
   host?: HostConfig;
-  /** True when the old `runner:` key is in the file, whether or not `host:` is too (`host:` wins); it stays an alias for one release (#190). */
-  hostFromAlias?: boolean;
   /** Which Claude models cloud sessions may use. Absent allows every model the paying key can use. */
   models?: ModelsConfig;
   /** Who may waive unsettled evidence; parseConfig always sets it. Absent reads as invalid, so it refuses. */

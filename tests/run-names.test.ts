@@ -1,10 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { aliasNote } from "@/core/alias.ts";
 import { addressKey, parseAddress } from "@/core/message.ts";
 import { createMessageTools } from "@/mcp/message-tools.ts";
 import { createMessageClient, type LiveRun } from "@/presence/messages.ts";
 import type { RunRecord } from "@/core/run.ts";
-import { internalFor } from "@/worker/internal.ts";
 import { handleRuns, isRunsPath } from "@/worker/runs-route.ts";
 import { RunStore } from "@/worker/runs.ts";
 import { handleMessagesApi, isMessagesApi } from "@/worker/messages-api.ts";
@@ -66,37 +64,25 @@ const api = (token: string) => {
     handleMessagesApi(new Request(`https://p.test${path}`, { headers: { authorization: `Bearer ${token}` } }), deps);
 };
 
-describe("the run aliases", () => {
-  test("the alias lists the same text and logs one line per call; the new name logs none", async () => {
-    const notes: string[] = [];
+describe("the run names", () => {
+  test("wboard_runs lists each live run, and the old wboard_sessions is gone", async () => {
     const client = { runs: async () => live } as unknown as ReturnType<typeof createMessageClient>;
-    const tools = createMessageTools({ messages: () => client, note: (line) => void notes.push(line) });
+    const tools = createMessageTools({ messages: () => client });
     const call = (name: string) => tools.find((tool) => tool.name === name)?.run({}) as Promise<string>;
     const runs = await call("wboard_runs");
     expect(runs).toStartWith("run:ws_1 ada");
     expect(runs).toContain("under dlg_1");
     expect(runs).toContain("pre-delegation");
-    expect(notes).toEqual([]);
-    expect(await call("wboard_sessions")).toBe(runs);
-    expect(notes).toEqual(["wboard: alias wboard_sessions used"]);
-    expect(aliasNote("wboard_runs")).toBeUndefined();
-    expect(tools.find((tool) => tool.name === "wboard_sessions")?.description).toStartWith(
-      "Deprecated alias of wboard_runs",
-    );
+    expect(tools.map((tool) => tool.name)).not.toContain("wboard_sessions");
   });
 
-  test("both routes answer the same body, and an unknown token is refused on both", async () => {
-    const good = api("ok");
-    const [a, b] = [await good("/v1/runs"), await good("/v1/sessions")];
-    expect(a.status).toBe(200);
-    expect(await a.json()).toEqual(await b.json());
-    expect(isMessagesApi("/v1/runs") && isMessagesApi("/v1/sessions")).toBe(true);
-    const bad = api("nope");
-    expect((await bad("/v1/runs")).status).toBe(401);
-    expect((await bad("/v1/sessions")).status).toBe(401);
+  test("/v1/runs answers a member and refuses an unknown token, and /v1/sessions is gone", async () => {
+    expect((await api("ok")("/v1/runs")).status).toBe(200);
+    expect((await api("nope")("/v1/runs")).status).toBe(401);
+    expect([isMessagesApi("/v1/runs"), isMessagesApi("/v1/sessions")]).toEqual([true, false]);
   });
 
-  test("both routes return equal, non-empty bodies when a run is live", async () => {
+  test("/v1/runs lists a live run", async () => {
     const org = messageOrg();
     const call = (path: string) =>
       handleMessagesApi(new Request(`https://p.test${path}`, { headers: { authorization: "bearer t-ada" } }), {
@@ -111,38 +97,23 @@ describe("the run aliases", () => {
           name: () => undefined,
         },
       });
-    const [a, b] = [await (await call("/v1/runs")).json(), await (await call("/v1/sessions")).json()];
-    expect((a as unknown[]).length).toBeGreaterThan(0);
-    expect(b).toEqual(a);
+    expect(((await (await call("/v1/runs")).json()) as unknown[]).length).toBeGreaterThan(0);
   });
 
-  test("one store answers through both internal prefixes", async () => {
+  test("the internal route reserves a run once, reads it and moves it", async () => {
     const store = new RunStore(memorySql());
     const at = (prefix: string, path: string, init?: RequestInit) =>
       handleRuns(new Request(`https://presence.internal${prefix}${path}`, init), store);
     const reserved = await at("/internal/runs/", "reserve", { method: "POST", body: JSON.stringify(run()) });
     expect(reserved.status).toBe(201);
-    expect(((await (await at("/internal/sessions/", "ws_1")).json()) as RunRecord).task).toBe("acme/app#7");
-    const moved = await at("/internal/sessions/", "ws_1", {
+    expect(((await (await at("/internal/runs/", "ws_1")).json()) as RunRecord).task).toBe("acme/app#7");
+    const moved = await at("/internal/runs/", "ws_1", {
       method: "PATCH",
       body: JSON.stringify({ move: { state: "waiting" } }),
     });
     expect(((await moved.json()) as RunRecord).state).toBe("waiting");
-    expect(((await (await at("/internal/runs/", "ws_1")).json()) as RunRecord).state).toBe("waiting");
-    const again = await at("/internal/sessions/", "reserve", { method: "POST", body: JSON.stringify(run()) });
+    const again = await at("/internal/runs/", "reserve", { method: "POST", body: JSON.stringify(run()) });
     expect(again.status).toBe(200);
-  });
-
-  test("reserve reads `run`, then `session`, for new and existing answers", async () => {
-    const record = run();
-    const answer = (body: unknown) =>
-      internalFor("acme", { fetch: async () => Response.json(body, { status: 201 }) } as never).reserve(record);
-    for (const kind of ["new", "existing"]) {
-      for (const body of [{ run: record }, { session: record }, { run: record, session: record }]) {
-        const got = await answer({ kind, ...body });
-        expect(got).toMatchObject({ kind, session: record });
-      }
-    }
   });
 
   test("a stored message to session:<id> still reaches its recipient, including one sent to run:<id>", async () => {
@@ -153,9 +124,9 @@ describe("the run aliases", () => {
     expect((await org.store.get(viaNew))?.to.kind).toBe("session");
   });
 
-  test("both internal prefixes reach the runs route", () => {
+  test("only the runs prefix reaches the runs route", () => {
     expect(isRunsPath("/internal/runs/ws_1")).toBe(true);
-    expect(isRunsPath("/internal/sessions/ws_1")).toBe(true);
+    expect(isRunsPath("/internal/sessions/ws_1")).toBe(false);
     expect(isRunsPath("/internal/spend/")).toBe(false);
   });
 
@@ -164,18 +135,10 @@ describe("the run aliases", () => {
     expect(addressKey(parseAddress("run:ws_1") ?? { kind: "task", id: "x" })).toBe("session:ws_1");
   });
 
-  test("the client falls back to /v1/sessions once on a 404, and never loops", async () => {
+  test("the client asks /v1/runs only", async () => {
     const seen: string[] = [];
-    const respond = (status: number, body: unknown) => Response.json(body, { status });
-    const fetcher = async (url: string) => {
-      seen.push(new URL(url).pathname);
-      return url.endsWith("/v1/runs") ? respond(404, {}) : respond(200, live);
-    };
-    expect(await createMessageClient("https://p.test", "t", "s", fetcher).runs()).toEqual(live);
-    expect(seen).toEqual(["/v1/runs", "/v1/sessions"]);
-    seen.length = 0;
-    const dead = async (url: string) => (seen.push(url), respond(404, {}));
+    const dead = async (url: string) => (seen.push(new URL(url).pathname), Response.json({}, { status: 404 }));
     await expect(createMessageClient("https://p.test", "t", "s", dead).runs()).rejects.toThrow("404");
-    expect(seen).toHaveLength(2);
+    expect(seen).toEqual(["/v1/runs"]);
   });
 });

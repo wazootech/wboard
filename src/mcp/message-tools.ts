@@ -11,8 +11,6 @@ export interface MessageDeps {
   messages: () => MessageClient;
   /** newKey makes an idempotency key when the caller gives none. */
   newKey?: () => string;
-  /** note writes the line for a use of a deprecated tool name; it defaults to stderr; the Worker passes console.warn. */
-  note?: (line: string) => void;
 }
 
 const DATA_NOTE =
@@ -46,7 +44,7 @@ export async function waitingHint(messages: MessageClient): Promise<string> {
 export function createMessageTools(deps: MessageDeps): Tool[] {
   const newKey = deps.newKey ?? (() => crypto.randomUUID());
   return [
-    ...runTools(deps.messages, deps.note),
+    ...runTools(deps.messages),
     delegationTool(deps.messages),
     {
       name: "wboard_send",

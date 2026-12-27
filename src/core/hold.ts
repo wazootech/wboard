@@ -25,7 +25,7 @@ export function holdBody(task: string, fields: HoldFields, defaultActivity: Acti
   if (!id) throw new ConfigError(`not a work item ID: ${task} (expected owner/repo#123)`);
   const activity = fields.activity ?? defaultActivity;
   if (activity !== "claimed" && activity !== "coding")
-    throw new ConfigError("activity must be claimed or coding (--activity, or the old --phase)");
+    throw new ConfigError("activity must be claimed or coding (--activity)");
   const url = fields.url || undefined;
   if (url && !isSessionUrl(url)) throw new ConfigError("--url must be a claude.ai/code/session_… link");
   const { harness, agent, session, machine, note } = fields;

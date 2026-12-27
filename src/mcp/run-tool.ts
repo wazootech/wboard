@@ -1,4 +1,3 @@
-import { aliasNote } from "@/core/alias.ts";
 import { DELIVERY_LATENCY } from "@/core/delivery.ts";
 import { underLine } from "@/core/delegation/view.ts";
 import type { Tool } from "@/mcp/protocol.ts";
@@ -14,11 +13,8 @@ const runLine = (run: LiveRun) => {
   return `run:${run.id} ${run.login} ${who}${kind}${run.task ? ` on ${run.task}` : ""}${reach}${under}${evidence}`;
 };
 
-// The local MCP server writes to stderr; the hosted Worker passes console.warn as `note` instead.
-const defaultNote = (line: string) => void process.stderr.write(`${line}\n`);
-
-/** runTools returns wboard_runs, and wboard_sessions, its deprecated alias, which also writes a note per call. */
-export function runTools(messages: () => MessageClient, note: (line: string) => void = defaultNote): Tool[] {
+/** runTools returns wboard_runs. */
+export function runTools(messages: () => MessageClient): Tool[] {
   const list = async () => (await messages().runs()).map(runLine).join("\n") || "no live runs";
   return [
     {
@@ -28,17 +24,6 @@ export function runTools(messages: () => MessageClient, note: (line: string) => 
         "(push, hook, or poll).",
       inputSchema: { type: "object", properties: {} },
       run: list,
-    },
-    {
-      // TODO(#329): remove after one release
-      name: "wboard_sessions",
-      description: "Deprecated alias of wboard_runs. It returns the same list.",
-      inputSchema: { type: "object", properties: {} },
-      run() {
-        const line = aliasNote("wboard_sessions");
-        if (line) note(line);
-        return list();
-      },
     },
   ];
 }

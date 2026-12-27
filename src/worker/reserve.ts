@@ -131,7 +131,5 @@ const STATUS: Record<Reservation["kind"], number> = { new: 201, existing: 200, c
 
 /** reservationResponse answers a reserve request: 201 for a new run, 200 for the same intent, 409 for a conflict, 403 for a refusal. */
 export function reservationResponse(reservation: Reservation): Response {
-  // The record rides under `run` and, for one release, `session`. TODO(#329): remove after one release
-  const body = "session" in reservation ? { ...reservation, run: reservation.session } : reservation;
-  return Response.json(body, { status: STATUS[reservation.kind] });
+  return Response.json(reservation, { status: STATUS[reservation.kind] });
 }

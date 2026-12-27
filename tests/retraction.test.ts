@@ -77,7 +77,7 @@ test("retracting stops the live run, refuses its token on the next use, and leav
   const adapter = new FakeAdapter();
   const record = await liveRun(adapter);
   const { token } = await sessionTokenIssuer(key, "acme")(record);
-  const asSession = () => send(new Request(`${H}/acme/v1/sessions`, { headers: { authorization: `Bearer ${token}` } }));
+  const asSession = () => send(new Request(`${H}/acme/v1/runs`, { headers: { authorization: `Bearer ${token}` } }));
   expect((await asSession()).status).toBe(200);
 
   const stops: string[] = [];

@@ -58,7 +58,7 @@ export interface EventDraft {
   subject: SubjectRefs;
   terminal_code: TerminalCode | null;
   failure_reason: FailureReason | null;
-  /** Holder activity (#189), such as `blocked`. Writers never write `phase`. */
+  /** Holder activity (#189), such as `blocked`. */
   activity: string | null;
   /** The resolved definition hash (#194). Null until #194 lands. */
   definition_hash: string | null;

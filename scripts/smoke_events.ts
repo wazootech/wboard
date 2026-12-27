@@ -37,14 +37,14 @@ export async function driveEvents(mf: Miniflare, secret: string): Promise<void> 
     startedAt: Date.now(),
     heartbeatAt: Date.now(),
   };
-  const refusal = await stub.fetch(`${BASE}/sessions/reserve`, { method: "POST", body: JSON.stringify(refused) }).then(
+  const refusal = await stub.fetch(`${BASE}/runs/reserve`, { method: "POST", body: JSON.stringify(refused) }).then(
     (response) => response.status,
     () => "threw",
   );
   if (typeof refusal === "number" && refusal < 500)
     throw new Error(`a refused append answered ${refusal}, not a throw or 5xx`);
   if ((await count()) !== base) throw new Error("a refused append left events behind");
-  const missing = await stub.fetch(`${BASE}/sessions/ws_refused`);
+  const missing = await stub.fetch(`${BASE}/runs/ws_refused`);
   if (missing.status !== 404) throw new Error("a refused append left its session behind");
   const session = {
     id: "ws_events",
@@ -61,11 +61,11 @@ export async function driveEvents(mf: Miniflare, secret: string): Promise<void> 
     startedAt: Date.now(),
     heartbeatAt: Date.now(),
   };
-  await send("POST", "sessions/reserve", session, 201);
+  await send("POST", "runs/reserve", session, 201);
   if ((await count()) !== base + 3)
     throw new Error("reserving a session did not log its claim, budget and attempt start");
-  await send("PATCH", "sessions/ws_events", { nativeId: "sesn_events" }, 200);
-  await send("PATCH", "sessions/ws_events", { move: { state: "lost", endedBy: "lease-expiry" } }, 200);
+  await send("PATCH", "runs/ws_events", { nativeId: "sesn_events" }, 200);
+  await send("PATCH", "runs/ws_events", { move: { state: "lost", endedBy: "lease-expiry" } }, 200);
   if ((await count()) !== base + 6)
     throw new Error("a session update did not log its start, its end, and its attempt's end");
   const counts = { inputTokens: 1, outputTokens: 2, cacheReadTokens: 0, cacheWriteTokens: 0, activeSeconds: 3 };

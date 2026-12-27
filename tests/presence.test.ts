@@ -6,14 +6,7 @@ import { InputError, parseInput } from "@/presence/input.ts";
 import { handlePresence, type RouterDeps } from "@/presence/router.ts";
 import { RunnerRegistry } from "@/presence/runners.ts";
 import { PresenceStore } from "@/presence/store.ts";
-import {
-  LEASE_MS,
-  readRecord,
-  STALE_MS,
-  type PresenceEvent,
-  type PresenceInput,
-  type PresenceRecord,
-} from "@/presence/types.ts";
+import { LEASE_MS, STALE_MS, type PresenceEvent, type PresenceInput } from "@/presence/types.ts";
 
 const input = (over: Partial<PresenceInput> = {}): PresenceInput => ({
   task: "acme/app#1",
@@ -48,23 +41,6 @@ describe("PresenceStore", () => {
     expect(store.release("bob", "acme/app#1")).toBe("forbidden");
     expect(store.release("ada", "acme/app#1")).toBe("released");
     expect(store.release("ada", "acme/app#1")).toBe("not-held");
-  });
-});
-
-describe("the old phase shape", () => {
-  test("a saved record with phase loads as activity", () => {
-    const store = new PresenceStore(() => 0);
-    const { activity: _, ...old } = input();
-    const saved = { ...old, login: "ada", claimedAt: 0, seenAt: 0, expiresAt: LEASE_MS, phase: "coding" };
-    store.load([saved as unknown as PresenceRecord]);
-    const [record] = store.list();
-    expect(record).toMatchObject({ activity: "coding" });
-    expect(record).not.toHaveProperty("phase");
-    expect(readRecord(record!)).toEqual(record);
-  });
-  test("a claim body with phase still reports activity", () => {
-    const parsed = parseInput("acme/app#1", { session: "s", harness: "h", phase: "coding" });
-    expect(parsed.activity).toBe("coding");
   });
 });
 

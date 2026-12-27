@@ -8,7 +8,7 @@ import { isPing, PONG_TEXT } from "@/presence/run-wire.ts";
 import { RunnerRegistry } from "@/presence/runners.ts";
 import { acceptHello, registeredText, snapshotText, SOCKET_PATHS } from "@/presence/sockets.ts";
 import { PresenceStore } from "@/presence/store.ts";
-import { eventOnWire, type PresenceEvent } from "@/presence/types.ts";
+import type { PresenceEvent } from "@/presence/types.ts";
 
 /** ServeOptions configure a presence server. */
 export interface ServeOptions {
@@ -46,7 +46,7 @@ export async function startPresenceServer(options: ServeOptions): Promise<{ url:
   const verify = options.verify ?? githubVerifier(options.org);
   const watchers = new Set<WebSocket>();
   const send = (event: PresenceEvent) => {
-    const text = JSON.stringify(eventOnWire(event));
+    const text = JSON.stringify(event);
     for (const socket of watchers) socket.send(text);
   };
   // Watchers drop a name on a release, so a lease still held under it, such as a claim made after the last one lapsed

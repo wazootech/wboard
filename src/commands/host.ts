@@ -40,16 +40,6 @@ export interface StartDeps {
   log: (line: string) => void;
 }
 
-/** aliasNotices says which old names a host was started with, so their use can be counted before they are removed. */
-export function aliasNotices(command?: boolean, key?: boolean): string[] {
-  const notices: string[] = [];
-  if (command)
-    notices.push("alias used: `wboard runner` is now `wboard host`; the old command goes in a later release");
-  if (key)
-    notices.push("alias used: the `runner:` section of wboard.yml is now `host:`; the old key goes in a later release");
-  return notices;
-}
-
 /** handleStart claims the task, prepares its worktree, and launches the harness. It returns what happened. */
 export async function handleStart(message: StartMessage, deps: StartDeps): Promise<string> {
   if (message.by !== deps.login) return `refused a start from ${message.by || "someone else"}`;
@@ -83,16 +73,11 @@ export async function handleStart(message: StartMessage, deps: StartDeps): Promi
 }
 
 /**
- * host registers this machine with the presence server and starts sessions when asked, until stopped. `alias` is true
- * when it was started as the old `wboard runner`; that and a `runner:` config section are logged so removing them
- * after one release is measurable (#190). The command's notice comes before the config is read, so a service unit that
- * fails on its config or its server is still counted; the notices go to stdout, so the machine's service log holds them.
+ * host registers this machine with the presence server and starts sessions when asked, until stopped.
  */
-export async function host(options: { config?: string; alias?: boolean }): Promise<void> {
+export async function host(options: { config?: string }): Promise<void> {
   const log = (line: string) => process.stdout.write(`${new Date().toISOString()} ${line}\n`);
-  for (const line of aliasNotices(options.alias, false)) log(line);
   const { config } = loadConfig(options.config);
-  for (const line of aliasNotices(false, config.hostFromAlias)) log(line);
   if (!config.server) throw new ConfigError("wboard.yml has no server; a host needs one");
   if (!config.host) throw new ConfigError("wboard.yml has no host section");
   const token = githubToken();

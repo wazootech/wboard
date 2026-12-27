@@ -102,7 +102,7 @@
     - name: stored `sessions` table, its indexes, and the `spend.session` column
       removal: "#250"
       pattern: '\b(FROM|INTO|UPDATE|TABLE|ON|EXISTS) sessions\b|\bsessions_\w+|`sessions`|`session` key|\(session,|\(session TEXT|session TEXT|WHERE session =|\bsessions\.(id|delegation)\b|sessions table'
-    - name: wire names `/v1/sessions`, `/internal/sessions/`, and `session:<id>` as an address alias
+    - name: the old route `/v1/sessions` in the upgrade notes, stored paths, and `session:<id>` as an address alias
       removal: "#329"
       pattern: '/v1/sessions|/internal/sessions/?|`session:`|session:<id>|presence\.internal/sessions|presence\.internal sessions|PUT sessions|meta sessions|/sessions/|table_info\(sessions\)'
     - name: "`--session`, `WBOARD_SESSION`, `sessions.json`, and the `session` request field"
@@ -177,9 +177,10 @@
   avoid:
     - phase
   allowed:
-    - name: "`phase`, `--phase`, and the MCP `phase` argument, old names kept for one release"
-      removal: "#189"
-      pattern: '--phase\b|`phase`|phase is now activity|phase still works'
+    - name: "`phase` and `--phase`, the names of 0.1.1, in the upgrade notes"
+      removal: none
+      files: [README.md]
+      pattern: '--phase\b|`phase`'
     - name: the `record.phase` key of 0.1.1, in the upgrade notes
       removal: none
       files: [README.md]
