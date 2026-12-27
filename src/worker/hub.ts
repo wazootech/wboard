@@ -90,6 +90,7 @@ export class PresenceHub {
       broadcast,
       profileOf,
       repoOf: this.host.repoOf,
+      isRun: this.host.isRun,
       left: this.left,
     };
     const response = await handlePresence(request, deps);

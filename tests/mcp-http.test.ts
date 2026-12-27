@@ -126,9 +126,8 @@ test("an authorized member initializes, lists the shared tools, and claims as th
     "wboard_ack",
   ]);
   // An extra login argument is ignored: presence records whoever GitHub says the token belongs to.
-  expect(await text(await tool(token, "wboard_claim", { task: "mcpco/app#1", login: "bob" }, session))).toBe(
-    "claimed mcpco/app#1",
-  );
+  const claim = { task: "mcpco/app#1", login: "bob", payer: "personal" };
+  expect(await text(await tool(token, "wboard_claim", claim, session))).toBe("claimed mcpco/app#1");
   expect(store.list()[0]).toMatchObject({ login: "ada", harness: "claude-code", agent: "claude", session });
   expect(await text(await tool(token, "wboard_next", { limit: 3 }, session))).toContain("Nothing to suggest");
   expect(await text(await tool(token, "wboard_update", { task: "mcpco/app#1", note: "coding" }, session))).toBe(

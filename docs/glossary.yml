@@ -50,6 +50,10 @@
     - name: session token and session cookie
       removal: none
       pattern: '\b(wboard )?session[- ](tokens?|cookie)\b'
+    - name: the payer a harness session reports (#156)
+      removal: none
+      files: [README.md, src/web/page.html]
+      pattern: '\breported by the session\b'
     - name: harness sessions in the README
       removal: none
       files: [README.md]

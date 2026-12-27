@@ -577,6 +577,10 @@ default_tools_approval_mode = "approve"
 
 Claims made through MCP do not assign the issue on GitHub; only `wboard claim` does.
 
+An agent can say who pays for its work: `wboard_claim` and `wboard_update` take `payer`, either `org` or `personal`. The card
+shows "Payer: personal, reported by the session", or "Payer not reported". wboard cannot check it, so it never counts
+toward [spend](#spend). A run wboard started keeps the payer wboard recorded, whatever its agent says.
+
 #### Hosted connector
 
 With nothing installed, connect to the hosted Worker instead. It serves the same four tools, from the same code, at

@@ -20,6 +20,8 @@ export interface RouterDeps {
   profileOf?: (token: string | undefined) => Promise<ProfileId | undefined>;
   /** repoOf names the repository of the run a session is, when it is a live run of this login on this task (#250). */
   repoOf?: (session: string, task: string, login: string) => RepoId | undefined;
+  /** isRun tells whether a session is a run wboard started for this login on this task. */
+  isRun?: (session: string, task: string, login: string) => boolean;
   /** left hears of a name a claim is no longer held under. It ends nothing. */
   left?: (task: string) => void;
 }
@@ -53,7 +55,8 @@ async function put(
     if (caught instanceof InputError) return error(400, caught.message);
     throw caught;
   }
-  const result = deps.store.put(login, input, profile, deps.repoOf?.(input.session, input.task, login));
+  const stamped = deps.isRun?.(input.session, input.task, login) ? { ...input, run: true as const } : input;
+  const result = deps.store.put(login, stamped, profile, deps.repoOf?.(input.session, input.task, login));
   if (!result.ok) return Response.json({ error: "held", holder: result.holder }, { status: 409 });
   for (const old of result.left) deps.left?.(old);
   deps.broadcast({ type: "put", record: result.record });
