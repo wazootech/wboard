@@ -42,6 +42,9 @@ async function run(command: string, args: string[], values: Values, rest?: strin
   } else if (command === "watch") {
     (await import("@/commands/watch.ts")).watch({ config, json: values.json });
     return -1;
+  } else if (command === "init") {
+    const { org, server, hooks } = values;
+    return (await import("@/commands/init.ts")).init({ config, org, server, hooks });
   } else if (command === "serve") {
     await (
       await import("@/commands/serve.ts")
