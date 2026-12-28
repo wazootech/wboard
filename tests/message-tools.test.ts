@@ -134,9 +134,9 @@ describe("the messaging tools", () => {
     const { client } = org();
     const ada = connect(client("t-ada", "s1"), "s1");
     const bob = connect(client("t-bob", "ws_2"), "ws_2");
-    expect(await bob("wboard_claim", { task: "acme/app#8" })).toBe("claimed acme/app#8");
+    expect(await bob("wboard_claim", { task: "acme/app#8", payer: "org" })).toBe("claimed acme/app#8");
     await ada("wboard_send", { to: "session:ws_2", body: "ping" });
-    const claimed = await bob("wboard_claim", { task: "acme/app#8" });
+    const claimed = await bob("wboard_claim", { task: "acme/app#8", payer: "org" });
     expect(claimed).toBe("claimed acme/app#8\n1 message waiting: call wboard_inbox to read it.");
     expect(await bob("wboard_update", { task: "acme/app#8", note: "coding" })).toContain("1 message waiting");
   });

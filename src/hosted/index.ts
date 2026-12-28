@@ -10,7 +10,7 @@ import { notice, redirect } from "@/hosted/notice.ts";
 import type { OAuthApp } from "@/hosted/oauth.ts";
 import { wellKnown } from "@/hosted/well-known.ts";
 import type { Fetch } from "@/core/fetch.ts";
-import { githubVerifier, type Verify } from "@/presence/auth.ts";
+import { githubVerifier, type StillMember, type Verify } from "@/presence/auth.ts";
 import { type Hosted, type PresenceStub, rootNote } from "@/worker/route.ts";
 import { sessionTokenKey } from "@/worker/session-token.ts";
 
@@ -86,6 +86,7 @@ export async function createHosted(
   presence: (org: string) => PresenceStub,
   boards: (org: string, login: string) => PresenceStub,
   waitUntil?: (work: Promise<unknown>) => void,
+  stillMember?: StillMember,
 ): Promise<Hosted> {
   const app = await oauthApp(env);
   const now = Date.now;
@@ -112,8 +113,9 @@ export async function createHosted(
         cloudAdapter: cloudAdapter(env),
         factory: env.WBOARD_FACTORY,
       }),
-    mcp: (org, request) => serveMcp(org, request, { app, verifier, presence, boards, fetch: fetcher, now }),
-    asSession: (org, request, path) => serveSessionApi(org, request, path, { app, presence, now }),
+    mcp: (org, request) =>
+      serveMcp(org, request, { app, verifier, presence, boards, fetch: fetcher, now, stillMember }),
+    asSession: (org, request, path) => serveSessionApi(org, request, path, { app, presence, now, stillMember }),
     wellKnown: (request) => wellKnown(request, orgs),
   };
 }

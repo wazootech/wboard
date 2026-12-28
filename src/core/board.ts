@@ -1,6 +1,6 @@
 import { type CardReview, current } from "@/backend/review-policy/card.ts";
 import { type CardEvidence, evidenceOnCard } from "@/core/seal/view.ts";
-import type { TaskSpend } from "@/core/spend.ts";
+import type { Payer, TaskSpend } from "@/core/spend.ts";
 import type { Activity } from "@/core/activity.ts";
 import { bindingKey } from "@/core/scm/check.ts";
 import { GITHUB } from "@/core/scm/github.ts";
@@ -21,6 +21,8 @@ export interface Holder {
   url?: string;
   activity: Activity;
   note?: string;
+  /** Who the session says pays, or `unreported`. Absent for a person, and for a run, whose payer wboard recorded. */
+  payer?: Payer | "unreported";
   /** When the holder last sent a heartbeat, in milliseconds since the epoch. */
   seenAt: number;
   /** Whether the heartbeat is late enough that the holder may be gone. */

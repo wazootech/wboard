@@ -40,4 +40,6 @@ export interface HubHost {
   profileOf?(token: string | undefined): Promise<ProfileId | undefined>;
   /** repoOf names the repository of a session's run, to stamp the leases it claims (#250). */
   repoOf?: RouterDeps["repoOf"];
+  /** isRun tells whether a session is a run wboard started, whose payer is already recorded (#156). */
+  isRun?: RouterDeps["isRun"];
 }

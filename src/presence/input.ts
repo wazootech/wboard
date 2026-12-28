@@ -1,5 +1,6 @@
 import { parseTaskId } from "@/core/task.ts";
 import { isWatchUrl } from "@/core/sessions.ts";
+import { isPayer, type Payer } from "@/core/spend.ts";
 import { NOTE_MAX, type PresenceInput } from "@/presence/types.ts";
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/;
@@ -13,6 +14,12 @@ const optionalName = (value: unknown, field: string): string | undefined => {
 const optionalUrl = (value: unknown): string | undefined => {
   if (value === undefined || value === null || value === "") return undefined;
   if (!isWatchUrl(value)) throw new InputError("url must be a claude.ai/code or Claude Console session link");
+  return value;
+};
+
+const optionalPayer = (value: unknown): Payer | undefined => {
+  if (value === undefined || value === null || value === "") return undefined;
+  if (!isPayer(value)) throw new InputError("payer must be org or personal");
   return value;
 };
 
@@ -47,5 +54,6 @@ export function parseInput(task: string, body: unknown): PresenceInput {
     url: optionalUrl(value.url),
     activity,
     note: note || undefined,
+    payer: optionalPayer(value.payer),
   };
 }
