@@ -205,6 +205,13 @@ git clone https://github.com/wazootech/wboard && cd wboard
 bun install --frozen-lockfile && bun run ci
 ```
 
+### Upgrading from 0.1.6
+
+Let live runs finish. Then stop `wboard host`, upgrade, and start it again. Nothing in `wboard.yml` has to change.
+
+If you run your own board, update it too: `wboard init`, and a `wboard.yml` without `sources:`, need the new
+`/v1/sources` route.
+
 ### Upgrading from 0.1.5
 
 Let live runs finish. Then stop `wboard host`, upgrade, and start it again. If your `wboard.yml` still says `runner:`,

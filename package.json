@@ -1,6 +1,6 @@
 {
   "name": "@wazootech/wboard",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "license": "MIT",
   "description": "A live board of who is working on which GitHub task, people and coding agents alike.",
   "repository": {
