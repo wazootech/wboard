@@ -83,16 +83,16 @@ export class PresenceHub {
       }
       if (event.type === "put") this.host.checkedIn?.(event.record.login);
     };
-    const deps: RouterDeps = {
+    const response = await handlePresence(request, {
       store: this.store,
       runners: this.runners,
       verify,
       broadcast,
       profileOf,
       repoOf: this.host.repoOf,
+      isRun: this.host.isRun,
       left: this.left,
-    };
-    const response = await handlePresence(request, deps);
+    });
     if (request.method === "PUT" || request.method === "DELETE") this.persist();
     return response;
   }

@@ -97,11 +97,19 @@ test("two people's sessions, one org-paid and one routine, talk, are steered, an
   const connected = { id: newSessionId({ harness: "claude-code", agent: "claude" }), names: {} };
   const grant = { login: "bob", userId: BOB.id, org: ORG, accessToken: "t-bob" };
   const routine = hostedTools(grant, connected, { presence: () => stub, boards: () => stub, fetch });
-  await use(routine, "wboard_claim", { task: ROUTINE_TASK });
+  await use(routine, "wboard_claim", { task: ROUTINE_TASK, payer: "personal" });
   expect((await board.list()).map(({ login, task }) => `${login} ${task}`).toSorted()).toEqual([
     `ada ${CLOUD_TASK}`,
     `bob ${ROUTINE_TASK}`,
   ]);
+
+  // The routine's payer is what it reports. A run cannot report over the payer wboard recorded.
+  await use(cloud, "wboard_claim", { task: CLOUD_TASK, payer: "personal" });
+  const held = new Map((await board.list()).map((record) => [record.login, record]));
+  expect(held.get("bob")).toMatchObject({ payer: "personal" });
+  expect(held.get("bob")).not.toHaveProperty("run");
+  expect(held.get("ada")).toMatchObject({ run: true });
+  expect(held.get("ada")).not.toHaveProperty("payer");
 
   // The cloud session asks; the routine reads it, answers, and acknowledges it.
   const asked = messageId(await use(cloud, "wboard_send", { to: `task:${ROUTINE_TASK}`, body: "Which API version?" }));

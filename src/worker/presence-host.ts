@@ -51,6 +51,10 @@ export function hostSockets(ctx: DurableObjectState): HubSocket[] {
 }
 
 export function stateHost(ctx: DurableObjectState, sessions: () => RunStore, profileOf: HubHost["profileOf"]): HubHost {
+  const runOf = (session: string, task: string, login: string) => {
+    const run = sessions().get(session);
+    return run && run.task === task && run.pilot.toLowerCase() === login.toLowerCase() ? run : undefined;
+  };
   return {
     sockets: () => ctx.getWebSockets().map(hubSocket),
     accept(tag) {
@@ -68,9 +72,9 @@ export function stateHost(ctx: DurableObjectState, sessions: () => RunStore, pro
     checkedIn: (login) => markConnected(ctx.storage.kv, login, Date.now()),
     profileOf,
     repoOf(session, task, login) {
-      const run = sessions().get(session);
-      const same = run && run.task === task && run.pilot.toLowerCase() === login.toLowerCase();
-      return same && !isFinal(run.state) ? repositoryInRow(ctx.storage.sql, run.id) : undefined;
+      const run = runOf(session, task, login);
+      return run && !isFinal(run.state) ? repositoryInRow(ctx.storage.sql, run.id) : undefined;
     },
+    isRun: (session, task, login) => runOf(session, task, login) !== undefined,
   };
 }

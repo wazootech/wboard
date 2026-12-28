@@ -1,6 +1,7 @@
 import type { Activity } from "@/core/activity.ts";
 import type { ProfileId } from "@/core/profile.ts";
 import type { RepoId } from "@/core/scm/types.ts";
+import type { Payer } from "@/core/spend.ts";
 
 /** LEASE_MS is how long a claim lasts without a heartbeat before anyone may take the task. */
 export const LEASE_MS = 10 * 60_000;
@@ -25,6 +26,8 @@ export interface PresenceInput {
   activity: Activity;
   /** One line on what is happening now, at most NOTE_MAX characters. */
   note?: string;
+  /** Who the session says pays for it (#156). wboard cannot check it, so it never counts toward spend. */
+  payer?: Payer;
 }
 
 /** PresenceRecord is one held task, as the server keeps it. */
@@ -35,6 +38,8 @@ export interface PresenceRecord extends PresenceInput {
   profile?: ProfileId;
   /** The repository of the run that holds it (#250), from the run's registry row and never from the client. */
   repo?: RepoId;
+  /** Whether a run wboard started holds it, from the registry and never from the client. Its payer is on the run. */
+  run?: true;
   claimedAt: number;
   seenAt: number;
   expiresAt: number;

@@ -30,7 +30,7 @@ export class PresenceStore {
    * ID: session IDs are public, so no one may claim with someone else's (#160). `left` names the other names the
    * claim was held under until now.
    */
-  put(login: string, input: PresenceInput, profile?: ProfileId, repo?: RepoId): PutResult {
+  put(login: string, input: PresenceInput & { run?: true }, profile?: ProfileId, repo?: RepoId): PutResult {
     const now = this.now();
     const live = this.list();
     const own = (r: PresenceRecord) => r.login === login && r.session === input.session && sameProfile(r, profile);
@@ -50,6 +50,8 @@ export class PresenceStore {
       ...input,
       // A heartbeat without a note keeps the last one.
       note: input.note ?? current?.note,
+      // The same goes for a reported payer. A run's payer is on its own record, so a report never sits beside it.
+      payer: input.run ? undefined : (input.payer ?? current?.payer),
       login,
       ...(profile && { profile }),
       ...(known && { repo: known }),
