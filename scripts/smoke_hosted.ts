@@ -4,6 +4,7 @@
  */
 
 import { createPresenceClient } from "@/presence/client.ts";
+import { smokeDeploy } from "./smoke_deploy.ts";
 
 /** HOSTED_BINDINGS are throwaway Worker secrets for the smoke run. */
 export const HOSTED_BINDINGS = {
@@ -86,4 +87,5 @@ export async function driveHosted(base: string, within: <T>(promise: Promise<T>,
   const claim = () => ada.put({ task: "acme/app#9", session: "s9", harness: "codex", activity: "claimed" });
   await within(waitForChange(events.body!, claim), "a live change on the hosted event stream");
   await ada.release("acme/app#9");
+  expect(await smokeDeploy({ base, org: "acme", task: "acme/app#10" }, "t-ada"), "the deploy smoke script failed");
 }
