@@ -116,6 +116,7 @@ export function waiverPage(
     composers,
     who: () => "bea",
     live: nothing,
+    payer: nothing,
     showSpend: nothing,
     // A column here is just its cards, drawn by the page's own card().
     columnSection: (column: { cards: object[] }) => {

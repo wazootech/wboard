@@ -24,6 +24,9 @@ export interface Identity {
 /** Identify turns a bearer token into the org member it belongs to, or undefined when the token is not accepted. */
 export type Identify = (token: string) => Promise<Identity | undefined>;
 
+/** StillMember says whether an account is in an org now, for callers that hold no GitHub token of that account. */
+export type StillMember = (org: string, who: Identity) => Promise<boolean>;
+
 /** Member is what GitHub said about a token: the member's login and ID, or neither when it is not a member. */
 type Member = Partial<Identity>;
 

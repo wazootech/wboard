@@ -81,7 +81,7 @@ describe("MCP", () => {
       "wboard_update",
       "wboard_release",
     ]);
-    const args = { task: "Acme/App#3", note: "starting" };
+    const args = { task: "Acme/App#3", note: "starting", payer: "org" };
     const call = await handler.handle({
       id: 3,
       method: "tools/call",
@@ -93,6 +93,7 @@ describe("MCP", () => {
       agent: "claude",
       session: "sess-1",
       note: "starting",
+      payer: "org",
     });
     const bad = await handler.handle({ id: 4, method: "tools/call", params: { name: "wboard_claim", arguments: {} } });
     expect(bad).toMatchObject({ result: { isError: true } });

@@ -283,6 +283,14 @@
         (holder.agent ? `${holder.agent} via ${holder.login}` : holder.login) +
         (holder.machine ? ` on ${holder.machine}` : "");
 
+      // wboard cannot check a payer a session reports, so the card says who said it.
+      const payer = (holder) =>
+        !holder.payer
+          ? ""
+          : holder.payer === "unreported"
+            ? " · Payer not reported"
+            : ` · Payer: ${holder.payer}, reported by the session`;
+
       // The live session link is only ever a claude.ai session: the presence server checks it, and so does the page.
       const live = (holder) =>
         /^https:\/\/claude\.ai\/code\/session_[A-Za-z0-9_-]+$/.test(holder.url || "")
@@ -1608,6 +1616,7 @@
               who(holder),
               holder.stale ? el("span", { className: "stale" }, " (stale)") : undefined,
               holder.note ? ` — ${holder.note}` : "",
+              payer(holder),
               ...(live(holder) ? [" · ", live(holder)] : []),
             )
           : task.assignees.length

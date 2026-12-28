@@ -12,6 +12,7 @@ export function toHolder(record: PresenceRecord, now: number): Holder {
     url: record.url,
     activity: record.activity,
     note: record.note,
+    ...(record.agent && !record.run && { payer: record.payer ?? "unreported" }),
     seenAt: record.seenAt,
     stale: now - record.seenAt > STALE_MS,
   };
