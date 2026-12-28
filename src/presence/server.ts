@@ -1,12 +1,14 @@
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import { WebSocketServer, type WebSocket } from "ws";
+import type { Fetch } from "@/core/fetch.ts";
 import { serveFetch, toRequest } from "@/core/http/node-server.ts";
 import { githubVerifier, type Verify } from "@/presence/auth.ts";
 import { authenticate, handlePresence } from "@/presence/router.ts";
 import { isPing, PONG_TEXT } from "@/presence/run-wire.ts";
 import { RunnerRegistry } from "@/presence/runners.ts";
 import { acceptHello, registeredText, snapshotText, SOCKET_PATHS } from "@/presence/sockets.ts";
+import { handleSources, SOURCES_PATH } from "@/presence/sources.ts";
 import { PresenceStore } from "@/presence/store.ts";
 import type { PresenceEvent } from "@/presence/types.ts";
 
@@ -17,6 +19,8 @@ export interface ServeOptions {
   port: number;
   /** Replaces the GitHub check, for tests. */
   verify?: Verify;
+  /** Replaces GitHub for the sources route, for tests. */
+  fetch?: Fetch;
   store?: PresenceStore;
   /** Milliseconds between heartbeat rounds; a socket that sent nothing for a round is dropped. Default 30000. */
   heartbeatMs?: number;
@@ -114,7 +118,9 @@ export async function startPresenceServer(options: ServeOptions): Promise<{ url:
   };
   const server = await serveFetch(
     async (request) => {
-      if (!SOCKET_PATHS[new URL(request.url).pathname]) {
+      const path = new URL(request.url).pathname;
+      if (path === SOURCES_PATH) return handleSources(request, { org: options.org, verify, fetch: options.fetch });
+      if (!SOCKET_PATHS[path]) {
         return handlePresence(request, { store, runners, verify, broadcast });
       }
       const login = await authenticate(request, verify);

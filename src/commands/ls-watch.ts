@@ -6,6 +6,7 @@ import { collectTasks } from "@/github/sources.ts";
 import { frame } from "@/output/render.ts";
 import { createPresenceClient } from "@/presence/client.ts";
 import { PresenceMirror } from "@/presence/holders.ts";
+import { withSources } from "@/presence/sources.ts";
 
 /** LsWatchOptions are the flags `wboard ls --watch` takes. */
 export interface LsWatchOptions {
@@ -30,7 +31,7 @@ export function lsWatch(options: LsWatchOptions, tty = process.stdout.isTTY === 
   };
   const refresh = async () => {
     try {
-      tasks = await collectTasks(github, config);
+      tasks = await collectTasks(github, await withSources(config, token));
       draw();
     } catch (error) {
       // Keep watching: the next refetch may work.

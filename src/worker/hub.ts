@@ -23,7 +23,8 @@ export class PresenceHub {
 
   constructor(
     private readonly host: HubHost,
-    private readonly verify: Verify,
+    /** verify is the member check, which the object also uses for its own routes. */
+    readonly verify: Verify,
     private readonly now: () => number = Date.now,
   ) {
     this.store = new PresenceStore(now);

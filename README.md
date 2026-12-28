@@ -300,8 +300,10 @@ Merging a new `version` in `package.json` to `main` publishes it to npm through
 
 ## Use
 
-Copy [`wboard.example.yml`](wboard.example.yml) to `wboard.yml` (in the current folder or `~/.config/wboard/`) and list
-your sources. `--config` or `WBOARD_CONFIG` points at another file. Then:
+wboard reads `wboard.yml` from the current folder or `~/.config/wboard/`. `--config` or `WBOARD_CONFIG` points at
+another file. `org:` and `server:` are enough: the board's sources and field names then come from your org's
+`.github/wboard.yml`, through the server. To list your own, or to use wboard without a server, start from
+[`wboard.example.yml`](wboard.example.yml). Then:
 
 ```sh
 wboard ls              # the board once, grouped by column
