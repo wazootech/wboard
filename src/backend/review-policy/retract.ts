@@ -1,10 +1,11 @@
 import type { BackendAdapter, Usage } from "@/backend/contract.ts";
 import { openingSpend } from "@/backend/records.ts";
 import { stopSession } from "@/backend/review-policy/stop.ts";
-import { isNotFound, REVIEWER_HARD_MS } from "@/worker/review-sweep.ts";
+import { isNotFound } from "@/worker/review-sweep.ts";
 import { isFinal } from "@/core/lifecycle.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { Internal } from "@/worker/internal.ts";
+import { REVIEWER_HARD_MS } from "@/worker/run-windows.ts";
 import { spendFrom } from "@/worker/spend-line.ts";
 
 /** RETRACT_HARD_MS is how long after a retraction wboard retries a failing stop before it gives the run up. */

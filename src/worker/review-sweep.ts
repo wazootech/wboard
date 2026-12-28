@@ -3,6 +3,7 @@ import { stopSession } from "@/backend/review-policy/stop.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { SyncDeps } from "@/worker/cloud-sync.ts";
 import { noShowOf } from "@/worker/review-restart.ts";
+import { REVIEWER_HARD_MS } from "@/worker/run-windows.ts";
 import { spendFrom } from "@/worker/spend-line.ts";
 
 /**
@@ -12,9 +13,6 @@ import { spendFrom } from "@/worker/spend-line.ts";
 
 /** REVIEWER_MAX_MS is how long a reviewer may stay live before sync stops it and fails it. */
 export const REVIEWER_MAX_MS = 30 * 60_000;
-
-/** REVIEWER_HARD_MS is when sync fails a reviewer it still cannot stop, so a stuck stop cannot hold the task forever. */
-export const REVIEWER_HARD_MS = 60 * 60_000;
 
 /** FIXER_MAX_MS is how long a fixer may stay live before sync stops it and fails it (#158). */
 export const FIXER_MAX_MS = 2 * 60 * 60_000;
