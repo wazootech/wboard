@@ -1,9 +1,9 @@
 import { startReview } from "@/backend/review-policy/reviewer.ts";
 import { stopSession } from "@/backend/review-policy/stop.ts";
-import { REVIEWER_HARD_MS } from "@/core/reviewer-limits.ts";
 import type { RunRecord } from "@/core/run.ts";
 import type { SyncDeps } from "@/worker/cloud-sync.ts";
 import { noShowOf } from "@/worker/review-restart.ts";
+import { REVIEWER_HARD_MS } from "@/worker/run-windows.ts";
 import { spendFrom } from "@/worker/spend-line.ts";
 
 /**
