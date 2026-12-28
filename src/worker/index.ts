@@ -1,4 +1,5 @@
 import { type ReviewEnv, reviewSettingsFor } from "@/github/review-settings.ts";
+import { memberCheckFor } from "@/github/org-member.ts";
 import type { Fetch } from "@/core/fetch.ts";
 import { cloudAdapter, createHosted, type HostedEnv } from "@/hosted/index.ts";
 import { type SyncDeps, syncOrg } from "@/worker/cloud-sync.ts";
@@ -31,7 +32,9 @@ const worker = {
     const orgs = parseOrgs(env.ORGS);
     const presence = (org: string) => env.PRESENCE.getByName(org);
     const boards = (org: string, login: string) => env.BOARDS.getByName(`${org}/${login}`);
-    const hosted = await createHosted(env, orgs, presence, boards, ctx && ((work) => ctx.waitUntil(work)));
+    const waitUntil = ctx && ((work: Promise<unknown>) => ctx.waitUntil(work));
+    const stillMember = memberCheckFor(env, (input, init) => fetch(input, init));
+    const hosted = await createHosted(env, orgs, presence, boards, waitUntil, stillMember);
     return routeToOrg(request, orgs, (org, inner) => presence(org).fetch(inner), hosted);
   },
 

@@ -590,6 +590,11 @@ On first use, `/mcp` opens a browser: confirm the app, then sign in with GitHub.
 and only members of the org get in. Membership is checked again on every call (cached five minutes) and on every token
 refresh, so leaving the org cuts access.
 
+A cloud run's token is checked the same way: at most five minutes after the person who started the run leaves the org,
+the connector and the message API refuse it. The Worker asks GitHub as the wboard App, which needs Members read. If
+GitHub does not answer, the call fails and can be tried again. Without `GITHUB_APP_PRIVATE_KEY` the Worker cannot ask,
+and the token works until the run ends or 8 hours pass.
+
 The Worker is its own OAuth authorization server for this (dynamic client registration, PKCE S256, refresh tokens),
 and it stores nothing: client IDs, codes and tokens are sealed with a key derived from `SESSION_SECRET`, like the
 session cookie. An access token lasts at most an hour. GitHub sign-in returns through the App's existing

@@ -6,7 +6,7 @@ import { type HttpSession, hostedTools, newSessionId, readSession, type ToolHost
 import { openToken } from "@/hosted/mcp-tokens.ts";
 import { type ClientInfo, McpHandler, type RpcMessage, type Tool, VERSION } from "@/mcp/protocol.ts";
 import { identify } from "@/mcp/tools.ts";
-import { bearer, type Verify } from "@/presence/auth.ts";
+import { bearer, type StillMember, type Verify } from "@/presence/auth.ts";
 import { isSessionToken } from "@/worker/session-token.ts";
 
 /** McpDeps is what the hosted connector needs. `app` is a string saying what is missing when sign-in is not set up. */
@@ -14,6 +14,8 @@ export interface McpDeps extends ToolHost {
   app: OAuthApp | string;
   verifier: (org: string) => Verify;
   now: () => number;
+  /** stillMember checks the pilot behind a run's token (#96). It is unset without the GitHub App. */
+  stillMember?: StillMember;
 }
 
 /** resourceUrl is the connector's address for an org, which tokens are issued for. */
@@ -49,7 +51,7 @@ const clientOf = (message: RpcMessage): ClientInfo => (message.params?.clientInf
  * serveMcp answers `/<org>/mcp` over MCP's streamable HTTP transport, one JSON answer per POST and no SSE stream. Every
  * request needs an access token this Worker issued for this org, and its GitHub account must still be a member: the
  * check runs on each request (cached five minutes), so leaving the org cuts access. A cloud session's token from
- * `issueSessionToken` gets only its own tools instead, as that session.
+ * `issueSessionToken` gets only its own tools instead, as that session, while its pilot is a member.
  */
 export async function serveMcp(org: string, request: Request, deps: McpDeps): Promise<Response> {
   const { origin } = new URL(request.url);
